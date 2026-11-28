@@ -904,6 +904,9 @@ Extra probes: (1) a native checklist (`BULLET_CHECKBOX`, made with this tool) ne
 **Result (2026-11-28) 🟡 PARTIAL — Kit, QA round 2 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `32e4d53e`, reconnected after the reset**
 Re-bulleting B, then C, then A: A, B, C on one `listId` at level 0 after each, and a1 on its own at level 1 (the converter's bullet list passes `_exact_preset`). `get_doc_as_markdown`: `1. A` / `   - a1` / `2. B` / `3. C`. Not run: the on-screen check (Playwright not connected). Round 1's probes are TC-DOC284 now. Doc trashed.
 
+**Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset; Playwright account check passed on this doc's title**
+Re-bulleting B, then C, then A. On screen (URL-verified, title "TC-DOC280"): 1. A, ○ a1, 2. B, 3. C. Doc trashed.
+
 ### TC-DOC281: Re-bulleting an item after a paragraph inside the item above keeps the numbering (#1339) ⚠️ destructive ⚠️ requires-oauth
 
 **Background:** found while fixing #1288 (live, 2026-11-28): the expansion also stopped at an unlisted paragraph inside an item (#1094's block in an item, indented to the item's text), with the same restart. It now takes the block in and gives it back: bullet removed, its own indents restored.
@@ -928,6 +931,9 @@ Extra probe, a block inside a *nested* item: `1. A` / `    - b1` / `      inside
 **Result (2026-11-28) 🟡 PARTIAL — Kit, QA round 2 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `32e4d53e`, reconnected after the reset**
 After re-bulleting C: A, B, C on one `listId`; b1 and b2 on lists of their own at level 1; "inside A" and "inside b1" unlisted at (36, 36). Not run: the on-screen check (Playwright not connected). The nested-item block probe from round 1 is TC-DOC284 step 4 now, which passed. Doc trashed.
 
+**Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset; Playwright signed in**
+After re-bulleting C: A, B, C on one `listId`; b1 and b2 on their own lists at level 1; "inside A" and "inside b1" unlisted at (36, 36). On screen (URL-verified, title "TC-DOC281"): 1. A / inside A / 2. B / ○ b1 / inside b1 / ○ b2 / 3. C. Doc trashed.
+
 ### TC-DOC282: A paragraph bulleted right after a same-style list starts its own list, at the requested level (#1297) ⚠️ destructive ⚠️ requires-oauth
 
 **Background:** #1297, option B (maintainer, 2026-11-01). `createParagraphBullets` joins a range to the list of the paragraph just before it when the presets match, counting levels from that paragraph's. So a level-1 numbered Z after `1. P` / `1. a` landed in P's list at level 2, and re-bulleting "Paren one" (its own numbered list, right after another) moved it into the list above as 3. Every span after a listed paragraph now goes through the anchor wrap with a barrier.
@@ -948,6 +954,9 @@ Tool calls: `create_doc(title="TC-DOC282", content=<above>, content_format="mark
 
 **Result (2026-11-28) 🟡 PARTIAL — Kit, QA round 1 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `9201ff8c`, reconnected after the reset**
 After the first call: "Paren one" on a `listId` of its own at level 0, Dot one's list unchanged. After the second: Z on a `listId` of its own at level 1, (54, 72); P's and Dot one's lists unchanged. No leaked tab or extra paragraph. Not run: the on-screen check (Playwright didn't connect in this session: `npx` not on PATH). Doc trashed.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset; Playwright signed in**
+After the first call: "Paren one" on a `listId` of its own at level 0. After the second: Z on a `listId` of its own at level 1, (54, 72); P's and Dot one's lists unchanged, with no leaked tab or extra paragraph. On screen (URL-verified, title "TC-DOC282"): 1. P / a. a / a. Z / 1. Dot one / 2. Dot two / 1. Paren one. "Paren one" shows 1., and Z shows a., indented one level. Doc trashed.
 
 ### TC-DOC283: Quoted paragraphs keep their quote's indent through both bullet tools (#1090) ⚠️ destructive ⚠️ requires-oauth
 
