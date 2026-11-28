@@ -976,6 +976,9 @@ Extra probes, a quoted paragraph beside a list: (1) `- A` / `> x` (x at (36, 36)
 **Result (2026-11-28) ✅ PASS — Kit, QA round 3 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `313de8e5`, reconnected after the reset**
 The same calls as round 2, with the same results: every quoted item at (54, 72) / (90, 108) with its border, "Quoted plain" a level-0 item at (54, 72), qa1 on its own list, both deleted items at (36, 36), and the round trip back at (54, 72) / (90, 108). Round 2's probes are TC-DOC285 now, which passed. Doc trashed.
 
+**Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset**
+The same calls, with the same results as round 3: quoted items at (54, 72) / (90, 108) with their borders, "Quoted plain" a level-0 item at (54, 72), qa1 on its own list, and the delete-then-re-bullet round trip back at (54, 72) / (90, 108). Doc trashed.
+
 ### TC-DOC284: What the walk keeps out, and what it keeps in its own list (PR #1662 QA round 1) ⚠️ destructive ⚠️ requires-oauth
 
 **Background:** PR #1662's QA round 1. The walk past what sits inside an item re-created a nested list with one of the two presets, so a nested checklist came back numbered; it stopped at a block inside a nested item; it moved a requested paragraph of a nested list into the outer list, splitting its own; and a zero-width left border read as a quote. Now a nested list goes back out only when a preset remakes it exactly (else the walk stops, as before #1288's fix), a block is checked against the listed paragraph just before it, a requested paragraph kept deeper than its item stays in its own list, and a quote needs a border with a width.
@@ -1021,6 +1024,9 @@ Tool calls: `create_doc(title="TC-DOC285", content=<above>, content_format="mark
 **Result (2026-11-28) ✅ PASS — Kit, QA round 3 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `313de8e5`, reconnected after the reset**
 Before: x and y at (36, 36), q and r at (72, 72), all bordered. After RB: RA and RB on one `listId`, r unlisted at (72, 72), and the export writes `2. RB`. q, y and x each became a level-0 item at (54, 72) with their border, each on a `listId` of its own. Doc trashed.
 Extra probe, a quoted block inside a *nested* item: `- A` / `    - b` / `      > q` (q at (108, 108)) / `- C`. `get_doc_as_markdown` reads q as one quote deep inside b. `create_paragraph_bullets` on q gives (90, 108), two deep: `_block_quote_depth` tries the level text indents shallowest first and matches level 0 at two quote levels, where `doc_to_ast._ListItemContext` tries the deepest first. Sent back.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset**
+The same calls, with the same results as round 3: RA and RB on one `listId`, with the export writing `2. RB`; r unlisted at (72, 72); q, y and x each a level-0 item at (54, 72) with their borders. Round 3's probe (`- A` / `    - b` / `      > q` / `- C`): re-bulleting C keeps A, b and C on one `listId`, and bulleting q gives (54, 72), one quote deep, as the export reads it. Docs trashed.
 
 ---
 
