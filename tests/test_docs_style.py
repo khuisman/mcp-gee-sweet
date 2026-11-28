@@ -2139,6 +2139,22 @@ class TestCreateParagraphBulletsTool:
         reqs = await self._requests(self._quoted_block_doc(), [{"start_index": 4, "end_index": 7}])
         assert reqs[-1]["updateParagraphStyle"]["paragraphStyle"] == self._indents(54, 72)
 
+    async def test_quoted_block_in_a_nested_item_reads_from_the_deepest_level(self):
+        # PR #1662 QA round 3: `- A` / `    - b` / `      > q` (108, 108) / `- C`.
+        # q is one quote deep inside b; level 0's text indent matched first and
+        # read it as two deep.
+        doc = self._doc(
+            [
+                (1, 4, "A\n", {"listId": "L1"}, self._indents(18, 36)),
+                (4, 7, "b\n", {"listId": "L1", "nestingLevel": 1}, self._indents(54, 72)),
+                (7, 10, "q\n", None, self._indents(108, 108, border=True)),
+                (10, 13, "C\n", {"listId": "L1"}, self._indents(18, 36)),
+            ],
+            lists={"L1": self._preset_entry("BULLET_DISC_CIRCLE_SQUARE")},
+        )
+        reqs = await self._requests(doc, [{"start_index": 7, "end_index": 10}])
+        assert reqs[-1]["updateParagraphStyle"]["paragraphStyle"] == self._indents(54, 72)
+
     async def test_run_continues_past_a_quoted_block_in_an_item(self):
         # PR #1662 QA round 2: re-bulleting B restarted the list at q.
         reqs = await self._requests(self._quoted_block_doc(), [{"start_index": 7, "end_index": 10}])

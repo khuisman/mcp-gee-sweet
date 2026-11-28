@@ -794,14 +794,15 @@ def _block_quote_depth(block: dict, item: dict) -> int | None:
     `item` (#1094), or None when it doesn't read as one. As doc_to_ast._ListItemContext
     reads one: both lines at the text indent of the item's level or a shallower one,
     plus 36pt per quote level, the item's own and any the block adds (PR #1662 QA round
-    2). A quoted block has at least one; an unquoted one is at the text indent plus the
-    item's quote exactly. Its text mustn't open with a tab, which createParagraphBullets
-    would consume as depth."""
+    2). The deepest level that matches wins, as there: a shallower one would count the
+    levels between as quotes (PR #1662 QA round 3). A quoted block has at least one; an
+    unquoted one is at the text indent plus the item's quote exactly. Its text mustn't
+    open with a tab, which createParagraphBullets would consume as depth."""
     first_line, start = block["indents"]
     if block["leading_tab"] or first_line != start:
         return None
     step = _block_indents(1)[1]
-    for indent in item["text_indents"]:
+    for indent in reversed(item["text_indents"]):
         quote_levels, remainder = divmod(start - indent, step)
         if remainder or quote_levels < item["quote_depth"]:
             continue

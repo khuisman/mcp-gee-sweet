@@ -1014,6 +1014,7 @@ Tool calls: `create_doc(title="TC-DOC285", content=<above>, content_format="mark
 **Checks**
 - After RB: RA and RB share one `listId`; r has no bullet and keeps (72, 72). `get_doc_as_markdown` writes RB as `2.`.
 - q, y and x each become a level-0 item at (54, 72), one quote deep, with their `borderLeft`.
+- Round 3 probe: make a doc with `- A\n    - b\n      > q\n- C\n` (q at (108, 108)). Bulleting q gives a level-0 item at (54, 72), one quote deep, not (90, 108). Re-bulleting C first keeps A, b and C on one `listId` and q unlisted at (108, 108) (PR #1662 QA round 3).
 
 **Cleanup:** trash the doc.
 
