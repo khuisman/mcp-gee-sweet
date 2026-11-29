@@ -2726,20 +2726,32 @@ def _is_insertable_table(child: Run | Image | Table) -> bool:
 def _cell_para_start_for_cursor(doc_cell: dict, ast_cell: Cell, cursor: int) -> int | None:
     """Return the startIndex of the paragraph a cell's next unfilled segment belongs in.
 
-    A cell's `content` alternates paragraph/table/paragraph/table/... — the Nth
-    paragraph (0-indexed) is the one immediately after the Nth already-inserted
-    nested table, where N = how many *insertable* Table children precede
-    `cursor` (see _is_insertable_table). This is the paragraph's own
-    startIndex — callers inserting a Table (not text) must add
-    _text_offset_since_last_table() on top, since earlier text in the same
-    paragraph (inserted in a prior round) isn't reflected in the paragraph's
-    unchanged startIndex.
+    That's the cell's first paragraph when no nested table precedes `cursor`, else
+    the paragraph right after the Nth nested table in the cell's `content`, where
+    N = how many *insertable* Table children precede `cursor` (see
+    _is_insertable_table). Found by the table elements, never by counting
+    paragraphs: text holding a "\\n" (a cell's <pre>) is several paragraphs, so the
+    Nth paragraph can sit before the Nth table (PR #1664 QA round 1).
+
+    This is the paragraph's own startIndex — callers inserting a Table (not text)
+    must add _text_offset_since_last_table() on top, since earlier text in the same
+    paragraph (inserted in a prior round), and every paragraph that text split off,
+    isn't reflected in the paragraph's unchanged startIndex. Indices run on across
+    those paragraphs, so the offset still lands past the text.
     """
     tables_before = sum(1 for child in ast_cell.children[:cursor] if _is_insertable_table(child))
-    paragraphs = [elem for elem in doc_cell.get("content", []) if "paragraph" in elem]
-    if tables_before >= len(paragraphs):
+    content = doc_cell.get("content", [])
+    if tables_before == 0:
+        start = next((i for i, elem in enumerate(content) if "paragraph" in elem), None)
+    else:
+        table_positions = [i for i, elem in enumerate(content) if "table" in elem]
+        if tables_before > len(table_positions):
+            return None
+        after = table_positions[tables_before - 1] + 1
+        start = after if after < len(content) and "paragraph" in content[after] else None
+    if start is None:
         return None
-    return paragraphs[tables_before].get("startIndex")
+    return content[start].get("startIndex")
 
 
 def _text_offset_since_last_table(
@@ -2813,15 +2825,44 @@ def _run_group_fill_requests(
     return requests
 
 
+def _nested_table_style_reset(table_start: int, rows: int, columns: int) -> dict:
+    """The updateTextStyle clearing every character style from a nested table just
+    inserted at `table_start` and from the paragraph after it (#1321). It goes right
+    after that table's insertTable, in the same batch, before anything else moves it.
+
+    insertTable gives every empty cell the text style at the insertion point, and the
+    paragraph after the table keeps the mark of the one it split, which Docs styles
+    like that paragraph's text: so after a bold run, every cell of the nested table
+    and the text after it in the cell came out bold, though the AST has them plain
+    (all confirmed live). A top-level table avoids this with a plain placeholder
+    paragraph (_table_placeholder_requests); in a cell, the text before the table is
+    what it lands after. The range starts past the newline insertTable puts in front
+    of the table, which is now the mark of the text before it and keeps that text's
+    style, and ends past the next paragraph's mark. One range spanning a table is
+    accepted and clears every cell inside it (confirmed live)."""
+    end = table_start + _inserted_table_length(rows, columns) + 1
+    return {
+        "updateTextStyle": {
+            "range": {"startIndex": table_start + 1, "endIndex": end},
+            "textStyle": {},
+            "fields": "*",
+        }
+    }
+
+
 def _text_fill_requests(runs: list[Run], text: str, para_start: int) -> list[dict]:
+    """insertText for a cell's text, then each run's own style. Inserted text takes
+    the style of the text at the insertion point: a heading's fontSize (#189), or the
+    style of the text before a nested table, which reaches the table's cells and the
+    paragraph after it (#1321). So the text is cleared of every character style first
+    (`*`), and each run sets only its own."""
     requests: list[dict] = [
         {"insertText": {"location": {"index": para_start}, "text": text}},
-        # Clear any fontSize inherited from a preceding heading — see _build_fill_requests.
         {
             "updateTextStyle": {
                 "range": {"startIndex": para_start, "endIndex": para_start + utf16_len(text)},
                 "textStyle": {},
-                "fields": "fontSize",
+                "fields": "*",
             }
         },
     ]
@@ -2928,7 +2969,8 @@ async def _fill_children_recursive(
                                         "columns": num_cols,
                                         "location": {"index": table_start},
                                     }
-                                }
+                                },
+                                _nested_table_style_reset(table_start, num_rows, num_cols),
                             ],
                         )
                     )
