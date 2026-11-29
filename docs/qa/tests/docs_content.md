@@ -7765,7 +7765,8 @@ Steps 1–4, read with `get_doc_structure`. Steps 1 and 2: `HEADING_1` `Title` s
 **Steps**
 1. `create_doc(title="TC-DOC286", folder_id={FOLDER_ID}, content="<table><tr><td><b>a</b><table><tr><td>x</td><td></td></tr></table>b</td></tr></table><p>sep1</p><table><tr><td><i>c</i><table><tr><td></td></tr></table></td></tr></table><p>sep2</p><table><tr><td><mark>h</mark><table><tr><td>y</td><td><b>w</b></td></tr></table><a href=\"https://example.com\">link</a> tail</td></tr></table><p>sep3</p><table><tr><td><code>cd</code><table><tr><td><s>s</s><table><tr><td>deep</td></tr></table>after</td></tr></table></td></tr></table>")` → `{DOC}`
 2. `get_doc_as_markdown(doc_id={DOC})`
-3. `write_doc_content` into a second doc with step 1's first table only
+3. `create_doc(title="TC-DOC286 write", folder_id={FOLDER_ID}, content="<p>old</p>")` → `{DOC2}`
+4. `write_doc_content(doc_id={DOC2}, content="<table><tr><td><b>a</b><table><tr><td>x</td><td></td></tr></table>b</td></tr></table>")`
 
 **Checks** (raw `documents().get()`: each text run's `textStyle`, its paragraph's closing newline included, at every table depth)
 - Table 1: `a` is bold. `x`, the nested table's empty second cell, and `b` have an empty `textStyle`
@@ -7773,7 +7774,10 @@ Steps 1–4, read with `get_doc_structure`. Steps 1 and 2: `HEADING_1` `Title` s
 - Table 3: `h` has the yellow `backgroundColor` and `w` is bold. `y` and ` tail` have an empty `textStyle`. `link` carries its link with Docs' link color and underline
 - Table 4: `cd` is Courier New and `s` is struck through. `deep`, `after` and the empty line after the outer nested table have an empty `textStyle`
 - Step 2: table 1's cell reads `**a**`, then the nested-table note, then a plain `b`, not `**b**`
-- Step 3: the same as table 1
+- Step 4: `{DOC2}` reads the same as table 1
 - 🔍 On screen: only `a`, `c`, `h`, `w`, `link`, `cd` and `s` are styled. `x`, `b`, `y`, `tail`, `deep` and `after` are plain
 
 **Cleanup:** `delete_file` both docs
+
+**Result (2026-11-29) ✅ PASS — Sky, QA round 1 on PR #1664, `mcp-gee-sweet-sky` (OAuth, Shared Drive default folder) at `f86ffad1`**
+Steps 1–4, each doc read with a raw `documents().get()`, every text run at every table depth. Table 1: `a` bold; `x`, the empty second cell and `b` `{}`. Table 2: `c` italic; the nested empty cell and the line after the table `{}`. Table 3: `h` yellow `backgroundColor`, `w` bold, `link` with its URL, link color and underline; `y` and ` tail` `{}`. Table 4: `cd` Courier New, `s` struck through; `deep`, `after` and the empty line after the outer nested table `{}`. Each `a`/`c`/`h`/`cd` paragraph's closing newline is `{}` too. Step 2: the cell reads `**a**`, the nested-table note, then `<br>b` with `b` plain. (The note itself, written straight after `**a**` as `**a***(…)*`, renders with literal asterisks: a pre-existing export issue outside this case, raised in the round 1 comment.) Step 3's doc, after step 4's replace, reads exactly as table 1. 🔍 Playwright, URL-verified: only `a`, `c`, `h`, `w`, `link`, `cd` and `s` styled; `x`, `b`, `y`, `tail`, `deep`, `after` plain. Steps 3–4 were run as now written (this pass made them exact calls). Docs trashed.
