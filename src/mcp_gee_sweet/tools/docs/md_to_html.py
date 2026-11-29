@@ -821,6 +821,14 @@ def _md_to_html(md_text: str, autolink_urls: bool = True) -> str:
     render as plain text — e.g. a placeholder or example. Per-URL suppression (rather
     than disabling it for the whole call) is available by wrapping just that URL in
     backticks, which already protects it as an inline code span."""
+    # One leading U+FEFF — a byte-order mark pasted into a string, or a file
+    # read by something other than the utf-8-sig readers — hides the first
+    # Markdown heading (#1607). The file readers drop one through utf-8-sig;
+    # stripping here gives every Markdown entry point the same start, including
+    # upload_file's raw-Markdown path, which calls this directly and used to
+    # keep the mark (#1637). One only: authored ZWNBSPs inside the text are
+    # content, and a second mark is one of those.
+    md_text = md_text.removeprefix("\ufeff")
     # The pre-pass works line by line, so normalize line endings first, as markdown-it
     # itself does: in a CRLF file a blank line would otherwise read as "\r", not blank.
     md_text = md_text.replace("\r\n", "\n").replace("\r", "\n")

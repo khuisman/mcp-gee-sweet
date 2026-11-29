@@ -129,18 +129,17 @@ def _convert_doc_content(
     copy, or clear a Doc, so a conversion that raises or is cancelled leaves the
     Doc as it was (#1240)."""
     html_content = (
-        _md_to_html(
-            # One leading U+FEFF — a byte-order mark pasted into a string, or a file
-            # read somewhere other than _read_doc_source_file — hides the first
-            # heading and the front matter's opening "---" (#1607). The reader
-            # already drops one for files (utf-8-sig); stripping here gives every
-            # entry point the same start. One only: authored ZWNBSPs inside the
-            # text are content, and a second mark is one of those.
-            content.removeprefix("\ufeff") if content_format == "markdown" else content,
-            autolink_urls=autolink_urls,
-        )
+        _md_to_html(content, autolink_urls=autolink_urls)
         if content_format == "markdown"
-        else content
+        # One leading U+FEFF — a byte-order mark pasted into an HTML string —
+        # rides along as a stray character in the Doc's first paragraph
+        # otherwise. Markdown drops its own inside _md_to_html (which
+        # upload_file's raw-Markdown path calls too), and the file readers
+        # drop one through utf-8-sig, so this strip is what makes every entry
+        # point agree on the same start (#1607, #1637). One only: authored
+        # ZWNBSPs inside the text are content, and a second mark is one of
+        # those.
+        else content.removeprefix("\ufeff")
     )
     nodes = html_to_ast(html_content)
     images = extract_images(nodes)
@@ -434,8 +433,8 @@ def _read_doc_source_file(
     no inferable format. A leading byte-order mark is dropped (utf-8-sig),
     where a plain utf-8 read would keep it and break the first Markdown
     heading (#1581). A file that isn't UTF-8 gets its byte positions counted from
-    the file's true start, mark included, and a UTF-16 file is told to be re-saved
-    as UTF-8 (#1607). content_format=None infers it from the extension.
+    the file's true start, mark included, and a UTF-16 or UTF-32 file is told to be
+    re-saved as UTF-8 (#1607, #1637). content_format=None infers it from the extension.
     format_overridable says whether the calling tool takes a content_format
     parameter, so the error only suggests one when it exists.
 
@@ -474,6 +473,17 @@ def _read_doc_source_file(
                 head = f.read(4)
         except OSError:
             head = b""
+        if head[:4] in (codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE):
+            # A UTF-32 file's mark starts with the UTF-16 LE one (FF FE) or the
+            # UTF-16 BE one read backwards (FE FF at the end), so the 32-bit
+            # marks are tested first — head[:2] alone would name every UTF-32
+            # file UTF-16 (#1637).
+            return {
+                "error": (
+                    f"File is not valid UTF-8: {local_path} (its first bytes are a UTF-32 "
+                    "byte-order mark; re-save the file as UTF-8)"
+                )
+            }
         if head[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):
             return {
                 "error": (

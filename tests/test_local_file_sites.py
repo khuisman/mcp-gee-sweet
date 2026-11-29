@@ -483,6 +483,33 @@ class TestOtherReaders:
         assert "HEADING_1" in named
         assert "Title" in inserted and "title: T" not in inserted and "\ufeff" not in inserted
 
+        # No front matter: the mark sits directly on the heading, which is the
+        # shape that actually breaks. Front matter already tolerated a mark
+        # before the strip, so the case above alone couldn't catch a dropped
+        # strip (#1637 item 2).
+        converted = content._convert_doc_content(
+            "\ufeff# Title\n\nbody\n", "markdown", autolink_urls=False
+        )
+        named = [
+            r["updateParagraphStyle"]["paragraphStyle"]["namedStyleType"]
+            for r in converted.requests
+            if "updateParagraphStyle" in r
+        ]
+        inserted = "".join(r["insertText"]["text"] for r in converted.requests if "insertText" in r)
+        assert "HEADING_1" in named
+        assert "Title" in inserted and "\ufeff" not in inserted
+
+    def test_an_html_string_drops_a_leading_byte_order_mark(self, root):
+        # The Markdown string path strips its mark inside _md_to_html, and the
+        # file readers through utf-8-sig; an HTML string is the one entry point
+        # left that kept it, riding along as a stray character in the Doc's
+        # first paragraph (#1637 item 4).
+        converted = content._convert_doc_content(
+            "\ufeff<h1>Title</h1>\n", "html", autolink_urls=False
+        )
+        inserted = "".join(r["insertText"]["text"] for r in converted.requests if "insertText" in r)
+        assert "Title" in inserted and "\ufeff" not in inserted
+
     def test_doc_source_file_error_counts_the_byte_order_mark(self, root):
         # utf-8-sig's UnicodeDecodeError.start counts from after the mark, so
         # "EF BB BF 'ab' FF" reported byte 2, not byte 5 (#1607).
@@ -500,6 +527,17 @@ class TestOtherReaders:
             str(root / "u16.md"), "markdown", format_overridable=False
         )
         assert "UTF-16" in result["error"] and "re-save the file as UTF-8" in result["error"]
+
+    def test_doc_source_file_utf32_error_names_the_encoding(self, root):
+        # A UTF-32 LE file's mark (FF FE 00 00) begins with the UTF-16 LE mark,
+        # so head[:2] alone named every UTF-32 file UTF-16; the 32-bit marks are
+        # tested first (#1637 item 6). LE and BE both.
+        for name, mark in (("u32le.md", b"\xff\xfe\x00\x00"), ("u32be.md", b"\x00\x00\xfe\xff")):
+            (root / name).write_bytes(mark + b"h\x00\x00\x00")
+            result = content._read_doc_source_file(
+                str(root / name), "markdown", format_overridable=False
+            )
+            assert "UTF-32" in result["error"] and "re-save the file as UTF-8" in result["error"]
 
     def test_gmail_attachment_refused(self, off, tmp_path):
         (tmp_path / "a.pdf").write_bytes(b"x")
