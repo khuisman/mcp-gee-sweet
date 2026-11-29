@@ -810,6 +810,7 @@ Moved out of ankylosaurus on 2026-11-01 (maintainer): no release depends on thes
 - [ ] Fact-check and word competitive/benchmark claims once real benchmark numbers exist — routed to Amy, triaged out of `backlog` 2026-09-11 — only if the competitor comparisons come back; otherwise it moves out. Moved to Unversioned 2026-11-08, out of v0.9.6 ([#585](https://github.com/khuisman/mcp-gee-sweet/issues/585))
 - [ ] Define the correctness rubric and own execution for the composite-vs-primitive efficiency benchmark — Aziz ([#584](https://github.com/khuisman/mcp-gee-sweet/issues/584))
 - [ ] QA: Gmail purges the spam/trash fixtures after 30 days; check them before a pass — Aziz ([#1420](https://github.com/khuisman/mcp-gee-sweet/issues/1420))
+- [ ] 14 duplicate TC-IDs under `docs/qa/tests/` (TC-DOC191, TC-D249, TC-W10, ...): renumber one of each pair, and add a pre-commit/CI uniqueness check so two open PRs can't take the same next ID ([#1674](https://github.com/khuisman/mcp-gee-sweet/issues/1674))
 
 ### Decisions Needed — blocking backlog _(no assigned version)_
 
