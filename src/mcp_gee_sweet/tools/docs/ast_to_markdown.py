@@ -56,14 +56,16 @@ _BACKTICK_RUN = re.compile(r"`+")
 # heading, a bullet item, or an ordered-list item — rather than the plain
 # paragraph text it actually is (#591 QA round 1, live-confirmed for
 # "1. Not actually a list item" and "# Not a heading either"). Applied to a
-# plain Paragraph and to a list item's text, which starts the item's first
-# block, so "- # a" is a heading inside the item (#1302). Heading/NamedBlock
+# plain Paragraph, to a list item's text (which starts the item's first
+# block, so "- # a" is a heading inside the item, #1302), and to every
+# comment line that can start a block — a reply's first line can't, after
+# "**author**: " on its own line (#984, #1644). Heading/NamedBlock
 # text follows its own "#" prefix, where it's never re-parsed as a new block.
-# The blockquote marker is deliberately not in this regex: ">" is the one
-# marker CommonMark reads with no whitespace after it, so it has its own
-# check, _LEADING_BLOCKQUOTE_MARKER below (#1627, #1634) — adding it back
-# here would need the lookahead that requires trailing whitespace, which
-# would leave ">word" unescaped and bring #1627 back with it.
+# The blockquote marker stays out of this regex and keeps its own check,
+# _LEADING_BLOCKQUOTE_MARKER below, because it is the one marker CommonMark
+# reads with no whitespace after it (#1627, #1634) — folding it in as
+# ^(?:>|(#{1,6}|[*+-])(?=[ \t]|$)) would work too; kept apart, each marker
+# keeps the check that reads it.
 _LEADING_SIMPLE_MARKER = re.compile(r"^(#{1,6}|[*+-])(?=[ \t]|$)")
 _LEADING_ORDERED_MARKER = re.compile(r"^(\d{1,9})([.)])(?=[ \t]|$)")
 # A line of only "-" (spaces allowed) is a thematic break, or a setext
@@ -82,6 +84,21 @@ _LEADING_BLOCKQUOTE_MARKER = re.compile(r"^>")
 _RULE = "---"
 _FIRST_LINE_RULE = "***"
 
+# The text of an empty item that opens a sublist (#1323). Its line follows the
+# parent item's text, and CommonMark lets an item interrupt a paragraph only when
+# it has content: "- a\n  - " reads the bare "-" as a setext underline (a heading),
+# and "1. a\n   1. " as more of the parent's text. An HTML comment is content that
+# shows nothing, and html_parser ignores it, so the item reads back empty. An empty
+# task item gets it too, anywhere: GFM reads "[ ]" as a checkbox only with text
+# after it, and "- [ ] " came back as a plain item with the text "[ ]". On a line of
+# its own it also lets a sublist that starts past 1 follow its parent's text (#1370,
+# `_OpenItems._render`).
+_EMPTY_ITEM_TEXT = "<!-- -->"
+
+# The largest number a CommonMark ordered-list marker can hold: it has 1 to 9
+# digits, and no sign (#1370).
+_MAX_LIST_NUMBER = 999_999_999
+
 _NESTED_TABLE_PLACEHOLDER = (
     "*(nested table omitted — Markdown tables can't contain a table; "
     "use get_doc_structure for full fidelity)*"
@@ -94,7 +111,9 @@ def ast_to_markdown(nodes: list[DocNode], comments: list[dict] | None = None) ->
     prev_node: DocNode | None = None
     open_items = _OpenItems()
     for node in nodes:
-        rendered = open_items.render(node, prev_node)
+        written = _as_written(node)
+        rendered = open_items.render(written, prev_node, from_item=written is not node)
+        node = written
         if prev_node is None and rendered == _RULE:
             rendered = _FIRST_LINE_RULE
         if prev_node is not None:
@@ -143,24 +162,65 @@ class _OpenItems:
     def __init__(self) -> None:
         # Per open item depth: (content column, blockquote_depth).
         self._items: list[tuple[int, int]] = []
+        # The ordered lists Markdown holds open, by the column their items start at,
+        # as (delimiter, the number the next item renders as) (#1370). Keyed by
+        # column, not AST depth: a skipped depth's item is written at its parent's
+        # column, in the list there. One quote holds them all, since an item whose
+        # quote differs is written at the margin, ending every list.
+        self._ordered: dict[int, tuple[str, int]] = {}
+        self._ordered_quote = 0
+        # The column of the paragraph the last node left open, whose text a line at
+        # that column would continue unless it can interrupt a paragraph. None when
+        # the last node left none open, or one a blank line follows.
+        self._paragraph_column: int | None = None
+        # Whether the last node was an item written as a paragraph inside an item
+        # (`_as_written`), and whether this node follows the one before it with a
+        # newline instead of a blank line.
+        self._wrote_item_paragraph = False
+        self._joins_previous = False
         # Quote levels the last node wrote at the margin, before any indent.
         self._margin_quote = 0
         # For a block inside an item: (list_depth, content column, the quote levels it
         # writes inside the item's indent). None for anything else.
         self._inner_quote: tuple[int, int, int] | None = None
+        # Whether the last node was an item written with `_EMPTY_ITEM_TEXT`.
+        self._wrote_empty_item_text = False
         self.separator = "\n\n"
 
-    def render(self, node: DocNode, prev_node: DocNode | None) -> str:
+    def render(self, node: DocNode, prev_node: DocNode | None, from_item: bool = False) -> str:
+        """`from_item` says `node` is an item `_as_written` wrote as a block."""
         prev_quote = self._margin_quote
         prev_inner = self._inner_quote
-        rendered = self._render(node, prev_node)
+        # An item written with the comment has content, so it doesn't start blank:
+        # its first block takes the usual blank line. A newline there made a paragraph
+        # right after the comment the item's text with the line breaks around the
+        # comment kept, which the import wrote as extra paragraphs (PR #1656 QA round 1).
+        # A nested item takes one too: in a tight item, html_parser trims the line break
+        # before a nested list together with the space after "[ ]", and "[ ]" alone
+        # isn't a checkbox, so an empty task item lost its box (PR #1656 QA round 2).
+        prev_has_text = self._wrote_empty_item_text
+        prev_item_paragraph = self._wrote_item_paragraph
+        rendered = self._render(node, prev_node, from_item)
+        # An item after an item written as a paragraph in an item stays in that
+        # item's list, so it takes a newline too, keeping the list tight.
         same_list = (
             isinstance(node, BulletItem)
-            and isinstance(prev_node, BulletItem)
+            and prev_node is not None
             and node.blockquote_depth == prev_node.blockquote_depth
+            and (
+                prev_item_paragraph
+                or (
+                    isinstance(prev_node, BulletItem)
+                    and not (prev_has_text and _opens_sublist(node, prev_node))
+                )
+            )
         )
         shared = min(prev_quote, self._margin_quote)
-        if same_list or _starts_empty_item(prev_node, node):
+        if (
+            same_list
+            or self._joins_previous
+            or (not prev_has_text and _starts_empty_item(prev_node, node))
+        ):
             self.separator = "\n"
         elif (
             prev_inner is not None
@@ -198,7 +258,17 @@ class _OpenItems:
         self._items[:] = [(0, 0)] * len(self._items)
         return 0
 
-    def _render(self, node: DocNode, prev_node: DocNode | None) -> str:
+    def _close_lists(self, column: int) -> None:
+        """End the ordered lists whose items start at `column` or further right."""
+        for key in [key for key in self._ordered if key >= column]:
+            del self._ordered[key]
+
+    def _render(self, node: DocNode, prev_node: DocNode | None, from_item: bool) -> str:
+        self._wrote_empty_item_text = False
+        self._wrote_item_paragraph = False
+        self._joins_previous = False
+        paragraph_column = self._paragraph_column
+        self._paragraph_column = None
         if isinstance(node, BulletItem):
             opens_sublist = _opens_sublist(node, prev_node)
             quote = node.blockquote_depth
@@ -208,14 +278,41 @@ class _OpenItems:
             # parent wasn't exported) sits at the column this item nests under, so a
             # block that names it lands inside the same item, or at the margin.
             self._items.extend([(indent, quote)] * (node.depth - len(self._items)))
-            prefix = _item_prefix(node, opens_sublist, indent)
+            if quote != self._ordered_quote:
+                self._ordered.clear()
+                self._ordered_quote = quote
+            # The lists nested deeper than this item end at it.
+            self._close_lists(indent + 1)
+            marker, ordered_list = _list_marker(node, self._ordered.get(indent))
+            if ordered_list is None:
+                self._ordered.pop(indent, None)
+            else:
+                self._ordered[indent] = ordered_list
+            prefix = " " * indent + marker
             self._items.append((len(prefix), quote))
             self._margin_quote = quote
             self._inner_quote = None
-            return _render_block(node, item_prefix=prefix)
+            text = _item_text(node, opens_sublist)
+            self._wrote_empty_item_text = text == _EMPTY_ITEM_TEXT
+            if text and text != _EMPTY_ITEM_TEXT and not node.heading_level:
+                self._paragraph_column = len(prefix)
+            lead = ""
+            if paragraph_column == indent and (
+                not text or (node.ordered and node.number not in (None, 1))
+            ):
+                # The line before is a paragraph's, at this item's column: its parent's
+                # text, or an item written as a paragraph. CommonMark lets an item
+                # interrupt a paragraph only when it has text and, numbered, starts at 1,
+                # so "- a\n  3. c" read "3. c" as more of the parent's text. An HTML
+                # comment line can interrupt one and shows nothing, so the item after it
+                # keeps its number and the list stays tight (#1370). A blank line would
+                # keep the number too, but make the parent list loose (PR #1234).
+                lead = " " * indent + _EMPTY_ITEM_TEXT + "\n"
+            return _render_block(node, item_prefix=lead + prefix, item_text=text)
         list_depth = node.list_depth
         if list_depth is None or list_depth >= len(self._items):
             self._items.clear()
+            self._ordered.clear()
             self._margin_quote = node.blockquote_depth
             self._inner_quote = None
             if isinstance(node, Table):
@@ -225,6 +322,8 @@ class _OpenItems:
             return _render_block(node)
         del self._items[list_depth + 1 :]
         column, item_quote = self._items[list_depth]
+        # The lists in this item end at a block in it.
+        self._close_lists(column)
         # A block inside a quoted list's item is inside that list's quote too. Its
         # own depth can read lower: an unquoted table has no indent in the API, and
         # Docs puts an unindented empty paragraph before a table in an item.
@@ -237,7 +336,26 @@ class _OpenItems:
             if quote > outer:
                 body = _blockquote(body, quote - outer)
         else:
-            body = _render_block(node, blockquote_depth=quote - outer)
+            lead = ""
+            if from_item:
+                self._wrote_item_paragraph = True
+                if isinstance(node, Paragraph):
+                    self._paragraph_column = column
+                # An item written as a paragraph, right after a list in its parent item,
+                # follows it with a comment line, which ends the list and can't be read as
+                # more of its last item's text, instead of a blank line, which would make
+                # the parent's list loose (PR #1661 QA round 1). Right after its parent's
+                # text or another such paragraph it takes the blank line: a tight item
+                # draws no break between two paragraphs, so they'd show as one line.
+                self._joins_previous = (
+                    isinstance(prev_node, BulletItem)
+                    and prev_node.depth > list_depth
+                    and prev_node.blockquote_depth == node.blockquote_depth
+                    and quote == outer
+                )
+                if self._joins_previous:
+                    lead = _EMPTY_ITEM_TEXT + "\n"
+            body = lead + _render_block(node, blockquote_depth=quote - outer)
         body = _indent_lines(body, column)
         return _blockquote(body, outer) if outer else body
 
@@ -321,37 +439,68 @@ def _opens_sublist(node: DocNode, prev_node: DocNode | None) -> bool:
     )
 
 
-def _ordered_marker(node: BulletItem, opens_sublist: bool) -> str:
-    """The item's real number, from doc_to_ast, so an item resuming a list after an
-    interrupting block starts its Markdown list there (#1208); "1." when unknown.
+def _as_written(node: DocNode) -> DocNode:
+    """`node`, or the block it's written as when Markdown can't hold it.
 
-    CommonMark lets an ordered list interrupt a paragraph only when it starts at 1.
-    A sublist's first line follows its parent item's text, so "- a\\n  5. a1" reads
-    "5. a1" as more of the parent's text. That item writes "1." instead, keeping the
-    sublist and losing only its start number (PR #1234 QA round 1). A blank line
-    before it would keep the number but make the parent list loose."""
-    if node.number is None or (opens_sublist and node.number != 1):
-        return "1. "
-    return f"{node.number}. "
+    An ordered item whose number no CommonMark marker holds (a negative one, from
+    `<ol reversed>`, or one of 10+ digits; #1370) is a paragraph that opens with
+    its number, inside the item it's nested in, or at the margin. Written as an
+    item, "-1. c" was the text of the item before it, and "1234567890. x" too."""
+    if not (
+        isinstance(node, BulletItem)
+        and node.ordered
+        and node.number is not None
+        and not 0 <= node.number <= _MAX_LIST_NUMBER
+    ):
+        return node
+    label = f"{node.number}. {_checkbox(node)}"
+    fields = {
+        "blockquote_depth": node.blockquote_depth,
+        "blockquote_path": node.blockquote_path,
+        "list_depth": node.depth - 1 if node.depth else None,
+    }
+    runs = [Run(text=label), *node.runs]
+    if node.heading_level:
+        return Heading(level=node.heading_level, runs=runs, **fields)
+    return Paragraph(runs=runs, **fields)
 
 
-def _item_prefix(node: BulletItem, opens_sublist: bool, indent: int) -> str:
-    """A list item's indent and list marker, before its text; its length is the
-    item's content column.
+def _list_marker(
+    node: BulletItem, open_list: tuple[str, int] | None
+) -> tuple[str, tuple[str, int] | None]:
+    """A list item's marker, before its text, and the ordered list it leaves open as
+    (delimiter, the number its next item renders as); None for a bulleted item.
+    `open_list` is the ordered list Markdown holds open at the item's column.
 
-    `indent` is the content column of the item it's nested in (0 at the top level).
-    CommonMark nests an item only when it starts at or past that column, which
-    depends on the parent's marker: 2 under "- ", 3 under "1. ", 4 under "10. ". A
-    fixed two spaces per depth read a numbered child as a sibling (#1128).
+    An ordered item writes its number from doc_to_ast, so an item resuming a list
+    after an interrupting block starts its Markdown list there (#1208), and an
+    unknown one "1.". A Markdown list renders as its first number counting up, so an
+    item whose number doesn't come next starts a new list. Two lists in a row with
+    one delimiter are one list, so that one switches between "." and ")" (#1370):
+    "3. a" over "7. b" rendered 3, 4.
+
+    A sublist's first item writes its own number too: `_OpenItems` puts the line
+    that lets it start past 1 under its parent's text.
 
     A checkbox's "[ ] " isn't part of the marker: CommonMark reads it as the
     item's text (GFM's task list is an extension of that paragraph), so a task
-    item's content column is 2 like any "- " item's, and `_render_block` writes
-    the box after this prefix. Counting it put a block 4 columns past the column,
-    an indented code block, and a child item in the parent's text."""
-    if node.ordered and node.checked is None:
-        return " " * indent + _ordered_marker(node, opens_sublist)
-    return " " * indent + "- "
+    item's content column is its marker's width, 2 for "- ", and `_render_block`
+    writes the box after it. Counting it put a block 4 columns past the column,
+    an indented code block, and a child item in the parent's text. An ordered task
+    item keeps its number (#1370); "- [x]" lost it and the list's type."""
+    if not node.ordered:
+        return "- ", None
+    number = node.number
+    written = 1 if number is None else number
+    if open_list is None:
+        # The item starts a Markdown list, which renders from its number.
+        delimiter, rendered = ".", written
+    elif number is None or number == open_list[1]:
+        # The item continues the open list, which renders it as the next number.
+        delimiter, rendered = open_list[0], open_list[1]
+    else:
+        delimiter, rendered = (")" if open_list[0] == "." else "."), number
+    return f"{written}{delimiter} ", (delimiter, rendered + 1)
 
 
 def _checkbox(node: BulletItem) -> str:
@@ -364,11 +513,13 @@ def _render_block(
     node: Heading | Paragraph | BulletItem | NamedBlock,
     blockquote_depth: int | None = None,
     item_prefix: str = "",
+    item_text: str = "",
 ) -> str:
     """`blockquote_depth` overrides the node's own, for a block whose outer quote
     levels its caller writes (see `_OpenItems`). `item_prefix` is a list item's
-    indent and marker, from `_item_prefix`, whose length `_OpenItems` records as
-    the column the item's children nest under."""
+    indent and marker (`_list_marker`), whose length `_OpenItems` records as the
+    column the item's children nest under, after any line `_OpenItems` puts before
+    the item. `item_text` is the item's text, from `_item_text`."""
     if isinstance(node, Paragraph) and node.rule:
         body = _RULE
     elif isinstance(node, Paragraph) and _is_code_block(node):
@@ -381,15 +532,7 @@ def _render_block(
         level = 1 if node.style_type == "TITLE" else 2
         body = f"{'#' * level} {_render_inline(node.runs)}".rstrip()
     elif isinstance(node, BulletItem):
-        text = _render_inline(node.runs)
-        if node.heading_level:
-            # An item whose text is a heading (#1302): "- # Title".
-            text = f"{'#' * node.heading_level} {text}".rstrip()
-        else:
-            # Text after the marker starts the item's first block, so "# a" or
-            # "> a" there would read as a heading or quote inside the item.
-            text = _escape_leading_block_marker(text)
-        body = f"{item_prefix}{_checkbox(node)}{text}"
+        body = f"{item_prefix}{_checkbox(node)}{item_text}"
     else:
         body = _escape_leading_block_marker(_render_inline(node.runs))
 
@@ -397,6 +540,24 @@ def _render_block(
     if depth:
         body = _blockquote(body, depth)
     return body
+
+
+def _item_text(node: BulletItem, opens_sublist: bool) -> str:
+    """A list item's text, after its marker and any checkbox. An item with none is
+    written as `_EMPTY_ITEM_TEXT` where a bare marker wouldn't read back as an empty
+    item: right under its parent's text (`opens_sublist`, #1323), or after a
+    checkbox (PR #1656 QA round 1). Literal text "<!-- -->" is escaped ("\\<!"), so
+    the comment is never mistaken for an item's own text."""
+    text = _render_inline(node.runs)
+    if node.heading_level:
+        # An item whose text is a heading (#1302): "- # Title".
+        return f"{'#' * node.heading_level} {text}".rstrip()
+    # Text after the marker starts the item's first block, so "# a" or "> a"
+    # there would read as a heading or quote inside the item.
+    text = _escape_leading_block_marker(text)
+    if not text and (opens_sublist or node.checked is not None):
+        return _EMPTY_ITEM_TEXT
+    return text
 
 
 def _blockquote(body: str, depth: int) -> str:
@@ -514,16 +675,30 @@ def _render_inline_parts(items: list, in_table: bool, cell: bool = False) -> lis
 def _breaks_flanking(ch: str) -> bool:
     """Whether a character beside an emphasis marker stops CommonMark reading
     the marker as flanking: a letter, a digit, or anything else that is
-    neither whitespace nor punctuation — an emoji or a symbol included,
-    which GitHub's cmark-gfm also breaks on where an isalnum() test saw no
-    break (#1583). Whitespace and Unicode punctuation leave the flanking
-    rule satisfied, so a marker beside them still reads as emphasis."""
-    if not ch or ch.isspace():
+    neither whitespace nor punctuation. Whitespace and punctuation leave the
+    flanking rule satisfied, so a marker beside them still reads as emphasis.
+
+    The two classes are CommonMark's own, not Python's (#1644): Unicode
+    whitespace is the Zs category plus space, tab, line feed, form feed and
+    carriage return — `str.isspace()` also counts \x1c-\x1f, \x85 and the
+    U+2028/U+2029 separators, which no parser reads as whitespace — and
+    ASCII punctuation is exactly `string.punctuation`, where an ASCII
+    control character is neither whitespace nor punctuation, like a letter
+    beside the marker. An emoji or a symbol breaks here too (#1583):
+    GitHub's cmark-gfm reads one as neither whitespace nor punctuation, so
+    the markers of a span beside it read literal on GitHub. markdown-it-py
+    4.3 — CommonMark 0.31.2, the re-import side — counts those categories
+    as punctuation and keeps the span, so a grouped form that re-imports
+    styled can still lose the style there; that round-trip trade-off is
+    documented in known-limitations (#1644)."""
+    if not ch:
+        return False
+    if ch in " \t\n\f\r" or unicodedata.category(ch) == "Zs":
         return False
     if ch.isascii():
-        # Every ASCII character that is neither whitespace nor alphanumeric
-        # is ASCII punctuation to CommonMark.
-        return ch.isalnum()
+        # Every ASCII character that is neither whitespace nor punctuation
+        # is neither to CommonMark — an ASCII control character included.
+        return ch not in string.punctuation
     return not unicodedata.category(ch).startswith("P")
 
 
@@ -541,14 +716,32 @@ def _markers_flank_image_edge(
     a symbol beside the image edge breaks the span the same way on GitHub's
     cmark-gfm (#1583). A neighboring styled run's own marker is just as bad
     (#1530 review): its `*` merges with an asterisk marker into a single
-    `***` run the parser reads as neither span, so a previous rendered part
-    ending in a live `*` — a styled neighbor's own marker, where a literal
-    one is escaped, and an escaped backslash before the marker leaves it
-    live too (#1583) — and a next run carrying bold or italic and starting
-    with no whitespace fall back as well — `*it***![logo](u) bold**` would
-    lose its bold, and `**bold ![logo](u)***it*` its markers. Only an image
-    at the span's edge puts a marker there — a run's edge whitespace already
-    renders outside the markers.
+    `***` run the parser reads as neither span, and its `~~` merges with a
+    strike marker into `~~~~` the same way (#1644) — so a previous rendered
+    part ending in a live marker of the span's own kind — `*` for bold or
+    italic, `~` for strike, where a literal one is escaped, and an escaped
+    backslash before the marker leaves it live too (#1583) — and a next run
+    carrying the same kind and starting with no whitespace fall back as
+    well — `*it***![logo](u) bold**` would lose its bold, `~~a~~` before
+    `~~![logo](u)~~` its strike, and `**bold ![logo](u)***it*` its markers.
+
+    The edges read what the neighbours render, not their raw text (#1644):
+    an empty part — an empty styled run renders as one — is skipped to the
+    part before it, where reading only the last part hid the letter, emoji
+    or live marker there and let the literal asterisks through; and the
+    next side reads what the next run renders — a linked run renders
+    starting "[" and a code run with a backtick, both punctuation — where
+    the run's own first character, a letter or an emoji, read as breaking
+    and fell the span back for nothing. Their own markers sit inside the
+    brackets and between backticks, so they can't merge with the span's
+    either.
+
+    Markers sit at a rendered span's edges in shapes this guard never
+    sees (#1644): a span holding no image at all never reaches it, and a
+    run's edge whitespace renders outside the markers — but `foo**(bar)**`
+    puts literal asterisks beside a letter the same way, the opening `**`
+    after "o" and before "(" not left-flanking. The guard covers the
+    image shapes, where the re-import loses the image's style.
 
     A span that takes its own link wrap — `style[3]` set with a run in the
     group, so `_render_span` writes `[**…**](url)` — puts its markers inside
@@ -561,30 +754,65 @@ def _markers_flank_image_edge(
         # `[…](url)` — so the character outside never touches them, and a
         # styled neighbour's own marker cannot merge with one either.
         return False
-    if isinstance(group[0], Image) and parts:
-        prev = parts[-1]
+    # A leading empty run renders nothing, so the span's marker sits at the
+    # edge the run hides: read the first member that renders (#1644).
+    edge = group[0]
+    if isinstance(edge, Run) and not edge.text:
+        for member in group[1:]:
+            if isinstance(member, Run) and not member.text:
+                continue
+            edge = member
+            break
+    if isinstance(edge, Image) and parts:
+        # The last part that rendered something: an empty part — an empty
+        # styled run renders as one — hides the character before it, and
+        # reading only the last part let `see`, an empty run, then the
+        # span export its literal asterisks (#1644).
+        prev = next((p for p in reversed(parts) if p), "")
         # A `*` the previous part ends in is a styled neighbor's own marker
         # when it's live — backslash parity decides (_ends_with_unescaped), so
         # an escaped backslash followed by a real marker counts too: an
         # italic run "a\\" renders `*a\\*`, where endswith("\\*") misread
         # the marker as escaped. Beside an opening asterisk marker the two
-        # merge into one `***` run.
-        if _breaks_flanking(prev[-1:]) or (
-            (style[0] or style[1]) and _ends_with_unescaped(prev, "*")
+        # merge into one `***` run, and a live `~` before a strike marker
+        # merges into `~~~~` the same way (#1644).
+        if (
+            _breaks_flanking(prev[-1:])
+            or ((style[0] or style[1]) and _ends_with_unescaped(prev, "*"))
+            or (style[2] and _ends_with_unescaped(prev, "~"))
         ):
             return True
     nxt = items[next_i] if next_i < len(items) else None
-    if isinstance(group[-1], Image) and isinstance(nxt, Run):
-        if _breaks_flanking(nxt.text[:1]):
+    # The trailing empty run's mirror: read the last member that renders
+    # (#1644).
+    tail = group[-1]
+    if isinstance(tail, Run) and not tail.text:
+        for member in reversed(group[:-1]):
+            if isinstance(member, Run) and not member.text:
+                continue
+            tail = member
+            break
+    if isinstance(tail, Image) and isinstance(nxt, Run):
+        # What the next part renders, not the run's raw text (#1644): a
+        # linked run renders starting "[" and a code run with a backtick —
+        # both punctuation, and their own markers sit inside the brackets
+        # and between backticks, where the run's own first character, a
+        # letter or an emoji, read as breaking and fell the span back for
+        # nothing.
+        linked_or_code = bool(nxt.link_url) or _is_code_run(nxt)
+        head = "[" if nxt.link_url else "`" if _is_code_run(nxt) else nxt.text[:1]
+        if _breaks_flanking(head):
             return True
-        # A next run carrying bold or italic writes its own marker directly
+        # A next run carrying the span's own marker kind writes it directly
         # after the span's closing one when it starts with no whitespace,
-        # and the two merge into a single `***` run.
+        # and the two merge into a single delimiter run — `***` for bold or
+        # italic (#1530), `~~~~` for strike (#1644) — so it falls back too.
         if (
-            (style[0] or style[1])
-            and (nxt.bold or nxt.italic)
-            and nxt.text[:1]
-            and not nxt.text[0].isspace()
+            not linked_or_code
+            and (style[0] or style[1] or style[2])
+            and (nxt.bold or nxt.italic or nxt.strikethrough)
+            and head
+            and not head[0].isspace()
         ):
             return True
     return False
@@ -718,8 +946,11 @@ def _image_body(image: Image) -> str:
 
 def _render_image(image: Image) -> str:
     """Markdown for one image, wrapped in a link when the image is linked.
-    Every image goes through here, so a linked image keeps its link in a
-    code paragraph, a table cell, and ordinary text alike (#951)."""
+    The paths that render an image bare go through here — a code paragraph,
+    a table cell, and a span that fell back to its split rendering — so a
+    linked image keeps its link in all of them (#951). A span that keeps its
+    group renders the image through _image_body instead, wrapped in the
+    span's own markers and link (#1530)."""
     body = _image_body(image)
     if image.link_url:
         body = f"[{body}]({_md_link_dest(image.link_url)})"
