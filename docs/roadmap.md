@@ -690,6 +690,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): the first parity release. 
 - [ ] `get_doc_as_markdown` image spans after community PR #1654: the marker-merge guard compares the wrong marker kind, so some styled image spans split and lose their strike or bold on re-import — `wrong/rare, regression since v0.9.6`; fourth in #1509's chain, placed by the chain stop rule (maintainer, 2026-11-29) ([#1667](https://github.com/khuisman/mcp-gee-sweet/issues/1667))
 - [ ] Markdown: a loose list's items sit as tight as a tight list's — `wrong/uncommon` (as filed); #1389 follow-up ([#1407](https://github.com/khuisman/mcp-gee-sweet/issues/1407))
 - [ ] Markdown D1: also move a fence or paragraph indented beside a moved sub-list marker. Enhancement. Decided 2026-11-01: option A, content at the marker's original indent moves with it; add a test-plan entry ([#1243](https://github.com/khuisman/mcp-gee-sweet/issues/1243))
+- [ ] Markdown D2 table check, follow-ups from community PR #1624's review: a header row starting with NBSP, U+3000 or U+2000–U+200A gets no blank line under a list item; a `- ` delimiter cell is accepted; quote-path and U+001C–U+001E tests — `wrong/rare`, item 1 observed ([#1671](https://github.com/khuisman/mcp-gee-sweet/issues/1671))
 - [ ] `upload_local_folder` on a large folder: no progress, uploads one at a time, and a failed file isn't logged — observed, TC-D300 ([#1416](https://github.com/khuisman/mcp-gee-sweet/issues/1416))
 
 **Moved from ankylosaurus at the lock, 2026-11-26** _(maintainer)_
