@@ -1304,7 +1304,10 @@ class TestMarkdownItPy43:
                 "- item\n| a | b |\x85\n|---|---|\n| c | d |\n",
                 "item | a | b |\x85 |---|---| | c | d |",
             ),
-            ("- item\n| a | b |\x1f\n|---|---|\n| c | d |\n", "item | a | b |\x1f |---|---| | c | d |"),
+            (
+                "- item\n| a | b |\x1f\n|---|---|\n| c | d |\n",
+                "item | a | b |\x1f |---|---| | c | d |",
+            ),
             # A delimiter row ending in one, which already disagreed under 4.2.0.
             (
                 "- item\n| a | b |\n|---|---|\x85\n| c | d |\n",
