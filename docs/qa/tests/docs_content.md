@@ -2139,7 +2139,7 @@ Cleanup: run folder QA-orn-A-2026-11-08 trashed (not permanent) with everything 
 ---
 
 ### TC-DOC58: Insert an image with explicit size, from a Drive file ⚠️ requires-oauth ⚠️ destructive
-**Setup:** same as TC-DOC57 (independent fresh upload+share, its own `{FIXTURE_FILE_ID}` — do not reuse TC-DOC57's, which its own cleanup already trashes and de-shares) — this case exercises `drive_file_id` instead of `uri`, closing a gap where no existing test covered the plain (non-`auto_downscale`) `drive_file_id` happy path: TC-DOC161/162 (#400) only cover the oversized-error and auto-downscale cases, and the auto-downscale path shares its own resized copy internally rather than requiring the caller to share anything first
+**Setup:** TC-DOC57's steps 1 and 3 only, with its own fresh upload and its own `{FIXTURE_FILE_ID}` (do not reuse TC-DOC57's, which its own cleanup already trashes and de-shares). Skip the `share_file` step: since #1183 the tool shares a `drive_file_id` itself for the insert and revokes it after (TC-DOC290). This case exercises `drive_file_id` instead of `uri`, closing a gap where no existing test covered the plain (non-`auto_downscale`) `drive_file_id` happy path: TC-DOC161/162 (#400) only cover the oversized-error and auto-downscale cases, and the auto-downscale path shares its own resized copy internally rather than requiring the caller to share anything first
 
 **Prompt**
 **Playwright: required**
@@ -2151,7 +2151,7 @@ Tool call: `insert_inline_image(doc_id={DOC_ID}, index={N}, drive_file_id={FIXTU
 - Call succeeds with no API error
 - 🔍 Visual check: select the inserted image, open Format → Image options → Size & rotation, and confirm width and height both read ≈0.69in (50pt) — **not** 1.39in×0.69in (100pt×50pt). Confirmed live (2026-08-21) that the Docs API treats `width`/`height` as a bounding box fitted preserving the source's own native aspect ratio, not a non-uniform stretch: since `qa-fixture-pixel.png` is natively 1×1 (square), the requested 100×50 box is fit to its shorter side, landing both axes at 50pt. This is expected Docs API behavior, not a tool defect — a non-square source (verified separately with a throwaway 40×20 PNG) does land at the exact requested 100×50. The point of this check is confirming the explicit size was honored at all: 50pt is unambiguously larger than the fixture's own unsized default of 0.75pt×0.75pt (verified live), which the old "smaller than default" wording got backwards for this fixture — the explicit size here is *larger* than default, not smaller.
 
-**Cleanup:** delete inserted image range; remove the `anyone` permission from `{FIXTURE_FILE_ID}` and trash it
+**Cleanup:** delete inserted image range; trash `{FIXTURE_FILE_ID}`
 
 **Result (2026-08-21) ✅ PASS** Uploaded+shared a fresh, independent copy of `qa-fixture-pixel.png` (own `{FIXTURE_FILE_ID}`, not TC-DOC57's). Called `insert_inline_image(drive_file_id={FIXTURE_FILE_ID}, width=100, height=50)` at `N=88`. Response: `{docId, index: 88}` — no API error. Verified applied size via Format → Image options → Size & rotation: width and height both read 0.69in (50pt), confirming Google's Docs API fit the requested 100×50 bounding box to the fixture's native 1:1 aspect ratio rather than stretching non-uniformly (cross-checked against the raw `documents().get()` response directly: `inlineObjects[...].inlineObjectProperties.embeddedObject.size` = `{width: 50pt, height: 50pt}`). Separately confirmed via a throwaway 40×20 non-square PNG that a non-square source *does* land at the exact requested 100×50 — this collapse is specific to a square-native source, not a general tool defect. Also confirmed the fixture's own true default (no explicit size) is 0.75pt×0.75pt, so the 50pt explicit size is clearly *larger* than default, not smaller as the original check wording (fixed this pass) claimed. Cleanup completed: image range deleted, permission removed, file trashed.
 
@@ -2165,6 +2165,8 @@ Needs an anyone share; ran before the user's explicit sharing approval.
 `kit`: Same doc: `insert_inline_image(drive_file_id, width=100, height=50)` returned docId and index, no error. Playwright (`2026-10-19-tc-doc57-58.png`) shows a ~67px (50pt) square, the expected bounding-box fit for a square source. Share removed; files trashed.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, Aziz on `kai-oauth`** — Fresh upload of qa-fixture-pixel.png, shared anyone/reader, `insert_inline_image(drive_file_id=…, index=13, width=100, height=50)` → `{docId, index: 13}`, no error. Raw `documents().get()`: embeddedObject size 50pt × 50pt (fit to the 1:1 source, as the case expects). On screen (playwright-1) the image measures ~0.70in square against the ruler, not 1.39×0.69in; measured on the ruler rather than through the Image options dialog. Share removed, folder trashed. (Shard B's anyone share had been refused by its session's safety check.)
+
+**Result (2026-11-29) ✅ PASS — Sky, PR #1679 round 2 (`9a4e69f`).** Fresh upload of qa-fixture-pixel.png, not shared first (#1183's new setup). `insert_inline_image(drive_file_id=…, index=1, width=100, height=50)` → `{docId, index: 1, shared: false}`, no error. Raw `documents().get()`: embeddedObject size 50pt × 50pt. On screen (URL-verified) a ~0.69in black square before `Start`, against the ruler, not 1.39×0.69in. Folder trashed.
 
 ---
 
@@ -6157,7 +6159,7 @@ The scratch script needs a usable OAuth token (see DOC80).
 **Checks**
 - Step 2's second listing includes `qa-oversized-909.png (resized)` with ID `resized_file_id`. Before the fix it showed only the original until `refresh_cache`
 - Step 4's second listing includes `{PIXEL_FILE_ID}` (`qa-fixture-pixel.png`). Before the fix it was missing until `refresh_cache`
-- Step 5 returns `{"error": ...}` with the Docs `batchUpdate`'s 403 "The caller does not have permission", plus a `resized_file_id` different from step 2's. That copy exists and is link-shared even though nothing was embedded; before the fix the error result didn't name it
+- Step 5 returns `{"error": ...}` with the Docs `batchUpdate`'s 403 "The caller does not have permission", plus a `resized_file_id` different from step 2's and `shared: false`. That copy exists even though nothing was embedded; before the fix the error result didn't name it. Since #1183 its share is temporary and revoked on every exit, so `list_permissions(file_id=<that resized_file_id>)` shows no `anyone` permission
 
 **Cleanup:** unlock `{DOC_ID}` with the same script, using `body={'contentRestrictions': [{'readOnly': False}]}`. Trash both steps' `resized_file_id`, `{OVERSIZED_FILE_ID}`, `{ORIG_FOLDER_ID}`, `{PIXEL_FILE_ID}`, and `{DOC_ID}`. `rm /tmp/qa-oversized-909.png`
 
@@ -6170,6 +6172,8 @@ Steps 3–4 pass; steps 1–2 and 5 need an anyone share or the lock script.
 `jay`: Steps 1–2: after caching the originals listing, `insert_inline_image(auto_downscale)` made `qa-oversized-909.png (resized)`, and it showed in the second listing with no `refresh_cache`. Steps 3–4: the default folder is the Shared Drive root (found from a probe upload's parents, which I then trashed). The cached png listing was empty; after `write_doc_content` with the pixel, the second listing showed its `fileId`, with no `refresh_cache`. Step 5 needs the lock script; not run. Artifacts trashed.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard C2 on `jay`** — Oversized PNG made in the C2 scratch dir (not /tmp). Step 1 cached the originals listing (only `qa-oversized-909.png`); after `insert_inline_image(auto_downscale=True)` (resized_file_id 1WRU…) the second listing included `qa-oversized-909.png (resized)` with that ID. Default folder found by a probe upload's parent (Shared Drive root; probe file and doc trashed before caching). The cached png listing was empty; after `write_doc_content` with the pixel, it showed `{PIXEL_FILE_ID}` 1qqC…. No `refresh_cache` anywhere. Step 5 (doc locked read-only with the lock script) returned the 403 "The caller does not have permission" error plus a new `resized_file_id` 1UMT… (≠ step 2's), which existed with an `anyone` reader share. Unlocked; copies trashed.
+
+**Result (2026-11-29) ✅ PASS — Sky, PR #1679 round 2 (`9a4e69f`).** OAuth user, run folder on the QA Shared Drive; the oversized PNG went under this job's scratch dir instead of `/tmp`, and `{DEFAULT_FOLDER_ID}` is the Shared Drive root. Step 1's listing showed only `qa-oversized-909.png`; step 2 returned `shared: false` and a `resized_file_id`, and the second listing added `qa-oversized-909.png (resized)` with that ID. Step 4's second listing showed `{PIXEL_FILE_ID}` (`images[0]` `shared: false`). No `refresh_cache` anywhere. Step 5 (doc locked with the lock script) returned the 403 "The caller does not have permission" error with `shared: false` and a new `resized_file_id`, different from step 2's. `list_permissions` on both resized copies: no `anyone` permission, so the copy's share is now temporary as #1183 intends. Unlocked; run folder and `{PIXEL_FILE_ID}` trashed.
 
 ### TC-DOC225: A writer whose sharing settings block copying is refused by default, and replaces without a backup with `allow_no_backup=True` (#1035) ⚠️ destructive ⚠️ requires-oauth
 When `downloadRestrictions.itemDownloadRestriction.restrictedForWriters` is set on a doc, a writer's backup copy gets 403 `cannotCopyFile` (measured live, 2026-10-14). Unlike #1018's reasons (TC-DOC224), this one refuses by default and replaces without a backup only when the caller passes `allow_no_backup=True` (`docs/design/doc-replace-backup.md`, "The copy fails"). The same writer also gets 403 `cannotExportFile` on an export, so no other kind of backup is possible either. Same two-identity setup as TC-DOC224: the OAuth account owns the fixture, and the service account is the caller. The script runs from the checkout under test with no MCP server involved, so it needs both `token.json` and service-account credentials in `src/mcp_gee_sweet/.env`. Here the service account is a writer on both the folder and the doc, so the folder permission isn't what stops the copy.
@@ -7830,3 +7834,35 @@ Raw `documents().get()`. Table 1's cell: `l1`, `l2`, the nested table (`n`), the
 
 **Result (2026-11-28) ✅ PASS (API); on-screen check not run — no browser in this session**
 Run in an isolated service-account sandbox on a Shared Drive, against `develop` at `1f2d703` (PR #1586 merged as `de97c10`). Raw read, as the checks list: C1 `A\n`, `B\n`, the 1pt spacer, the table (`c`). C2 `Title\n`, `Sub\n`, the spacer, the table with `y` (the table inside the caption doesn't render, as in TC-DOC267 G7). C3 `One\vTwo\n`. C4 an empty paragraph with no font size of its own, then the 1pt spacer, then the table. C5 `x = 1\vy = 2\n` in Courier New, then the spacer. C6's cell `a\vinner\vb\n`. C7's cell `a\vinner\n`. C8 `cap\n`, the spacer, the table with `c`. Step 2: `A\n`, `B\n`, the spacer, the table, identical to C1. Step 3: G1 to G9 read exactly as TC-DOC267's 2026-11-18 Result records them. Docs trashed.
+
+## `insert_inline_image` shares a `drive_file_id` itself (#1183)
+
+### TC-DOC290: An unshared `drive_file_id` embeds with a temporary share that's revoked after, kept with `revoke_sharing=False`, and an already-public file keeps its link ⚠️ requires-oauth ⚠️ destructive
+
+**Background:** `insert_inline_image(drive_file_id=)` used to need the file shared `anyone`/`reader` first, through a separate `share_file` call; without it the Docs fetch failed with "There was a problem retrieving the image". The tool now grants that share itself and revokes it once the edit is over, the same lifecycle as a `drive:` image in `create_doc`/`update_doc_from_file` (`images.ImageShareLifecycle`).
+
+**Setup:**
+1. `create_doc(title="QA-TC-DOC290", content="Start", folder_id={FOLDER_ID})`. Record `docId` as `{DOC_ID}`.
+2. Three times: `upload_local_file(local_path="<repo-root>/docs/qa/fixtures/qa-fixture-pixel.png", parent_folder_id={FOLDER_ID}, name="qa-tc-doc290-<n>.png", skip_if_exists=False)` with `<n>` = `a`, `b`, `c`. Record the `fileId`s as `{FILE_A}`, `{FILE_B}`, `{FILE_C}`. Don't share any of them yet.
+3. `list_permissions(file_id={FILE_A})`. If it already shows an `anyone` permission, `{FOLDER_ID}` hands out link sharing: use a folder that doesn't, since the case needs an unshared file.
+
+**Playwright: required**
+
+**Steps**
+1. `insert_inline_image(doc_id={DOC_ID}, index=1, drive_file_id={FILE_A})`, then `list_permissions(file_id={FILE_A})`.
+2. `insert_inline_image(doc_id={DOC_ID}, index=1, drive_file_id={FILE_B}, revoke_sharing=False)`, then `list_permissions(file_id={FILE_B})`.
+3. `share_file(file_id={FILE_C}, permissions=[{"type": "anyone", "role": "reader"}])`. Then `insert_inline_image(doc_id={DOC_ID}, index=1, drive_file_id={FILE_C})`, then `list_permissions(file_id={FILE_C})`.
+4. `get_doc_structure(doc_id={DOC_ID})`.
+
+**Checks**
+- Step 1 returns `{docId, index: 1, shared: false}` with no `share_error` or `revoke_error`, and its listing shows no `anyone` permission
+- Step 2 returns `shared: true`, and its listing shows the `anyone`/`reader` permission
+- Step 3 returns `shared: true, already_shared: true`, and its listing still shows the `anyone` permission the setup step gave it: the call never removes a link it didn't create
+- Step 4 shows three inline-image elements at the start of the body
+- 🔍 Visual check in Google Docs: three (tiny) images at the start of the document, in order C, B, A
+
+**Cleanup:** `delete_file` `{DOC_ID}`, `{FILE_A}`, `{FILE_B}`, `{FILE_C}`
+
+**Result (2026-11-29) ✅ PASS** Run against PR #1679's head `9f766b7` on `mcp-gee-sweet-sky` (OAuth user, folder in the Shared Drive). Setup step 3: `{FILE_A}` had no `anyone` permission. Step 1: `{docId, index: 1, shared: false}`, no `share_error`/`revoke_error`; listing shows no `anyone` permission. Step 2: `shared: true`; listing shows `anyoneWithLink`/`reader`. Step 3: `shared: true, already_shared: true`; listing still shows `anyoneWithLink`. Step 4: three `inlineObject` runs at indices 1–3, before `Start`. Visual (URL-verified, Playwright signed into the fixture account): the images render before `Start`, revoked ones included; the fixture is a 1×1 pixel, so the C, B, A order can't be told apart on screen and rests on step 4. Extra probe: a file shared `anyone`/`writer` beforehand returned `already_shared: true` and kept `writer` (Drive didn't downgrade it). A discoverable `anyone` grant couldn't be set up: this Workspace domain saves an `allowFileDiscovery: true` create as link-only. Cleanup: run folder trashed with everything in it.
+
+**Result (2026-11-29) ✅ PASS — Sky, PR #1679 round 2 (`9a4e69f`).** Steps 1–4 re-run after the round 1 fixes, fresh files and doc: step 1 `shared: false`, no `anyone` permission after; step 2 `shared: true`, `anyoneWithLink`/`reader` kept; step 3 `shared: true, already_shared: true`, `anyoneWithLink` kept; step 4 three `inlineObject` runs before `Start`. Extra probe for the per-file hold (round 1's concurrency finding): two subagents released together at a `mkdir` barrier each called `insert_inline_image(drive_file_id=<one unshared file>)` into the same doc, three iterations (`docs/qa/run.md` "Running true-concurrency test cases" mechanism, both on `mcp-gee-sweet-sky`). Iteration 1's calls finished 27 ms apart. All six returned `{docId, index: 1, shared: false}`, no `share_error` or `revoke_error`; the doc gained six images; the file has no `anyone` permission after. Run folder trashed.
