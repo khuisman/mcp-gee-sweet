@@ -1606,6 +1606,9 @@ How our converter (EP-1 to EP-4 and EP-8) renders inline styling tags.
 
 **Result (2026-11-28) ✅ PASS (API); on-screen check not run — no browser in this session.** Run in an isolated service-account sandbox on a Shared Drive, against `develop` at `1f2d703` (PR #1617 merged as `ddc4410`), one run. Read from the stored text styles (raw `documents().get()`): L1 and L2 one plain run each, tildes kept. L3 `L3 ~a` plain, `b` struck. L4 `L4 ~gone~~ text ` plain, `gone2` struck. L5 `x ` struck, `a ~b` italic and struck, ` c` struck. L6 one run linked to `https://x.com/~~a~~/b`, no strike. L7 `see https://x.com/`, `a` (struck) and `/b`, all linked to `http://u.com`. L8 `v` struck, L9 `x` struck, L10 `a ~~b` italic and ` c~~` plain. L11 to L13 as TC-MD511. With indices stripped, EP-2, EP-3, EP-4 and EP-8 are identical to EP-1. Autolinks off: one plain run `https://example.com/~user~/docs`, no link and no strike.
 
+**Result (2026-11-29) ✅ PASS — Rio, QA round 1 on PR #1672, `mcp-gee-sweet-rio` (OAuth, Shared Drive default folder) at `840233f5` (on `develop` `1f2d703`)**
+EP-1 only, one run, with the on-screen check the run above couldn't do. `get_doc_structure`: every line reads exactly as the run above records it, L1 to L13 and the autolinks-off line. On screen (URL-verified, both docs): L1 and L2 plain with every tilde shown; L3 `b` struck; L4 only `gone2` struck; L5 `x a ~b c` struck with `a ~b` italic; L6 one link over `https://x.com/~~a~~/b`, nothing struck; L7 `see https://x.com/a/b` linked with `a` struck; L8 `v`, L9 `x` struck; L10 `a ~~b` italic, ` c~~` plain; L11 and L12 one link over the whole URL; L13 `https://x.com/a` linked and struck; autolinks off shows plain unlinked text. EP-2 to EP-4 and EP-8 rest on the run above. Docs trashed.
+
 ---
 
 ## Line breaks
