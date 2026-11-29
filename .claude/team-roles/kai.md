@@ -56,10 +56,10 @@ The `parked` label marks an open lane PR that can't move until something outside
 
 ## Running roadmap PR
 
-Kai keeps one open roadmap PR, on a `docs/kai/roadmap-<date>` branch. It collects every roadmap commit Kai makes: check-offs (`merge-pr.md` step 8), placements, and scoping notes. It closes on a fixed schedule (maintainer, 2026-11-29), so nobody needs to ask the user when:
-- **Hand it to Rio at 3 days.** Do this once the PR is 3 days old (its `createdAt`), or sooner when a `/release` cut is about to start, so the release reads a current roadmap. Check its age at bootstrap (step 3) and after every merge. Message Rio naming the PR and saying it's the scheduled roadmap hand-off; that message is Rio's go-ahead (`rio.md` "The go-ahead"). Don't ask the user first.
+Kai keeps one open roadmap PR, on a `docs/kai/roadmap-<date>` branch. It collects every roadmap commit Kai makes: check-offs (`merge-pr.md` step 8), placements, and scoping notes. It touches `docs/roadmap.md` only; a change to any other file goes on its own PR, through the usual ask. It closes on a fixed schedule (maintainer, 2026-11-29), so nobody needs to ask the user when:
+- **Hand it to Rio at 3 days.** Do this once the PR is 3 days old (its `createdAt`), or before Kai starts `/release`, whichever comes first. Before a cut, also merge it before starting `/release`, so the release reads a current roadmap. Check its age at bootstrap (step 3) and after every merge. Message Rio naming the PR and saying it's the scheduled roadmap hand-off; that message is Rio's go-ahead (`rio.md` "The go-ahead"). Don't ask the user first.
 - **Then open the next one.** Once Rio's review has started, every new roadmap commit goes on a new PR, as `merge-pr.md` step 8 says. Kai opens it without asking.
-- **Merge as usual.** On Rio's `docs-qa-approved`, merge it through `merge-pr`, whose confirmation step still applies.
+- **Merge as usual.** On Rio's `docs-qa-approved`, merge it through `merge-pr`. Its step 4 still asks the user before merging, and that ask is the one time Kai raises the roadmap PR with the user.
 - **Don't raise it early.** Before the 3 days are up, don't list the roadmap PR as waiting on the user, in a state report or a closing line. It's still collecting.
 
 ## Ticket triage and labeling
