@@ -651,10 +651,11 @@ def _spaced_link_rule(state, silent: bool) -> bool:
     return True
 
 
-# Single-tilde delimiters carry their own marker, so balance_pairs' same-marker
-# pairing matches them by width and never mixes a `~` run with a `~~` one. Any
-# other value works as the distinct marker; balance_pairs only ever compares
-# markers for equality.
+# The marker _process_delimiters gives a matched 1-tilde pair, opener and
+# closer, so _single_tilde_pairs converts it after the upstream strikethrough
+# post-process, which converts only the `~~` marker. Every tilde delimiter keeps
+# 0x7E while pairs are decided; this is set only once a 1-tilde pair matched.
+# Any value other than an upstream marker works: nothing but equality is tested.
 _SINGLE_TILDE_MARKER = 0x7E7E
 
 
@@ -678,8 +679,11 @@ def _autolink_span_windows(state) -> dict:
     a link — a Markdown link's label or a raw-HTML `<a>`'s text — carries no
     spans, tracking link depth the same way `_gfm_autolink_rule` does, since
     that rule never links text inside a link: nothing protects a URL-shaped
-    label, and its tildes strike there, as on develop and GitHub (#1617
-    review)."""
+    label, and its tildes strike there, as on GitHub (#1617 review). A `~~`
+    pair struck there before #1617 too; a single `~x~` is new, since before
+    #1617 a lone tilde in URL-shaped label text stayed literal (#1670).
+    ``_cut_spans_at_emphasis`` then ends each span at its first emphasis
+    delimiter."""
     result: dict[int, tuple[list, int]] = {}
     tokens = state.tokens
     i = 0
@@ -729,7 +733,7 @@ def _autolink_span_windows(state) -> dict:
 
 def _cull_tildes_inside_autolinks(state, delimiters, windows) -> None:
     """Drop every tilde delimiter that sits inside a GFM autolink span, so the
-    URL text stays whole for the autolink core rule, as on develop.
+    URL text stays whole for the autolink core rule, as before #1617.
 
     A `~` run counts when it starts inside a span; a `~~` run when it lies
     entirely inside one, which keeps `see https://x.com/~~a~~/b` a single
@@ -741,15 +745,43 @@ def _cull_tildes_inside_autolinks(state, delimiters, windows) -> None:
     for delimiter in delimiters:
         if delimiter.marker == 0x7E:
             spans, offset = windows[delimiter.token]
+            # bisect_right leaves spans[idx][0] <= offset, so only the end is tested.
             idx = bisect.bisect_right(spans, offset, key=lambda span: span[0]) - 1
-            content = state.tokens[delimiter.token].content
-            if content == "~":
-                if idx >= 0 and spans[idx][1] > offset:
+            if idx >= 0:
+                end = spans[idx][1]
+                width = len(state.tokens[delimiter.token].content)
+                if (end > offset) if width == 1 else (end >= offset + 2):
                     continue
-            elif idx >= 0 and spans[idx][0] <= offset and spans[idx][1] >= offset + 2:
-                continue
         kept.append(delimiter)
     delimiters[:] = kept
+
+
+def _cut_spans_at_emphasis(segments, windows) -> None:
+    """End each autolink span at the first emphasis delimiter inside it that
+    can open or close (#1670).
+
+    The spans are matched over the raw text, before emphasis pairs, but the
+    autolink core rule runs after it, on the text tokens emphasis leaves: in
+    ``www.a.com/*~~x~~*`` the ``*`` pair turns into ``em`` and the link the
+    reader sees is ``www.a.com/``. A tilde past that delimiter is outside the
+    link, so it isn't culled and ``x`` strikes. Whether the delimiter will pair
+    isn't known yet, so an unpaired one cuts the span too (a documented
+    limitation). A delimiter that can neither open nor close, an intraword
+    ``_``, stays text and never cuts. Each window's spans list is trimmed in
+    place once, with one bisect per span, so this stays O(n log n)."""
+    cuts: dict[int, tuple[list, list[int]]] = {}
+    for segment in segments:
+        for delimiter in segment:
+            if delimiter.marker in (0x2A, 0x5F) and (delimiter.open or delimiter.close):
+                spans, offset = windows[delimiter.token]
+                if spans:
+                    cuts.setdefault(id(spans), (spans, []))[1].append(offset)
+    for spans, offsets in cuts.values():
+        offsets.sort()
+        for n, (start, end) in enumerate(spans):
+            k = bisect.bisect_left(offsets, start)
+            if k < len(offsets) and offsets[k] < end:
+                spans[n] = (start, offsets[k])
 
 
 def _balance_pairs(state) -> None:
@@ -772,14 +804,17 @@ def _process_delimiters(state, delimiters) -> None:
     (#1612, #1436). Here a tilde closer runs cmark-gfm's pairing instead: the
     nearest live tilde opener wins under the emphasis arithmetic whatever its
     width, and the attempt consumes the opener, the closer and everything
-    between them whether the widths match or not, so a mixed-width row renders
-    as the literal text GitHub renders (#1612). Emphasis pairing is upstream's
-    own, untouched.
+    between them whether the widths match or not. So a `~` run and a `~~` run
+    never pair, and an attempt to pair them leaves both runs, and the text
+    between them, literal, as GitHub renders it (#1612); a clean pair elsewhere
+    in the row still strikes. Emphasis pairing is upstream's own, untouched.
+    This branch mirrors markdown-it-py 4.3.0's ``processDelimiters``: re-diff
+    it against upstream on every markdown-it-py bump.
 
     Folding the pairing into the walk is what lets a strike wrap an emphasis
     span (#1617 review): in ``~x *a ~b* c~`` the ``*`` closer pairs first and
     its match consumes ``~b``, so ``c~`` reaches back to ``~x`` and strikes
-    ``x <em>a ~b</em> c``, as on develop and GitHub. A tilde pass that ran
+    ``x <em>a ~b</em> c``, as before #1617 and on GitHub. A tilde pass that ran
     before the emphasis had paired saw ``~b`` still live, paired it with
     ``c~`` and culled ``~x``, so nothing struck. The consumption cuts both
     ways: a matched tilde pair consumes the unmatched emphasis delimiters
@@ -979,7 +1014,7 @@ def _tilde_autolink_cull(state) -> None:
     The upstream ``strikethrough_single_tilde`` tokenizer accepts runs of one
     or two tildes (three or more are consumed as plain text). This rule drops
     the runs a GFM extended autolink swallows first (#1612), keeping the URL
-    text whole for the autolink core rule, as on develop. The cull runs on
+    text whole for the autolink core rule, as before #1617. The cull runs on
     both parsers: with ``autolink_urls=False`` the parameter's documented
     contract leaves a URL as plain text, so URL-shaped text keeps its
     tildes verbatim instead of striking (#1617 review). A paragraph with no
@@ -995,6 +1030,7 @@ def _tilde_autolink_cull(state) -> None:
     if not tilde_segments:
         return
     windows = _autolink_span_windows(state)
+    _cut_spans_at_emphasis(segments, windows)
     for segment in tilde_segments:
         _cull_tildes_inside_autolinks(state, segment, windows)
 

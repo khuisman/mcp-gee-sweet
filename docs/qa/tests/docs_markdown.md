@@ -1586,6 +1586,28 @@ How our converter (EP-1 to EP-4 and EP-8) renders inline styling tags.
 
 ---
 
+### TC-MD516: A strike inside emphasis right after a URL strikes; a mismatched tilde attempt leaves its row literal (#1670) ⚠️ destructive
+**Prompt**
+**Playwright: required**
+> Render each line below as its own paragraph through EP-1:
+> `www.a.com/*~~x~~*`
+> `www.a.com/*~x~*`
+> `**www.a.com**~b~`
+> `www.a.com/a_b~~c~~`
+> `~~a *b~ c*`
+> `[see https://x.com/~a~/b](http://u.com)`
+
+**Checks**
+- Line 1: `www.a.com/` linked (to `https://www.a.com/`), then `x` italic and struck; no tildes or asterisks left.
+- Line 2: the same as line 1, with the single-tilde pair.
+- Line 3: `www.a.com` bold and linked, then `b` struck; no tildes left.
+- Line 4: one link covering `www.a.com/a_b~~c`, then a literal `~~`; nothing struck.
+- Line 5: the whole line literal, `~~a *b~ c*`: no italic, nothing struck.
+- Line 6: one link to `http://u.com` whose text reads `see https://x.com/a/b`, with `a` struck.
+- Out of scope: an unpaired `*` inside a URL (`www.a.com/a*b~~c~~` strikes `c`, a documented limitation).
+
+---
+
 ## Line breaks
 
 How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a hard break or `<br>` (a line break inside the paragraph, `\v`) in the blocks that keep a paragraph style (#1230). TC-MD114's BR-01 to BR-03 and TC-MD116's HT-03 cover them in a plain paragraph.

@@ -160,15 +160,40 @@ needs Markdown inside it as HTML instead.
 
 **What:** GFM puts no word-boundary rule on strikethrough delimiters, so tildes inside words and
 CJK text pair across them: `100~200 and 300~400` strikes `200 and 300`, and `間~テ~書` strikes
-`テ`. Rows that mix `~` and `~~` runs do the opposite — they render as literal text, as GitHub
-does (`~a ~~b~ c~~`, `~~was ~5 ms~~`).
+`テ`. A `~` run and a `~~` run never pair with each other: an attempt to pair them leaves both
+runs, and the text between them, literal, as GitHub does (`~a ~~b~ c~~` and `~~was ~5 ms~~` stay
+text). A clean pair elsewhere in the row still strikes: `~a~~b~~` strikes `b`, and
+`~gone~~ text ~gone2~` strikes `gone2`.
 
-**Why:** GitHub's own renderer behaves exactly this way (measured live on both shapes, #1612): a
-tilde run between two non-space characters can open and close, so it takes part in the pairing,
-and a mixed-width attempt consumes the runs it tries without striking.
+**Why:** GitHub's own renderer behaves exactly this way (measured live on these shapes, #1612): a
+tilde run inside a word, between letters, digits or CJK characters, can open and close, so it
+takes part in the pairing, and a mixed-width attempt consumes the runs it tries without striking.
+Next to punctuation a run can only do one of the two: `.~a` can only open, and `a~.` can only
+close.
 
 **Workaround:** Escape the tilde (`100\~200`) or wrap the text in an inline code span
 (`` `100~200` ``) when the strike is not wanted.
+
+---
+
+### A tilde pair after an emphasis delimiter inside a URL strikes
+
+**What:** A tilde inside a GFM extended autolink is part of the URL and never strikes
+(`see https://x.com/~~a~~/b` links the whole URL). That protection ends at the first `*` or `_`
+inside the URL that could open or close emphasis, so the tildes after it can strike even when that
+delimiter never pairs: `www.a.com/a*b~~c~~` links `www.a.com/a*b` and strikes `c`, where with the
+`*` escaped it links `www.a.com/a*b~~c` and nothing strikes. When the delimiter does pair, the strike is what was intended:
+`www.a.com/*~~x~~*` links `www.a.com/` and strikes `x` in italics. An intraword `_`, which can
+neither open nor close, doesn't end the protection.
+
+**Why:** URLs are found before emphasis pairs, but the link is made after it, so the link the
+reader sees ends where a paired emphasis delimiter begins. Whether a delimiter will pair isn't
+known when the tildes are checked, so every delimiter that could pair ends the protection (#1670).
+GitHub matches the URL first and leaves the `*` in it literal; neither result matches it on the
+paired shape.
+
+**Workaround:** Escape the `*` (`www.a.com/a\*b~~c~~`) or wrap the URL in angle brackets
+(`<https://www.a.com/a*b~~c~~>`).
 
 ---
 
