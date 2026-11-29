@@ -1606,6 +1606,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders inline styling tags.
 - Line 6: one link to `http://u.com` whose text reads `see https://x.com/a/b`, with `a` struck.
 - Out of scope: an unpaired `*` inside a URL (`www.a.com/a*b~~c~~` strikes `c`, a documented limitation).
 
+**Result (2026-11-29, PR #1675 QA round 1 @ 3b7d8868, Sky) ✅ PASS — EP-1, lines 1–6, one run.** The export is `[www.a.com/](https://www.a.com/)*~~x~~*`, the same for line 2, `[**www.a.com**](https://www.a.com)~~b~~`, `[www.a.com/a\_b\~\~c](https://www.a.com/a_b~~c)\~\~`, `\~\~a \*b\~ c\*`, and `[see https://x.com/](http://u.com)[~~a~~](http://u.com)[/b](http://u.com)`. The screenshot (URL-verified) shows lines 1 and 3–6 as the checks say; a link popup covered line 2, which the export confirms. The same Doc also showed two inputs outside this case regressing against develop: `https://example.com/docs/_build/~x~/y` links only `https://example.com/docs/_build/` and strikes `x`, and `www.a.com/*https://b.com/~x~*` links `https://b.com/` and strikes `x`. Both are round 1's send-backs. Doc trashed.
+
 ---
 
 ## Line breaks
