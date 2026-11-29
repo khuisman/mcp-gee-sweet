@@ -493,6 +493,10 @@ Friction Kai typically hits during coordination, and where it goes — see `/ret
 
 - **The docs/roadmap.md direct-push allowance doesn't generalize** — "small and reversible" is a description of that one specific case, not a standing test for bypassing PR review elsewhere. Confirmed 2026-08-06: stretched it to a `uv.lock` fix by analogy, which skipped `ci.yml` entirely (it never triggers on a direct push to `develop`). Hard boundary now spelled out in `merge-pr.md` step 8 — read it there rather than re-deriving from "this feels small" in the moment.
 
+### Running roadmap PR: a 3-day close (2026-11-29)
+
+- The roadmap PR had an open rule but no close rule. Kai's closing lines kept asking the user for a go-ahead to hand PR #1651 to Rio, and Rio kept listing it as a PR waiting on the user. The maintainer set a 3-day close: Kai hands the PR to Rio once it's 3 days old, or before a release cut, and opens the next one without asking. A week was the alternative. 3 days was chosen to keep the review small and `develop`'s roadmap current for contributors and other sessions. The pre-authorized `gh pr create` replaces the 2026-11-27 ask-first rule, which was added only because the auto-mode classifier refused an unasked one. If the classifier refuses again, Kai falls back to asking.
+
 ### The code-scanning ruleset ended direct pushes to `develop` (2026-10-31)
 
 - Ruleset 26262344 ("Require code scanning results (CodeQL)", `develop` and `main`, no bypass actors) was created 2026-10-31 so an `--admin` merge can't skip a failing CodeQL check: classic branch protection has `enforce_admins: false`, so `--admin` skips required checks too. Its first casualty was the next roadmap check-off: GitHub rejected the push with "Code scanning is waiting for results from CodeQL for the commit", since a pushed commit has no analysis yet. A ruleset bypass can't be limited to direct pushes (its modes cover both or only PR merges), so check-offs moved to roadmap PRs (`merge-pr.md` step 8) and the release merge-back to a PR (`release.md` step 8). This retires the direct-push allowance recorded in the entry above.
