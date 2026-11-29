@@ -176,7 +176,7 @@ another registered tool), passing `content_format` through to `_to_doc_requests`
 | `**bold**` | `<strong>` | `Run(bold=True)` | bold text run |
 | `*italic*` | `<em>` | `Run(italic=True)` | italic text run |
 | `~~strikethrough~~` | `<s>` (GFM strikethrough) | `Run(strikethrough=True)` | struck-through text run (#1077) |
-| `~strikethrough~` | `<s>` (GFM single-tilde strikethrough; opening and closing runs must match, and a run of three or more tildes stays literal. As in GFM, a tilde pair may sit inside a word: `100~200 and 300~400` strikes `200 and 300`.) | `Run(strikethrough=True)` | struck-through text run (#1335) |
+| `~strikethrough~` | `<s>` (GFM single-tilde strikethrough; opening and closing runs must match, a run of three or more tildes stays literal, and a row that mixes `~` and `~~` runs renders as literal text, as GitHub does — `~a ~~b~ c~~` and `~~was ~5 ms~~` both stay text. As in GFM, a tilde pair may sit inside a word or CJK text: `100~200 and 300~400` strikes `200 and 300`.) | `Run(strikethrough=True)` | struck-through text run (#1335) |
 | `<s>`, `<strike>`, `<del>` (inline HTML) | passed through | `Run(strikethrough=True)` | struck-through text run (#1077) |
 | `<sub>`, `<sup>` (inline HTML) | passed through | `Run(baseline_offset="SUBSCRIPT"/"SUPERSCRIPT")`; the innermost open tag wins | subscript / superscript text run (#1119) |
 | `<mark>` (inline HTML) | passed through | `Run(background_color=` yellow `)` | yellow-highlighted text run (#1119) |
@@ -253,6 +253,27 @@ quoted table: that has the quote's 8pt and no border. A Doc with no body text at
 NORMAL_TEXT from its first block with text, font but not those values. The first paragraph of a
 style decides even with no explicit style, and a text field counts only when every run in it
 shares that field, or one run's inline bold or code span would read as the Doc's body text.
+
+A paragraph carrying the collapse the emitter writes (`lineSpacing` 1, no space above or below,
+`emitter._has_collapse_signature`) is a block too (#1440). Text added after a Doc's final table
+inherits that collapse (#1100), and in a Doc whose only body text before the table is in headings
+or cells it was read as NORMAL_TEXT: `apply_theme` with that theme set 1% line spacing on every
+body paragraph, so their lines overprinted. A collapsed paragraph of another named style (that
+text made a heading) is skipped the same way, so a later real heading of that style decides; it's
+read only when its style has no other paragraph (PR #1647 QA round 1). Whatever its named style,
+such a paragraph gives none of what the collapse wrote: no line spacing, no spacing, and no 1pt
+font (the collapse's size on a quote separator or the empty line before a table). 1% line spacing
+alone, with spacing of its own, is still read: only the whole signature is the emitter's.
+
+`apply_theme(overwrite=True)` is the write side of the same rule. It writes the theme's spacing
+onto every paragraph of a matching style, so it gave the emitter's empty collapsed paragraphs
+their full height back: a quote separator turned into a blank line, and the line after a final
+table could push #1100's blank last page again. An empty collapsed paragraph now keeps its
+spacing, and its 1pt font where the collapse set one (the line after a final table has the doc's
+size, so it takes the theme's). "Empty" means its only content is its closing newline. Anything
+put in a collapsed paragraph does get the theme's spacing: text (whitespace included), as
+`insert_doc_text` gives it the doc's (#1439), and an inline image, which at 1% line spacing
+overlaps the table above it (PR #1647 QA round 2). There the collapse is what makes it unreadable.
 
 `get_doc_as_markdown` doesn't read paragraph spacing, so the export is the same with or without
 gaps (checked live on r06).

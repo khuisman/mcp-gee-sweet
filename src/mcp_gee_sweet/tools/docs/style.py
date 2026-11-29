@@ -7,7 +7,16 @@ from mcp.types import ToolAnnotations
 
 from ...auth import execute_in_thread
 from ...deprecation import deprecated_tool
-from .emitter import _BLOCK_SPACING_PT, PARAGRAPH_GAP_PT, _border_width
+from .doc_to_ast import _infer_blockquote_depth, _list_level_indent_start
+from .emitter import (
+    _BLOCK_SPACING_PT,
+    PARAGRAPH_GAP_PT,
+    _block_indents,
+    _border_width,
+    _has_collapse_signature,
+    _indent_style_request,
+    list_level_indents,
+)
 from .indices import isolated_bullet_run_wrap_requests, utf16_len
 from .invalidation import doc_invalidating
 
@@ -43,11 +52,15 @@ def _magnitude(paragraph_style: dict, field_name: str) -> float | None:
 
 def _is_block_paragraph(para: dict) -> bool:
     """Whether a NORMAL_TEXT paragraph is a block rather than body text: a quote or a
-    rule (a left or bottom border), an empty line, or a code block by the emitter's whole
-    signature, since a paragraph merely set in Courier New is body text."""
+    rule (a left or bottom border), an empty line, a paragraph the emitter collapsed
+    (`_has_collapse_signature`: text later added after a doc's final table takes its 1%
+    line spacing, #1440), or a code block by the emitter's whole signature, since a
+    paragraph merely set in Courier New is body text."""
     paragraph_style = para.get("paragraphStyle", {})
-    if _border_width(paragraph_style, "borderLeft") or _border_width(
-        paragraph_style, "borderBottom"
+    if (
+        _border_width(paragraph_style, "borderLeft")
+        or _border_width(paragraph_style, "borderBottom")
+        or _has_collapse_signature({"paragraph": para})
     ):
         return True
     runs = _text_runs(para)
@@ -59,6 +72,28 @@ def _is_block_paragraph(para: dict) -> bool:
             == "Courier New"
             for run in runs
         )
+    )
+
+
+def _is_kept_collapse(para: dict) -> bool:
+    """Whether apply_theme's overwrite pass leaves a paragraph's spacing alone: one
+    carrying the emitter's collapse (`_has_collapse_signature`) whose only content is its
+    closing newline. Anything else in it, an inline image or text, even whitespace,
+    overlaps what's around it at 1% line spacing, so it gets the theme's (PR #1647 QA
+    round 2)."""
+    elements = para.get("elements", [])
+    only_newline = all("textRun" in element for element in elements) and "".join(
+        element["textRun"].get("content", "") for element in elements
+    ) in ("", "\n")
+    return only_newline and _has_collapse_signature({"paragraph": para})
+
+
+def _at_one_point(para: dict) -> bool:
+    """Whether a paragraph's text is in the collapse's 1pt font, which a quote separator
+    and the empty line before a table carry (the line after a final table doesn't)."""
+    return any(
+        element.get("textRun", {}).get("textStyle", {}).get("fontSize", {}).get("magnitude") == 1
+        for element in para.get("elements", [])
     )
 
 
@@ -86,7 +121,13 @@ def _body_style_entry(style_type: str, para: dict) -> dict:
     spacing the emitter writes around a block or between paragraphs isn't read: that's
     what those values are on a server-written doc, and a theme carrying one would set it
     across the whole doc. A text field counts only when every run shares it: a bold
-    lead-in or a code span is that run's own style, not the paragraph's."""
+    lead-in or a code span is that run's own style, not the paragraph's.
+
+    A paragraph carrying the emitter's collapse (`_has_collapse_signature`, of any named
+    style) gives none of what the collapse wrote: not its 1% line spacing or zero
+    spacing, which as a theme would overprint every line (#1440), and not a 1pt font, which
+    the collapse sets on a quote separator or the empty line before a table."""
+    collapsed = _has_collapse_signature({"paragraph": para})
 
     def spacing(field_name: str) -> float | None:
         value = _magnitude(ps, field_name)
@@ -95,18 +136,21 @@ def _body_style_entry(style_type: str, para: dict) -> dict:
 
     entry: dict = {}
     ps = para.get("paragraphStyle", {})
-    if "lineSpacing" in ps:
-        entry["line_spacing"] = ps["lineSpacing"]
-    space_above = spacing("spaceAbove")
-    if space_above is not None:
-        entry["space_above"] = space_above
-    space_below = spacing("spaceBelow")
-    if space_below is not None:
-        entry["space_below"] = space_below
+    if not collapsed:
+        if "lineSpacing" in ps:
+            entry["line_spacing"] = ps["lineSpacing"]
+        space_above = spacing("spaceAbove")
+        if space_above is not None:
+            entry["space_above"] = space_above
+        space_below = spacing("spaceBelow")
+        if space_below is not None:
+            entry["space_below"] = space_below
     run_fields = [_text_fields(run) for run in _text_runs(para)]
     if run_fields:
         first, *rest = run_fields
         entry.update({k: v for k, v in first.items() if all(other.get(k) == v for other in rest)})
+    if collapsed and entry.get("font_size") == 1:
+        del entry["font_size"]
     return entry
 
 
@@ -126,10 +170,15 @@ def _read_body_styles(doc: dict) -> dict:
     QA rounds 1 and 2). So NORMAL_TEXT comes from body text, not a block
     (_is_block_paragraph), and doesn't read that spacing (_body_style_entry). Only a doc
     with no body text at all takes NORMAL_TEXT from its first block with text.
+
+    A paragraph of any other named style carrying the emitter's collapse (text added
+    after a doc's final table, then made a heading) is skipped the same way, so a later
+    real paragraph of that style decides; it's that style's fallback only when there is
+    none (PR #1647 QA round 1).
     """
     theme: dict = {}
     seen: set[str] = set()
-    first_block: dict | None = None
+    fallbacks: dict[str, dict] = {}
     for elem in doc.get("body", {}).get("content", []):
         para = elem.get("paragraph")
         if not para:
@@ -137,18 +186,24 @@ def _read_body_styles(doc: dict) -> dict:
         style_type = para.get("paragraphStyle", {}).get("namedStyleType")
         if style_type not in _NAMED_STYLE_TYPES or style_type in seen:
             continue
-        if style_type == "NORMAL_TEXT" and _is_block_paragraph(para):
-            if first_block is None and _text_runs(para):
-                first_block = para
+        skipped = (
+            _is_block_paragraph(para)
+            if style_type == "NORMAL_TEXT"
+            else _has_collapse_signature({"paragraph": para})
+        )
+        if skipped:
+            if style_type not in fallbacks and _text_runs(para):
+                fallbacks[style_type] = para
             continue
         seen.add(style_type)
         entry = _body_style_entry(style_type, para)
         if entry:
             theme[style_type] = entry
-    if first_block is not None and "NORMAL_TEXT" not in seen:
-        entry = _body_style_entry("NORMAL_TEXT", first_block)
-        if entry:
-            theme["NORMAL_TEXT"] = entry
+    for style_type, para in fallbacks.items():
+        if style_type not in seen:
+            entry = _body_style_entry(style_type, para)
+            if entry:
+                theme[style_type] = entry
     return theme
 
 
@@ -497,6 +552,28 @@ def _is_paragraph_start(doc: dict, index: int) -> bool:
     return _walk((doc.get("body") or {}).get("content"), 1)
 
 
+# The ParagraphElement kinds that carry their own `textStyle` (Docs API v1;
+# tests/test_docs_style.py pins this against the discovery document). Checked
+# live for seven of them (inlineObjectElement, footnoteReference, pageBreak,
+# person, dateElement, richLink, dropdown): Docs styles text inserted beside
+# each from its bold, and a font request with no bold clears that bold (#1635,
+# PR #1655). autoText, columnBreak and horizontalRule are assumed to behave the
+# same from the schema alone, since no request inserts them.
+_STYLED_ELEMENT_KINDS = (
+    "textRun",
+    "inlineObjectElement",
+    "person",
+    "richLink",
+    "autoText",
+    "footnoteReference",
+    "dateElement",
+    "dropdown",
+    "pageBreak",
+    "columnBreak",
+    "horizontalRule",
+)
+
+
 def _bold_runs_in_range(doc: dict, start_index: int, end_index: int) -> list[dict[str, int]]:
     """The [startIndex, endIndex) spans of directly bold runs inside a range. #1273
 
@@ -505,7 +582,13 @@ def _bold_runs_in_range(doc: dict, start_index: int, end_index: int) -> list[dic
     `style_doc_range` reads these spans from the document first and restores
     `bold: true` over them in the same batchUpdate, after the font request.
     Only a run's own `textStyle.bold` counts — bold inherited from a named style
-    is not part of the run and is not affected by the font request. Adjacent bold
+    is not part of the run and is not affected by the font request. Every
+    ParagraphElement kind that carries a `textStyle` counts as a run, not only
+    `textRun` (`_STYLED_ELEMENT_KINDS`): Docs styles inserted text from a
+    directly bold inline image, person chip or footnote reference just as from
+    text, and the font request clears such an element's bold as it does text's
+    (#1635; which kinds were checked live and which are assumed from the
+    schema is noted on `_STYLED_ELEMENT_KINDS`). Adjacent bold
     runs merge into one span, and table cells are walked with their content.
     A ParagraphElement sometimes carries no `startIndex` — the Docs API omits
     it, usually on a document's very first element — so the offset is carried
@@ -517,7 +600,11 @@ def _bold_runs_in_range(doc: dict, start_index: int, end_index: int) -> list[dic
     def _runs_of_paragraph(para: dict, para_start: int) -> None:
         offset = para_start
         for element in para.get("elements") or []:
-            run = element.get("textRun")
+            text_run = element.get("textRun")
+            run = next(
+                (element[k] for k in _STYLED_ELEMENT_KINDS if isinstance(element.get(k), dict)),
+                None,
+            )
             run_start = element.get("startIndex")
             if run_start is None:
                 # No startIndex on this element (usually a document's first
@@ -527,11 +614,14 @@ def _bold_runs_in_range(doc: dict, start_index: int, end_index: int) -> list[dic
             run_end = element.get("endIndex")
             if run_end is None:
                 run_end = run_start
-                if run and run.get("content"):
-                    for ch in run["content"]:
+                if text_run is not None:
+                    for ch in text_run.get("content") or "":
                         run_end += utf16_len(ch)
+                elif run is not None:
+                    # Every non-text element is one index long.
+                    run_end += 1
             offset = run_end
-            if not run or run_end <= run_start:
+            if run is None or run_end <= run_start:
                 continue
             if run_end <= start_index or run_start >= end_index:
                 continue
@@ -553,6 +643,327 @@ def _bold_runs_in_range(doc: dict, start_index: int, end_index: int) -> list[dic
                     _walk(cell.get("content") or [])
 
     _walk((doc.get("body") or {}).get("content"))
+    return spans
+
+
+_BULLET_PRESET = "BULLET_DISC_CIRCLE_SQUARE"
+_NUMBERED_PRESET = "NUMBERED_DECIMAL_ALPHA_ROMAN"
+_LIST_SIGNATURE_FIELDS = (
+    "glyphSymbol",
+    "glyphType",
+    "glyphFormat",
+    "startNumber",
+    "bulletAlignment",
+)
+
+
+def _preset_level_signature(preset: str, level: int) -> dict:
+    """The fields createParagraphBullets gives nesting level `level` of a list made
+    with `preset`, one of the two this module writes (read live, PR #1662 QA round 1),
+    indents aside (`list_level_indents`)."""
+    if preset == _BULLET_PRESET:
+        glyph = {"glyphSymbol": "●○■"[level % 3], "glyphFormat": f"%{level}"}
+    else:
+        glyph_type = ("DECIMAL", "ALPHA", "ROMAN")[level % 3]
+        glyph = {"glyphType": glyph_type, "glyphFormat": f"%{level}."}
+    alignment = "END" if glyph.get("glyphType") == "ROMAN" else "START"
+    return {**glyph, "startNumber": 1, "bulletAlignment": alignment}
+
+
+def _exact_preset(list_entry: dict) -> str | None:
+    """The preset `list_entry` (a doc's `lists` entry) was made with, when every level
+    matches one of the two presets this module writes exactly, glyphs, numbering and
+    indents alike, else None. A list nested inside an item can be taken back out only
+    with a preset that remakes it as it was: a checklist, arrow glyphs or a custom
+    start number would come back as one of the two (PR #1662 QA round 1)."""
+    levels = list_entry.get("listProperties", {}).get("nestingLevels", [])
+    if not levels:
+        return None
+    for preset in (_BULLET_PRESET, _NUMBERED_PRESET):
+        if all(
+            {f: props.get(f) for f in _LIST_SIGNATURE_FIELDS}
+            == {f: _preset_level_signature(preset, level).get(f) for f in _LIST_SIGNATURE_FIELDS}
+            and (_magnitude(props, "indentFirstLine"), _magnitude(props, "indentStart"))
+            == list_level_indents(level)
+            for level, props in enumerate(levels)
+        ):
+            return preset
+    return None
+
+
+def _body_paragraphs(doc: dict) -> list[dict]:
+    """The body's top-level paragraphs in order, each with its range, bullet, quote
+    depth, indents, the text indent its list gives each level up to its own
+    (`text_indents`, from the doc's `lists` map as doc_to_ast reads it), its list's
+    exact preset and whether its text opens with a tab. All of it is read here, from
+    the document as fetched, since every request after the bullet delete moves the
+    indents (#1090).
+
+    A quote needs a left border with a width: Docs keeps the key when a border is set
+    to width 0 (checked live). An unlisted quoted paragraph inside a list item counts
+    its quote from the item's text indent, since its own indent holds that too
+    (`_inside_quote_depth`)."""
+    doc_lists = doc.get("lists", {})
+    paragraphs: list[dict] = []
+    for elem in doc.get("body", {}).get("content", []):
+        if "paragraph" not in elem:
+            continue
+        para = elem["paragraph"]
+        style = para.get("paragraphStyle", {})
+        bullet = para.get("bullet")
+        runs = [e.get("textRun", {}).get("content", "") for e in para.get("elements", [])]
+        text_indents: list[float] = []
+        preset = None
+        if bullet:
+            entry = doc_lists.get(bullet.get("listId"), {})
+            levels = entry.get("listProperties", {}).get("nestingLevels", [])
+            preset = _exact_preset(entry)
+            for level in range(bullet.get("nestingLevel", 0) + 1):
+                props = levels[level] if level < len(levels) else None
+                text_indents.append(_list_level_indent_start({"nestingLevel": level}, props))
+        quoted = _border_width(style, "borderLeft") > 0
+        paragraph = {
+            "start": elem.get("startIndex", 0),
+            "end": elem.get("endIndex", 0),
+            "bullet": bullet,
+            "preset": preset,
+            "text_indents": text_indents,
+            "quoted": quoted,
+            "quote_depth": 0,
+            "indents": (
+                _magnitude(style, "indentFirstLine") or 0,
+                _magnitude(style, "indentStart") or 0,
+            ),
+            "leading_tab": "".join(runs).startswith("\t"),
+            "style": style,
+        }
+        if quoted and bullet:
+            paragraph["quote_depth"] = _infer_blockquote_depth(style, text_indents[-1])
+        paragraphs.append(paragraph)
+    # An unlisted one goes second, since it can read its quote from an item before it.
+    for i, paragraph in enumerate(paragraphs):
+        if paragraph["quoted"] and not paragraph["bullet"]:
+            depth = _inside_quote_depth(paragraphs, i)
+            if depth is None:
+                depth = _infer_blockquote_depth(paragraph["style"], 0)
+            paragraph["quote_depth"] = depth
+    return paragraphs
+
+
+def _inside_quote_depth(paragraphs: list[dict], i: int) -> int | None:
+    """The quote depth of unlisted quoted paragraph `i` when it reads as a block inside
+    the list item it follows (through touching unlisted paragraphs), else None. As
+    doc_to_ast._ListItemContext reads a quote at an item's text indent, it's inside
+    only when the list goes on after it (PR #1662 QA round 2: `- A` / `> x` is a quote
+    after the list, not a block in A): the next touching listed paragraph past the
+    blocks inside the same item is in a list open at the item, or nested deeper."""
+    item = None
+    open_lists: set = set()
+    for j in range(i - 1, -1, -1):
+        if paragraphs[j]["end"] != paragraphs[j + 1]["start"]:
+            break
+        if paragraphs[j]["bullet"]:
+            if item is None:
+                item = paragraphs[j]
+            open_lists.add(paragraphs[j]["bullet"].get("listId"))
+        elif item is not None and _block_quote_depth(paragraphs[j], item) is None:
+            break
+    if item is None:
+        return None
+    depth = _block_quote_depth(paragraphs[i], item)
+    if depth is None:
+        return None
+    for k in range(i + 1, len(paragraphs)):
+        if paragraphs[k - 1]["end"] != paragraphs[k]["start"]:
+            return None
+        after = paragraphs[k]
+        if after["bullet"]:
+            continues = after["bullet"].get("listId") in open_lists
+            return depth if continues or _nesting_level(after) > _nesting_level(item) else None
+        if _block_quote_depth(after, item) is None:
+            return None
+    return None
+
+
+def _nesting_level(paragraph: dict) -> int:
+    return (paragraph["bullet"] or {}).get("nestingLevel", 0)
+
+
+def _block_quote_depth(block: dict, item: dict) -> int | None:
+    """The quote depth unlisted paragraph `block` has as a block inside list item
+    `item` (#1094), or None when it doesn't read as one. As doc_to_ast._ListItemContext
+    reads one: both lines at the text indent of the item's level or a shallower one,
+    plus 36pt per quote level, the item's own and any the block adds (PR #1662 QA round
+    2). The deepest level that matches wins, as there: a shallower one would count the
+    levels between as quotes (PR #1662 QA round 3). A quoted block has at least one; an
+    unquoted one is at the text indent plus the item's quote exactly. Its text mustn't
+    open with a tab, which createParagraphBullets would consume as depth."""
+    first_line, start = block["indents"]
+    if block["leading_tab"] or first_line != start:
+        return None
+    step = _block_indents(1)[1]
+    for indent in reversed(item["text_indents"]):
+        quote_levels, remainder = divmod(start - indent, step)
+        if remainder or quote_levels < item["quote_depth"]:
+            continue
+        if block["quoted"] and quote_levels >= 1:
+            return int(quote_levels)
+        if not block["quoted"] and quote_levels == item["quote_depth"]:
+            return 0
+    return None
+
+
+def _in_item(block: dict, item: dict) -> bool:
+    """Whether unlisted paragraph `block` reads as a block inside list item `item`."""
+    return _block_quote_depth(block, item) is not None
+
+
+def _inside_item(paragraphs: list[dict], gap: list[int], parent: dict) -> bool:
+    """Whether every paragraph of `gap` (indices, in document order) sits inside list
+    item `parent`, the item just before them: a paragraph of a list nested deeper than
+    `parent` whose preset can remake it (`_exact_preset`), or an unlisted block inside
+    the listed paragraph just before it, `parent` or a nested one (PR #1662 QA round 1:
+    a block in a nested item)."""
+    holder = parent
+    for g in gap:
+        paragraph = paragraphs[g]
+        if paragraph["bullet"]:
+            if paragraph["preset"] is None or _nesting_level(paragraph) <= _nesting_level(parent):
+                return False
+            holder = paragraph
+        elif not _in_item(paragraph, holder):
+            return False
+    return True
+
+
+def _list_reach(paragraphs: list[dict], i: int, step: int) -> list[tuple[int, str, int]]:
+    """The paragraphs of paragraph `i`'s list reached from it in direction `step` (+1
+    or -1), each as (index, role, the index of the item of `i`'s list it's inside, or
+    its own). Its own list's items ("item") are reached through touching paragraphs.
+    So is a run of other paragraphs between two of its items (#1288) when every one of
+    them is inside the item before it (`_inside_item`), which Docs numbers past: a
+    paragraph of a list nested deeper than that item ("nested"; the converter writes
+    `1. A` / `- a1` / `2. B` as one numbered list with a bullet list inside), or an
+    unlisted block inside it ("block", #1094). The walk stops at a table, or at a run
+    that isn't inside the item before it."""
+    list_id = paragraphs[i]["bullet"].get("listId")
+    reached: list[tuple[int, str, int]] = []
+    gap: list[int] = []
+    last_item = i
+    j = i
+    while 0 <= j + step < len(paragraphs):
+        k = j + step
+        before, after = (
+            (paragraphs[j], paragraphs[k]) if step > 0 else (paragraphs[k], paragraphs[j])
+        )
+        if before["end"] != after["start"]:
+            break
+        bullet = paragraphs[k]["bullet"]
+        if bullet and bullet.get("listId") == list_id:
+            # The item a gap is inside is the one before it in the document.
+            parent = last_item if step > 0 else k
+            in_order = sorted(gap)
+            if not _inside_item(paragraphs, in_order, paragraphs[parent]):
+                break
+            reached.extend(
+                (g, "nested" if paragraphs[g]["bullet"] else "block", parent) for g in in_order
+            )
+            reached.append((k, "item", k))
+            gap = []
+            last_item = k
+        elif bullet or paragraphs[k]["indents"][1] > 0:
+            gap.append(k)
+        else:
+            break
+        j = k
+    return reached
+
+
+def _zero_indent_request(start: int, end: int) -> dict:
+    """deleteParagraphBullets leaves a level-N item indented 36pt * N, and
+    createParagraphBullets counts that indent as depth on top of the inserted tabs,
+    so re-bulleting an already-listed paragraph compounded its level (#1069,
+    confirmed live). Zeroing both indents first lets the tabs alone set the level."""
+    return {
+        "updateParagraphStyle": {
+            "range": {"startIndex": start, "endIndex": end},
+            "paragraphStyle": {
+                "indentStart": {"magnitude": 0, "unit": "PT"},
+                "indentFirstLine": {"magnitude": 0, "unit": "PT"},
+            },
+            "fields": "indentStart,indentFirstLine",
+        }
+    }
+
+
+def _bullet_requests(units: list[dict], preset: str, *, barrier: bool) -> list[dict]:
+    """Delete, zero the indent, insert each unit's depth-tabs, and bullet `units` (a
+    contiguous span) in one createParagraphBullets call. Every position outside the
+    span, and the span's own once the call has consumed the tabs, ends where it was.
+
+    A span with no level-0 unit goes through the anchor wrap (#713), and so does one
+    that needs a `barrier`: createParagraphBullets joins its range to the list of the
+    paragraph just before it when the presets match, whatever the levels (confirmed
+    live, #1241), so a span after a listed paragraph starts its own list (#1297)."""
+    start, end = units[0]["start"], units[-1]["end"]
+    requests = [
+        {"deleteParagraphBullets": {"range": {"startIndex": start, "endIndex": end}}},
+        _zero_indent_request(start, end),
+    ]
+    total_tabs = 0
+    # Descending, so an insert never moves a later unit's start.
+    for unit in reversed(units):
+        total_tabs += unit["nesting_level"]
+        if unit["nesting_level"]:
+            requests.append(
+                {
+                    "insertText": {
+                        "location": {"index": unit["start"]},
+                        "text": "\t" * unit["nesting_level"],
+                    }
+                }
+            )
+    if min(u["nesting_level"] for u in units) == 0 and not barrier:
+        requests.append(
+            {
+                "createParagraphBullets": {
+                    "range": {"startIndex": start, "endIndex": end + total_tabs},
+                    "bulletPreset": preset,
+                }
+            }
+        )
+    else:
+        # The anchor wrap's insert and delete cancel, so positions outside the span
+        # are left where the plain call leaves them.
+        requests.extend(
+            isolated_bullet_run_wrap_requests(start, end + total_tabs, preset, barrier=barrier)
+        )
+    return requests
+
+
+def _nested_lists(run: list[dict]) -> list[list[dict]]:
+    """The lists nested in `run` (#1288) that go back out after its one call: for
+    each stretch of units inside an item, one span per nested list, from its first
+    unit to its last, in document order, so a list comes before the lists nested in
+    it. A span holds what is nested in it too, which the later spans (and the blocks,
+    after them) take back out in turn, as emitter._top_list_requests does."""
+    spans: list[list[dict]] = []
+    stretch: list[dict] = []
+    for unit in [*run, None]:
+        if unit is not None and unit["role"] != "item":
+            stretch.append(unit)
+            continue
+        first: dict[str, int] = {}
+        last: dict[str, int] = {}
+        for index, nested in enumerate(stretch):
+            if nested["role"] != "nested":
+                continue
+            list_id = nested["existing_bullet"].get("listId")
+            first.setdefault(list_id, index)
+            last[list_id] = index
+        for list_id in sorted(first, key=first.__getitem__):
+            spans.append(stretch[first[list_id] : last[list_id] + 1])
+        stretch = []
     return spans
 
 
@@ -936,7 +1347,16 @@ def register(tool):
           paragraph(s) it covers, and — for any that are already part of a
           list — expands the affected span to include their full contiguous
           run of same-list neighbors (preserving each neighbor's own current
-          nesting level unchanged). Contiguous spans sharing one bullet
+          nesting level unchanged). The run continues past what sits inside
+          one of its items: a list nested deeper than the item, or an
+          unlisted paragraph indented to the item's text. Those keep their
+          own list or no list, and the items after them keep counting. A
+          nested list is passed only when it uses one of the two presets
+          below unchanged; any other (a checklist, custom glyphs or start
+          numbers) ends the run there. A target paragraph inside such a
+          nested list, kept deeper than its item, stays in that list; a
+          bullet_preset other than that list's own returns an error.
+          Contiguous spans sharing one bullet
           preset are then submitted as a single createParagraphBullets call
           each, applied in descending document-position order so no
           not-yet-processed span's indices are invalidated by an earlier
@@ -946,6 +1366,13 @@ def register(tool):
           that is bulleted alongside the real items and then deleted, so the
           items land at their true nesting level instead of collapsing to 0
           (the same fix emitter.py carries).
+        - createParagraphBullets joins its range to the list of the paragraph
+          just before it when the presets match. A span right after a list
+          item therefore always starts a list of its own, at the requested
+          levels; to add a paragraph to an existing list, include that list's
+          items in the call.
+        - A quoted paragraph keeps its quote's indent on top of its list
+          level's.
 
         Use get_doc_structure to obtain start_index/end_index for each target
         range — typically one paragraph's own startIndex/endIndex, or a
@@ -976,8 +1403,8 @@ def register(tool):
             Confirmation with docId and count of batchUpdate requests sent.
             {"error": ...} if ranges is empty, a nesting_level is negative, a
             range doesn't overlap any paragraph, two explicitly-requested
-            contiguous paragraphs specify conflicting presets, or the Docs
-            API call fails.
+            contiguous paragraphs specify conflicting presets, a paragraph in
+            a nested list is given another preset, or the Docs API call fails.
         """
         lc = ctx.request_context.lifespan_context
         if not ranges:
@@ -1016,82 +1443,84 @@ def register(tool):
                     return "BULLET_DISC_CIRCLE_SQUARE"
                 return None
 
-            body_paragraphs = [
-                (
-                    elem.get("startIndex", 0),
-                    elem.get("endIndex", 0),
-                    elem["paragraph"].get("bullet"),
-                )
-                for elem in doc.get("body", {}).get("content", [])
-                if "paragraph" in elem
-            ]
-            by_start = {ps: (pe, b) for ps, pe, b in body_paragraphs}
-            by_end = {pe: (ps, b) for ps, pe, b in body_paragraphs}
+            paragraphs = _body_paragraphs(doc)
+            index_of = {(p["start"], p["end"]): i for i, p in enumerate(paragraphs)}
+
+            def unit(i: int, **fields: Any) -> dict:
+                p = paragraphs[i]
+                return {
+                    "start": p["start"],
+                    "end": p["end"],
+                    "existing_bullet": p["bullet"],
+                    "list_preset": p["preset"],
+                    "quote_depth": p["quote_depth"],
+                    "indents": p["indents"],
+                    **fields,
+                }
 
             requested: dict[tuple[int, int], dict] = {}
             for r in ranges:
                 r_start, r_end = r["start_index"], r["end_index"]
-                preset_explicit = "bullet_preset" in r
-                nesting_level = r.get("nesting_level", 0)
                 covered = [
-                    (ps, pe, b) for ps, pe, b in body_paragraphs if ps < r_end and pe > r_start
+                    i for i, p in enumerate(paragraphs) if p["start"] < r_end and p["end"] > r_start
                 ]
                 if not covered:
                     return {"error": f"no paragraph overlaps range {r_start}-{r_end}"}
-                for ps, pe, bullet in covered:
-                    requested[(ps, pe)] = {
-                        "start": ps,
-                        "end": pe,
-                        "nesting_level": nesting_level,
-                        "preset": r.get("bullet_preset"),
-                        "preset_explicit": preset_explicit,
-                        "existing_bullet": bullet,
-                    }
+                for i in covered:
+                    p = paragraphs[i]
+                    requested[(p["start"], p["end"])] = unit(
+                        i,
+                        nesting_level=r.get("nesting_level", 0),
+                        preset=r.get("bullet_preset"),
+                        preset_explicit="bullet_preset" in r,
+                        role="item",
+                    )
 
-            # Expand each already-listed requested paragraph to include its
-            # full contiguous same-listId neighbor run (see docstring) —
-            # context paragraphs keep their own current nesting level and
-            # carry no explicit preset of their own (resolved per-run below).
+            # Expand each already-listed requested paragraph to its whole list (see
+            # docstring), across what is inside its items (#1288). Context paragraphs
+            # keep their own current nesting level and carry no explicit preset of
+            # their own (resolved per run below). A context paragraph that any
+            # expansion reached as inside an item stays inside it. A requested one
+            # reached in a nested list stays in that list when the request keeps it
+            # deeper than the item it's in (PR #1662 QA round 1: it moved into the
+            # outer list and split its own); any other requested one is an item, and
+            # goes where the request puts it.
             expanded: dict[tuple[int, int], dict] = dict(requested)
-            for ps, pe, bullet in body_paragraphs:
-                key = (ps, pe)
-                if key not in requested or not bullet:
+            for key in requested:
+                i = index_of[key]
+                if not paragraphs[i]["bullet"]:
                     continue
-                list_id = bullet.get("listId")
-
-                cursor = ps
-                while cursor in by_end:
-                    prev_start, prev_bullet = by_end[cursor]
-                    if not prev_bullet or prev_bullet.get("listId") != list_id:
-                        break
-                    pkey = (prev_start, cursor)
-                    if pkey not in expanded:
-                        expanded[pkey] = {
-                            "start": prev_start,
-                            "end": cursor,
-                            "nesting_level": prev_bullet.get("nestingLevel", 0),
-                            "preset": None,
-                            "preset_explicit": False,
-                            "existing_bullet": prev_bullet,
-                        }
-                    cursor = prev_start
-
-                cursor = pe
-                while cursor in by_start:
-                    next_end, next_bullet = by_start[cursor]
-                    if not next_bullet or next_bullet.get("listId") != list_id:
-                        break
-                    nkey = (cursor, next_end)
-                    if nkey not in expanded:
-                        expanded[nkey] = {
-                            "start": cursor,
-                            "end": next_end,
-                            "nesting_level": next_bullet.get("nestingLevel", 0),
-                            "preset": None,
-                            "preset_explicit": False,
-                            "existing_bullet": next_bullet,
-                        }
-                    cursor = next_end
+                for step in (-1, 1):
+                    for k, role, parent in _list_reach(paragraphs, i, step):
+                        p = paragraphs[k]
+                        kkey = (p["start"], p["end"])
+                        if kkey in requested:
+                            req = requested[kkey]
+                            stays = role == "nested" and req["nesting_level"] > _nesting_level(
+                                paragraphs[parent]
+                            )
+                            if not stays:
+                                continue
+                            if req["preset_explicit"] and req["preset"] != p["preset"]:
+                                return {
+                                    "error": f"the paragraph at index {p['start']} is in a "
+                                    "list nested in another list's item; a bullet_preset "
+                                    "other than its list's own would split that list. "
+                                    "Request its whole list with the new preset instead."
+                                }
+                            req["role"] = "nested"
+                            continue
+                        if kkey in expanded:
+                            if role != "item":
+                                expanded[kkey]["role"] = role
+                            continue
+                        expanded[kkey] = unit(
+                            k,
+                            nesting_level=_nesting_level(p),
+                            preset=None,
+                            preset_explicit=False,
+                            role=role,
+                        )
 
             units = sorted(expanded.values(), key=lambda u: u["start"])
 
@@ -1100,15 +1529,15 @@ def register(tool):
             # relative to siblings within that one call. Only an explicit,
             # conflicting caller-specified preset breaks an otherwise-
             # touching run; an unspecified (context or defaulted) preset
-            # never does, since it's resolved per-run below.
+            # never does, since it's resolved per-run below. Neither does a
+            # paragraph inside an item, which keeps its own list's preset.
+            def explicit(u: dict) -> bool:
+                return u["preset_explicit"] and u["role"] == "item"
+
             runs: list[list[dict]] = [[units[0]]]
             for u in units[1:]:
                 last = runs[-1][-1]
-                conflicts = (
-                    u["preset_explicit"]
-                    and last["preset_explicit"]
-                    and u["preset"] != last["preset"]
-                )
+                conflicts = explicit(u) and explicit(last) and u["preset"] != last["preset"]
                 if u["start"] == last["end"] and not conflicts:
                     runs[-1].append(u)
                 else:
@@ -1119,7 +1548,7 @@ def register(tool):
             # run's tab insertions never invalidate a not-yet-processed
             # run's own indices — same convention as insert_doc_text.
             for run in sorted(runs, key=lambda run: run[0]["start"], reverse=True):
-                explicit_presets = {u["preset"] for u in run if u["preset_explicit"]}
+                explicit_presets = {u["preset"] for u in run if explicit(u)}
                 if len(explicit_presets) > 1:
                     return {
                         "error": "conflicting bullet_preset values among contiguous "
@@ -1129,83 +1558,49 @@ def register(tool):
                     resolved_preset = next(iter(explicit_presets))
                 else:
                     resolved_preset = next(
-                        (p for u in run if (p := infer_preset(u["existing_bullet"])) is not None),
+                        (
+                            p
+                            for u in run
+                            if u["role"] == "item"
+                            and (p := infer_preset(u["existing_bullet"])) is not None
+                        ),
                         "BULLET_DISC_CIRCLE_SQUARE",
                     )
 
-                run_start = run[0]["start"]
-                run_end = run[-1]["end"]
-                requests.append(
-                    {
-                        "deleteParagraphBullets": {
-                            "range": {"startIndex": run_start, "endIndex": run_end}
-                        }
-                    }
+                first = index_of[(run[0]["start"], run[0]["end"])]
+                previous = paragraphs[first - 1] if first else None
+                follows_list = bool(
+                    previous and previous["end"] == run[0]["start"] and previous["bullet"]
                 )
-                # deleteParagraphBullets leaves a level-N item indented
-                # 36pt * N, and createParagraphBullets counts that indent as
-                # depth on top of the inserted tabs, so re-bulleting an
-                # already-listed paragraph compounded its level (#1069,
-                # confirmed live). Zero both indents first so the tabs alone
-                # set the level; the new bullet sets its own indents.
-                requests.append(
-                    {
-                        "updateParagraphStyle": {
-                            "range": {"startIndex": run_start, "endIndex": run_end},
-                            "paragraphStyle": {
-                                "indentStart": {"magnitude": 0, "unit": "PT"},
-                                "indentFirstLine": {"magnitude": 0, "unit": "PT"},
-                            },
-                            "fields": "indentStart,indentFirstLine",
-                        }
-                    }
-                )
-                total_tabs = 0
-                min_nesting = min(u["nesting_level"] for u in run)
-                for unit in sorted(run, key=lambda u: u["start"], reverse=True):
-                    total_tabs += unit["nesting_level"]
-                    if unit["nesting_level"]:
+                requests.extend(_bullet_requests(run, resolved_preset, barrier=follows_list))
+                # That call put what is inside the run's items in its list. Each
+                # nested list goes back out with the preset that made it (the walk
+                # takes in only a list one of them remakes exactly), a barrier keeping
+                # it from joining the item just before it, the way
+                # emitter._top_list_requests takes a nested list out (#1288). Every
+                # one of these sequences ends with every position where it started.
+                for span in _nested_lists(run):
+                    requests.extend(_bullet_requests(span, span[0]["list_preset"], barrier=True))
+                # A block inside an item goes back out last, since a nested list's
+                # call bullets one inside it again, and back to its own indents.
+                # Docs numbers the items after it by listId, past it (#1094).
+                for u in run:
+                    if u["role"] == "block":
+                        rng = {"startIndex": u["start"], "endIndex": u["end"]}
+                        requests.append({"deleteParagraphBullets": {"range": rng}})
+                        requests.append(_indent_style_request(rng, u["indents"], border=False))
+                # createParagraphBullets sets the list level's indents, dropping a
+                # quoted paragraph's quote indent; its border survives (#1090).
+                for u in run:
+                    if u["quote_depth"] and u["role"] != "block":
+                        indents = _block_indents(u["quote_depth"], item_level=u["nesting_level"])
                         requests.append(
-                            {
-                                "insertText": {
-                                    "location": {"index": unit["start"]},
-                                    "text": "\t" * unit["nesting_level"],
-                                }
-                            }
+                            _indent_style_request(
+                                {"startIndex": u["start"], "endIndex": u["end"]},
+                                indents,
+                                border=False,
+                            )
                         )
-                if min_nesting == 0:
-                    requests.append(
-                        {
-                            "createParagraphBullets": {
-                                "range": {
-                                    "startIndex": run_start,
-                                    "endIndex": run_end + total_tabs,
-                                },
-                                "bulletPreset": resolved_preset,
-                            }
-                        }
-                    )
-                else:
-                    # Isolated run: no unit sits at nesting_level 0, so
-                    # createParagraphBullets — which assigns each paragraph
-                    # nestingLevel = (its leading-tab count) - (the minimum
-                    # across the call's whole range) — would collapse the entire
-                    # run to nestingLevel 0, rendering the depth-0 disc glyph
-                    # even though the per-level indent is bumped (issue #713;
-                    # same shape as #439, fixed for emitter.py in PR #711).
-                    # isolated_bullet_run_wrap_requests (indices.py, shared with
-                    # emitter.py per #727) prepends a throwaway 0-tab anchor
-                    # paragraph, bullets the extended range (anchor -> level 0,
-                    # real items -> their true level and correct glyph), then
-                    # deletes the anchor. The insert (+1) and delete (-1) cancel,
-                    # so every position outside [run_start, run_end] is left
-                    # exactly where the non-isolated path leaves it and the
-                    # descending-run application order still holds.
-                    requests.extend(
-                        isolated_bullet_run_wrap_requests(
-                            run_start, run_end + total_tabs, resolved_preset
-                        )
-                    )
 
             with doc_invalidating(lc.doc_cache, doc_id):
                 await execute_in_thread(
@@ -1231,7 +1626,9 @@ def register(tool):
         ranges, leaving each paragraph's text and other styling untouched.
         The API keeps a nested item's indent as paragraph indentation (36pt
         per nesting level for the standard presets), so a nested item stays
-        indented after its bullet is gone; a top-level item doesn't.
+        indented after its bullet is gone; a top-level item doesn't. A quoted
+        item is left at its quote's indent instead, without its level's, so it
+        reads back as the quote it was.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -1255,6 +1652,30 @@ def register(tool):
         ]
 
         try:
+            doc = await execute_in_thread(
+                lc.docs_service.documents().get(documentId=doc_id).execute,
+                lc.docs_service,
+            )
+            # deleteParagraphBullets sets both indents to 36pt per nesting level,
+            # whatever a quote added (confirmed live), so a quoted item lost its
+            # quote's indent and read back unquoted (#1090). It goes to its quote's
+            # indent alone: a level's 36pt on top read back as another quote level
+            # (PR #1662 QA round 1).
+            for p in _body_paragraphs(doc):
+                if not p["bullet"] or not p["quote_depth"]:
+                    continue
+                if not any(
+                    p["start"] < r["end_index"] and p["end"] > r["start_index"] for r in ranges
+                ):
+                    continue
+                requests.append(
+                    _indent_style_request(
+                        {"startIndex": p["start"], "endIndex": p["end"]},
+                        _block_indents(p["quote_depth"]),
+                        border=False,
+                    )
+                )
+
             with doc_invalidating(lc.doc_cache, doc_id):
                 await execute_in_thread(
                     lc.docs_service.documents()
@@ -1290,7 +1711,10 @@ def register(tool):
         block or an empty line is skipped, unless the doc has no body text, and then the
         first of them with text is used. Its space_above and space_below leave out 8pt
         and 10pt, the spacing a Markdown or HTML write puts around blocks and between
-        paragraphs.
+        paragraphs. Text added after a doc's final table, where a write leaves an empty
+        paragraph at 1% line spacing with no spacing, is skipped too, whatever its named
+        style: a later paragraph of the same style decides, and only when there is none
+        is it read, giving its font but no line spacing, spacing or 1pt font.
 
         Subsequent paragraphs of the same named style type that differ in style are
         ignored — they are treated as intentional individual overrides outside the theme.
@@ -1403,7 +1827,11 @@ def register(tool):
         updated named style defaults.
 
         Set overwrite=True to also apply the theme directly to all existing paragraphs,
-        overwriting their current styles including any individual overrides.
+        overwriting their current styles including any individual overrides. An empty
+        line that a Markdown or HTML write shrank to nearly no height (between two quotes,
+        before a table, or after a doc's final table) keeps its spacing and its 1pt font,
+        or it would show as a blank line or push a blank last page; anything put in one
+        (text or an image) gets the theme's spacing.
 
         Theme entry keys (NORMAL_TEXT, HEADING_1-6, TITLE, SUBTITLE). Each entry can
         include (all optional):
@@ -1479,18 +1907,25 @@ def register(tool):
                     continue
                 entry = named_style_keys[style_type]
                 rng = {"startIndex": elem["startIndex"], "endIndex": elem["endIndex"]}
+                # An empty paragraph the emitter collapsed (a quote separator, the line
+                # before a table, the one after a doc's final table) keeps its collapse:
+                # the theme's spacing would show it as a blank line, or bring back the
+                # blank last page (PR #1647 QA round 1). Text typed into one gets the
+                # theme's spacing, as insert_doc_text gives it the doc's (#1439).
+                kept_collapse = _is_kept_collapse(para)
 
                 ps: dict = {}
                 ps_fields: list[str] = []
-                if "line_spacing" in entry:
-                    ps["lineSpacing"] = entry["line_spacing"]
-                    ps_fields.append("lineSpacing")
-                if "space_above" in entry:
-                    ps["spaceAbove"] = {"magnitude": entry["space_above"], "unit": "PT"}
-                    ps_fields.append("spaceAbove")
-                if "space_below" in entry:
-                    ps["spaceBelow"] = {"magnitude": entry["space_below"], "unit": "PT"}
-                    ps_fields.append("spaceBelow")
+                if not kept_collapse:
+                    if "line_spacing" in entry:
+                        ps["lineSpacing"] = entry["line_spacing"]
+                        ps_fields.append("lineSpacing")
+                    if "space_above" in entry:
+                        ps["spaceAbove"] = {"magnitude": entry["space_above"], "unit": "PT"}
+                        ps_fields.append("spaceAbove")
+                    if "space_below" in entry:
+                        ps["spaceBelow"] = {"magnitude": entry["space_below"], "unit": "PT"}
+                        ps_fields.append("spaceBelow")
                 if ps_fields:
                     requests.append(
                         {
@@ -1507,7 +1942,7 @@ def register(tool):
                 if "font_family" in entry:
                     ts["weightedFontFamily"] = {"fontFamily": entry["font_family"]}
                     ts_fields.append("weightedFontFamily")
-                if "font_size" in entry:
+                if "font_size" in entry and not (kept_collapse and _at_one_point(para)):
                     ts["fontSize"] = {"magnitude": entry["font_size"], "unit": "PT"}
                     ts_fields.append("fontSize")
                 if "bold" in entry:
