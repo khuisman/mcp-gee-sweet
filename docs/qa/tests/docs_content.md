@@ -7755,3 +7755,25 @@ Steps 1 and 2: `HEADING_1` `Title` at index 1, then `NORMAL_TEXT` `body`. Step 3
 
 **Result (2026-11-25) ✅ PASS — Rio's re-run for PR #1613's review, on `mcp-gee-sweet-rio` (OAuth, Shared Drive default folder) at `35c98df9` (on `develop` `7f87481`)**
 Steps 1–4, read with `get_doc_structure`. Steps 1 and 2: `HEADING_1` `Title` spanning [1, 7), then `NORMAL_TEXT` `body`. Step 3: `HEADING_1` `Title` [1, 7). Step 4: `HEADING_1` `H` [1, 3), then only the trailing empty paragraph. Every span is exactly its text's length, so no U+FEFF survived. Step 5 (Drive's import, no code path this fix changes) wasn't re-run; it rests on the run above. Docs trashed.
+
+### TC-DOC286: A nested table's cells and the text after it don't take the style of the text before it (#1321) ⚠️ destructive
+
+**Purpose:** in a cell holding a nested table, the text right before the nested table passed its style on to the nested table's cells, empty or filled, and to the text after the table, though the content has them plain: `<b>a</b>` before the table made `x` and `b` bold. Each nested table is now cleared of character styles right after it's inserted, along with the line after it, and every cell's text is cleared before its own runs are styled.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC286", folder_id={FOLDER_ID}, content="<table><tr><td><b>a</b><table><tr><td>x</td><td></td></tr></table>b</td></tr></table><p>sep1</p><table><tr><td><i>c</i><table><tr><td></td></tr></table></td></tr></table><p>sep2</p><table><tr><td><mark>h</mark><table><tr><td>y</td><td><b>w</b></td></tr></table><a href=\"https://example.com\">link</a> tail</td></tr></table><p>sep3</p><table><tr><td><code>cd</code><table><tr><td><s>s</s><table><tr><td>deep</td></tr></table>after</td></tr></table></td></tr></table>")` → `{DOC}`
+2. `get_doc_as_markdown(doc_id={DOC})`
+3. `write_doc_content` into a second doc with step 1's first table only
+
+**Checks** (raw `documents().get()`: each text run's `textStyle`, its paragraph's closing newline included, at every table depth)
+- Table 1: `a` is bold. `x`, the nested table's empty second cell, and `b` have an empty `textStyle`
+- Table 2: `c` is italic. The nested table's empty cell and the empty line after the table have an empty `textStyle`
+- Table 3: `h` has the yellow `backgroundColor` and `w` is bold. `y` and ` tail` have an empty `textStyle`. `link` carries its link with Docs' link color and underline
+- Table 4: `cd` is Courier New and `s` is struck through. `deep`, `after` and the empty line after the outer nested table have an empty `textStyle`
+- Step 2: table 1's cell reads `**a**`, then the nested-table note, then a plain `b`, not `**b**`
+- Step 3: the same as table 1
+- 🔍 On screen: only `a`, `c`, `h`, `w`, `link`, `cd` and `s` are styled. `x`, `b`, `y`, `tail`, `deep` and `after` are plain
+
+**Cleanup:** `delete_file` both docs

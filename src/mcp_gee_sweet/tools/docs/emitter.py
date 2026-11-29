@@ -2813,15 +2813,44 @@ def _run_group_fill_requests(
     return requests
 
 
+def _nested_table_style_reset(table_start: int, rows: int, columns: int) -> dict:
+    """The updateTextStyle clearing every character style from a nested table just
+    inserted at `table_start` and from the paragraph after it (#1321). It goes right
+    after that table's insertTable, in the same batch, before anything else moves it.
+
+    insertTable gives every empty cell the text style at the insertion point, and the
+    paragraph after the table keeps the mark of the one it split, which Docs styles
+    like that paragraph's text: so after a bold run, every cell of the nested table
+    and the text after it in the cell came out bold, though the AST has them plain
+    (all confirmed live). A top-level table avoids this with a plain placeholder
+    paragraph (_table_placeholder_requests); in a cell, the text before the table is
+    what it lands after. The range starts past the newline insertTable puts in front
+    of the table, which is now the mark of the text before it and keeps that text's
+    style, and ends past the next paragraph's mark. One range spanning a table is
+    accepted and clears every cell inside it (confirmed live)."""
+    end = table_start + _inserted_table_length(rows, columns) + 1
+    return {
+        "updateTextStyle": {
+            "range": {"startIndex": table_start + 1, "endIndex": end},
+            "textStyle": {},
+            "fields": "*",
+        }
+    }
+
+
 def _text_fill_requests(runs: list[Run], text: str, para_start: int) -> list[dict]:
+    """insertText for a cell's text, then each run's own style. Inserted text takes
+    the style of the text at the insertion point: a heading's fontSize (#189), or the
+    style of the text before a nested table, which reaches the table's cells and the
+    paragraph after it (#1321). So the text is cleared of every character style first
+    (`*`), and each run sets only its own."""
     requests: list[dict] = [
         {"insertText": {"location": {"index": para_start}, "text": text}},
-        # Clear any fontSize inherited from a preceding heading — see _build_fill_requests.
         {
             "updateTextStyle": {
                 "range": {"startIndex": para_start, "endIndex": para_start + utf16_len(text)},
                 "textStyle": {},
-                "fields": "fontSize",
+                "fields": "*",
             }
         },
     ]
@@ -2928,7 +2957,8 @@ async def _fill_children_recursive(
                                         "columns": num_cols,
                                         "location": {"index": table_start},
                                     }
-                                }
+                                },
+                                _nested_table_style_reset(table_start, num_rows, num_cols),
                             ],
                         )
                     )
