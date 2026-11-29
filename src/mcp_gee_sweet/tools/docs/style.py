@@ -648,9 +648,10 @@ class _RunLooks:
     def __init__(
         self,
         looks: list[_Look],
-        paragraphs: list[tuple[int, int]],
+        paragraphs: list[tuple[int, int, str]],
         named_weights: dict[str, int] | None = None,
     ):
+        """`paragraphs` holds each paragraph's [start, end) and named style type."""
         self._looks = looks
         self._paragraphs = paragraphs
         self._named_weights = named_weights or {}
@@ -662,7 +663,7 @@ class _RunLooks:
         first) starts where the one before it ended."""
         named_weights = _named_style_weights(doc)
         looks: list[_Look] = []
-        paragraphs: list[tuple[int, int]] = []
+        paragraphs: list[tuple[int, int, str]] = []
 
         def _walk(items: list, start: int) -> None:
             offset = start
@@ -671,10 +672,10 @@ class _RunLooks:
                 offset = item.get("endIndex", item_start)
                 para = item.get("paragraph")
                 if para:
-                    paragraphs.append((item_start, offset))
                     style_type = (para.get("paragraphStyle") or {}).get(
                         "namedStyleType", "NORMAL_TEXT"
                     )
+                    paragraphs.append((item_start, offset, style_type))
                     inherited = named_weights.get(style_type, named_weights["NORMAL_TEXT"])
                     for run_start, run_end, payload in _element_spans(para, item_start):
                         if payload is None or run_end <= run_start:
@@ -739,18 +740,33 @@ class _RunLooks:
         """A cleared font takes its named style's family and weight."""
         self._update(start, end, lambda look: replace(look, weight=None))
 
-    def reset_paragraphs(self, start: int, end: int, style_type: str) -> None:
-        """updateParagraphStyle with a namedStyleType re-applies the named style's text
-        properties to every paragraph the range touches (checked live), so their runs
-        keep no bold or weight of their own and show the new style's weight."""
+    def style_at(self, index: int) -> str:
+        """The named style type of the paragraph holding `index`."""
+        for p_start, p_end, style_type in self._paragraphs:
+            if p_start <= index < p_end:
+                return style_type
+        return "NORMAL_TEXT"
+
+    def set_named_style(self, start: int, end: int, style_type: str) -> None:
+        """An updateParagraphStyle setting `style_type` over every paragraph the range
+        touches. Its runs then show that style's weight. A paragraph already in that
+        style also loses every run's own text style, bold and weight included; one
+        changed to another style keeps them (both checked live, PR #1681 QA round 2)."""
         inherited = self.named_weight(style_type)
-        for p_start, p_end in self._paragraphs:
+        paragraphs = []
+        for p_start, p_end, current in self._paragraphs:
             if p_end > start and p_start < end:
-                self._update(
-                    p_start,
-                    p_end,
-                    lambda look: replace(look, bold=None, weight=None, inherited=inherited),
-                )
+                if current == style_type:
+                    self._update(
+                        p_start,
+                        p_end,
+                        lambda look: replace(look, bold=None, weight=None, inherited=inherited),
+                    )
+                else:
+                    self._update(p_start, p_end, lambda look: replace(look, inherited=inherited))
+                current = style_type
+            paragraphs.append((p_start, p_end, current))
+        self._paragraphs = paragraphs
 
 
 def _font_family_requests(
@@ -1411,17 +1427,18 @@ def register(tool):
             write, nothing is applied and the error says to call again.
 
         Note:
-            Setting named_style_type also clears the paragraph's existing inline text
-            styles: updateParagraphStyle re-applies the named style's own text
-            properties to the paragraph's runs, even when the named style written is
-            the one the paragraph already had. Within one call, a range dict carrying
+            Setting named_style_type to the style a paragraph already has clears its
+            runs' inline text styles (bold, italic, underline, font): updateParagraphStyle
+            re-applies the named style's own text properties to them. Changing a
+            paragraph to a different named style keeps its runs' inline text styles
+            (both checked live). Within one call, a range dict carrying
             named_style_type plus text-style fields is applied paragraph-style-first,
             text-style-after, so the text styles named in the same dict are applied
             after the named style's re-application — no second call is needed for
             those. A separate call only restores per-run formatting the paragraph
             already had elsewhere, and only after reading the runs to know it.
             Passing only text-style fields never takes the updateParagraphStyle path.
-            Setting named_style_type likewise clears the paragraph's own line_spacing,
+            Setting named_style_type also clears the paragraph's own line_spacing,
             space_above and space_below, except any the same range dict sets.
         """
         lc = ctx.request_context.lifespan_context
@@ -1468,7 +1485,7 @@ def register(tool):
                 paragraph_style = {"namedStyleType": r["named_style_type"], **paragraph_style}
                 paragraph_fields = ["namedStyleType", *paragraph_fields]
                 if looks:
-                    looks.reset_paragraphs(start, end, r["named_style_type"])
+                    looks.set_named_style(start, end, r["named_style_type"])
             if paragraph_fields:
                 requests.append(
                     {

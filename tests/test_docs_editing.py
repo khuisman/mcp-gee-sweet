@@ -425,9 +425,10 @@ class TestInsertSoftbreakParagraphBoldRestore:
         ]
         assert reqs[2]["updateTextStyle"]["fields"] == "weightedFontFamily,bold"
 
-    async def test_named_style_type_keeps_that_styles_light_weight(self):
+    async def _insert_with_named_style(self, current_style: str) -> list[dict]:
         docs_svc = MagicMock()
         doc = self._doc_with_bold_run()
+        doc["body"]["content"][0]["paragraph"]["paragraphStyle"] = {"namedStyleType": current_style}
         doc["namedStyles"] = {
             "styles": [
                 {
@@ -444,11 +445,25 @@ class TestInsertSoftbreakParagraphBoldRestore:
             named_style_type="HEADING_2",
             ctx=self._ctx(docs_svc),
         )
-        reqs = docs_svc.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        return docs_svc.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+
+    async def test_named_style_type_keeps_that_styles_light_weight(self):
+        # Re-applying the paragraph's own style drops the inherited bold, so the
+        # line keeps only HEADING_2's weight.
+        reqs = await self._insert_with_named_style("HEADING_2")
         assert reqs[3]["updateTextStyle"] == {
             "range": {"startIndex": 10, "endIndex": 19},
             "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New", "weight": 300}},
             "fields": "weightedFontFamily,bold",
+        }
+
+    async def test_a_different_named_style_keeps_the_inherited_bold(self):
+        # PR #1681 QA round 2: a change to another style keeps the text's own bold.
+        reqs = await self._insert_with_named_style("NORMAL_TEXT")
+        assert reqs[3]["updateTextStyle"] == {
+            "range": {"startIndex": 10, "endIndex": 19},
+            "textStyle": {"bold": True},
+            "fields": "bold",
         }
 
     async def test_no_font_line_reads_no_document(self):

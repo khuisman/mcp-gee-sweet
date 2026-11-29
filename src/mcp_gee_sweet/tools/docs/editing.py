@@ -276,9 +276,10 @@ def register(tool):
         blank line between them instead.
 
         Passing a named_style_type applies the Docs API behaviour documented
-        on style_doc_range: updateParagraphStyle re-applies the named style's
-        own text properties over the paragraph's runs, clearing any inline
-        text styles the paragraph carried. It also sidesteps
+        on style_doc_range: when it's the style the paragraph already has,
+        updateParagraphStyle re-applies the named style's own text properties
+        over the paragraph's runs, clearing any inline text styles the paragraph
+        carried; a different style keeps them. It also sidesteps
         delete_doc_range's paragraph-merge style-inheritance gotcha (see its
         docstring). To replace existing content with a soft-break block, delete
         it first with delete_doc_range, then call this tool at the same index
@@ -295,9 +296,11 @@ def register(tool):
         clear an inherited style. A font_family line keeps the bold and font
         weight the insert inherited, and the bold and weight of its paragraph's
         named style, unless the line sets bold itself, as style_doc_range keeps a
-        run's. With a named_style_type, the paragraph-style request takes the
-        inherited bold and weight away first, so only that named style's bold and
-        weight are kept then.
+        run's. With a named_style_type, a line with no weight of its own shows
+        that style's, and when it's the style the paragraph already has, the
+        paragraph-style request
+        takes the inherited bold and weight away first, so only that named style's
+        bold and weight are kept then.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -354,8 +357,10 @@ def register(tool):
         # paragraph's named style gives it (PR #1681 QA round 1). At a paragraph's first
         # index the neighbour is the character at index itself — the paragraph's own
         # first character — not the one before it (#1584). With named_style_type, the
-        # updateParagraphStyle request goes out first and takes the inserted text's own
-        # bold and weight away, so a line keeps only that named style's weight.
+        # updateParagraphStyle request goes out first: the line shows that style's
+        # weight, and when it's the style the paragraph already has, the request also
+        # takes the inserted text's own bold and weight away, so the line keeps none
+        # (both checked live, PR #1681 QA round 2).
         neighbour: _Look | None = None
         revision_id: str | None = None
         if any(
@@ -367,11 +372,14 @@ def register(tool):
             except Exception as e:
                 return {"error": f"failed to fetch doc: {e}"}
             run_looks = _RunLooks.from_document(doc)
-            if named_style_type is None:
-                probe = index if _is_paragraph_start(doc, index) else index - 1
-                neighbour = run_looks.at(probe)
-            else:
-                neighbour = _Look(index, index, inherited=run_looks.named_weight(named_style_type))
+            probe = index if _is_paragraph_start(doc, index) else index - 1
+            neighbour = run_looks.at(probe)
+            if named_style_type is not None:
+                inherited = run_looks.named_weight(named_style_type)
+                if run_looks.style_at(index) == named_style_type:
+                    neighbour = _Look(index, index, inherited=inherited)
+                else:
+                    neighbour = replace(neighbour, inherited=inherited)
             revision_id = doc.get("revisionId")
 
         requests: list[dict[str, Any]] = [

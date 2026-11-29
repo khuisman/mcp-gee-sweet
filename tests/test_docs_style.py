@@ -3760,18 +3760,33 @@ class TestRunLooks:
         looks.set_bold(1, 5, False)
         assert looks.within(1, 5) == [_Look(1, 5, bold=False, weight=600)]
 
-    def test_reset_paragraphs_gives_the_new_styles_weight(self):
+    def test_set_named_style_drops_own_looks_only_in_a_paragraph_already_in_it(self):
+        # PR #1681 QA round 2: re-applying a paragraph's own style clears its runs'
+        # inline styles; changing to another style keeps them (both checked live).
         looks = _RunLooks(
-            [_Look(1, 3, bold=True), _Look(6, 8, weight=300), _Look(11, 12, bold=True)],
-            [(1, 5), (5, 10), (10, 15)],
+            [
+                _Look(1, 3, bold=True),
+                _Look(6, 8, weight=300),
+                _Look(11, 12, bold=True),
+            ],
+            [(1, 5, "HEADING_1"), (5, 10, "HEADING_3"), (10, 15, "NORMAL_TEXT")],
             {"HEADING_1": 700},
         )
-        looks.reset_paragraphs(4, 6, "HEADING_1")
+        looks.set_named_style(4, 6, "HEADING_1")
         assert looks.within(1, 15) == [
             _Look(1, 3, inherited=700),
-            _Look(6, 8, inherited=700),
+            _Look(6, 8, weight=300, inherited=700),
             _Look(11, 12, bold=True),
         ]
+        assert looks.style_at(7) == "HEADING_1"
+        # Now that the second paragraph is in HEADING_1 too, re-applying it clears.
+        looks.set_named_style(6, 7, "HEADING_1")
+        assert looks.within(5, 10) == [_Look(6, 8, inherited=700)]
+
+    def test_style_at_defaults_to_normal_text(self):
+        looks = _RunLooks([], [(1, 5, "HEADING_2")])
+        assert looks.style_at(2) == "HEADING_2"
+        assert looks.style_at(9) == "NORMAL_TEXT"
 
     def test_at_reads_the_run_at_an_index(self):
         looks = _RunLooks([_Look(1, 3, bold=True)], [])
@@ -3980,8 +3995,8 @@ class TestStyleDocRangeFontFamily:
         }
 
     async def test_named_style_in_the_same_range_drops_the_runs_own_look(self):
-        # updateParagraphStyle re-applies the named style's text properties first, so
-        # the read's bold and weight aren't put back (checked live).
+        # Re-applying the paragraph's own style re-applies its text properties first,
+        # so the read's bold and weight aren't put back (checked live).
         doc = _font_doc(
             _para(
                 1,
@@ -4004,6 +4019,43 @@ class TestStyleDocRangeFontFamily:
         )
         reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
         assert [next(iter(r)) for r in reqs] == ["updateParagraphStyle", "updateTextStyle"]
+
+    async def test_a_different_named_style_keeps_the_runs_own_look(self):
+        # PR #1681 QA round 2's repro: HEADING_3 -> HEADING_4 plus a font in one dict.
+        doc = _font_doc(
+            _para(
+                1,
+                12,
+                (1, 5, {"bold": True}),
+                (5, 9, {"weightedFontFamily": {"fontFamily": "Georgia", "weight": 600}}),
+                (9, 12, {}),
+                style="HEADING_3",
+            )
+        )
+        _, mock_docs, _ = await self._style(
+            [
+                {
+                    "start_index": 1,
+                    "end_index": 11,
+                    "named_style_type": "HEADING_4",
+                    "font_family": "Lora",
+                }
+            ],
+            doc,
+        )
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert [r["updateTextStyle"] for r in reqs[2:]] == [
+            {
+                "range": {"startIndex": 1, "endIndex": 5},
+                "textStyle": {"bold": True},
+                "fields": "bold",
+            },
+            {
+                "range": {"startIndex": 5, "endIndex": 9},
+                "textStyle": {"weightedFontFamily": {"fontFamily": "Lora", "weight": 600}},
+                "fields": "weightedFontFamily,bold",
+            },
+        ]
 
     async def test_earlier_font_range_keeps_the_light_run_for_a_later_one(self):
         doc = _font_doc(
