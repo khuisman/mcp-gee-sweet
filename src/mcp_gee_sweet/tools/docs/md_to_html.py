@@ -5,6 +5,8 @@ Design and the behavior changes from Python-Markdown: docs/design/markdown-parse
 """
 
 import bisect
+import copy
+import functools
 import re
 from dataclasses import dataclass
 
@@ -659,7 +661,7 @@ def _spaced_link_rule(state, silent: bool) -> bool:
 _SINGLE_TILDE_MARKER = 0x7E7E
 
 
-def _autolink_span_windows(state) -> dict:
+def _autolink_span_windows(state, breaks: frozenset[int] = frozenset()) -> dict:
     """For every text token index, the GFM extended-autolink spans of its text
     run and the token's offset in it, from one linear pass (#1436 review).
 
@@ -682,8 +684,13 @@ def _autolink_span_windows(state) -> dict:
     label, and its tildes strike there, as on GitHub (#1617 review). A `~~`
     pair struck there before #1617 too; a single `~x~` is new, since before
     #1617 a lone tilde in URL-shaped label text stayed literal (#1670).
-    ``_cut_spans_at_emphasis`` then ends each span at its first emphasis
-    delimiter."""
+
+    ``breaks`` holds the token indices of the emphasis delimiters that pair
+    (#1670): each one ends a window and counts as a boundary for the next,
+    as the ``em``/``strong`` token it becomes does for the autolink core
+    rule, which runs after emphasis pairs. So a window is the text that rule
+    will see, and the text after a paired delimiter is scanned for its own
+    URL."""
     result: dict[int, tuple[list, int]] = {}
     tokens = state.tokens
     i = 0
@@ -703,21 +710,21 @@ def _autolink_span_windows(state) -> dict:
             link_depth = max(0, link_depth - 1)
             i += 1
             continue
-        if token_type not in ("text", "text_special"):
+        if token_type not in ("text", "text_special") or i in breaks:
             i += 1
             continue
         first = i
         pieces: list[str] = []
         offsets: list[int] = []
         length_so_far = 0
-        while i < total and tokens[i].type in ("text", "text_special"):
+        while i < total and tokens[i].type in ("text", "text_special") and i not in breaks:
             offsets.append(length_so_far)
             length_so_far += len(tokens[i].content)
             pieces.append(tokens[i].content)
             i += 1
         window = "".join(pieces)
         prev = tokens[first - 1] if first > 0 else None
-        start_ok = prev is None or prev.type in _AUTOLINK_BOUNDARY_TOKENS
+        start_ok = prev is None or prev.type in _AUTOLINK_BOUNDARY_TOKENS or first - 1 in breaks
         if link_depth:
             spans = []
         else:
@@ -754,34 +761,6 @@ def _cull_tildes_inside_autolinks(state, delimiters, windows) -> None:
                     continue
         kept.append(delimiter)
     delimiters[:] = kept
-
-
-def _cut_spans_at_emphasis(segments, windows) -> None:
-    """End each autolink span at the first emphasis delimiter inside it that
-    can open or close (#1670).
-
-    The spans are matched over the raw text, before emphasis pairs, but the
-    autolink core rule runs after it, on the text tokens emphasis leaves: in
-    ``www.a.com/*~~x~~*`` the ``*`` pair turns into ``em`` and the link the
-    reader sees is ``www.a.com/``. A tilde past that delimiter is outside the
-    link, so it isn't culled and ``x`` strikes. Whether the delimiter will pair
-    isn't known yet, so an unpaired one cuts the span too (a documented
-    limitation). A delimiter that can neither open nor close, an intraword
-    ``_``, stays text and never cuts. Each window's spans list is trimmed in
-    place once, with one bisect per span, so this stays O(n log n)."""
-    cuts: dict[int, tuple[list, list[int]]] = {}
-    for segment in segments:
-        for delimiter in segment:
-            if delimiter.marker in (0x2A, 0x5F) and (delimiter.open or delimiter.close):
-                spans, offset = windows[delimiter.token]
-                if spans:
-                    cuts.setdefault(id(spans), (spans, []))[1].append(offset)
-    for spans, offsets in cuts.values():
-        offsets.sort()
-        for n, (start, end) in enumerate(spans):
-            k = bisect.bisect_left(offsets, start)
-            if k < len(offsets) and offsets[k] < end:
-                spans[n] = (start, offsets[k])
 
 
 def _balance_pairs(state) -> None:
@@ -1007,20 +986,45 @@ def _process_delimiters(state, delimiters) -> None:
         closer_idx += 1
 
 
-def _tilde_autolink_cull(state) -> None:
+def _paired_emphasis_tokens(state, segments, windows) -> frozenset[int]:
+    """The token indices of the emphasis delimiters that pair, from a dry run
+    of the pairing on copies of the delimiters, with the tildes culled against
+    the uncut ``windows`` (#1670). Nothing on ``state`` changes: the pass
+    writes only to the delimiters it's given, and reads the tokens' text."""
+    paired: set[int] = set()
+    for segment in segments:
+        if not any(d.marker in (0x2A, 0x5F) for d in segment):
+            continue
+        trial = [copy.copy(d) for d in segment]
+        _cull_tildes_inside_autolinks(state, trial, windows)
+        _process_delimiters(state, trial)
+        for delimiter in trial:
+            if delimiter.marker in (0x2A, 0x5F) and delimiter.end != -1:
+                paired.add(delimiter.token)
+                paired.add(trial[delimiter.end].token)
+    return frozenset(paired)
+
+
+def _tilde_autolink_cull(state, autolink_urls: bool = True) -> None:
     """Drop every tilde delimiter that sits inside a GFM autolink span, before
     ``balance_pairs`` runs.
 
     The upstream ``strikethrough_single_tilde`` tokenizer accepts runs of one
     or two tildes (three or more are consumed as plain text). This rule drops
     the runs a GFM extended autolink swallows first (#1612), keeping the URL
-    text whole for the autolink core rule, as before #1617. The cull runs on
-    both parsers: with ``autolink_urls=False`` the parameter's documented
-    contract leaves a URL as plain text, so URL-shaped text keeps its
-    tildes verbatim instead of striking (#1617 review). A paragraph with no
-    tilde delimiter skips the URL
-    pass entirely (#1612). Pairing itself is ``_balance_pairs``'s, where the
-    emphasis delimiters and the surviving tildes meet in closer order.
+    text whole for the autolink core rule. The spans are those of the text
+    the core rule will see once emphasis has paired: a dry run of the pairing
+    finds the emphasis delimiters that pair, and each one ends a window, so a
+    strike inside emphasis right after a URL strikes (``www.a.com/*~~x~~*``),
+    and the URL after one keeps its own tildes, while a ``*`` or ``_`` that
+    never pairs stays part of the URL (``/_build/~x~/y``, #1670). The cull
+    runs on both parsers: with ``autolink_urls=False`` the parameter's
+    documented contract leaves a URL as plain text, so URL-shaped text keeps
+    its tildes verbatim instead of striking (#1617 review), and with no link
+    to end, no emphasis delimiter ends a window there. A paragraph with no
+    tilde delimiter skips the URL pass entirely (#1612). Pairing itself is
+    ``_balance_pairs``'s, where the emphasis delimiters and the surviving
+    tildes meet in closer order.
     """
     segments = [state.delimiters]
     for meta in state.tokens_meta:
@@ -1030,7 +1034,10 @@ def _tilde_autolink_cull(state) -> None:
     if not tilde_segments:
         return
     windows = _autolink_span_windows(state)
-    _cut_spans_at_emphasis(segments, windows)
+    if autolink_urls and any(spans for spans, _ in windows.values()):
+        breaks = _paired_emphasis_tokens(state, segments, windows)
+        if breaks:
+            windows = _autolink_span_windows(state, breaks)
     for segment in tilde_segments:
         _cull_tildes_inside_autolinks(state, segment, windows)
 
@@ -1087,7 +1094,11 @@ def _build_markdown_parser(autolink_urls: bool) -> MarkdownIt:
     ).enable(["table", "strikethrough"])
     # The cull keeps URL-shaped text whole on both parsers: linked when this
     # parser autolinks, verbatim when autolink_urls=False (#1617 review).
-    md.inline.ruler2.before("balance_pairs", "tilde_autolink_cull", _tilde_autolink_cull)
+    md.inline.ruler2.before(
+        "balance_pairs",
+        "tilde_autolink_cull",
+        functools.partial(_tilde_autolink_cull, autolink_urls=autolink_urls),
+    )
     md.inline.ruler2.at("balance_pairs", _balance_pairs)
     md.inline.ruler2.after("strikethrough", "single_tilde_pairs", _single_tilde_pairs)
     # Keep link and image destinations as written. markdown-it percent-encodes them

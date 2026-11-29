@@ -379,36 +379,65 @@ class TestStrikethrough:
         ],
     )
     def test_a_strike_inside_emphasis_after_a_url_strikes(self, md):
-        # The URL spans are matched over the raw text, but the autolink rule
-        # runs after emphasis pairs, so the link the reader sees ends at the
-        # emphasis. A span ends at the first emphasis delimiter inside it, so
-        # the tildes past it aren't culled and `x` strikes, as it did before
-        # #1617 for the `~~` form (#1670).
+        # The autolink rule runs after emphasis pairs, so the link the reader
+        # sees ends at a paired emphasis delimiter. A dry run of the pairing
+        # finds the delimiters that pair, each one ends its window, and the
+        # tildes past it aren't culled: `x` strikes, as it did before #1617
+        # for the `~~` form (#1670).
         html = _md_to_html(md)
         assert html.count("<a ") == 1
         assert 'a.com/">' in html
         assert "<s>x</s>" in html
 
     def test_a_url_ending_at_strong_emphasis_lets_a_later_strike_through(self):
-        # The `**` closer cuts the www. span, so `~b~` is outside it (#1542's
-        # window case, fixed by #1670's cut).
+        # The `**` closer ends the www. window, so `~b~` is outside it (#1542's
+        # window case, fixed by #1670).
         html = _md_to_html("**www.a.com**~b~")
         assert "<strong>" in html and "<s>b</s>" in html
 
-    def test_an_unpaired_emphasis_delimiter_still_cuts_a_url_span(self):
-        # Whether a delimiter pairs isn't known when the spans are cut, so an
-        # unpaired `*` inside a URL ends its tilde protection too, and `c`
-        # strikes (a documented limitation in known-limitations.md, #1670).
-        html = _md_to_html("www.a.com/a*b~~c~~")
-        assert "<s>c</s>" in html
-        # An intraword `_` can neither open nor close, so it never cuts: the
-        # URL links whole and nothing strikes.
-        html = _md_to_html("www.a.com/a_b~~c~~")
+    @pytest.mark.parametrize(
+        "md, href",
+        [
+            # A `_` opening a path segment or a query value can open, but
+            # never pairs here, so it stays part of the URL (PR #1675 QA
+            # round 1).
+            (
+                "https://example.com/docs/_build/~x~/y",
+                "https://example.com/docs/_build/~x~/y",
+            ),
+            ("https://x.com/search?q=_foo&u=~bob~", "https://x.com/search?q=_foo&u=~bob"),
+            # The same for an unpaired `*`, and for an intraword `_`, which
+            # can neither open nor close.
+            ("www.a.com/a*b~~c~~", "https://www.a.com/a*b~~c"),
+            ("www.a.com/a_b~~c~~", "https://www.a.com/a_b~~c"),
+            ("www.a.com/*~~x~~", "https://www.a.com/*~~x"),
+        ],
+    )
+    def test_an_emphasis_delimiter_that_never_pairs_stays_part_of_the_url(self, md, href):
+        html = _md_to_html(md)
         assert "<s>" not in html
-        assert 'href="https://www.a.com/a_b~~c"' in html
+        assert html.count("<a ") == 1
+        assert f'href="{href}"' in html.replace("&amp;", "&")
 
-    def test_cutting_url_spans_at_emphasis_is_linear(self):
-        # One bisect per span over the sorted cut offsets (#1670).
+    def test_a_url_after_a_paired_emphasis_opener_keeps_its_own_tildes(self):
+        # The text after a paired delimiter is its own window, scanned for the
+        # URL the autolink rule links there (PR #1675 QA round 1).
+        html = _md_to_html("www.a.com/*https://b.com/~x~*")
+        assert "<s>" not in html
+        assert 'href="https://www.a.com/"' in html
+        assert 'href="https://b.com/~x"' in html
+
+    def test_url_shaped_text_with_emphasis_delimiters_stays_verbatim_when_autolinks_are_off(
+        self,
+    ):
+        # With no link to end, no emphasis delimiter ends a window, so the
+        # tildes stay as written (PR #1675 QA round 1).
+        html = _md_to_html("https://example.com/docs/_build/~x~/y", autolink_urls=False)
+        assert "<a " not in html and "<s>" not in html
+        assert "https://example.com/docs/_build/~x~/y" in html
+
+    def test_the_emphasis_dry_run_is_linear(self):
+        # The dry run is one more linear pairing pass on copies (#1670).
         md = "www.a.com/*~x~* " * 10000
         start = time.perf_counter()
         html = _md_to_html(md)

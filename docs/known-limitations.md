@@ -176,24 +176,20 @@ close.
 
 ---
 
-### A tilde pair after an emphasis delimiter inside a URL strikes
+### A URL ends where emphasis that pairs inside it begins
 
 **What:** A tilde inside a GFM extended autolink is part of the URL and never strikes
-(`see https://x.com/~~a~~/b` links the whole URL). That protection ends at the first `*` or `_`
-inside the URL that could open or close emphasis, so the tildes after it can strike even when that
-delimiter never pairs: `www.a.com/a*b~~c~~` links `www.a.com/a*b` and strikes `c`, where with the
-`*` escaped it links `www.a.com/a*b~~c` and nothing strikes. When the delimiter does pair, the strike is what was intended:
-`www.a.com/*~~x~~*` links `www.a.com/` and strikes `x` in italics. An intraword `_`, which can
-neither open nor close, doesn't end the protection.
+(`see https://x.com/~~a~~/b` links the whole URL). A URL holding a `*` or `_` that pairs as
+emphasis ends at that delimiter instead: `www.a.com/*~~x~~*` links `www.a.com/` and strikes `x` in
+italics, where GitHub links `www.a.com/*~~x` and shows the rest as text. A `*` or `_` that never
+pairs stays part of the URL (`https://example.com/docs/_build/~x~/y` links whole).
 
-**Why:** URLs are found before emphasis pairs, but the link is made after it, so the link the
-reader sees ends where a paired emphasis delimiter begins. Whether a delimiter will pair isn't
-known when the tildes are checked, so every delimiter that could pair ends the protection (#1670).
-GitHub matches the URL first and leaves the `*` in it literal; neither result matches it on the
-paired shape.
+**Why:** The extended autolinks are made after emphasis pairs, so a paired delimiter splits the URL
+text, and the tildes past it are outside the link the reader sees (#1670). GitHub matches the URL
+first and leaves the `*` in it literal.
 
-**Workaround:** Escape the `*` (`www.a.com/a\*b~~c~~`) or wrap the URL in angle brackets
-(`<https://www.a.com/a*b~~c~~>`).
+**Workaround:** Escape the `*` (`www.a.com/\*~~x~~\*`) or wrap the URL in angle brackets
+(`<https://www.a.com/*~~x~~*>`).
 
 ---
 
