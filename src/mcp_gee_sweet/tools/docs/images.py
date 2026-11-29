@@ -430,8 +430,9 @@ def log_images_after_failed_edit(
 
 class ImageShareLifecycle:
     """The temporary-image-share lifecycle of one image-embedding doc edit (#908),
-    shared by _apply_doc_content and insert_local_images so the two can't drift again
-    (the cancellation gaps PR #903's QA found lived in their differences):
+    shared by _apply_doc_content, insert_local_images and insert_inline_image (#1183)
+    so they can't drift again (the cancellation gaps PR #903's QA found lived in
+    their differences):
 
       1. `resolve()`: the image upload/share coroutines run as one gather shielded
          from cancellation. mcp cancels a request through an anyio cancel scope, and
@@ -740,6 +741,7 @@ def register(tool):
         width: float | None = None,
         height: float | None = None,
         auto_downscale: bool = False,
+        revoke_sharing: bool = True,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -756,12 +758,14 @@ def register(tool):
             index: Document body index where the image should be inserted.
             uri: A publicly accessible image URI (HTTPS). Mutually exclusive with drive_file_id.
             drive_file_id: A Google Drive file ID for an image stored in Drive. The
-                Docs backend fetches the image over HTTP as an anonymous request, so
-                the file must be shared as anyone-with-link (e.g. via share_file with
-                {"type": "anyone", "role": "reader"}) — being accessible to the
-                authenticated user alone is not sufficient and fails with "There was
-                a problem retrieving the image".
-                Mutually exclusive with uri.
+                Docs backend fetches an image as an anonymous request, so the file
+                is shared anyone-with-link/reader for the insert, and that share is
+                revoked again once the edit is over (see revoke_sharing), the same
+                as a drive: image in create_doc or update_doc_from_file. No
+                share_file call is needed first. If the share can't be made (for
+                example, with only view access to a file that's already public),
+                the insert is still tried and share_error says why. Mutually
+                exclusive with uri.
             width: Optional image width in points.
             height: Optional image height in points.
             auto_downscale: Google Docs rejects any inline image over ~25 megapixels
@@ -771,18 +775,28 @@ def register(tool):
                 size — before ever calling the Docs API. Set True to instead resize
                 it and embed the resized copy: the original Drive file is left
                 untouched, a new file named "<original name> (resized)" is created
-                alongside it and shared anyone:reader, and its own fileId is returned
-                as resized_file_id. Ignored when uri is used instead of
+                alongside it, shared the same temporary way, and its own fileId is
+                returned as resized_file_id. Ignored when uri is used instead of
                 drive_file_id — there's no local copy of a bare uri to resize; an
                 oversized uri source instead fails with a rewritten error explaining
                 the likely cause, since pre-validating or re-hosting arbitrary
                 external content is out of scope here (see docs/decisions/decision-
                 pillow-image-dependency.md).
+            revoke_sharing: Whether the drive_file_id image's temporary anyone:reader
+                share is revoked again after the insert (default True), whether the
+                insert succeeded or not. Set False to leave it link-readable. A file
+                that was already link-shared before the call (e.g. inherited from its
+                folder) keeps its link and is reported with already_shared: true.
+                Ignored for a uri source, which is never shared.
 
         Returns:
-            Confirmation with docId and the insertion index. Also includes
-            resized_file_id if drive_file_id was resized under auto_downscale,
-            on an error result too, since the resized copy exists either way.
+            Confirmation with docId and the insertion index. With drive_file_id it
+            also carries shared (whether this call left the file link-shared), plus
+            already_shared: true if it was link-shared before the call, revoke_error
+            if the revoke failed, share_error if the share couldn't be made, and
+            resized_file_id if the image was resized under auto_downscale. An error
+            from the insert carries the same fields, since the share and the resized
+            copy happened either way.
         """
         if not uri and not drive_file_id:
             return {"error": "Provide either uri or drive_file_id"}
@@ -790,7 +804,12 @@ def register(tool):
             return {"error": "Provide only one of uri or drive_file_id, not both"}
 
         lc = ctx.request_context.lifespan_context
+        lifecycle = ImageShareLifecycle(lc, doc_id, revoke_sharing=revoke_sharing)
+        # The drive_file_id image's outcome, in insert_local_images' shape: read for
+        # the result, and by the lifecycle's warning log on a cancelled call.
+        entry: dict[str, Any] = {}
         resized_file_id: str | None = None
+        share_error: str | None = None
 
         if drive_file_id:
             try:
@@ -798,7 +817,7 @@ def register(tool):
                     lc.drive_service.files()
                     .get(
                         fileId=drive_file_id,
-                        fields="name,parents,webContentLink,imageMediaMetadata,size",
+                        fields="name,parents,webContentLink,imageMediaMetadata,size,permissionIds",
                         supportsAllDrives=True,
                     )
                     .execute,
@@ -811,21 +830,51 @@ def register(tool):
                 return {"error": f"Failed to get Drive file metadata: {e}"}
 
             size_error = check_drive_image_metadata(metadata)
+            if size_error is not None and not auto_downscale:
+                return size_error
             if size_error is not None:
-                if not auto_downscale:
-                    return size_error
-                # Shielded, so a cancellation can't land after the resized copy was
-                # created and shared but before its ID is known (the PR #877 rule).
-                with anyio.CancelScope(shield=True):
-                    resized = await downscale_drive_file(
-                        lc.drive_service, drive_file_id, metadata, lc.folder_id
-                    )
-                if created_in := resized.pop("created_in", None):
-                    lc.drive_folder_cache.mark_dirty(created_in)
-                if "error" in resized:
-                    return resized
-                uri = resized["uri"]
-                resized_file_id = resized["file_id"]
+                source = downscale_drive_file(
+                    lc.drive_service, drive_file_id, metadata, lc.folder_id
+                )
+            else:
+                # The caller's own file, so a failed share never reports it as an
+                # orphan (created_here=False).
+                source = share_image_file(
+                    lc.drive_service,
+                    drive_file_id,
+                    uri,
+                    metadata.get("permissionIds"),
+                    created_here=False,
+                )
+            # Shielded, so a share granted (or a resized copy created) is always
+            # recorded for the revoke, and the copy's folder is marked dirty (#666).
+            (result,) = await lifecycle.resolve([source])
+            if isinstance(result, BaseException):
+                result = {"error": str(result)}
+            lifecycle.outcomes.append(entry)
+            ok = record_image_outcome(entry, result)
+            if size_error is not None:
+                resized_file_id = entry.get("fileId")
+                if resized_file_id:
+                    lifecycle.created_file_ids.add(resized_file_id)
+                if not ok:
+                    failed: dict[str, Any] = {"error": entry["error"]}
+                    if resized_file_id:
+                        failed["resized_file_id"] = resized_file_id
+                    return failed
+            elif not ok:
+                # The file may already be public (a viewer can't share it), so the
+                # insert is still worth trying, with the link Drive gave.
+                share_error = entry.pop("error")
+            if ok:
+                uri = result["uri"]
+                if result.get("permission_id"):
+                    entry["shared"] = True
+                    lifecycle.shares.append((entry, result["file_id"], result["permission_id"]))
+                elif result.get("already_shared"):
+                    # Public before this call, so never revoked: that link isn't
+                    # this call's to remove (PR #842 QA round 1).
+                    entry["shared"] = True
 
         image_request: dict[str, Any] = {
             "insertInlineImage": {
@@ -841,45 +890,43 @@ def register(tool):
                 object_size["height"] = {"magnitude": height, "unit": "PT"}
             image_request["insertInlineImage"]["objectSize"] = object_size
 
-        # A resized copy exists and stays link-shared however the edit ends, so
-        # every exit reports its ID: an error result carries it, and a cancelled
-        # call, which returns nothing, logs it.
-        failure: dict[str, Any] = {"resized_file_id": resized_file_id} if resized_file_id else {}
-        try:
-            # Lands a cancellation the shielded downscale held off, before the
-            # edit is handed to a worker thread that can't be stopped (#904).
-            await anyio.lowlevel.checkpoint()
-            # A cancelled call's edit can still land after it returns (#907).
-            with after_abandoned_calls(lambda: lc.doc_cache.mark_dirty(doc_id)):
+        # The lifecycle checkpoints before the edit (#904), marks the doc dirty on
+        # every exit and once an abandoned edit lands (#907), revokes the share, and
+        # on a cancellation logs the resized copy and any share it leaves behind.
+        edit_error: str | None = None
+        async with lifecycle.edit():
+            try:
                 await execute_in_thread(
                     lc.docs_service.documents()
                     .batchUpdate(documentId=doc_id, body={"requests": [image_request]})
                     .execute,
                     lc.docs_service,
                 )
-        except HttpError as e:
-            return {"error": rewrite_too_large_error(str(e)), **failure}
-        except Exception as e:
-            return {"error": str(e), **failure}
-        except BaseException:
-            if resized_file_id:
-                logger.warning(
-                    "insert_inline_image for doc %s was cancelled; its resized copy %s "
-                    "was created and stays link-shared",
-                    doc_id,
-                    resized_file_id,
+            except HttpError as e:
+                edit_error = rewrite_too_large_error(str(e))
+            except Exception as e:
+                edit_error = str(e)
+
+        fields: dict[str, Any] = {}
+        if drive_file_id:
+            fields["shared"] = bool(entry.get("shared"))
+            for key in ("already_shared", "revoke_error"):
+                if key in entry:
+                    fields[key] = entry[key]
+            if share_error is not None:
+                fields["share_error"] = share_error
+        if resized_file_id:
+            fields["resized_file_id"] = resized_file_id
+        if edit_error is not None:
+            if share_error is not None:
+                edit_error = (
+                    f"{edit_error} (the file couldn't be shared anyone-with-link first, "
+                    "which the Docs fetch needs; see share_error)"
                 )
-            raise
-        finally:
-            # Every exit: a failed request (a timeout, a 5xx) may still have been
-            # applied, and a cancelled one may still land.
-            lc.doc_cache.mark_dirty(doc_id)
+            return {"error": edit_error, **fields}
 
         logger.debug("insert_inline_image: at index %d in doc %s", index, doc_id)
-        result: dict[str, Any] = {"docId": doc_id, "index": index}
-        if resized_file_id:
-            result["resized_file_id"] = resized_file_id
-        return result
+        return {"docId": doc_id, "index": index, **fields}
 
     @tool(
         annotations=ToolAnnotations(title="Insert Local Images by Marker", destructiveHint=True),

@@ -42,7 +42,13 @@ Only the call that creates a file knows its folder (`downscale_drive_file` picks
 
 ### `insert_inline_image`'s resized copy
 
-`insert_inline_image` shares nothing temporarily (a `drive_file_id` must already be public), so it doesn't use the lifecycle. Its `auto_downscale` copy, though, is created and link-shared for good, and two exits used to lose its ID: a cancellation during the downscale or the edit, and a failed `batchUpdate`, whose `{"error"}` result omitted `resized_file_id`. The downscale is now shielded and followed by a checkpoint. A failed edit's result carries `resized_file_id`, and a cancelled call logs it as a WARNING, the same treatment PR #877 gave temporary shares.
+`insert_inline_image` used to share nothing temporarily (a `drive_file_id` had to be public already), so it didn't use the lifecycle. Its `auto_downscale` copy, though, was created and link-shared for good, and two exits used to lose its ID: a cancellation during the downscale or the edit, and a failed `batchUpdate`, whose `{"error"}` result omitted `resized_file_id`. The downscale was shielded and followed by a checkpoint, a failed edit's result gained `resized_file_id`, and a cancelled call logged it as a WARNING, the same treatment PR #877 gave temporary shares.
+
+### `insert_inline_image` joins the lifecycle (#1183)
+
+A caller had to make a `drive_file_id` public with `share_file` first, a call an agent's safety check reads as a public grant and can refuse. `insert_inline_image` now builds an `ImageShareLifecycle` for every call, a `uri` one included (no shares, so its revoke is a no-op, but the same checkpoint and doc-cache handling). A `drive_file_id` goes through `share_image_file(created_here=False)`, or `downscale_drive_file` when it's oversized under `auto_downscale`, inside `resolve()`, and its grant joins `shares`, so it's revoked on every exit unless `revoke_sharing=False`. The resized copy is now temporary too: it goes in `created_file_ids`, and the lifecycle's warning log replaces the tool's own on a cancellation. An `already_shared` file keeps its link, as everywhere else.
+
+One difference from the Markdown path: a failed share doesn't fail the call. A viewer of a file that's already public can't add a permission, and that insert used to work, so the tool still tries it with the file's own link and reports `share_error`; if the insert fails too, its error says the share couldn't be made. A failed share of a resized copy still fails the call, since nothing else could make the copy fetchable.
 
 ### #666 (1): already fixed by #511
 

@@ -1142,10 +1142,7 @@ class TestInsertInlineImage:
         assert req["objectSize"]["height"] == {"magnitude": 100.0, "unit": "PT"}
 
     async def test_drive_file_id_fetches_web_content_link(self):
-        drive_svc = MagicMock()
-        drive_svc.files.return_value.get.return_value.execute.return_value = {
-            "webContentLink": "https://drive.google.com/uc?id=file1"
-        }
+        drive_svc = self._drive_svc()
         docs_svc = MagicMock()
         ctx = self._ctx(docs_svc=docs_svc, drive_svc=drive_svc)
         result = await _docs_tools["insert_inline_image"](
@@ -1154,12 +1151,184 @@ class TestInsertInlineImage:
         assert "error" not in result
         drive_svc.files.return_value.get.assert_called_with(
             fileId="file1",
-            fields="name,parents,webContentLink,imageMediaMetadata,size",
+            fields="name,parents,webContentLink,imageMediaMetadata,size,permissionIds",
             supportsAllDrives=True,
         )
         body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
         req = body["requests"][0]["insertInlineImage"]
         assert req["uri"] == "https://drive.google.com/uc?id=file1"
+
+    # -- #1183: a drive_file_id is shared for the insert and revoked after --------
+
+    @staticmethod
+    def _drive_svc(permission_ids=None, granted_id="perm1"):
+        drive_svc = MagicMock()
+        drive_svc.files.return_value.get.return_value.execute.return_value = {
+            "name": "pic.png",
+            "webContentLink": "https://drive.google.com/uc?id=file1",
+            "permissionIds": permission_ids or ["owner-perm"],
+        }
+        drive_svc.permissions.return_value.create.return_value.execute.return_value = {
+            "id": granted_id
+        }
+        return drive_svc
+
+    @staticmethod
+    def _calls_in_order(docs_svc, drive_svc):
+        """Records share, insert and revoke in the order they run."""
+        order = []
+        perms = drive_svc.permissions.return_value
+        create_result = perms.create.return_value.execute.return_value
+        perms.create.return_value.execute.side_effect = lambda **_: (
+            order.append("share") or create_result
+        )
+        perms.delete.return_value.execute.side_effect = lambda **_: order.append("revoke")
+        batch = docs_svc.documents.return_value.batchUpdate.return_value
+        batch.execute.side_effect = lambda **_: order.append("insert") or {}
+        return order
+
+    async def test_drive_file_id_is_shared_then_revoked_after_insert(self):
+        drive_svc, docs_svc = self._drive_svc(), MagicMock()
+        order = self._calls_in_order(docs_svc, drive_svc)
+        ctx = self._ctx(docs_svc=docs_svc, drive_svc=drive_svc)
+        result = await _docs_tools["insert_inline_image"](
+            doc_id="doc1", index=3, drive_file_id="file1", ctx=ctx
+        )
+        assert result == {"docId": "doc1", "index": 3, "shared": False}
+        assert order == ["share", "insert", "revoke"]
+        drive_svc.permissions.return_value.create.assert_called_once_with(
+            fileId="file1",
+            body={"type": "anyone", "role": "reader"},
+            supportsAllDrives=True,
+            fields="id",
+        )
+        drive_svc.permissions.return_value.delete.assert_called_once_with(
+            fileId="file1", permissionId="perm1", supportsAllDrives=True
+        )
+
+    async def test_revoke_sharing_false_leaves_share_in_place(self):
+        drive_svc = self._drive_svc()
+        ctx = self._ctx(drive_svc=drive_svc)
+        result = await _docs_tools["insert_inline_image"](
+            doc_id="doc1", index=3, drive_file_id="file1", revoke_sharing=False, ctx=ctx
+        )
+        assert result == {"docId": "doc1", "index": 3, "shared": True}
+        drive_svc.permissions.return_value.delete.assert_not_called()
+
+    async def test_already_public_file_is_reported_and_never_revoked(self):
+        # Drive answers an anyone grant that already exists with its fixed ID.
+        drive_svc = self._drive_svc(
+            permission_ids=["owner-perm", "anyoneWithLink"], granted_id="anyoneWithLink"
+        )
+        ctx = self._ctx(drive_svc=drive_svc)
+        result = await _docs_tools["insert_inline_image"](
+            doc_id="doc1", index=3, drive_file_id="file1", ctx=ctx
+        )
+        assert result == {"docId": "doc1", "index": 3, "shared": True, "already_shared": True}
+        drive_svc.permissions.return_value.delete.assert_not_called()
+
+    async def test_failed_insert_still_revokes_the_share(self):
+        drive_svc, docs_svc = self._drive_svc(), MagicMock()
+        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
+            "API error"
+        )
+        ctx = self._ctx(docs_svc=docs_svc, drive_svc=drive_svc)
+        result = await _docs_tools["insert_inline_image"](
+            doc_id="doc1", index=3, drive_file_id="file1", ctx=ctx
+        )
+        assert result == {"error": "API error", "shared": False}
+        drive_svc.permissions.return_value.delete.assert_called_once()
+        ctx.request_context.lifespan_context.doc_cache.mark_dirty.assert_called_once_with("doc1")
+
+    async def test_failed_revoke_is_reported(self):
+        drive_svc = self._drive_svc()
+        drive_svc.permissions.return_value.delete.return_value.execute.side_effect = Exception(
+            "revoke refused"
+        )
+        ctx = self._ctx(drive_svc=drive_svc)
+        result = await _docs_tools["insert_inline_image"](
+            doc_id="doc1", index=3, drive_file_id="file1", ctx=ctx
+        )
+        assert result == {
+            "docId": "doc1",
+            "index": 3,
+            "shared": True,
+            "revoke_error": "revoke refused",
+        }
+
+    async def test_share_failure_still_tries_insert_with_drive_link(self):
+        # A viewer can't share the file, which may already be public.
+        drive_svc, docs_svc = self._drive_svc(), MagicMock()
+        drive_svc.permissions.return_value.create.return_value.execute.side_effect = Exception(
+            "insufficientFilePermissions"
+        )
+        ctx = self._ctx(docs_svc=docs_svc, drive_svc=drive_svc)
+        result = await _docs_tools["insert_inline_image"](
+            doc_id="doc1", index=3, drive_file_id="file1", ctx=ctx
+        )
+        assert result["docId"] == "doc1"
+        assert result["shared"] is False
+        assert "insufficientFilePermissions" in result["share_error"]
+        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
+        assert (
+            body["requests"][0]["insertInlineImage"]["uri"]
+            == "https://drive.google.com/uc?id=file1"
+        )
+        drive_svc.permissions.return_value.delete.assert_not_called()
+
+    async def test_share_failure_and_failed_insert_names_both(self):
+        drive_svc, docs_svc = self._drive_svc(), MagicMock()
+        drive_svc.permissions.return_value.create.return_value.execute.side_effect = Exception(
+            "sharing disabled"
+        )
+        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
+            "There was a problem retrieving the image."
+        )
+        ctx = self._ctx(docs_svc=docs_svc, drive_svc=drive_svc)
+        result = await _docs_tools["insert_inline_image"](
+            doc_id="doc1", index=3, drive_file_id="file1", ctx=ctx
+        )
+        assert result["error"].startswith("There was a problem retrieving the image.")
+        assert "couldn't be shared" in result["error"]
+        assert "sharing disabled" in result["share_error"]
+        assert result["shared"] is False
+
+    async def test_uri_source_is_never_shared(self):
+        drive_svc = MagicMock()
+        ctx = self._ctx(drive_svc=drive_svc)
+        result = await _docs_tools["insert_inline_image"](
+            doc_id="doc1", index=3, uri="https://example.com/img.png", ctx=ctx
+        )
+        assert result == {"docId": "doc1", "index": 3}
+        drive_svc.permissions.assert_not_called()
+
+    async def test_cancelled_insert_revokes_the_share(self):
+        drive_svc, docs_svc = self._drive_svc(), MagicMock()
+        started, release = threading.Event(), threading.Event()
+
+        def execute(**kwargs):
+            started.set()
+            release.wait(5)
+            return {}
+
+        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = execute
+        ctx = self._ctx(docs_svc=docs_svc, drive_svc=drive_svc)
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(
+                partial(
+                    _docs_tools["insert_inline_image"],
+                    doc_id="doc1",
+                    index=1,
+                    drive_file_id="file1",
+                    ctx=ctx,
+                )
+            )
+            await anyio.to_thread.run_sync(started.wait, 5)
+            tg.cancel_scope.cancel()
+        release.set()
+        drive_svc.permissions.return_value.delete.assert_called_once_with(
+            fileId="file1", permissionId="perm1", supportsAllDrives=True
+        )
 
     async def test_missing_both_returns_error(self):
         ctx = self._ctx()
@@ -1279,6 +1448,13 @@ class TestInsertInlineImage:
         body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
         req = body["requests"][0]["insertInlineImage"]
         assert req["uri"] == "https://drive.google.com/uc?id=resized1"
+        # #1183: the copy's share is temporary too, and the original is never shared.
+        assert result["shared"] is False
+        drive_svc.permissions.return_value.create.assert_called_once()
+        assert drive_svc.permissions.return_value.create.call_args.kwargs["fileId"] == "resized1"
+        drive_svc.permissions.return_value.delete.assert_called_once_with(
+            fileId="resized1", permissionId="perm-resized", supportsAllDrives=True
+        )
         # #666: the resized copy landed next to the original.
         ctx.request_context.lifespan_context.drive_folder_cache.mark_dirty.assert_called_once_with(
             "folder1"
@@ -1319,8 +1495,8 @@ class TestInsertInlineImage:
         )
 
     async def test_failed_edit_after_resize_still_reports_resized_copy(self):
-        # The resized copy exists and stays link-shared even though the edit
-        # failed, so the error result names it rather than orphaning it.
+        # The resized copy exists even though the edit failed, so the error result
+        # names it rather than orphaning it; its share is revoked (#1183).
         docs_svc = MagicMock()
         docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
             "API error"
@@ -1331,7 +1507,24 @@ class TestInsertInlineImage:
             result = await _docs_tools["insert_inline_image"](
                 doc_id="doc1", index=1, drive_file_id="file1", auto_downscale=True, ctx=ctx
             )
-        assert result == {"error": "API error", "resized_file_id": "resized1"}
+        assert result == {"error": "API error", "shared": False, "resized_file_id": "resized1"}
+
+    async def test_resize_failure_after_copy_created_reports_it(self):
+        # The copy was created but couldn't be shared (#649): its ID is returned.
+        drive_svc = self._oversized_drive_svc()
+        drive_svc.permissions.return_value.create.return_value.execute.side_effect = Exception(
+            "share refused"
+        )
+        docs_svc = MagicMock()
+        ctx = self._ctx(docs_svc=docs_svc, drive_svc=drive_svc)
+        download_patch, http_patch = self._fake_downloads()
+        with download_patch, http_patch:
+            result = await _docs_tools["insert_inline_image"](
+                doc_id="doc1", index=1, drive_file_id="file1", auto_downscale=True, ctx=ctx
+            )
+        assert result["resized_file_id"] == "resized1"
+        assert "share refused" in result["error"]
+        docs_svc.documents.return_value.batchUpdate.assert_not_called()
 
     async def test_cancelled_after_resize_logs_resized_copy(self):
         # A cancelled call returns nothing, so the log is the only record of the
@@ -1362,7 +1555,10 @@ class TestInsertInlineImage:
                 await anyio.to_thread.run_sync(started.wait, 5)
                 tg.cancel_scope.cancel()
                 release.set()
-        assert mock_logger.warning.call_args.args[1:] == ("doc1", "resized1")
+        # The lifecycle's warning: created files, pre-existing ones, still shared.
+        # The copy's share was revoked on the way out (#1183).
+        assert mock_logger.warning.call_args.args[1:] == ("doc1", "resized1", "none", "none")
+        ctx.request_context.lifespan_context.drive_service.permissions.return_value.delete.assert_called_once()
 
     async def test_cancelled_mid_edit_marks_doc_dirty_after_edit_lands(self):
         # #907: the cancelled edit's worker thread still commits after the
