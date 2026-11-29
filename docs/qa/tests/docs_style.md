@@ -1349,6 +1349,10 @@ Read text and named styles from a fresh interpreter with a raw `documents().get(
 
 Raw reads from a fresh interpreter. Step 2: "Four" has no `weightedFontFamily`. Step 3 (`requests: 2`): "Four" is `{Georgia, 300}`. Step 4 (`requests: 2`): NORMAL_TEXT is `{Merriweather, 300}` and HEADING_2 `{Lora, 300}`. Step 5: `XH2` is `{Courier New, 300}` with no `bold`. Step 6: five nested 1×1 tables built by raw `insertTable` (at 51, 55, 59, 63, 67), "Deep Strong" at 71–82; `_has_unread_table` on the masked read is `True`. Step 7 (`requests: 3`): "Deep " is `{Georgia, 300}`, "Strong" `{Georgia, 400}` with `bold: true`. On screen (Playwright, account check passed, URL-verified, title "TC-DOC292"): "Strong" in the innermost cell is bold. Probes beyond the checks, all raw: `updateParagraphStyle` to a different named style (HEADING_2→HEADING_3, NORMAL_TEXT→HEADING_1, and `style_doc_range(named_style_type="HEADING_2")` on a HEADING_1 paragraph) kept the runs' own `bold: true` and `{Georgia, 600}`; re-applying HEADING_2 to a HEADING_2 paragraph (raw, and `insert_softbreak_paragraph(named_style_type="HEADING_2")`) dropped them. So `style_doc_range` with `named_style_type` changing the style and `font_family` in one range dict lost a run's own `bold: true` and its 600 weight, both becoming `{Lora, 300}`, because `_RunLooks.reset_paragraphs` assumes every named style drops them. That's sent back on PR #1681 (QA round 2). Doc trashed.
 
+**Result (2026-11-29) ⚠️ PARTIAL — Kit, QA round 3 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `220d9b72`, reconnected after the reset**
+
+A regression run of steps 1–5, since round 3's fix changed `insert_softbreak_paragraph`'s `named_style_type` branch, which step 5 uses. Step 3 (`requests: 2`): "Four" is `{Georgia, 300}`. Step 4 (`requests: 2`): NORMAL_TEXT is `{Merriweather, 300}` and HEADING_2 `{Lora, 300}`. Step 5: `XH2` is `{Courier New, 300}` with no `bold`. Not run: steps 6–7 and the on-screen check, whose code the round 3 fix doesn't touch. Doc trashed.
+
 
 ### TC-DOC293: A `named_style_type` change keeps the runs' own bold and weight through a font change; re-applying the same style doesn't (PR #1681 QA round 2) ⚠️ destructive
 
@@ -1371,3 +1375,7 @@ Read text styles from a fresh interpreter with a raw `documents().get()`. Set th
 - Step 5: no `error`. The paragraph stays HEADING_3. Re-applying it cleared every run's own style: "Bold" has no `bold`, the rest of the paragraph has no `weightedFontFamily`, and `XS` is Courier New with no `bold` field.
 
 **Cleanup:** `delete_file` the doc.
+
+**Result (2026-11-29) ✅ PASS — Kit, QA round 3 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `220d9b72`, reconnected after the reset**
+
+Raw reads from a fresh interpreter, each paragraph's `namedStyleType` included. Step 2: each "Bold" has `bold: true` and each "Semi" `{Georgia, 600}`, all three paragraphs HEADING_3. Step 3 (`requests: 4`): the paragraph is HEADING_4; "Bold" is `{Lora, 400}` with `bold: true`; "Semi" is `{Lora, 600}`. Step 4: the paragraph is HEADING_5; `XO` is `{Courier New, 400}` with `bold: true`; "Bold" keeps `bold: true` and "Semi" `{Georgia, 600}`. Step 5: the paragraph stays HEADING_3; "Bold" and " Semi end" have no text style of their own, and `XS` is `{Courier New, 400}` with no `bold`. On screen (Playwright, account check passed, URL-verified, title "TC-DOC293"): in the HEADING_4 line "Bold" is bold and "Semi" visibly heavier than "end". A first run against the server before its reconnect (still round 2's code) was discarded and its doc trashed. Doc trashed.
