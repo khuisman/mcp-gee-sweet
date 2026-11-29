@@ -19,14 +19,17 @@ from mcp_gee_sweet.tools.docs.emitter import (
     _run_style_requests,
 )
 from mcp_gee_sweet.tools.docs.style import (
+    _RUN_LOOK_FIELDS,
     _STYLED_ELEMENT_KINDS,
     _add_or_clear_field,
-    _bold_runs_in_range,
     _build_named_style_requests,
     _clear_paragraph_gap_requests,
+    _font_family_requests,
+    _Look,
     _own_paragraph_spacing_fields,
     _read_body_styles,
     _read_named_styles,
+    _RunLooks,
     _text_style_and_fields,
 )
 
@@ -557,7 +560,7 @@ class TestBoldRunsInRangeElementKinds:
                 },
             ]
         )
-        assert _bold_runs_in_range(doc, 1, 4) == [{"startIndex": 1, "endIndex": 4}]
+        assert _RunLooks.from_document(doc).within(1, 4) == [_Look(1, 2, True), _Look(2, 4, True)]
 
     def test_element_without_text_style_is_skipped_but_advances_offset(self):
         # An equation has no textStyle: never bold, but it still takes its
@@ -568,7 +571,7 @@ class TestBoldRunsInRangeElementKinds:
                 {"textRun": {"content": "B", "textStyle": {"bold": True}}},
             ]
         )
-        assert _bold_runs_in_range(doc, 1, 3) == [{"startIndex": 2, "endIndex": 3}]
+        assert _RunLooks.from_document(doc).within(1, 3) == [_Look(2, 3, True)]
 
 
 class TestStyleDocRangeTool:
@@ -632,7 +635,7 @@ class TestStyleDocRangeTool:
         call_kwargs = mock_docs.documents().batchUpdate.call_args[1]
         reqs = call_kwargs["body"]["requests"]
         update = next(r["updateTextStyle"] for r in reqs if "updateTextStyle" in r)
-        assert update["fields"] == "weightedFontFamily"
+        assert update["fields"] == "weightedFontFamily,bold"
         assert update["textStyle"]["weightedFontFamily"] == {"fontFamily": "Courier New"}
 
     async def test_font_family_only_restores_bold_over_bold_runs(self):
@@ -686,7 +689,7 @@ class TestStyleDocRangeTool:
         reqs = mock_docs.documents().batchUpdate.call_args[1]["body"]["requests"]
         assert len(reqs) == 2
         font_update = reqs[0]["updateTextStyle"]
-        assert font_update["fields"] == "weightedFontFamily"
+        assert font_update["fields"] == "weightedFontFamily,bold"
         bold_update = reqs[1]["updateTextStyle"]
         assert bold_update["fields"] == "bold"
         assert bold_update["textStyle"] == {"bold": True}
@@ -736,7 +739,7 @@ class TestStyleDocRangeTool:
         )
         assert "error" not in result
         reqs = mock_docs.documents().batchUpdate.call_args[1]["body"]["requests"]
-        assert [r["updateTextStyle"]["fields"] for r in reqs] == ["weightedFontFamily", "bold"]
+        assert [r["updateTextStyle"]["fields"] for r in reqs] == ["weightedFontFamily,bold", "bold"]
         assert reqs[1]["updateTextStyle"]["range"] == {"startIndex": 1, "endIndex": 2}
 
     async def test_adjacent_bold_runs_merge_into_one_restore_request(self):
@@ -922,7 +925,7 @@ class TestStyleDocRangeTool:
         # restore must not re-bold any of it
         assert [u for u in bold_updates if u["textStyle"] == {"bold": True}] == []
         assert reqs[0]["updateTextStyle"]["textStyle"] == {"bold": False}
-        assert reqs[1]["updateTextStyle"]["fields"] == "weightedFontFamily"
+        assert reqs[1]["updateTextStyle"]["fields"] == "weightedFontFamily,bold"
 
     async def test_font_only_after_bold_true_range_restores_bold(self):
         """The reverse direction: bold=True then font_family on plain text must
@@ -3507,13 +3510,13 @@ class TestApplyThemeTool:
         by_start = await self._overwrite_requests(theme)
         both = [
             {"updateParagraphStyle": "lineSpacing,spaceAbove,spaceBelow"},
-            {"updateTextStyle": "weightedFontFamily,fontSize"},
+            {"updateTextStyle": "weightedFontFamily,fontSize,bold"},
         ]
         assert by_start[1] == both
         # The 1pt line before the table keeps its spacing and its 1pt font.
-        assert by_start[6] == [{"updateTextStyle": "weightedFontFamily"}]
+        assert by_start[6] == [{"updateTextStyle": "weightedFontFamily,bold"}]
         # The line after the final table keeps its spacing; it has the doc's font size.
-        assert by_start[20] == [{"updateTextStyle": "weightedFontFamily,fontSize"}]
+        assert by_start[20] == [{"updateTextStyle": "weightedFontFamily,fontSize,bold"}]
         # Text typed into it gets the theme's spacing back, as insert_doc_text does, and so
         # do an image and a line of whitespace: at 1% they overlap the table (PR #1647
         # QA round 2).
@@ -3564,3 +3567,470 @@ class TestApplyThemeTool:
         assert "HEADING_1" in result
         assert result["HEADING_1"]["font_family"] == "Georgia"
         assert result["HEADING_1"]["font_size"] == 20.0
+
+
+def _para(start: int, end: int, *runs: tuple[int, int, dict], style: str | None = None) -> dict:
+    """A body paragraph [start, end) whose text runs are (start, end, textStyle)."""
+    paragraph: dict = {
+        "elements": [
+            {"startIndex": s, "endIndex": e, "textRun": {"content": "x" * (e - s), "textStyle": ts}}
+            for s, e, ts in runs
+        ]
+    }
+    if style:
+        paragraph["paragraphStyle"] = {"namedStyleType": style}
+    return {"startIndex": start, "endIndex": end, "paragraph": paragraph}
+
+
+def _font_doc(*content: dict, revision: str | None = "rev-1") -> dict:
+    doc: dict = {"body": {"content": list(content)}}
+    if revision:
+        doc["revisionId"] = revision
+    return doc
+
+
+_GEORGIA = {"weightedFontFamily": {"fontFamily": "Georgia"}}
+_RANGE = {"startIndex": 1, "endIndex": 10}
+
+
+class TestFontFamilyRequests:
+    """#1338: one font request over the range clears bold, so bold from a named style
+    keeps inheriting (#1300), then each run with its own bold or weight gets them back
+    (#1273, #1038)."""
+
+    def test_no_look_of_its_own_sends_the_font_and_clears_bold(self):
+        assert _font_family_requests(_RANGE, dict(_GEORGIA), ["weightedFontFamily"], []) == [
+            {
+                "updateTextStyle": {
+                    "range": _RANGE,
+                    "textStyle": _GEORGIA,
+                    "fields": "weightedFontFamily,bold",
+                }
+            }
+        ]
+
+    @pytest.mark.parametrize(
+        ("look", "style", "fields"),
+        [
+            (_Look(2, 4, bold=True), {"bold": True}, "bold"),
+            (_Look(2, 4, bold=False), {"bold": False}, "bold"),
+            (
+                _Look(2, 4, weight=300),
+                {"weightedFontFamily": {"fontFamily": "Georgia", "weight": 300}},
+                "weightedFontFamily,bold",
+            ),
+            (
+                _Look(2, 4, bold=False, weight=600),
+                {"weightedFontFamily": {"fontFamily": "Georgia", "weight": 600}, "bold": False},
+                "weightedFontFamily,bold",
+            ),
+        ],
+    )
+    def test_a_run_gets_its_own_bold_and_weight_back(self, look, style, fields):
+        requests = _font_family_requests(_RANGE, dict(_GEORGIA), ["weightedFontFamily"], [look])
+        assert requests[1:] == [
+            {
+                "updateTextStyle": {
+                    "range": {"startIndex": 2, "endIndex": 4},
+                    "textStyle": style,
+                    "fields": fields,
+                }
+            }
+        ]
+
+    def test_bold_true_in_the_range_needs_nothing_back(self):
+        # Docs stores weight 400 under bold: true, so a light run's weight can't stay.
+        style = {**_GEORGIA, "bold": True}
+        requests = _font_family_requests(
+            _RANGE, style, ["weightedFontFamily", "bold"], [_Look(2, 4, weight=300)]
+        )
+        assert [r["updateTextStyle"]["fields"] for r in requests] == ["weightedFontFamily,bold"]
+
+    def test_bold_false_in_the_range_keeps_a_runs_weight(self):
+        style = {**_GEORGIA, "bold": False}
+        requests = _font_family_requests(
+            _RANGE, style, ["weightedFontFamily", "bold"], [_Look(2, 4, bold=True, weight=300)]
+        )
+        assert requests[1]["updateTextStyle"]["textStyle"] == {
+            "weightedFontFamily": {"fontFamily": "Georgia", "weight": 300},
+            "bold": False,
+        }
+
+    def test_adjacent_runs_needing_the_same_request_share_one(self):
+        looks = [_Look(1, 3, bold=True), _Look(3, 5, bold=True), _Look(6, 8, bold=True)]
+        requests = _font_family_requests(_RANGE, dict(_GEORGIA), ["weightedFontFamily"], looks)
+        assert [r["updateTextStyle"]["range"] for r in requests[1:]] == [
+            {"startIndex": 1, "endIndex": 5},
+            {"startIndex": 6, "endIndex": 8},
+        ]
+
+
+class TestRunLooks:
+    def test_reads_bold_and_a_non_default_weight_only(self):
+        doc = _font_doc(
+            _para(
+                1,
+                12,
+                (1, 3, {"bold": True}),
+                (3, 5, {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}}),
+                (5, 8, {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 400}}),
+                (8, 12, {"italic": True}),
+            )
+        )
+        assert _RunLooks.from_document(doc).within(1, 12) == [
+            _Look(1, 3, bold=True),
+            _Look(3, 5, weight=300),
+        ]
+
+    def test_walks_table_cells(self):
+        # #1289 item 4: a bold run inside a cell is read like one in the body.
+        cell = {"content": [_para(5, 10, (5, 7, {}), (7, 10, {"bold": True}))]}
+        doc = _font_doc(
+            _para(1, 4, (1, 4, {})),
+            {"startIndex": 4, "endIndex": 11, "table": {"tableRows": [{"tableCells": [cell]}]}},
+        )
+        assert _RunLooks.from_document(doc).within(1, 11) == [_Look(7, 10, bold=True)]
+
+    def test_walks_a_table_of_contents(self):
+        # #1289 item 6.
+        toc = {"content": [_para(2, 8, (2, 8, {"bold": True}))]}
+        doc = _font_doc({"startIndex": 1, "endIndex": 9, "tableOfContents": toc})
+        assert _RunLooks.from_document(doc).within(1, 9) == [_Look(2, 8, bold=True)]
+
+    def test_a_structural_element_without_a_start_follows_the_one_before(self):
+        second = _para(0, 9, (5, 9, {"bold": True}))
+        del second["startIndex"]
+        second["paragraph"]["elements"][0].pop("startIndex")
+        doc = _font_doc(_para(1, 5, (1, 5, {})), second)
+        assert _RunLooks.from_document(doc).within(1, 9) == [_Look(5, 9, bold=True)]
+
+    def test_set_bold_splits_looks_and_covers_plain_text(self):
+        looks = _RunLooks([_Look(1, 5, weight=300)], [])
+        looks.set_bold(3, 8, True)
+        # Bold stores weight 400, and the plain text after the run gets a look too.
+        assert looks.within(1, 10) == [
+            _Look(1, 3, weight=300),
+            _Look(3, 5, bold=True),
+            _Look(5, 8, bold=True),
+        ]
+        looks.set_bold(1, 4, None)
+        # Unbolded text keeps its weight; text with neither has no look.
+        assert looks.within(1, 10) == [
+            _Look(1, 3, weight=300),
+            _Look(4, 5, bold=True),
+            _Look(5, 8, bold=True),
+        ]
+
+    def test_set_bold_false_keeps_the_weight(self):
+        looks = _RunLooks([_Look(1, 5, bold=True)], [])
+        looks.set_bold(1, 5, False)
+        assert looks.within(1, 5) == [_Look(1, 5, bold=False)]
+
+    def test_reset_paragraphs_clears_every_paragraph_the_range_touches(self):
+        looks = _RunLooks(
+            [_Look(1, 3, bold=True), _Look(6, 8, weight=300), _Look(11, 12, bold=True)],
+            [(1, 5), (5, 10), (10, 15)],
+        )
+        looks.reset_paragraphs(4, 6)
+        assert looks.within(1, 15) == [_Look(11, 12, bold=True)]
+
+    def test_at_a_plain_index_is_a_plain_look(self):
+        assert _RunLooks([_Look(1, 3, bold=True)], []).at(5) == _Look(5, 6)
+
+    def test_mask_reads_every_styled_kind_nested_tables_and_a_toc(self):
+        # #1289 item 2: only ranges and textStyles, never a run's text.
+        for kind in _STYLED_ELEMENT_KINDS:
+            assert f"{kind}/textStyle" in _RUN_LOOK_FIELDS
+        assert "content," not in _RUN_LOOK_FIELDS.replace("content(", "")
+        assert _RUN_LOOK_FIELDS.startswith("revisionId,")
+        assert _RUN_LOOK_FIELDS.count("table/tableRows/tableCells/content(") == 4
+        assert _RUN_LOOK_FIELDS.count("tableOfContents/content(") == 1
+
+
+class TestStyleDocRangeFontFamily:
+    """#1338's tool-level behaviour of style_doc_range's font_family."""
+
+    def _setup(self):
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        return tools
+
+    async def _style(self, ranges, doc=None, write_error=None):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = doc or _font_doc(
+            _para(1, 20, (1, 20, {}))
+        )
+        if write_error:
+            mock_docs.documents().batchUpdate().execute.side_effect = write_error
+        else:
+            mock_docs.documents().batchUpdate().execute.return_value = {}
+        doc_cache = MagicMock()
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=doc_cache)
+        result = await tools["style_doc_range"](doc_id="doc123", ranges=ranges, ctx=ctx)
+        return result, mock_docs, doc_cache
+
+    async def test_three_ranges_in_one_call(self):
+        # #1037 item 2: font only, font plus bold, and no font, each with its exact
+        # textStyle and mask, in one batchUpdate, the doc marked dirty once.
+        result, mock_docs, doc_cache = await self._style(
+            [
+                {"start_index": 1, "end_index": 5, "font_family": "Georgia"},
+                {"start_index": 6, "end_index": 9, "font_family": "Georgia", "bold": True},
+                {"start_index": 10, "end_index": 12, "italic": True},
+            ]
+        )
+        assert "error" not in result
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert [
+            (r["updateTextStyle"]["textStyle"], r["updateTextStyle"]["fields"]) for r in reqs
+        ] == [
+            (_GEORGIA, "weightedFontFamily,bold"),
+            ({"bold": True, **_GEORGIA}, "bold,weightedFontFamily"),
+            ({"italic": True}, "italic"),
+        ]
+        doc_cache.mark_dirty.assert_called_once_with("doc123")
+
+    async def test_read_is_masked_and_the_write_requires_its_revision(self):
+        _, mock_docs, _ = await self._style(
+            [{"start_index": 1, "end_index": 5, "font_family": "Georgia"}]
+        )
+        assert mock_docs.documents().get.call_args.kwargs["fields"] == _RUN_LOOK_FIELDS
+        body = mock_docs.documents().batchUpdate.call_args.kwargs["body"]
+        assert body["writeControl"] == {"requiredRevisionId": "rev-1"}
+
+    async def test_a_changed_document_reports_nothing_applied(self):
+        result, _, _ = await self._style(
+            [{"start_index": 1, "end_index": 5, "font_family": "Georgia"}],
+            write_error=Exception(
+                "The required revision ID 'rev-1' does not match the latest revision."
+            ),
+        )
+        assert "nothing was applied" in result["error"]
+
+    async def test_another_write_error_is_passed_through(self):
+        result, _, _ = await self._style(
+            [{"start_index": 1, "end_index": 5, "font_family": "Georgia"}],
+            write_error=Exception("nope"),
+        )
+        assert result == {"error": "nope"}
+
+    async def test_read_failure_is_named_as_the_read(self):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.side_effect = Exception("boom")
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["style_doc_range"](
+            doc_id="doc123",
+            ranges=[{"start_index": 1, "end_index": 5, "font_family": "Georgia"}],
+            ctx=ctx,
+        )
+        assert result == {"error": "failed to fetch doc: boom"}
+
+    @pytest.mark.parametrize("bad", ["", " \t", 12, {"name": "Arial"}])
+    async def test_bad_font_family_refused_before_any_call(self, bad):
+        result, mock_docs, _ = await self._style(
+            [
+                {"start_index": 1, "end_index": 5, "bold": True},
+                {"start_index": 1, "end_index": 5, "font_family": bad},
+            ]
+        )
+        assert result["error"].startswith(
+            "ranges[1]: font_family must be a non-empty string or null"
+        )
+        mock_docs.documents().get().execute.assert_not_called()
+        mock_docs.documents().batchUpdate().execute.assert_not_called()
+
+    async def test_surrounding_whitespace_is_dropped_from_the_family(self):
+        # "Consolas " would render as Arial.
+        _, mock_docs, _ = await self._style(
+            [{"start_index": 1, "end_index": 5, "font_family": " Consolas "}]
+        )
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert reqs[0]["updateTextStyle"]["textStyle"] == {
+            "weightedFontFamily": {"fontFamily": "Consolas"}
+        }
+
+    async def test_null_clears_the_font_with_no_read(self):
+        _, mock_docs, _ = await self._style(
+            [{"start_index": 1, "end_index": 5, "font_family": None}]
+        )
+        mock_docs.documents().get().execute.assert_not_called()
+        update = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"][0]
+        assert update["updateTextStyle"]["textStyle"] == {}
+        assert update["updateTextStyle"]["fields"] == "weightedFontFamily"
+
+    async def test_bold_in_a_table_cell_is_kept(self):
+        # #1289 item 4, through the tool.
+        cell = {"content": [_para(5, 12, (5, 8, {}), (8, 12, {"bold": True}))]}
+        doc = _font_doc(
+            _para(1, 4, (1, 4, {})),
+            {"startIndex": 4, "endIndex": 13, "table": {"tableRows": [{"tableCells": [cell]}]}},
+        )
+        _, mock_docs, _ = await self._style(
+            [{"start_index": 6, "end_index": 11, "font_family": "Georgia"}], doc
+        )
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert reqs[1]["updateTextStyle"] == {
+            "range": {"startIndex": 8, "endIndex": 11},
+            "textStyle": {"bold": True},
+            "fields": "bold",
+        }
+
+    async def test_named_style_in_the_same_range_drops_the_runs_own_look(self):
+        # updateParagraphStyle re-applies the named style's text properties first, so
+        # the read's bold and weight aren't put back (checked live).
+        doc = _font_doc(
+            _para(
+                1,
+                12,
+                (1, 4, {"bold": True}),
+                (4, 8, {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}}),
+                (8, 12, {}),
+            )
+        )
+        _, mock_docs, _ = await self._style(
+            [
+                {
+                    "start_index": 1,
+                    "end_index": 11,
+                    "named_style_type": "NORMAL_TEXT",
+                    "font_family": "Georgia",
+                }
+            ],
+            doc,
+        )
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert [next(iter(r)) for r in reqs] == ["updateParagraphStyle", "updateTextStyle"]
+
+    async def test_earlier_font_range_keeps_the_light_run_for_a_later_one(self):
+        doc = _font_doc(
+            _para(1, 12, (1, 6, {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}}))
+        )
+        _, mock_docs, _ = await self._style(
+            [
+                {"start_index": 1, "end_index": 6, "font_family": "Georgia"},
+                {"start_index": 3, "end_index": 6, "font_family": "Arial"},
+            ],
+            doc,
+        )
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        weights = [
+            (
+                r["updateTextStyle"]["range"],
+                r["updateTextStyle"]["textStyle"]["weightedFontFamily"].get("weight"),
+            )
+            for r in reqs
+        ]
+        assert weights == [
+            ({"startIndex": 1, "endIndex": 6}, None),
+            ({"startIndex": 1, "endIndex": 6}, 300),
+            ({"startIndex": 3, "endIndex": 6}, None),
+            ({"startIndex": 3, "endIndex": 6}, 300),
+        ]
+
+
+class TestApplyThemeFontFamily:
+    def _setup(self):
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        return tools
+
+    async def test_overwrite_keeps_a_bold_word_and_a_light_word(self):
+        # Kai's check on #1038: a NORMAL_TEXT font over a paragraph with one bold word.
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = _font_doc(
+            _para(
+                1,
+                12,
+                (1, 4, {}),
+                (4, 8, {"bold": True}),
+                (8, 12, {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}}),
+                style="NORMAL_TEXT",
+            )
+        )
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["apply_theme"](
+            doc_id="doc123",
+            theme={"NORMAL_TEXT": {"font_family": "Georgia"}},
+            overwrite=True,
+            ctx=ctx,
+        )
+        assert "error" not in result
+        body = mock_docs.documents().batchUpdate.call_args.kwargs["body"]
+        assert body["writeControl"] == {"requiredRevisionId": "rev-1"}
+        text = [r["updateTextStyle"] for r in body["requests"] if "updateTextStyle" in r]
+        assert text == [
+            {
+                "range": {"startIndex": 1, "endIndex": 12},
+                "textStyle": _GEORGIA,
+                "fields": "weightedFontFamily,bold",
+            },
+            {
+                "range": {"startIndex": 4, "endIndex": 8},
+                "textStyle": {"bold": True},
+                "fields": "bold",
+            },
+            {
+                "range": {"startIndex": 8, "endIndex": 12},
+                "textStyle": {"weightedFontFamily": {"fontFamily": "Georgia", "weight": 300}},
+                "fields": "weightedFontFamily,bold",
+            },
+        ]
+
+    async def test_theme_bold_wins_over_the_runs_own(self):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = _font_doc(
+            _para(1, 12, (4, 8, {"bold": True}), style="NORMAL_TEXT")
+        )
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        await tools["apply_theme"](
+            doc_id="doc123",
+            theme={"NORMAL_TEXT": {"font_family": "Georgia", "bold": False}},
+            overwrite=True,
+            ctx=ctx,
+        )
+        requests = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        text = [r["updateTextStyle"] for r in requests if "updateTextStyle" in r]
+        assert [t["fields"] for t in text] == ["weightedFontFamily,bold"]
+
+    @pytest.mark.parametrize("bad", [None, "", "  ", 3])
+    async def test_bad_font_family_refused_before_any_call(self, bad):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["apply_theme"](
+            doc_id="doc123", theme={"HEADING_2": {"font_family": bad}}, overwrite=True, ctx=ctx
+        )
+        assert result["error"].startswith(
+            "theme['HEADING_2']: font_family must be a non-empty string"
+        )
+        mock_docs.documents().get().execute.assert_not_called()
+        mock_docs.documents().batchUpdate().execute.assert_not_called()
+
+    async def test_no_read_sends_no_write_control(self):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        await tools["apply_theme"](
+            doc_id="doc123", theme={"HEADING_1": {"font_family": "Georgia"}}, ctx=ctx
+        )
+        assert "writeControl" not in mock_docs.documents().batchUpdate.call_args.kwargs["body"]
+
+
+class TestEmitterFontRunClearsBold:
+    def test_a_code_run_keeps_inheriting_bold(self):
+        # #1300 on the write side: `code` in a heading whose named style is bold.
+        [request] = _run_style_requests(Run(text="x", font_family="Courier New"), 1, 2)
+        assert request["updateTextStyle"]["fields"] == "weightedFontFamily,bold"
+        assert "bold" not in request["updateTextStyle"]["textStyle"]
+
+    def test_a_bold_code_run_sends_bold_once(self):
+        [request] = _run_style_requests(Run(text="x", bold=True, font_family="Courier New"), 1, 2)
+        assert request["updateTextStyle"]["fields"] == "bold,weightedFontFamily"
+        assert request["updateTextStyle"]["textStyle"]["bold"] is True

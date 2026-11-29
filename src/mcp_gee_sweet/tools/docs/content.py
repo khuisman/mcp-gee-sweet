@@ -57,7 +57,7 @@ from .images import (
     share_image_file,
     upload_and_share_local_image,
 )
-from .indices import _collect_doc_paragraphs, decode_code_run_text, utf16_len
+from .indices import _collect_doc_paragraphs, decode_code_run_text, element_spans, utf16_len
 from .markdown_export import _discard_temp_doc
 from .md_to_html import _md_to_html
 from .style import _add_or_clear_field, _own_paragraph_spacing_fields
@@ -1544,11 +1544,10 @@ def _walk_headings_and_anchor_runs(
 
     Mirrors _collect_doc_paragraphs's two correctness properties: it recurses
     into table cells (a heading or an anchor link living inside a table cell
-    is otherwise invisible), and it carries the running offset forward when a
-    ParagraphElement's own startIndex is absent rather than dropping that
-    element — the Docs API omits startIndex on a document's very first
-    element (observed, not merely a defensive guess; see
-    _collect_doc_paragraphs's own docstring for the same note)."""
+    is otherwise invisible), and it reads element offsets through
+    indices.element_spans, which carries the running offset forward when a
+    ParagraphElement's own startIndex is absent (the Docs API omits it on a
+    document's very first element) rather than dropping that element."""
     headings: list[tuple[str, str]] = []
     anchor_runs: list[tuple[str, int, int]] = []
 
@@ -1559,26 +1558,13 @@ def _walk_headings_and_anchor_runs(
             is_heading = pstyle.get("namedStyleType", "NORMAL_TEXT") != "NORMAL_TEXT"
             heading_id = pstyle.get("headingId")
 
-            offset = elem.get("startIndex", 1)
             text_parts: list[str] = []
-            for pe in para.get("elements", []):
-                start = pe.get("startIndex")
-                if start is not None:
-                    offset = start
-                run_start = offset
+            for run_start, run_end, pe in element_spans(para, elem.get("startIndex", 1)):
                 tr = pe.get("textRun")
                 if tr and tr.get("content"):
-                    run_text = tr["content"]
-                    text_parts.append(run_text)
-                    for ch in run_text:
-                        offset += utf16_len(ch)
+                    text_parts.append(tr["content"])
                     link_url = tr.get("textStyle", {}).get("link", {}).get("url", "")
-                    if link_url.startswith("#"):
-                        anchor_runs.append((link_url, run_start, offset))
                 else:
-                    end = pe.get("endIndex")
-                    if end is not None:
-                        offset = end
                     # A linked image carries its link on the inlineObjectElement's
                     # own textStyle (#977).
                     link_url = (
@@ -1587,8 +1573,8 @@ def _walk_headings_and_anchor_runs(
                         .get("link", {})
                         .get("url", "")
                     )
-                    if link_url.startswith("#") and end is not None:
-                        anchor_runs.append((link_url, run_start, end))
+                if link_url.startswith("#"):
+                    anchor_runs.append((link_url, run_start, run_end))
 
             if is_heading and heading_id:
                 # A list item's stand-in (#1118) has its number in the heading's text.

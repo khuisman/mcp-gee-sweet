@@ -70,6 +70,31 @@ def isolated_bullet_run_wrap_requests(
     ]
 
 
+def element_spans(para: dict[str, Any], para_start: int) -> Iterator[tuple[int, int, dict]]:
+    """Each ParagraphElement of `para` as (start, end, element), the one place the
+    element offsets are worked out (#1289 item 7).
+
+    The Docs API doesn't always populate an element's startIndex (observed on a
+    document's very first element). When present it's trusted, resyncing the running
+    offset; when absent, the element starts where the one before it ended, from
+    `para_start`. An element with no endIndex is its text's UTF-16 length long, or one
+    index for a non-text element, which is what every non-text element takes."""
+    offset = para_start
+    for element in para.get("elements") or []:
+        start = element.get("startIndex")
+        if start is None:
+            start = offset
+        end = element.get("endIndex")
+        if end is None:
+            text_run = element.get("textRun")
+            if text_run is not None:
+                end = start + utf16_len(text_run.get("content") or "")
+            else:
+                end = start + 1
+        offset = end
+        yield start, end, element
+
+
 def _collect_doc_paragraphs(content: list[dict[str, Any]]) -> Iterator[tuple[str, list[int]]]:
     """Walk document body content, recursing into table cells, yielding each
     paragraph's text paired with a parallel list of document character indices
@@ -80,35 +105,24 @@ def _collect_doc_paragraphs(content: list[dict[str, Any]]) -> Iterator[tuple[str
     A generator so a caller (e.g. find_in_doc bounding results by max_results)
     can stop pulling early without walking the rest of a large document.
 
-    Each ParagraphElement carries its own startIndex, but the Docs API doesn't
-    always populate it (observed on a document's very first element). When
-    present it's trusted directly, resyncing the running offset; when absent,
-    the offset just carries forward from the paragraph's own startIndex plus
-    whatever's been consumed so far, so one missing field doesn't silently
-    drop that element's text the way an unconditional skip would."""
+    Element offsets come from element_spans, so a missing startIndex carries the
+    offset forward instead of dropping that element's text."""
     for elem in content:
         if "paragraph" in elem:
             # Google Docs body content is never index 0 — a missing startIndex
             # here only happens on the document's very first element, which
             # implicitly starts at 1 (same convention as tables.py/emitter.py).
-            offset = elem.get("startIndex", 1)
             text_parts: list[str] = []
             indices: list[int] = []
-            for pe in elem["paragraph"].get("elements", []):
-                start = pe.get("startIndex")
-                if start is not None:
-                    offset = start
+            for start, _end, pe in element_spans(elem["paragraph"], elem.get("startIndex", 1)):
                 tr = pe.get("textRun")
                 if tr and tr.get("content"):
                     run_text = decode_code_run_text(tr["content"], tr.get("textStyle", {}))
                     text_parts.append(run_text)
+                    offset = start
                     for ch in run_text:
                         indices.append(offset)
                         offset += utf16_len(ch)
-                else:
-                    end = pe.get("endIndex")
-                    if end is not None:
-                        offset = end
             if text_parts:
                 yield "".join(text_parts), indices
         elif "table" in elem:

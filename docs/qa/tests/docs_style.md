@@ -1278,3 +1278,33 @@ First call (`plain`, 171–177): `requests: 38`. Second call (`plain child` leve
 First call (`plain`, 171–177): `requests: 38`. Second call (`plain child` level 1 + `quoted plain`): `requests: 35`. After each, the raw `documents().get()` comparison with the read before the calls shows no change: every marker still reads `{"underline": false}`, and every `textRun.textStyle`, `nestingLevel`, list grouping and text is unchanged. `get_doc_as_markdown` after the second call is byte-identical to the output saved before. On screen (Playwright, URL-verified, title "TC-DOC289"): every marker is regular weight, roman and black, and the heading item's marker is heading-sized. TC-DOC289b: beta stays at `nestingLevel` 0 in alpha's list, text `beta` (`requests: 4`). The image step: gamma still opens with its inline image, then `\tgamma`, at `nestingLevel` 0 in alpha's list (`requests: 3`). TC-DOC289c: before the call, `two`'s marker reads `{"italic": false}` and its text run `{}`; `create_paragraph_bullets` on `one` sent 7 requests, and the marker still reads `{"italic": false}` with the run still `{}`. On screen (URL-verified, title "TC-DOC289c"): `2.` is upright both before and after the call. All three docs trashed.
 
 ---
+
+
+## A font change keeps each run's own bold and weight (#1338)
+
+### TC-DOC291: `font_family` keeps inherited bold, explicit unbold, a light weight and a cell's bold, and refuses an empty font ⚠️ destructive
+
+**Background:** #1338 (#1038, #1300, #1289). A `weightedFontFamily` update sends weight 400 unless it names one, takes away a run's own `bold: true`, and writes `bold: false` over bold the run takes from its named style (all checked live). `style_doc_range`, `insert_softbreak_paragraph` and `apply_theme(overwrite=True)` now read each run's own bold and weight first (a masked read), send the font with `bold` cleared, and then give each run its own bold or weight back, in a batch sent with the read's revision as `requiredRevisionId`.
+
+**Playwright: required** (step 3: inherited bold and a light weight on screen)
+
+Read text styles from a fresh interpreter with a raw `documents().get()`: no tool reports a run's font or weight. Set the light weights and the bold named style with raw `batchUpdate` requests, since no tool sets a font weight or a named style's bold alone.
+
+**Steps**
+1. `create_doc(title="TC-DOC291", folder_id={FOLDER_ID}, content="<h1>Alpha Beta Gamma</h1><p>One Two Three Four</p><table><tr><td>Cell Strong</td></tr></table>")` → `{DOC}`
+2. Raw `batchUpdate`: `updateNamedStyle` HEADING_1 `textStyle.bold: true` (fields `named_style_type,text_style.bold`); `updateTextStyle` "Gamma" `bold: false`; "One" `bold: true`; "Two" `weightedFontFamily {Roboto, 300}`; "Three" `weightedFontFamily {Roboto, 600}`; "Strong" `bold: true`. Raw read: record each word's `textStyle`.
+3. `get_doc_structure(doc_id={DOC})` for the heading's, the paragraph's and the cell paragraph's ranges. `style_doc_range(doc_id={DOC}, ranges=[{heading's [start, end - 1)}, "font_family": "Georgia"}, {paragraph's [start, end - 1), "font_family": " Georgia "}, {cell paragraph's [start, end - 1), "font_family": "Georgia"}])`; raw read
+4. `insert_softbreak_paragraph(doc_id={DOC}, index=<end of "One">, lines=[{"text": "XB", "font_family": "Courier New"}])`, then the same at the end of "Two" with text `XL`, and at the end of "Beta" with text `XH`; raw read
+5. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": "Merriweather"}}, overwrite=True)`; raw read
+6. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "font_family": ""}])`, then with `"font_family": "  "`, then `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": null}})`
+7. `style_doc_range(doc_id={DOC}, ranges=[{<"One">, "font_family": null}])`; raw read
+
+**Checks**
+- Step 3: no `error`. "Alpha" and "Beta" have no `bold` field (they render bold from Heading 1, not `bold: false`); "Gamma" keeps `bold: false`; "One" keeps `bold: true`; "Two" is Georgia at weight 300 and "Three" Georgia at 600; "Four" is Georgia with no `bold`; "Strong" in the cell keeps `bold: true`. Every changed word's family is `Georgia`, with no surrounding spaces.
+- Step 3, on screen (Playwright, URL-verified): the heading words other than "Gamma" are bold; "Two" is visibly lighter than "Four".
+- Step 4: `XB` is Courier New and `bold: true`; `XL` is Courier New at weight 300; `XH` is Courier New with no `bold` field.
+- Step 5: no `error`. "One" keeps `bold: true`, "Two" weight 300 and "Three" weight 600, all now Merriweather.
+- Step 6: each call returns an `error` naming `font_family` (`must be a non-empty string or null` for the first two, `must be a non-empty string` for the theme) and changes nothing; the doc's revision is the same before and after.
+- Step 7: no `error`. "One" has no `weightedFontFamily` and keeps `bold: true`.
+
+**Cleanup:** `delete_file` the doc.

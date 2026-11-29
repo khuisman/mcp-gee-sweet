@@ -2402,6 +2402,17 @@ def _run_style_requests(run: Run, start: int, end: int) -> list[dict]:
     ]
 
 
+def weighted_font_family(family: str, weight: int | None = None) -> dict:
+    """A Docs `weightedFontFamily` value, the one builder for every request that sets a
+    font (#1038). The family is sent without surrounding whitespace, which would make
+    Docs fall back to Arial. An unset weight is 400, so a caller that keeps a run's own
+    weight passes it."""
+    value: dict = {"fontFamily": family.strip()}
+    if weight is not None:
+        value["weight"] = weight
+    return value
+
+
 def _character_text_style(source: Run | Image) -> tuple[dict, list[str]]:
     """The textStyle a Run's or an Image's own non-None style fields set, and the
     names of the fields it sets. An Image has no size or color of its own, since a
@@ -2421,8 +2432,13 @@ def _character_text_style(source: Run | Image) -> tuple[dict, list[str]]:
         fields.append("link")
 
     if source.font_family is not None:
-        text_style["weightedFontFamily"] = {"fontFamily": source.font_family}
+        text_style["weightedFontFamily"] = weighted_font_family(source.font_family)
         fields.append("weightedFontFamily")
+        # A font request writes bold: false over bold the text takes from its
+        # named style (a code span in a bold heading), unless bold is named with it
+        # (checked live, #1300). Named with no value, the run keeps inheriting.
+        if "bold" not in fields:
+            fields.append("bold")
 
     if isinstance(source, Run) and source.font_size is not None:
         text_style["fontSize"] = {"magnitude": source.font_size, "unit": "PT"}
