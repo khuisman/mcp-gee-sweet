@@ -179,10 +179,11 @@ produces.
 
 ### Percent-encoded and non-ASCII `#anchor` edges
 
-**What:** Three edges of the percent-decoding retry and its fuzzy fallback, none hit in use
+**What:** Four edges of the percent-decoding retry and its fuzzy fallback, none hit in use
 (#1579). An ASCII percent-encoded anchor that decodes to a space still doesn't resolve:
-`#Getting%20Started` for a "Getting Started" heading decodes to `getting started`, which
-matches no slug (every scheme hyphenates the space), and the literal form's fuzzy tokens are
+`#Getting%20Started` for a "Getting Started" heading decodes to `Getting Started` —
+unquoting keeps the case; the lowercase in a slug comes from slugifying — which matches no
+slug (every scheme hyphenates the space), and the literal form's fuzzy tokens are
 `getting`, `20`, `started` — the `%20` reads as the word "20" — so it strips. One whose
 percent-encoding ends in digits can mis-link the other way: `#Step%201` among headings
 "Step 1" and "Step 201" resolves to "Step 201", on the literal tokens `step`/`201`. No
@@ -195,14 +196,21 @@ CJK letters dropping out of the match.
 **Why:** These are the cost of what the retry deliberately refuses (#1553 review): the
 decoded form never reaches the fuzzy match, because a decoded anchor's non-ASCII letters
 drop out of the token comparison and a stale anchor would resolve to whichever heading
-shares its ASCII words — a wrong-section link is worse than none. The same refusal keeps
+shares its ASCII words — a wrong-section link is worse than none. The retry does lowercase
+the decoded form before the exact match — every scheme slugifies lowercase, so an anchor
+percent-encoded from an uppercase character (`#Caf%C3%A9` for a "Café") resolves through
+it — but that's as far as the guessing goes. The same refusal keeps
 NFC/NFD normalization out: which spelling a heading's stored text uses is real content, and
 matching either would guess. The literal anchor keeps the fuzzy fallback, so an unencoded
 non-ASCII stale anchor still slips through on that side. A residual edge of the #1357
 anchor family, recorded under its chain stop.
 
 **Workaround:** Paste the anchor decoded — the way the address bar shows it after the jump —
-or spell it exactly as the heading's own slug: `#getting-started`, not `#Getting%20Started`.
+which fixes the space case (`[x](#Getting Started)` resolves through the spaced-link rule)
+but can't fix a composed/decomposed pair: decoding already happens there, so the pasted
+anchor still carries its own spelling against a heading spelled the other way. For that
+case — or instead of both steps — spell the anchor exactly as the heading's own slug:
+`#getting-started`, not `#Getting%20Started`.
 
 ---
 
