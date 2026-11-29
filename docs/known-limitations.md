@@ -156,6 +156,46 @@ needs Markdown inside it as HTML instead.
 
 ---
 
+### Tildes inside words and CJK text strike through the text between them
+
+**What:** GFM puts no word-boundary rule on strikethrough delimiters, so tildes inside words and
+CJK text pair across them: `100~200 and 300~400` strikes `200 and 300`, and `間~テ~書` strikes
+`テ`. A `~` run and a `~~` run never pair with each other: an attempt to pair them leaves both
+runs, and the text between them, literal, as GitHub does (`~a ~~b~ c~~` and `~~was ~5 ms~~` stay
+text). A clean pair elsewhere in the row still strikes: `~a~~b~~` strikes `b`, and
+`~gone~~ text ~gone2~` strikes `gone2`.
+
+**Why:** GitHub's own renderer behaves exactly this way (measured live on these shapes, #1612): a
+tilde run inside a word, between letters, digits or CJK characters, can open and close, so it
+takes part in the pairing, and a mixed-width attempt consumes the runs it tries without striking.
+Next to punctuation a run can only do one of the two: `.~a` can only open, and `a~.` can only
+close.
+
+**Workaround:** Escape the tilde (`100\~200`) or wrap the text in an inline code span
+(`` `100~200` ``) when the strike is not wanted.
+
+---
+
+### A URL ends where emphasis that pairs inside it begins
+
+**What:** A tilde inside a GFM extended autolink is part of the URL and never strikes
+(`see https://x.com/~~a~~/b` links the whole URL). A URL holding a `*` or `_` that pairs as
+emphasis ends at that delimiter instead: `www.a.com/*~~x~~*` links `www.a.com/` and strikes `x` in
+italics, where GitHub links `www.a.com/*~~x` and shows the rest as text. A `*` or `_` that never
+pairs stays part of the URL (`https://example.com/docs/_build/~x~/y` links whole), unless a strike
+that crosses the delimiter consumes it: `www.a.com/~~*b~~c*` links `www.a.com/` and strikes `*b`,
+leaving `c*` as text, where GitHub links `www.a.com/~~*b~~c`.
+
+**Why:** The extended autolinks are made after emphasis pairs, so a paired delimiter splits the URL
+text, and the tildes past it are outside the link the reader sees (#1670). Which delimiters pair
+is predicted before the tildes pair, so a strike that crosses a predicted delimiter can still
+consume it (PR #1675 QA round 2). GitHub matches the URL first and leaves the `*` in it literal.
+
+**Workaround:** Escape the `*` (`www.a.com/\*~~x~~\*`) or wrap the URL in angle brackets
+(`<https://www.a.com/*~~x~~*>`).
+
+---
+
 ### A GitHub `#anchor` for an underlined heading with a soft break doesn't resolve
 
 **What:** A Markdown setext (`===`/`---`) heading split across a soft break — `Heading one` on
@@ -179,10 +219,11 @@ produces.
 
 ### Percent-encoded and non-ASCII `#anchor` edges
 
-**What:** Three edges of the percent-decoding retry and its fuzzy fallback, none hit in use
+**What:** Four edges of the percent-decoding retry and its fuzzy fallback, none hit in use
 (#1579). An ASCII percent-encoded anchor that decodes to a space still doesn't resolve:
-`#Getting%20Started` for a "Getting Started" heading decodes to `getting started`, which
-matches no slug (every scheme hyphenates the space), and the literal form's fuzzy tokens are
+`#Getting%20Started` for a "Getting Started" heading decodes to `Getting Started` —
+unquoting keeps the case; the lowercase in a slug comes from slugifying — which matches no
+slug (every scheme hyphenates the space), and the literal form's fuzzy tokens are
 `getting`, `20`, `started` — the `%20` reads as the word "20" — so it strips. One whose
 percent-encoding ends in digits can mis-link the other way: `#Step%201` among headings
 "Step 1" and "Step 201" resolves to "Step 201", on the literal tokens `step`/`201`. No
@@ -195,14 +236,21 @@ CJK letters dropping out of the match.
 **Why:** These are the cost of what the retry deliberately refuses (#1553 review): the
 decoded form never reaches the fuzzy match, because a decoded anchor's non-ASCII letters
 drop out of the token comparison and a stale anchor would resolve to whichever heading
-shares its ASCII words — a wrong-section link is worse than none. The same refusal keeps
+shares its ASCII words — a wrong-section link is worse than none. The retry does lowercase
+the decoded form before the exact match — every scheme slugifies lowercase, so an anchor
+percent-encoded from an uppercase character (`#Caf%C3%A9` for a "Café") resolves through
+it — but that's as far as the guessing goes. The same refusal keeps
 NFC/NFD normalization out: which spelling a heading's stored text uses is real content, and
 matching either would guess. The literal anchor keeps the fuzzy fallback, so an unencoded
 non-ASCII stale anchor still slips through on that side. A residual edge of the #1357
 anchor family, recorded under its chain stop.
 
 **Workaround:** Paste the anchor decoded — the way the address bar shows it after the jump —
-or spell it exactly as the heading's own slug: `#getting-started`, not `#Getting%20Started`.
+which fixes the space case (`[x](#Getting Started)` resolves through the spaced-link rule)
+but can't fix a composed/decomposed pair: decoding already happens there, so the pasted
+anchor still carries its own spelling against a heading spelled the other way. For that
+case — or instead of both steps — spell the anchor exactly as the heading's own slug:
+`#getting-started`, not `#Getting%20Started`.
 
 ---
 
@@ -414,6 +462,26 @@ traversal; (2) is inherent to how Drive serves inline image bytes.
 
 **Workaround:** For full fidelity on any of these three cases, use `get_doc_structure` (or the
 raw Docs API via `batch_update` passthrough) instead. Related: docs/design/doc-to-markdown.md.
+
+---
+
+### `get_doc_as_markdown` — an image in a styled span beside an emoji loses its style on re-import
+
+**What:** A styled span whose edge sits beside an emoji or a symbol — `👍` directly before a bold
+image and its text — exports in the split rendering (`👍![logo](u) **b**`), so the image itself
+comes back unstyled when the exported Markdown is re-imported through `update_doc_from_file` or
+any other Markdown-writing tool.
+
+**Why:** GitHub's renderer (cmark-gfm) breaks an emphasis marker's flanking rule beside a
+character in the S categories — an emoji or a symbol is neither whitespace nor punctuation
+there — so the grouped form `👍**![logo](u) b**` renders as literal asterisks on GitHub.
+markdown-it-py 4.3 (CommonMark 0.31.2, this server's re-import side) counts those same
+categories as punctuation and would keep the span, but the export targets GitHub's rendering
+(#1610, #1644): the round trip is the accepted trade-off, and a unit test parses the grouped
+form to keep the choice visible.
+
+**Workaround:** Keep a space between the emoji and the styled span — `👍 **![logo](u) b**`
+round-trips with the image's style intact.
 
 ---
 

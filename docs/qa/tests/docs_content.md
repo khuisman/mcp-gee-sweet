@@ -7755,3 +7755,78 @@ Steps 1 and 2: `HEADING_1` `Title` at index 1, then `NORMAL_TEXT` `body`. Step 3
 
 **Result (2026-11-25) ✅ PASS — Rio's re-run for PR #1613's review, on `mcp-gee-sweet-rio` (OAuth, Shared Drive default folder) at `35c98df9` (on `develop` `7f87481`)**
 Steps 1–4, read with `get_doc_structure`. Steps 1 and 2: `HEADING_1` `Title` spanning [1, 7), then `NORMAL_TEXT` `body`. Step 3: `HEADING_1` `Title` [1, 7). Step 4: `HEADING_1` `H` [1, 3), then only the trailing empty paragraph. Every span is exactly its text's length, so no U+FEFF survived. Step 5 (Drive's import, no code path this fix changes) wasn't re-run; it rests on the run above. Docs trashed.
+
+### TC-DOC286: A nested table's cells and the text after it don't take the style of the text before it (#1321) ⚠️ destructive
+
+**Purpose:** in a cell holding a nested table, the text right before the nested table passed its style on to the nested table's cells, empty or filled, and to the text after the table, though the content has them plain: `<b>a</b>` before the table made `x` and `b` bold. Each nested table is now cleared of character styles right after it's inserted, along with the line after it, and every cell's text is cleared before its own runs are styled.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC286", folder_id={FOLDER_ID}, content="<table><tr><td><b>a</b><table><tr><td>x</td><td></td></tr></table>b</td></tr></table><p>sep1</p><table><tr><td><i>c</i><table><tr><td></td></tr></table></td></tr></table><p>sep2</p><table><tr><td><mark>h</mark><table><tr><td>y</td><td><b>w</b></td></tr></table><a href=\"https://example.com\">link</a> tail</td></tr></table><p>sep3</p><table><tr><td><code>cd</code><table><tr><td><s>s</s><table><tr><td>deep</td></tr></table>after</td></tr></table></td></tr></table>")` → `{DOC}`
+2. `get_doc_as_markdown(doc_id={DOC})`
+3. `create_doc(title="TC-DOC286 write", folder_id={FOLDER_ID}, content="<p>old</p>")` → `{DOC2}`
+4. `write_doc_content(doc_id={DOC2}, content="<table><tr><td><b>a</b><table><tr><td>x</td><td></td></tr></table>b</td></tr></table>")`
+
+**Checks** (raw `documents().get()`: each text run's `textStyle`, its paragraph's closing newline included, at every table depth)
+- Table 1: `a` is bold. `x`, the nested table's empty second cell, and `b` have an empty `textStyle`
+- Table 2: `c` is italic. The nested table's empty cell and the empty line after the table have an empty `textStyle`
+- Table 3: `h` has the yellow `backgroundColor` and `w` is bold. `y` and ` tail` have an empty `textStyle`. `link` carries its link with Docs' link color and underline
+- Table 4: `cd` is Courier New and `s` is struck through. `deep`, `after` and the empty line after the outer nested table have an empty `textStyle`
+- Step 2: table 1's cell reads `**a**`, then the nested-table note, then a plain `b`, not `**b**`
+- Step 4: `{DOC2}` reads the same as table 1
+- 🔍 On screen: only `a`, `c`, `h`, `w`, `link`, `cd` and `s` are styled. `x`, `b`, `y`, `tail`, `deep` and `after` are plain
+
+**Cleanup:** `delete_file` both docs
+
+**Result (2026-11-29) ✅ PASS — Sky, QA round 1 on PR #1664, `mcp-gee-sweet-sky` (OAuth, Shared Drive default folder) at `f86ffad1`**
+Steps 1–4, each doc read with a raw `documents().get()`, every text run at every table depth. Table 1: `a` bold; `x`, the empty second cell and `b` `{}`. Table 2: `c` italic; the nested empty cell and the line after the table `{}`. Table 3: `h` yellow `backgroundColor`, `w` bold, `link` with its URL, link color and underline; `y` and ` tail` `{}`. Table 4: `cd` Courier New, `s` struck through; `deep`, `after` and the empty line after the outer nested table `{}`. Each `a`/`c`/`h`/`cd` paragraph's closing newline is `{}` too. Step 2: the cell reads `**a**`, the nested-table note, then `<br>b` with `b` plain. (The note itself, written straight after `**a**` as `**a***(…)*`, renders with literal asterisks: a pre-existing export issue outside this case, raised in the round 1 comment.) Step 3's doc, after step 4's replace, reads exactly as table 1. 🔍 Playwright, URL-verified: only `a`, `c`, `h`, `w`, `link`, `cd` and `s` styled; `x`, `b`, `y`, `tail`, `deep`, `after` plain. Steps 3–4 were run as now written (this pass made them exact calls). Docs trashed.
+
+**Result (2026-11-29) ✅ PASS — Sky, QA round 2 on PR #1664, `mcp-gee-sweet-sky` at `e759cda5`**
+Step 1 re-run after the paragraph-lookup fix, since every nested table here is placed through it. Raw `documents().get()` matches round 1 run for run: the same styles, indices and order at every depth. Steps 2–4 and the on-screen check weren't re-run: they rest on round 1, and the fix changes only where text after a table goes, which step 1's read covers. Doc trashed.
+
+### TC-DOC287: Text after a nested table lands after it when multi-line text comes before the table (PR #1664 QA round 1) ⚠️ destructive
+
+**Purpose:** a cell `<pre>`'s `\n` splits its text into several paragraphs, and the fill took the paragraph after the Nth nested table to be the cell's Nth paragraph counted from the top. So the text after the table went in front of the `<pre>`'s last line. It now goes in the paragraph right after the table.
+
+**Steps**
+1. `create_doc(title="TC-DOC287", folder_id={FOLDER_ID}, content="<table><tr><td><pre>l1\nl2</pre><table><tr><td>n</td></tr></table>b</td></tr></table><p>sep</p><table><tr><td><b>a</b><pre>p1\np2\np3</pre><table><tr><td>x</td></tr></table><pre>m1\nm2</pre><table><tr><td>y</td></tr></table>c</td></tr></table>")` (each `\n` a real newline) → `{DOC}`
+
+**Checks** (raw `documents().get()`, each cell's `content` in order)
+- Table 1's cell: `l1`, `l2`, the nested table (`n`), then `b`
+- Table 2's cell: the `a`/`p1` paragraph, `p2`, `p3`, the nested table (`x`), `m1`, `m2`, the nested table (`y`), then `c`
+- No text is written into a paragraph in front of a nested table that the source has after it
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-11-29) ✅ PASS — Sky, QA round 2 on PR #1664, `mcp-gee-sweet-sky` (OAuth, Shared Drive default folder) at `e759cda5`**
+Raw `documents().get()`. Table 1's cell: `l1`, `l2`, the nested table (`n`), then `b`. Table 2's cell: `a` (bold) + `p1`, `p2`, `p3`, the nested table (`x`), `m1`, `m2`, the nested table (`y`), then `c`. Nothing lands in front of a table it follows in the source; `b` and `c` keep an empty `textStyle`. At round 1's head the same `<pre>` + table + `b` cell read `l1` / `bl2` / table. Doc trashed.
+
+### TC-DOC288: Caption shapes #1402 didn't cover: two captions, a reopened caption, a table or `<p>`/`<br>`/`<pre>` in a caption, a no-rows nested caption in a cell, an unclosed table (#1550) ⚠️ destructive
+
+**Purpose:** TC-DOC267 covers one caption per table. A second caption (or one reopened after a row) now reads as its own paragraph above the table. Caption text on both sides of a table nested in it stays apart. A `<p>` inside a caption is the caption's line break, and a caption holding only a `<br>` is one empty line. A `<pre>` in a caption keeps its line breaks and code font with no empty line at either edge. A no-rows nested table's caption in a cell ends its own line when text follows it, and an unclosed `<table>` at the end of input keeps its caption and rows.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC288", folder_id={FOLDER_ID}, content=...)` with these groups, each after a `<p>C1</p>`…`<p>C8</p>` label: C1 `<table><caption>A</caption><caption>B</caption><tr><td>c</td></tr></table>`; C2 `<table><caption>Title<table><tr><td>x</td></tr></table>Sub</caption><tr><td>y</td></tr></table>`; C3 `<table><caption>One<p>Two</p></caption><tr><td>c</td></tr></table>`; C4 `<table><caption><br></caption><tr><td>c</td></tr></table>`; C5 `<table><caption><pre><code>x = 1\ny = 2\n</code></pre></caption><tr><td>c</td></tr></table>` (real newlines); C6 `<table><tr><td>a<table><caption>inner</caption></table>b</td></tr></table>`; C7 `<table><tr><td>a<table><caption>inner</caption></table> </td></tr></table>`; C8 `<table><caption>cap</caption><tr><td>c</td></tr>` (last, with no `</table>`) → `{DOC}`
+2. `write_doc_content` (HTML) into a blank second doc with C1's input
+3. Regression (#1547): re-run TC-DOC267 step 1 into a third doc
+
+**Checks** (raw `documents().get()`, and on screen)
+- C1: `A` and `B` are separate paragraphs above the table, not one run `AB`
+- C2: `Title` and `Sub` are separate paragraphs, never `TitleSub`; the outer table keeps its row `y`
+- C3: one caption paragraph, `One\vTwo`
+- C4: one full-size empty paragraph, then the 1pt spacer every inserted table gets, then the table
+- C5: one Courier New paragraph `x = 1\vy = 2`, then the spacer: no empty paragraph above or below the code
+- C6: the cell reads `a\vinner\vb`; `inner` never joins `b`
+- C7: the cell reads `a\vinner`, with no trailing empty line
+- C8: `cap` above the table, which keeps its row `c`
+- Step 2: the same as C1
+- Step 3: TC-DOC267's checks, as recorded there
+- 🔍 On screen: each caption sits directly above its table; C5's lines are monospace
+
+**Cleanup:** `delete_file` the three docs
+
+**Result (2026-11-28) ✅ PASS (API); on-screen check not run — no browser in this session**
+Run in an isolated service-account sandbox on a Shared Drive, against `develop` at `1f2d703` (PR #1586 merged as `de97c10`). Raw read, as the checks list: C1 `A\n`, `B\n`, the 1pt spacer, the table (`c`). C2 `Title\n`, `Sub\n`, the spacer, the table with `y` (the table inside the caption doesn't render, as in TC-DOC267 G7). C3 `One\vTwo\n`. C4 an empty paragraph with no font size of its own, then the 1pt spacer, then the table. C5 `x = 1\vy = 2\n` in Courier New, then the spacer. C6's cell `a\vinner\vb\n`. C7's cell `a\vinner\n`. C8 `cap\n`, the spacer, the table with `c`. Step 2: `A\n`, `B\n`, the spacer, the table, identical to C1. Step 3: G1 to G9 read exactly as TC-DOC267's 2026-11-18 Result records them. Docs trashed.

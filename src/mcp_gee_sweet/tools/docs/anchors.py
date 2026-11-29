@@ -269,9 +269,13 @@ def resolve_heading_anchor(
     anchor copied from GitHub arrives as "#caf%C3%A9" for a "Café" heading
     (or "#cafe%CC%81" for a decomposed "cafe\u0301"), and that encoded form
     is what gets pasted into markdown. The literal anchor is never
-    rewritten — the decoded form is retried beside it, and both forms get
-    the exact scheme match before any fuzzy fallback runs. Which of the two
-    exact matches lands first is unobservable (every scheme strips "%", so
+    rewritten — the decoded form is retried beside it, lowercased too, since
+    every scheme slugifies lowercase and the decoded form keeps the
+    anchor's own case ("Café" from "#Caf%C3%A9" never exact-matches "café",
+    #1633), and both forms get
+    the exact scheme match before any fuzzy fallback runs. Which of the
+    exact matches lands first is
+    unobservable (every scheme strips "%", so
     a percent-encoded anchor can never exactly match a slug as written);
     what the retry pins is that neither form's exact match can lose to the
     other's token match (see test_decoded_exact_match_outranks_a_literal_
@@ -282,7 +286,9 @@ def resolve_heading_anchor(
     worse than not resolving it. The residual edges of that design — an
     ASCII percent-encoded anchor that decodes to a space, NFC/NFD
     normalization, an unencoded non-ASCII stale anchor reaching the
-    ASCII-only fuzzy match — are documented in
+    ASCII-only fuzzy match, a literal anchor whose percent-encoding ends
+    in digits mis-linking on them (`#Step%201` resolving to a "Step 201"
+    heading) — are documented in
     docs/known-limitations.md (#1579).
     """
     anchor = anchor.lstrip("#")
@@ -302,6 +308,15 @@ def resolve_heading_anchor(
     candidates = [anchor]
     if decoded != anchor:
         candidates.append(decoded)
+        # Every scheme slugifies lowercase, but the decoded form keeps the
+        # anchor's own case, so an anchor percent-encoded from an uppercase
+        # character — "#Caf%C3A9" for a "Café" heading, exactly what a
+        # browser's address bar produces — misses the exact match its
+        # lowercase form wins, and drops out of the fuzzy fallback too
+        # ("caf", "c3", "a9" match nothing there). The lowercase retry is
+        # additive like the decoded one: it can only exact-match a slug the
+        # case-sensitive forms can't, never a different heading (#1633).
+        candidates.append(decoded.lower())
 
     # Both forms get the exact scheme match before any fuzzy fallback, so a
     # decoded candidate that exactly names a heading can't lose to the
