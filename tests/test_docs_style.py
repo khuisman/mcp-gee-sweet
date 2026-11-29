@@ -2193,6 +2193,191 @@ class TestCreateParagraphBulletsTool:
         assert result == {"error": "boom"}
 
 
+_PLAIN_MARKER = {"underline": False}
+
+
+def _styled_doc(paragraphs, lists=None):
+    """paragraphs: (start, bullet_or_None, [(text, textStyle), ...]), the runs in order,
+    the last ending with the newline. Each element gets its own start and end index."""
+    content = []
+    for start, bullet, runs in paragraphs:
+        elements = []
+        position = start
+        for text, style in runs:
+            elements.append(
+                {
+                    "startIndex": position,
+                    "endIndex": position + len(text),
+                    "textRun": {"content": text, "textStyle": style},
+                }
+            )
+            position += len(text)
+        para = {"elements": elements}
+        if bullet is not None:
+            para["bullet"] = bullet
+        content.append({"startIndex": start, "endIndex": position, "paragraph": para})
+    return {"documentId": "doc123", "body": {"content": content}, "lists": lists or {}}
+
+
+def _text_style(start, end, style, fields):
+    return {
+        "updateTextStyle": {
+            "range": {"startIndex": start, "endIndex": end},
+            "textStyle": style,
+            "fields": fields,
+        }
+    }
+
+
+def _guarded(end, *style):
+    return [
+        {"insertText": {"location": {"index": end}, "text": "​"}},
+        *style,
+        {"deleteContentRange": {"range": {"startIndex": end, "endIndex": end + 1}}},
+    ]
+
+
+class TestCreateParagraphBulletsKeepsMarkers:
+    """#1405: createParagraphBullets gives a marker every style its paragraph's whole
+    text shares, so re-bulleting a list's neighbours gave a whole-bold item a bold
+    marker. Each marker the call remakes goes back to the look it had (plain for a
+    paragraph that wasn't listed), and the text keeps its own styles."""
+
+    def _setup(self):
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        return tools
+
+    async def _requests(self, doc, ranges):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = doc
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["create_paragraph_bullets"](doc_id="doc123", ranges=ranges, ctx=ctx)
+        assert "error" not in result
+        return mock_docs.documents().batchUpdate.call_args[1]["body"]["requests"]
+
+    @staticmethod
+    def _after_bullets(reqs):
+        last = max(i for i, r in enumerate(reqs) if "createParagraphBullets" in r)
+        return reqs[last + 1 :]
+
+    async def test_whole_bold_neighbour_keeps_plain_marker(self):
+        # The issue's repro: item 2 alone is requested, item 1's whole text is bold.
+        bullet = {"listId": "L1", "textStyle": _PLAIN_MARKER}
+        doc = _styled_doc(
+            [
+                (1, bullet, [("Bold\n", {"bold": True})]),
+                (6, bullet, [("plain\n", {})]),
+            ],
+            lists={"L1": TestCreateParagraphBulletsTool._preset_entry("BULLET_DISC_CIRCLE_SQUARE")},
+        )
+        reqs = await self._requests(doc, [{"start_index": 6, "end_index": 12}])
+        assert self._after_bullets(reqs) == [
+            # Item 1: the whole text takes the old marker's look, then its own bold
+            # goes back behind the guard, so the marker keeps the first.
+            _text_style(1, 5, {"underline": False}, "bold,underline"),
+            *_guarded(5, _text_style(1, 5, {"bold": True}, "bold,underline")),
+            # Item 2: its text had no underline of its own, so the first request's
+            # goes again, behind the guard.
+            _text_style(6, 11, {"underline": False}, "underline"),
+            *_guarded(11, _text_style(6, 11, {}, "underline")),
+        ]
+
+    async def test_element_already_matching_marker_needs_no_restore(self):
+        bullet = {"listId": "L1", "textStyle": {"bold": True}}
+        doc = _styled_doc([(1, bullet, [("Bold\n", {"bold": True})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 6}])
+        assert self._after_bullets(reqs) == [_text_style(1, 5, {"bold": True}, "bold")]
+
+    async def test_marker_style_each_kind_restored_by_its_fields(self):
+        # Italic, code and strikethrough items: each one's restore names only the
+        # fields its marker and its text hold.
+        bullet = {"listId": "L1"}
+        code = {"weightedFontFamily": {"fontFamily": "Courier New", "weight": 400}}
+        doc = _styled_doc(
+            [
+                (1, bullet, [("it\n", {"italic": True})]),
+                (4, bullet, [("co\n", code)]),
+                (7, bullet, [("st\n", {"strikethrough": True})]),
+            ]
+        )
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 4}])
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 3, {}, "italic"),
+            *_guarded(3, _text_style(1, 3, {"italic": True}, "italic")),
+            _text_style(4, 6, {}, "weightedFontFamily"),
+            *_guarded(6, _text_style(4, 6, code, "weightedFontFamily")),
+            _text_style(7, 9, {}, "strikethrough"),
+            *_guarded(9, _text_style(7, 9, {"strikethrough": True}, "strikethrough")),
+        ]
+
+    async def test_a_styled_marker_keeps_its_own_look(self):
+        # A marker that was bold before the call (styled from the editor) stays bold,
+        # whatever its text: the call changes no marker's look.
+        bullet = {"listId": "L1", "textStyle": {"bold": True}}
+        doc = _styled_doc([(1, bullet, [("a", {}), ("b\n", {"italic": True})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 4}])
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 3, {"bold": True}, "bold,italic"),
+            # Neither run is the whole text, so neither restore needs the guard.
+            _text_style(1, 2, {}, "bold,italic"),
+            _text_style(2, 3, {"italic": True}, "bold,italic"),
+        ]
+
+    async def test_newly_listed_paragraph_gets_a_plain_marker(self):
+        doc = _styled_doc([(1, None, [("Bold\n", {"bold": True})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 6}])
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 5, {}, "bold"),
+            *_guarded(5, _text_style(1, 5, {"bold": True}, "bold")),
+        ]
+
+    async def test_link_is_never_rewritten(self):
+        # A whole-item link leaves its marker plain (live, #1405), and a link read
+        # back isn't always writable as read: it's left out of every request.
+        link = {"link": {"url": "https://example.com"}}
+        doc = _styled_doc([(1, {"listId": "L1"}, [("Link\n", link)])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 6}])
+        assert self._after_bullets(reqs) == []
+
+    async def test_unstyled_list_sends_no_restore(self):
+        bullet = {"listId": "L1"}
+        doc = _styled_doc([(1, bullet, [("a\n", {})]), (3, bullet, [("b\n", {})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 3}])
+        assert self._after_bullets(reqs) == []
+
+    async def test_empty_item_sends_no_restore(self):
+        bullet = {"listId": "L1", "textStyle": {"bold": True}}
+        doc = _styled_doc([(1, bullet, [("\n", {"bold": True})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 2}])
+        assert self._after_bullets(reqs) == []
+
+    async def test_positions_follow_consumed_literal_tabs(self):
+        # createParagraphBullets consumes a paragraph's own leading tab too, so the
+        # bold item after it is restyled one index earlier, and the tab item's own
+        # text starts where its tab was.
+        bullet = {"listId": "L1"}
+        doc = _styled_doc(
+            [
+                (1, bullet, [("\t", {}), ("Tab\n", {"bold": True})]),
+                (6, bullet, [("Bold\n", {"bold": True})]),
+            ]
+        )
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 6}])
+        # The literal tab is deleted before the call, which would read it as one
+        # level of depth (checked live): the item stays at level 0.
+        assert reqs[2] == {"deleteContentRange": {"range": {"startIndex": 1, "endIndex": 2}}}
+        assert reqs[3]["createParagraphBullets"]["range"] == {"startIndex": 1, "endIndex": 10}
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 4, {}, "bold"),
+            *_guarded(4, _text_style(1, 4, {"bold": True}, "bold")),
+            _text_style(5, 9, {}, "bold"),
+            *_guarded(9, _text_style(5, 9, {"bold": True}, "bold")),
+        ]
+
+
 class TestDeleteParagraphBulletsTool:
     def _setup(self):
         tool, tools = _make_tool_registry()

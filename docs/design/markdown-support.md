@@ -294,6 +294,14 @@ keeps its heading's size and weight: that comes from the named style, not from a
 corrects #1383's own reading that a marker follows the last run: r06's step 3 differs because it's
 the only step not bold throughout, and an item that's plain then bold had a plain marker already.
 
+`create_paragraph_bullets` remakes the bullets of a requested item's whole list, so it gives
+each remade marker its old look back the same way (#1405): an `updateTextStyle` with the old
+`bullet.textStyle` over the paragraph's whole text, then each element's own style back over the
+same fields, an element that is the whole text behind the zero-width space. Checked live on
+`md-list-marker-styles.md`: no marker picks up its item's style, and every run keeps its own.
+Some plain markers then read `{}` where they read `{"underline": false}` before. Both are a
+plain marker; Docs reports a `false` underline on some and leaves it out on others.
+
 Code blocks and inline code render with `font_family="Courier New"` on every run (#103) — no
 further code-block-specific styling (background shading, line numbers) is planned.
 

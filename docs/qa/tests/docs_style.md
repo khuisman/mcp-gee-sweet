@@ -1231,3 +1231,31 @@ Step 3: `inlineObjectElement` [3, 4) `bold: true`. Step 4: `requests: 2`; the im
 Extra probe, the other element kinds (raw `batchUpdate` from a fresh interpreter, one doc per kind holding `aaa bbb` / `ccc ddd`): for each of `footnoteReference` (`createFootnote`), `pageBreak` (`insertPageBreak`), `person` (`insertPerson`), `dateElement` (`insertDate`), `richLink` (`insertRichLink`, the doc's own URL) and `dropdown` (`createDropdownDefinition` + `insertDropdown`; IDs need the `kix.` and `dropdownItem.` prefixes and two or more options), the element bolded on its own. A control `insertText` right after it comes out bold, so Docs inherits from every one. A `weightedFontFamily` update with no `bold` over the second paragraph's element clears its bold. Then through the tools: `insert_softbreak_paragraph` with a Courier New line right after the element comes out bold and Courier New, and `style_doc_range(font_family="Georgia")` over [1, 5) returns `requests: 2` and leaves the element `bold: true`. No request inserts `autoText`, `columnBreak` or `horizontalRule`, so those three weren't checked. Docs trashed.
 
 ---
+
+## `create_paragraph_bullets` keeps each list marker's look (#1405)
+
+### TC-DOC286: Re-bulleting one item leaves every neighbour's marker as it was ⚠️ destructive ⚠️ requires-oauth
+
+**Background:** #1405. `createParagraphBullets` gives a marker every style its paragraph's whole text shares (`docs/design/markdown-support.md`, #1383), and `create_paragraph_bullets` deletes and remakes the bullets of the requested item's whole list. So after a call on one plain item of a converted list, the neighbours whose whole text was bold, italic, code or strikethrough got markers in that style. The tool now puts each remade marker back to its own `bullet.textStyle` (plain for a paragraph that wasn't listed) and each element's own style back over the same fields. An element that is the paragraph's whole text is guarded with a throwaway zero-width space, as the converter does.
+
+**Prompt**
+**Playwright: required**
+> "Make a doc from the list marker styles fixture, then re-bullet its 'plain' item without changing anything."
+
+Tool calls: `create_doc_from_file(local_path="docs/qa/fixtures/md/syntax/md-list-marker-styles.md", title="TC-DOC286")`, `get_doc_structure(doc_id=<id>)` (note the indices of item 4 (`plain`) in the first list, of `plain child`, and of `quoted plain`). Then, from a fresh interpreter, read every list paragraph's `paragraph.bullet.textStyle` and each `textRun.textStyle` through a raw `documents().get()`, and save `get_doc_as_markdown(doc_id=<id>)`'s output. Then `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <plain start>, "end_index": <plain end>}])`, and read the same fields again. Then `get_doc_structure(doc_id=<id>)` for fresh indices, `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <plain child start>, "end_index": <plain child end>, "nesting_level": 1}, {"start_index": <quoted plain start>, "end_index": <quoted plain end>}])`, and read them a third time.
+
+**Checks**
+- After each call, every list paragraph's `bullet.textStyle` holds no `bold`, `italic`, `strikethrough` or `weightedFontFamily`, as before the calls. A `false` boolean that comes back absent (`{"underline": false}` read as `{}`) counts as the same: Docs reports a plain marker either way (seen live on this PR's own check).
+- After each call, every `textRun.textStyle` is the same as before the calls (bold stays bold, the code item stays Courier New, the link item keeps its link, color and underline), and no item's text holds a `​`.
+- Every `nestingLevel` and `listId` is the same as before the calls.
+- On screen: every marker in the doc is regular weight, roman and black, and the heading item's marker is heading-sized.
+- `get_doc_as_markdown(doc_id=<id>)` after the last call matches the output saved before the calls.
+
+Then, for a neighbour whose text opens with a literal tab: `create_doc(title="TC-DOC286b", content="- alpha\n- beta\n- gamma\n", content_format="markdown")`, `get_doc_structure(doc_id=<id>)`, `insert_doc_text(doc_id=<id>, insertions=[{"index": <beta start>, "text": "\t"}])`, `get_doc_structure(doc_id=<id>)` (fresh indices), `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <alpha start>, "end_index": <alpha end>}])`, `get_doc_structure(doc_id=<id>)`.
+
+- Beta stays at `nestingLevel` 0 in the same list as alpha and gamma. Before this PR it went to 1, since `createParagraphBullets` counted its tab as a level (checked live).
+- Beta's text reads `beta`, its tab gone, as the converter drops one.
+
+**Cleanup:** trash both docs.
+
+---
