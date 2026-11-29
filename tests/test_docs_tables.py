@@ -1034,6 +1034,36 @@ class TestCellParaStartForCursor:
         doc_cell = {"content": [_para_elem(10)]}  # no paragraph after the table yet
         assert _cell_para_start_for_cursor(doc_cell, ast_cell, cursor=1) is None
 
+    async def test_after_a_table_past_split_text_returns_the_paragraph_after_it(self):
+        # Text holding a "\n" before the table is two paragraphs, so the paragraph
+        # after the table is the third, not the second (PR #1664 QA round 1).
+        inner = _table(_row(_cell("x")))
+        ast_cell = Cell(children=[Run("l1\nl2"), inner, Run("b")])
+        doc_cell = {
+            "content": [
+                _para_elem(10),
+                _para_elem(13),
+                _table_content_elem({"tableRows": []}),
+                _para_elem(30),
+            ]
+        }
+        assert _cell_para_start_for_cursor(doc_cell, ast_cell, cursor=2) == 30
+
+    async def test_after_the_second_table_skips_split_text_between(self):
+        t1, t2 = _table(_row(_cell("1"))), _table(_row(_cell("2")))
+        ast_cell = Cell(children=[t1, Run("m1\nm2"), t2, Run("c")])
+        doc_cell = {
+            "content": [
+                _para_elem(10),
+                _table_content_elem({"tableRows": []}),
+                _para_elem(20),
+                _para_elem(23),
+                _table_content_elem({"tableRows": []}),
+                _para_elem(40),
+            ]
+        }
+        assert _cell_para_start_for_cursor(doc_cell, ast_cell, cursor=3) == 40
+
 
 class TestTextOffsetSinceLastTable:
     async def test_no_preceding_children_is_zero(self):
@@ -1201,9 +1231,14 @@ class FakeDoc:
         return result
 
     def insert_text(self, index: int, text: str):
-        para, start, _, _ = self._find_para(index)
+        # A "\n" in inserted text ends a paragraph, as in Docs: the text up to it stays
+        # in this one and the rest goes in new paragraphs after it (PR #1664 QA round 1).
+        para, start, elems, pos = self._find_para(index)
         offset = index - start
-        para.text = para.text[:offset] + text + para.text[offset:]
+        lines = (para.text[:offset] + text + para.text[offset:]).split("\n")
+        para.text = lines[0]
+        for i, line in enumerate(lines[1:], start=1):
+            elems.insert(pos + i, Para(line))
 
     def insert_table(self, index: int, rows: int, cols: int):
         para, start, elems, pos = self._find_para(index)
@@ -1458,6 +1493,23 @@ class TestFillNestedCellContent:
         deep_clear = next(c for c in doc.style_clears if deep_table in c and mid_table not in c)
         assert deep_after in deep_clear
         assert deep_before not in deep_clear
+
+    async def test_text_after_a_table_past_multi_line_text_lands_after_it(self):
+        # PR #1664 QA round 1: a cell <pre>'s "\n" splits its text into several
+        # paragraphs, and the text after the nested table went in front of the
+        # pre's last line instead of after the table.
+        inner = _table(_row(_cell("n")))
+        t2 = _table(_row(_cell("m")))
+        doc = await self._run(Cell(children=[Run("l1\nl2"), inner, Run("b1\nb2"), t2, Run("c")]))
+        assert doc.describe_cell(0, 0, 0) == [
+            "Para:l1",
+            "Para:l2",
+            "Table",
+            "Para:b1",
+            "Para:b2",
+            "Table",
+            "Para:c",
+        ]
 
     async def test_plain_cells_produce_no_calls(self):
         ast_table = _table(_row(_cell("plain")))

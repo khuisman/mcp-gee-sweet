@@ -7781,3 +7781,17 @@ Steps 1–4, read with `get_doc_structure`. Steps 1 and 2: `HEADING_1` `Title` s
 
 **Result (2026-11-29) ✅ PASS — Sky, QA round 1 on PR #1664, `mcp-gee-sweet-sky` (OAuth, Shared Drive default folder) at `f86ffad1`**
 Steps 1–4, each doc read with a raw `documents().get()`, every text run at every table depth. Table 1: `a` bold; `x`, the empty second cell and `b` `{}`. Table 2: `c` italic; the nested empty cell and the line after the table `{}`. Table 3: `h` yellow `backgroundColor`, `w` bold, `link` with its URL, link color and underline; `y` and ` tail` `{}`. Table 4: `cd` Courier New, `s` struck through; `deep`, `after` and the empty line after the outer nested table `{}`. Each `a`/`c`/`h`/`cd` paragraph's closing newline is `{}` too. Step 2: the cell reads `**a**`, the nested-table note, then `<br>b` with `b` plain. (The note itself, written straight after `**a**` as `**a***(…)*`, renders with literal asterisks: a pre-existing export issue outside this case, raised in the round 1 comment.) Step 3's doc, after step 4's replace, reads exactly as table 1. 🔍 Playwright, URL-verified: only `a`, `c`, `h`, `w`, `link`, `cd` and `s` styled; `x`, `b`, `y`, `tail`, `deep`, `after` plain. Steps 3–4 were run as now written (this pass made them exact calls). Docs trashed.
+
+### TC-DOC287: Text after a nested table lands after it when multi-line text comes before the table (PR #1664 QA round 1) ⚠️ destructive
+
+**Purpose:** a cell `<pre>`'s `\n` splits its text into several paragraphs, and the fill took the paragraph after the Nth nested table to be the cell's Nth paragraph counted from the top. So the text after the table went in front of the `<pre>`'s last line. It now goes in the paragraph right after the table.
+
+**Steps**
+1. `create_doc(title="TC-DOC287", folder_id={FOLDER_ID}, content="<table><tr><td><pre>l1\nl2</pre><table><tr><td>n</td></tr></table>b</td></tr></table><p>sep</p><table><tr><td><b>a</b><pre>p1\np2\np3</pre><table><tr><td>x</td></tr></table><pre>m1\nm2</pre><table><tr><td>y</td></tr></table>c</td></tr></table>")` (each `\n` a real newline) → `{DOC}`
+
+**Checks** (raw `documents().get()`, each cell's `content` in order)
+- Table 1's cell: `l1`, `l2`, the nested table (`n`), then `b`
+- Table 2's cell: the `a`/`p1` paragraph, `p2`, `p3`, the nested table (`x`), `m1`, `m2`, the nested table (`y`), then `c`
+- No text is written into a paragraph in front of a nested table that the source has after it
+
+**Cleanup:** `delete_file` the doc
