@@ -700,11 +700,28 @@ def _exact_preset(list_entry: dict) -> str | None:
     return None
 
 
+def _leading_tab_count(para: dict) -> int:
+    """How many tabs open paragraph `para`: the tabs of its text runs from its start,
+    up to its first other character or non-text element. createParagraphBullets reads
+    those as depth and consumes them. A tab after an opening inline image it neither
+    counts nor consumes (checked live, PR #1665 QA round 1), so it isn't one."""
+    count = 0
+    for element in para.get("elements") or []:
+        content = (element.get("textRun") or {}).get("content")
+        if content is None:
+            break
+        stripped = content.lstrip("\t")
+        count += len(content) - len(stripped)
+        if stripped:
+            break
+    return count
+
+
 def _body_paragraphs(doc: dict) -> list[dict]:
     """The body's top-level paragraphs in order, each with its range, bullet, quote
     depth, indents, the text indent its list gives each level up to its own
     (`text_indents`, from the doc's `lists` map as doc_to_ast reads it), its list's
-    exact preset, whether its text opens with a tab and with how many, and the range
+    exact preset, whether it opens with a tab and with how many (`_leading_tab_count`), and the range
     and own text style of each element that has one (`styled`). All of it is read here, from
     the document as fetched, since every request after the bullet delete moves the
     indents (#1090).
@@ -721,8 +738,7 @@ def _body_paragraphs(doc: dict) -> list[dict]:
         para = elem["paragraph"]
         style = para.get("paragraphStyle", {})
         bullet = para.get("bullet")
-        runs = [e.get("textRun", {}).get("content", "") for e in para.get("elements", [])]
-        text = "".join(runs)
+        leading_tabs = _leading_tab_count(para)
         text_indents: list[float] = []
         preset = None
         if bullet:
@@ -745,8 +761,8 @@ def _body_paragraphs(doc: dict) -> list[dict]:
                 _magnitude(style, "indentFirstLine") or 0,
                 _magnitude(style, "indentStart") or 0,
             ),
-            "leading_tab": "".join(runs).startswith("\t"),
-            "leading_tabs": len(text) - len(text.lstrip("\t")),
+            "leading_tab": bool(leading_tabs),
+            "leading_tabs": leading_tabs,
             "styled": [
                 (lo, hi, run.get("textStyle") or {})
                 for lo, hi, run in _element_spans(para, elem.get("startIndex", 0))
@@ -915,8 +931,10 @@ def _zero_indent_request(start: int, end: int) -> dict:
 
 def _bullet_requests(units: list[dict], preset: str, *, barrier: bool) -> list[dict]:
     """Delete, zero the indent, insert each unit's depth-tabs, and bullet `units` (a
-    contiguous span) in one createParagraphBullets call. Every position outside the
-    span, and the span's own once the call has consumed the tabs, ends where it was.
+    contiguous span) in one createParagraphBullets call. Every position before the
+    span ends where it was. One in or after it moves back by the literal tabs deleted
+    before it (below), and by nothing else once the call has consumed the depth-tabs;
+    _consumed_tab_map gives where each ends.
 
     A span with no level-0 unit goes through the anchor wrap (#713), and so does one
     that needs a `barrier`: createParagraphBullets joins its range to the list of the
@@ -1008,12 +1026,14 @@ def _marker_restore_requests(unit: dict, mapped) -> list[dict]:
 
     An updateTextStyle covering all of a paragraph's text restyles its marker too, so
     the first request sets the old marker style over the whole text, naming every field
-    the marker or any element's own style holds, and the rest put each element's own
+    the marker or any element's own style sets to anything but `false`, and the rest put each element's own
     style back over those fields, one element at a time. An element that is the
     paragraph's whole text is restored behind emitter._marker_guarded, as the converter
     styles a run after its bullet pass (`emitter._item_run_style_requests`), or its
     restore would restyle the marker again. An element whose style over those fields is
-    the marker's needs no restore. Nothing is sent when neither the marker nor any
+    the marker's needs no restore. That comparison is exact, `false` included: an
+    element's own `bold: false` can be what keeps a heading item's text from its named
+    style's bold, so it's written back whenever its field is named. Nothing is sent when neither the marker nor any
     element carries a style, or the paragraph has no text."""
     text_start = mapped(unit["start"])
     text_end = mapped(unit["end"]) - 1
@@ -1025,8 +1045,17 @@ def _marker_restore_requests(unit: dict, mapped) -> list[dict]:
         lo, hi = max(mapped(lo), text_start), min(mapped(hi), text_end)
         if lo < hi:
             pieces.append((lo, hi, style))
+    # A field counts only where something sets it: Docs reports most plain markers
+    # with `underline: false` and plain text with no underline at all, and naming that
+    # field sent four requests per item that changed nothing (PR #1665 QA round 1).
     fields = sorted(
-        ({*marker} | {f for _, _, style in pieces for f in style}) - _MARKER_RESTORE_EXCLUDED
+        {
+            f
+            for style in (marker, *(s for _, _, s in pieces))
+            for f, v in style.items()
+            if v is not False
+        }
+        - _MARKER_RESTORE_EXCLUDED
     )
     if not fields:
         return []

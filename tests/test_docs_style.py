@@ -2276,14 +2276,84 @@ class TestCreateParagraphBulletsKeepsMarkers:
         reqs = await self._requests(doc, [{"start_index": 6, "end_index": 12}])
         assert self._after_bullets(reqs) == [
             # Item 1: the whole text takes the old marker's look, then its own bold
-            # goes back behind the guard, so the marker keeps the first.
-            _text_style(1, 5, {"underline": False}, "bold,underline"),
-            *_guarded(5, _text_style(1, 5, {"bold": True}, "bold,underline")),
-            # Item 2: its text had no underline of its own, so the first request's
-            # goes again, behind the guard.
-            _text_style(6, 11, {"underline": False}, "underline"),
-            *_guarded(11, _text_style(6, 11, {}, "underline")),
+            # goes back behind the guard, so the marker keeps the first. The marker's
+            # `underline: false` sets nothing, so it names no field (PR #1665 QA round 1).
+            _text_style(1, 5, {}, "bold"),
+            *_guarded(5, _text_style(1, 5, {"bold": True}, "bold")),
+            # Item 2: nothing sets a style on it or its marker, so it needs nothing.
         ]
+
+    async def test_explicit_false_on_text_is_written_back(self):
+        # A run's own `bold: false` (keeping a heading item's text from its named
+        # style's bold) names no field itself, but is written back when another
+        # piece's style names that field.
+        bullet = {"listId": "L1"}
+        doc = _styled_doc([(1, bullet, [("a", {"bold": False}), ("b\n", {"bold": True})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 4}])
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 3, {}, "bold"),
+            _text_style(1, 2, {"bold": False}, "bold"),
+            _text_style(2, 3, {"bold": True}, "bold"),
+        ]
+
+    async def test_image_opening_an_item_is_not_a_tab(self):
+        # PR #1665 QA round 1: an item opening with an inline image, then a tab. The
+        # tab isn't leading (Docs neither counts nor consumes it, checked live), so
+        # nothing is deleted and the image stays.
+        bullet = {"listId": "L1"}
+        doc = {
+            "documentId": "doc123",
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 1,
+                        "endIndex": 7,
+                        "paragraph": {
+                            "bullet": bullet,
+                            "elements": [
+                                {"startIndex": 1, "endIndex": 7, "textRun": {"content": "alpha\n"}}
+                            ],
+                        },
+                    },
+                    {
+                        "startIndex": 7,
+                        "endIndex": 15,
+                        "paragraph": {
+                            "bullet": bullet,
+                            "elements": [
+                                {
+                                    "startIndex": 7,
+                                    "endIndex": 8,
+                                    "inlineObjectElement": {"inlineObjectId": "i1"},
+                                },
+                                {
+                                    "startIndex": 8,
+                                    "endIndex": 15,
+                                    "textRun": {"content": "\tgamma\n"},
+                                },
+                            ],
+                        },
+                    },
+                ]
+            },
+            "lists": {},
+        }
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 7}])
+        assert not any("deleteContentRange" in r for r in reqs)
+        create = next(r["createParagraphBullets"] for r in reqs if "createParagraphBullets" in r)
+        assert create["range"] == {"startIndex": 1, "endIndex": 15}
+
+    async def test_tabs_split_across_runs_all_count(self):
+        # Two tab runs (a styled one) before the text: both open the paragraph.
+        bullet = {"listId": "L1"}
+        doc = _styled_doc(
+            [
+                (1, bullet, [("a\n", {})]),
+                (3, bullet, [("\t", {}), ("\t", {"bold": True}), ("b\n", {})]),
+            ]
+        )
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 3}])
+        assert {"deleteContentRange": {"range": {"startIndex": 3, "endIndex": 5}}} in reqs
 
     async def test_element_already_matching_marker_needs_no_restore(self):
         bullet = {"listId": "L1", "textStyle": {"bold": True}}

@@ -1245,7 +1245,7 @@ Extra probe, the other element kinds (raw `batchUpdate` from a fresh interpreter
 Tool calls: `create_doc_from_file(local_path="docs/qa/fixtures/md/syntax/md-list-marker-styles.md", title="TC-DOC286")`, `get_doc_structure(doc_id=<id>)` (note the indices of item 4 (`plain`) in the first list, of `plain child`, and of `quoted plain`). Then, from a fresh interpreter, read every list paragraph's `paragraph.bullet.textStyle` and each `textRun.textStyle` through a raw `documents().get()`, and save `get_doc_as_markdown(doc_id=<id>)`'s output. Then `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <plain start>, "end_index": <plain end>}])`, and read the same fields again. Then `get_doc_structure(doc_id=<id>)` for fresh indices, `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <plain child start>, "end_index": <plain child end>, "nesting_level": 1}, {"start_index": <quoted plain start>, "end_index": <quoted plain end>}])`, and read them a third time.
 
 **Checks**
-- After each call, every list paragraph's `bullet.textStyle` holds no `bold`, `italic`, `strikethrough` or `weightedFontFamily`, as before the calls. A `false` boolean that comes back absent (`{"underline": false}` read as `{}`) counts as the same: Docs reports a plain marker either way (seen live on this PR's own check).
+- After each call, every list paragraph's `bullet.textStyle` holds no `bold`, `italic`, `strikethrough` or `weightedFontFamily`, as before the calls. A plain marker reads `{"underline": false}` before and after: a plain item whose text sets no style gets no restore, so its marker isn't rewritten (round 1 saw `{}` after one, from a restore it didn't need).
 - After each call, every `textRun.textStyle` is the same as before the calls (bold stays bold, the code item stays Courier New, the link item keeps its link, color and underline), and no item's text holds a `​`.
 - Every `nestingLevel` and `listId` is the same as before the calls.
 - On screen: every marker in the doc is regular weight, roman and black, and the heading item's marker is heading-sized.
@@ -1255,6 +1255,11 @@ Then, for a neighbour whose text opens with a literal tab: `create_doc(title="TC
 
 - Beta stays at `nestingLevel` 0 in the same list as alpha and gamma. Before this PR it went to 1, since `createParagraphBullets` counted its tab as a level (checked live).
 - Beta's text reads `beta`, its tab gone, as the converter drops one.
+
+Then, for a tab after an image: `insert_inline_image(doc_id=<id>, index=<gamma start>, uri="https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png")`, `insert_doc_text(doc_id=<id>, insertions=[{"index": <gamma start + 1>, "text": "\t"}])`, `get_doc_structure(doc_id=<id>)`, `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <alpha start>, "end_index": <alpha end>}])`, then read gamma through a raw `documents().get()`.
+
+- Gamma still opens with its inline image, then `\tgamma`: the image is kept and so is the tab, which isn't leading (Docs neither counts it as depth nor consumes it, checked live).
+- Gamma stays at `nestingLevel` 0 in alpha's list.
 
 **Cleanup:** trash both docs.
 

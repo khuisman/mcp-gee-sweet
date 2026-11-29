@@ -299,8 +299,9 @@ each remade marker its old look back the same way (#1405): an `updateTextStyle` 
 `bullet.textStyle` over the paragraph's whole text, then each element's own style back over the
 same fields, an element that is the whole text behind the zero-width space. Checked live on
 `md-list-marker-styles.md`: no marker picks up its item's style, and every run keeps its own.
-Some plain markers then read `{}` where they read `{"underline": false}` before. Both are a
-plain marker; Docs reports a `false` underline on some and leaves it out on others.
+Most plain markers read `{"underline": false}` while their text reports no underline, so a
+field only set to `false` names nothing: naming it sent four requests per plain item that
+changed nothing, and left the marker reading `{}` (PR #1665 QA round 1).
 
 Code blocks and inline code render with `font_family="Courier New"` on every run (#103) — no
 further code-block-specific styling (background shading, line numbers) is planned.
