@@ -1242,6 +1242,14 @@ async def _apply_doc_content(
     fallbacks = ImageFallbacks(converted.list_item_image_ids)
 
     if images:
+        # Each drive: file is held against concurrent image edits until its revoke
+        # has landed (images._hold_file). Only synchronous bookkeeping runs between
+        # here and lifecycle.edit(), which releases it.
+        await lifecycle.hold(
+            img.src[len("drive:") :]
+            for img in images
+            if image_source_kind(img.src) == IMAGE_SOURCE_DRIVE and img.src[len("drive:") :]
+        )
         results = await lifecycle.resolve(
             _resolve_image_source(
                 drive_service, img.src, target_folder_id, auto_downscale, source_dir

@@ -611,6 +611,78 @@ class TestShareImageFile:
         assert result["error"] == "sharing failed for Drive file 'f1': boom"
         assert result.get("file_id") == ("f1" if created_here else None)
 
+    # -- PR #1679 QA round 1: a share whose outcome is unknown is read back --------
+
+    @staticmethod
+    def _failing_share(error, listed_permissions):
+        drive_svc = MagicMock()
+        perms = drive_svc.permissions.return_value
+        perms.create.return_value.execute.side_effect = error
+        perms.list.return_value.execute.return_value = {"permissions": listed_permissions}
+        return drive_svc
+
+    async def test_timed_out_share_that_landed_is_returned_as_this_calls(self):
+        drive_svc = self._failing_share(
+            TimeoutError("timed out"),
+            [{"id": "owner1", "type": "user"}, {"id": "anyoneWithLink", "type": "anyone"}],
+        )
+
+        result = await images.share_image_file(
+            drive_svc, "f1", "https://drive.google.com/uc?id=f1", ["owner1"], created_here=False
+        )
+
+        assert result == {
+            "uri": "https://drive.google.com/uc?id=f1",
+            "file_id": "f1",
+            "permission_id": "anyoneWithLink",
+        }
+        drive_svc.permissions.return_value.list.assert_called_once_with(
+            fileId="f1", supportsAllDrives=True, fields="permissions(id,type)"
+        )
+
+    async def test_timed_out_share_that_did_not_land_is_an_error(self):
+        drive_svc = self._failing_share(
+            TimeoutError("timed out"), [{"id": "owner1", "type": "user"}]
+        )
+        result = await images.share_image_file(
+            drive_svc, "f1", "https://drive.google.com/uc?id=f1", ["owner1"], created_here=False
+        )
+        assert "timed out" in result["error"]
+
+    async def test_grant_already_there_before_is_not_claimed(self):
+        # A link the file had before the call isn't this call's to revoke.
+        drive_svc = self._failing_share(
+            TimeoutError("timed out"), [{"id": "anyoneWithLink", "type": "anyone"}]
+        )
+        result = await images.share_image_file(
+            drive_svc,
+            "f1",
+            "https://drive.google.com/uc?id=f1",
+            ["anyoneWithLink"],
+            created_here=False,
+        )
+        assert "error" in result
+
+    async def test_failed_read_back_is_an_error(self):
+        drive_svc = self._failing_share(TimeoutError("timed out"), [])
+        drive_svc.permissions.return_value.list.return_value.execute.side_effect = RuntimeError(
+            "read failed"
+        )
+        result = await images.share_image_file(
+            drive_svc, "f1", "https://drive.google.com/uc?id=f1", [], created_here=False
+        )
+        assert "timed out" in result["error"]
+
+    async def test_rejected_share_is_not_read_back(self):
+        resp = MagicMock()
+        resp.status = 403
+        drive_svc = self._failing_share(HttpError(resp=resp, content=b"{}"), [])
+        result = await images.share_image_file(
+            drive_svc, "f1", "https://drive.google.com/uc?id=f1", [], created_here=False
+        )
+        assert "error" in result
+        drive_svc.permissions.return_value.list.assert_not_called()
+
 
 class TestShareImageFilePreexistingGrant:
     """PR #842 QA round 1 F1: Drive's permissions.create() for an anyone grant that
@@ -862,6 +934,32 @@ class TestRevokeImageShares:
         drive_svc = MagicMock()
         await images.revoke_image_shares(drive_svc, [])
         drive_svc.permissions.assert_not_called()
+
+    async def test_one_grant_held_twice_is_revoked_once(self):
+        # PR #1679 QA round 1: one drive: image used twice records the same
+        # anyoneWithLink grant twice; a second delete would 404.
+        drive_svc = MagicMock()
+        first: dict = {"shared": True}
+        second: dict = {"shared": True}
+        await images.revoke_image_shares(
+            drive_svc, [(first, "f1", "anyoneWithLink"), (second, "f1", "anyoneWithLink")]
+        )
+        drive_svc.permissions.return_value.delete.assert_called_once_with(
+            fileId="f1", permissionId="anyoneWithLink", supportsAllDrives=True
+        )
+        assert first == second == {"shared": False}
+
+    async def test_failed_revoke_of_shared_grant_marks_every_holder(self):
+        drive_svc = MagicMock()
+        drive_svc.permissions.return_value.delete.return_value.execute.side_effect = RuntimeError(
+            "nope"
+        )
+        first: dict = {"shared": True}
+        second: dict = {"shared": True}
+        await images.revoke_image_shares(
+            drive_svc, [(first, "f1", "anyoneWithLink"), (second, "f1", "anyoneWithLink")]
+        )
+        assert first["revoke_error"] == second["revoke_error"] == "nope"
 
 
 class TestDownscaleDriveFile:
@@ -1613,6 +1711,168 @@ class TestInsertInlineImage:
         assert "25 megapixels" in result["error"]
         assert "50MB" in result["error"]
         assert "auto_downscale" not in result["error"]  # uri source can't use it
+
+    # -- PR #1679 QA round 1 --------------------------------------------------------
+
+    async def test_concurrent_calls_on_one_file_run_one_after_the_other(self):
+        # Drive gives every anyone grant the fixed ID anyoneWithLink, so the second
+        # call must not read the file's permissions until the first has revoked.
+        drive_svc, docs_svc = self._drive_svc(granted_id="anyoneWithLink"), MagicMock()
+        order: list[str] = []
+        first_inserting, release_first = threading.Event(), threading.Event()
+        metadata = drive_svc.files.return_value.get.return_value.execute.return_value
+        drive_svc.files.return_value.get.return_value.execute.side_effect = lambda **_: (
+            order.append("read") or metadata
+        )
+        perms = drive_svc.permissions.return_value
+        perms.create.return_value.execute.side_effect = lambda **_: (
+            order.append("share") or {"id": "anyoneWithLink"}
+        )
+        perms.delete.return_value.execute.side_effect = lambda **_: order.append("revoke")
+
+        def insert(**_):
+            order.append("insert")
+            if not first_inserting.is_set():
+                first_inserting.set()
+                release_first.wait(5)
+            return {}
+
+        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = insert
+        ctx = self._ctx(docs_svc=docs_svc, drive_svc=drive_svc)
+        results: list[dict] = []
+
+        async def call():
+            results.append(
+                await _docs_tools["insert_inline_image"](
+                    doc_id="doc1", index=1, drive_file_id="file1", ctx=ctx
+                )
+            )
+
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(call)
+            await anyio.to_thread.run_sync(first_inserting.wait, 5)
+            tg.start_soon(call)
+            await anyio.sleep(0.1)
+            assert order == ["read", "share", "insert"]  # the second call is waiting
+            release_first.set()
+
+        assert order == ["read", "share", "insert", "revoke"] * 2
+        assert results == [{"docId": "doc1", "index": 1, "shared": False}] * 2
+        assert images._file_locks == {} and images._file_lock_users == {}
+
+    async def test_hold_is_released_on_an_early_return(self):
+        drive_svc = MagicMock()
+        drive_svc.files.return_value.get.return_value.execute.side_effect = RuntimeError("gone")
+        ctx = self._ctx(drive_svc=drive_svc)
+        result = await _docs_tools["insert_inline_image"](
+            doc_id="doc1", index=1, drive_file_id="file1", ctx=ctx
+        )
+        assert "gone" in result["error"]
+        assert images._file_locks == {} and images._file_lock_users == {}
+
+    async def test_failed_resize_cancelled_in_resolve_logs_its_copy(self):
+        # The copy's share fails while a cancellation is held off by resolve()'s
+        # shield; the failure still exits through edit(), which logs the copy.
+        drive_svc = self._oversized_drive_svc()
+        sharing, release = threading.Event(), threading.Event()
+
+        def refuse_share(**_):
+            sharing.set()
+            release.wait(5)
+            raise RuntimeError("share refused")
+
+        drive_svc.permissions.return_value.create.return_value.execute.side_effect = refuse_share
+        docs_svc = MagicMock()
+        ctx = self._ctx(docs_svc=docs_svc, drive_svc=drive_svc)
+        download_patch, http_patch = self._fake_downloads()
+        with download_patch, http_patch, patch.object(images, "logger") as mock_logger:
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(
+                    partial(
+                        _docs_tools["insert_inline_image"],
+                        doc_id="doc1",
+                        index=1,
+                        drive_file_id="file1",
+                        auto_downscale=True,
+                        ctx=ctx,
+                    )
+                )
+                await anyio.to_thread.run_sync(sharing.wait, 5)
+                tg.cancel_scope.cancel()
+                release.set()
+        assert mock_logger.warning.call_args.args[1:] == ("doc1", "resized1", "none", "none")
+        docs_svc.documents.return_value.batchUpdate.assert_not_called()
+
+
+class TestFileHolds:
+    """PR #1679 QA round 1: ImageShareLifecycle.hold() serializes image edits that
+    share one pre-existing Drive file."""
+
+    @staticmethod
+    def _lifecycle():
+        lc = MagicMock()
+        return images.ImageShareLifecycle(lc, "doc1", revoke_sharing=True)
+
+    async def test_second_holder_waits_until_first_edit_exits(self):
+        first, second = self._lifecycle(), self._lifecycle()
+        await first.hold(["f1"])
+        got_it = anyio.Event()
+
+        async def take():
+            await second.hold(["f1"])
+            got_it.set()
+
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(take)
+            await anyio.sleep(0.05)
+            assert not got_it.is_set()
+            async with first.edit():
+                pass
+            with anyio.fail_after(2):
+                await got_it.wait()
+        second.release()
+        assert images._file_locks == {}
+
+    async def test_overlapping_holds_in_any_order_dont_deadlock(self):
+        a, b = self._lifecycle(), self._lifecycle()
+
+        async def run(lifecycle, ids):
+            await lifecycle.hold(ids)
+            await anyio.sleep(0.01)
+            lifecycle.release()
+
+        with anyio.fail_after(2):
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(run, a, ["f1", "f2"])
+                tg.start_soon(run, b, ["f2", "f1"])
+        assert images._file_locks == {}
+
+    async def test_cancelled_wait_leaves_no_hold(self):
+        first, second = self._lifecycle(), self._lifecycle()
+        await first.hold(["f1"])
+        with anyio.move_on_after(0.05):
+            await second.hold(["f1", "f2"])
+        assert images._file_lock_users == {"f1": 1}
+        first.release()
+        assert images._file_locks == {}
+
+    async def test_timed_out_wait_goes_ahead_unheld(self, monkeypatch):
+        monkeypatch.setattr(images, "_FILE_HOLD_TIMEOUT_SECONDS", 0.05)
+        first, second = self._lifecycle(), self._lifecycle()
+        await first.hold(["f1"])
+        with patch.object(images, "logger") as mock_logger:
+            await second.hold(["f1"])
+        assert mock_logger.warning.called
+        second.release()  # holds nothing: a no-op
+        first.release()
+        assert images._file_locks == {}
+
+    async def test_release_is_idempotent(self):
+        lifecycle = self._lifecycle()
+        await lifecycle.hold(["f1", "f1"])
+        lifecycle.release()
+        lifecycle.release()
+        assert images._file_locks == {}
 
 
 # ---------------------------------------------------------------------------
