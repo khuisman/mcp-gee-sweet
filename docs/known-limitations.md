@@ -182,11 +182,14 @@ close.
 (`see https://x.com/~~a~~/b` links the whole URL). A URL holding a `*` or `_` that pairs as
 emphasis ends at that delimiter instead: `www.a.com/*~~x~~*` links `www.a.com/` and strikes `x` in
 italics, where GitHub links `www.a.com/*~~x` and shows the rest as text. A `*` or `_` that never
-pairs stays part of the URL (`https://example.com/docs/_build/~x~/y` links whole).
+pairs stays part of the URL (`https://example.com/docs/_build/~x~/y` links whole), unless a strike
+that crosses the delimiter consumes it: `www.a.com/~~*b~~c*` links `www.a.com/` and strikes `*b`,
+leaving `c*` as text, where GitHub links `www.a.com/~~*b~~c`.
 
 **Why:** The extended autolinks are made after emphasis pairs, so a paired delimiter splits the URL
-text, and the tildes past it are outside the link the reader sees (#1670). GitHub matches the URL
-first and leaves the `*` in it literal.
+text, and the tildes past it are outside the link the reader sees (#1670). Which delimiters pair
+is predicted before the tildes pair, so a strike that crosses a predicted delimiter can still
+consume it (PR #1675 QA round 2). GitHub matches the URL first and leaves the `*` in it literal.
 
 **Workaround:** Escape the `*` (`www.a.com/\*~~x~~\*`) or wrap the URL in angle brackets
 (`<https://www.a.com/*~~x~~*>`).

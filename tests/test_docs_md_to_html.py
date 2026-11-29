@@ -427,6 +427,16 @@ class TestStrikethrough:
         assert 'href="https://www.a.com/"' in html
         assert 'href="https://b.com/~x"' in html
 
+    def test_a_strike_crossing_a_predicted_emphasis_pair_still_ends_the_url_there(self):
+        # The dry run culls against the uncut windows, so it pairs `*b~~c*`;
+        # the real pass keeps both `~~`, which strike across the first `*` and
+        # consume it. The URL still ends at that `*`, a documented limitation
+        # (PR #1675 QA round 2). Neither link is shorter than develop's.
+        html = _md_to_html("www.a.com/~~*b~~c*")
+        assert html.strip() == '<p><a href="https://www.a.com/">www.a.com/</a><s>*b</s>c*</p>'
+        html = _md_to_html("~www.a.com/_~*_**/")
+        assert '<s><a href="https://www.a.com/">www.a.com/</a>_</s>' in html
+
     def test_url_shaped_text_with_emphasis_delimiters_stays_verbatim_when_autolinks_are_off(
         self,
     ):

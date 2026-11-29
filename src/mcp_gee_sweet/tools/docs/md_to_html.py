@@ -1017,7 +1017,13 @@ def _tilde_autolink_cull(state, autolink_urls: bool = True) -> None:
     finds the emphasis delimiters that pair, and each one ends a window, so a
     strike inside emphasis right after a URL strikes (``www.a.com/*~~x~~*``),
     and the URL after one keeps its own tildes, while a ``*`` or ``_`` that
-    never pairs stays part of the URL (``/_build/~x~/y``, #1670). The cull
+    never pairs stays part of the URL (``/_build/~x~/y``, #1670). The dry run
+    culls against the uncut windows, so it can predict a pair the real pass
+    never makes: when a strike the shorter window lets through crosses the
+    predicted delimiter, it consumes it, and the URL still ends there
+    (``www.a.com/~~*b~~c*``, PR #1675 QA round 2). Making the prediction exact
+    would mean repeating the dry run until it settles, which isn't bounded
+    linearly; that shape is documented in known-limitations. The cull
     runs on both parsers: with ``autolink_urls=False`` the parameter's
     documented contract leaves a URL as plain text, so URL-shaped text keeps
     its tildes verbatim instead of striking (#1617 review), and with no link
