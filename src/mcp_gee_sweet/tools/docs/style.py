@@ -721,7 +721,8 @@ def _body_paragraphs(doc: dict) -> list[dict]:
     """The body's top-level paragraphs in order, each with its range, bullet, quote
     depth, indents, the text indent its list gives each level up to its own
     (`text_indents`, from the doc's `lists` map as doc_to_ast reads it), its list's
-    exact preset, whether it opens with a tab and with how many (`_leading_tab_count`), and the range
+    exact preset, whether it opens with a tab and with how many (`_leading_tab_count`),
+    the text style its named style gives it (`named_text_style`), and the range
     and own text style of each element that has one (`styled`). All of it is read here, from
     the document as fetched, since every request after the bullet delete moves the
     indents (#1090).
@@ -731,6 +732,10 @@ def _body_paragraphs(doc: dict) -> list[dict]:
     its quote from the item's text indent, since its own indent holds that too
     (`_inside_quote_depth`)."""
     doc_lists = doc.get("lists", {})
+    named_text_styles = {
+        s.get("namedStyleType"): s.get("textStyle") or {}
+        for s in (doc.get("namedStyles") or {}).get("styles") or []
+    }
     paragraphs: list[dict] = []
     for elem in doc.get("body", {}).get("content", []):
         if "paragraph" not in elem:
@@ -763,6 +768,12 @@ def _body_paragraphs(doc: dict) -> list[dict]:
             ),
             "leading_tab": bool(leading_tabs),
             "leading_tabs": leading_tabs,
+            # The text style its named style gives it, over NORMAL_TEXT's, which every
+            # other named style inherits from.
+            "named_text_style": {
+                **named_text_styles.get("NORMAL_TEXT", {}),
+                **named_text_styles.get(style.get("namedStyleType", "NORMAL_TEXT"), {}),
+            },
             "styled": [
                 (lo, hi, run.get("textStyle") or {})
                 for lo, hi, run in _element_spans(para, elem.get("startIndex", 0))
@@ -1026,7 +1037,8 @@ def _marker_restore_requests(unit: dict, mapped) -> list[dict]:
 
     An updateTextStyle covering all of a paragraph's text restyles its marker too, so
     the first request sets the old marker style over the whole text, naming every field
-    the marker or any element's own style sets to anything but `false`, and the rest put each element's own
+    the marker or any element's own style sets to anything but `false` (or to `false`
+    against a paragraph named style that sets it), and the rest put each element's own
     style back over those fields, one element at a time. An element that is the
     paragraph's whole text is restored behind emitter._marker_guarded, as the converter
     styles a run after its bullet pass (`emitter._item_run_style_requests`), or its
@@ -1045,15 +1057,19 @@ def _marker_restore_requests(unit: dict, mapped) -> list[dict]:
         lo, hi = max(mapped(lo), text_start), min(mapped(hi), text_end)
         if lo < hi:
             pieces.append((lo, hi, style))
-    # A field counts only where something sets it: Docs reports most plain markers
-    # with `underline: false` and plain text with no underline at all, and naming that
-    # field sent four requests per item that changed nothing (PR #1665 QA round 1).
+    # A `false` counts only where it overrides something: Docs reports most plain
+    # markers with `underline: false` and plain text with no underline at all, and
+    # naming that field sent four requests per item that changed nothing (PR #1665 QA
+    # round 1). But a `false` against a named style that sets the field (a Heading 6
+    # item's `italic: false` marker) is what keeps the marker upright, so it's named
+    # then (QA round 2).
+    named = unit.get("named_text_style") or {}
     fields = sorted(
         {
             f
             for style in (marker, *(s for _, _, s in pieces))
             for f, v in style.items()
-            if v is not False
+            if v is not False or named.get(f) not in (None, False)
         }
         - _MARKER_RESTORE_EXCLUDED
     )
@@ -1606,6 +1622,7 @@ def register(tool):
                     "leading_tabs": p["leading_tabs"],
                     "styled": p["styled"],
                     "marker_style": (p["bullet"] or {}).get("textStyle") or {},
+                    "named_text_style": p["named_text_style"],
                     **fields,
                 }
 

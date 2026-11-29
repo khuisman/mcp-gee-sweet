@@ -2296,6 +2296,36 @@ class TestCreateParagraphBulletsKeepsMarkers:
             _text_style(2, 3, {"bold": True}, "bold"),
         ]
 
+    async def test_false_against_named_style_is_kept(self):
+        # PR #1665 QA round 2: a HEADING_6 item (italic in the named style) whose
+        # marker is `italic: false`. That false keeps the marker upright, so it's
+        # named and written back; NORMAL_TEXT's `underline: false` isn't.
+        bullet = {"listId": "L1", "textStyle": {"italic": False, "underline": False}}
+        doc = _styled_doc([(1, bullet, [("H6\n", {})])])
+        doc["body"]["content"][0]["paragraph"]["paragraphStyle"] = {"namedStyleType": "HEADING_6"}
+        doc["namedStyles"] = {
+            "styles": [
+                {"namedStyleType": "NORMAL_TEXT", "textStyle": {"bold": False}},
+                {"namedStyleType": "HEADING_6", "textStyle": {"italic": True}},
+            ]
+        }
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 4}])
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 3, {"italic": False}, "italic"),
+            *_guarded(3, _text_style(1, 3, {}, "italic")),
+        ]
+
+    async def test_false_against_normal_text_is_kept(self):
+        # A heading inherits NORMAL_TEXT's text style, so a NORMAL_TEXT that sets a
+        # field counts for every paragraph.
+        bullet = {"listId": "L1", "textStyle": {"bold": False}}
+        doc = _styled_doc([(1, bullet, [("x\n", {})])])
+        doc["namedStyles"] = {
+            "styles": [{"namedStyleType": "NORMAL_TEXT", "textStyle": {"bold": True}}]
+        }
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 3}])
+        assert self._after_bullets(reqs)[0] == _text_style(1, 2, {"bold": False}, "bold")
+
     async def test_image_opening_an_item_is_not_a_tab(self):
         # PR #1665 QA round 1: an item opening with an inline image, then a tab. The
         # tab isn't leading (Docs neither counts nor consumes it, checked live), so
