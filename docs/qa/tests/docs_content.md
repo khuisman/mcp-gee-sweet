@@ -7801,3 +7801,32 @@ Step 1 re-run after the paragraph-lookup fix, since every nested table here is p
 
 **Result (2026-11-29) ✅ PASS — Sky, QA round 2 on PR #1664, `mcp-gee-sweet-sky` (OAuth, Shared Drive default folder) at `e759cda5`**
 Raw `documents().get()`. Table 1's cell: `l1`, `l2`, the nested table (`n`), then `b`. Table 2's cell: `a` (bold) + `p1`, `p2`, `p3`, the nested table (`x`), `m1`, `m2`, the nested table (`y`), then `c`. Nothing lands in front of a table it follows in the source; `b` and `c` keep an empty `textStyle`. At round 1's head the same `<pre>` + table + `b` cell read `l1` / `bl2` / table. Doc trashed.
+
+### TC-DOC288: Caption shapes #1402 didn't cover: two captions, a reopened caption, a table or `<p>`/`<br>`/`<pre>` in a caption, a no-rows nested caption in a cell, an unclosed table (#1550) ⚠️ destructive
+
+**Purpose:** TC-DOC267 covers one caption per table. A second caption (or one reopened after a row) now reads as its own paragraph above the table. Caption text on both sides of a table nested in it stays apart. A `<p>` inside a caption is the caption's line break, and a caption holding only a `<br>` is one empty line. A `<pre>` in a caption keeps its line breaks and code font with no empty line at either edge. A no-rows nested table's caption in a cell ends its own line when text follows it, and an unclosed `<table>` at the end of input keeps its caption and rows.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC288", folder_id={FOLDER_ID}, content=...)` with these groups, each after a `<p>C1</p>`…`<p>C8</p>` label: C1 `<table><caption>A</caption><caption>B</caption><tr><td>c</td></tr></table>`; C2 `<table><caption>Title<table><tr><td>x</td></tr></table>Sub</caption><tr><td>y</td></tr></table>`; C3 `<table><caption>One<p>Two</p></caption><tr><td>c</td></tr></table>`; C4 `<table><caption><br></caption><tr><td>c</td></tr></table>`; C5 `<table><caption><pre><code>x = 1\ny = 2\n</code></pre></caption><tr><td>c</td></tr></table>` (real newlines); C6 `<table><tr><td>a<table><caption>inner</caption></table>b</td></tr></table>`; C7 `<table><tr><td>a<table><caption>inner</caption></table> </td></tr></table>`; C8 `<table><caption>cap</caption><tr><td>c</td></tr>` (last, with no `</table>`) → `{DOC}`
+2. `write_doc_content` (HTML) into a blank second doc with C1's input
+3. Regression (#1547): re-run TC-DOC267 step 1 into a third doc
+
+**Checks** (raw `documents().get()`, and on screen)
+- C1: `A` and `B` are separate paragraphs above the table, not one run `AB`
+- C2: `Title` and `Sub` are separate paragraphs, never `TitleSub`; the outer table keeps its row `y`
+- C3: one caption paragraph, `One\vTwo`
+- C4: one full-size empty paragraph, then the 1pt spacer every inserted table gets, then the table
+- C5: one Courier New paragraph `x = 1\vy = 2`, then the spacer: no empty paragraph above or below the code
+- C6: the cell reads `a\vinner\vb`; `inner` never joins `b`
+- C7: the cell reads `a\vinner`, with no trailing empty line
+- C8: `cap` above the table, which keeps its row `c`
+- Step 2: the same as C1
+- Step 3: TC-DOC267's checks, as recorded there
+- 🔍 On screen: each caption sits directly above its table; C5's lines are monospace
+
+**Cleanup:** `delete_file` the three docs
+
+**Result (2026-11-28) ✅ PASS (API); on-screen check not run — no browser in this session**
+Run in an isolated service-account sandbox on a Shared Drive, against `develop` at `1f2d703` (PR #1586 merged as `de97c10`). Raw read, as the checks list: C1 `A\n`, `B\n`, the 1pt spacer, the table (`c`). C2 `Title\n`, `Sub\n`, the spacer, the table with `y` (the table inside the caption doesn't render, as in TC-DOC267 G7). C3 `One\vTwo\n`. C4 an empty paragraph with no font size of its own, then the 1pt spacer, then the table. C5 `x = 1\vy = 2\n` in Courier New, then the spacer. C6's cell `a\vinner\vb\n`. C7's cell `a\vinner\n`. C8 `cap\n`, the spacer, the table with `c`. Step 2: `A\n`, `B\n`, the spacer, the table, identical to C1. Step 3: G1 to G9 read exactly as TC-DOC267's 2026-11-18 Result records them. Docs trashed.
