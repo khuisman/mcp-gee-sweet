@@ -2436,7 +2436,9 @@ def _character_text_style(source: Run | Image) -> tuple[dict, list[str]]:
         fields.append("weightedFontFamily")
         # A font request writes bold: false over bold the text takes from its
         # named style (a code span in a bold heading), unless bold is named with it
-        # (checked live, #1300). Named with no value, the run keeps inheriting.
+        # (checked live, #1300). Named with no value, the run keeps inheriting. Its
+        # weight is 400 even under a Light named style: there's no document to read
+        # one from (PR #1681 QA round 1).
         if "bold" not in fields:
             fields.append("bold")
 

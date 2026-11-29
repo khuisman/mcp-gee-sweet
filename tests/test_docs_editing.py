@@ -403,10 +403,12 @@ class TestInsertSoftbreakParagraphBoldRestore:
 
     async def test_named_style_type_sends_no_bold_restore(self):
         # updateParagraphStyle goes out before the line styles and clears the
-        # inherited bold across the whole paragraph, so reading it to restore
-        # would re-bold the font-only lines alone (bold code line next to plain
-        # ones). Nothing is read, no bold request goes out.
+        # inherited bold across the whole paragraph, so restoring the neighbour's
+        # bold would re-bold the font-only lines alone (bold code line next to plain
+        # ones). No bold request goes out; the read is for the named style's weight
+        # (PR #1681 QA round 1), here 400, so nothing else is sent either.
         docs_svc = MagicMock()
+        docs_svc.documents().get().execute.return_value = self._doc_with_bold_run()
         ctx = self._ctx(docs_svc)
         await _docs_tools["insert_softbreak_paragraph"](
             doc_id="doc1",
@@ -415,7 +417,6 @@ class TestInsertSoftbreakParagraphBoldRestore:
             named_style_type="NORMAL_TEXT",
             ctx=ctx,
         )
-        docs_svc.documents().get.assert_not_called()
         reqs = docs_svc.documents().batchUpdate.call_args.kwargs["body"]["requests"]
         assert [next(iter(r)) for r in reqs] == [
             "insertText",
@@ -423,9 +424,32 @@ class TestInsertSoftbreakParagraphBoldRestore:
             "updateTextStyle",
         ]
         assert reqs[2]["updateTextStyle"]["fields"] == "weightedFontFamily,bold"
-        assert not any(
-            "updateTextStyle" in r and r["updateTextStyle"]["fields"] == "bold" for r in reqs
+
+    async def test_named_style_type_keeps_that_styles_light_weight(self):
+        docs_svc = MagicMock()
+        doc = self._doc_with_bold_run()
+        doc["namedStyles"] = {
+            "styles": [
+                {
+                    "namedStyleType": "HEADING_2",
+                    "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}},
+                }
+            ]
+        }
+        docs_svc.documents().get().execute.return_value = doc
+        await _docs_tools["insert_softbreak_paragraph"](
+            doc_id="doc1",
+            index=10,
+            lines=[{"text": "code line", "font_family": "Courier New"}],
+            named_style_type="HEADING_2",
+            ctx=self._ctx(docs_svc),
         )
+        reqs = docs_svc.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert reqs[3]["updateTextStyle"] == {
+            "range": {"startIndex": 10, "endIndex": 19},
+            "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New", "weight": 300}},
+            "fields": "weightedFontFamily,bold",
+        }
 
     async def test_no_font_line_reads_no_document(self):
         docs_svc = MagicMock()
@@ -1090,7 +1114,8 @@ class TestInsertSoftbreakParagraphKeepsLook:
         docs_svc.documents().get().execute.return_value = self._doc({"bold": True})
         await self._insert(docs_svc)
         get_kwargs = docs_svc.documents().get.call_args.kwargs
-        assert get_kwargs["fields"].startswith("revisionId,body/content(")
+        assert get_kwargs["fields"].startswith("revisionId,namedStyles(")
+        assert ",body/content(" in get_kwargs["fields"]
         body = docs_svc.documents().batchUpdate.call_args.kwargs["body"]
         assert body["writeControl"] == {"requiredRevisionId": "rev-1"}
 

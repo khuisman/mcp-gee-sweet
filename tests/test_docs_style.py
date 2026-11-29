@@ -19,15 +19,19 @@ from mcp_gee_sweet.tools.docs.emitter import (
     _run_style_requests,
 )
 from mcp_gee_sweet.tools.docs.style import (
+    _NAMED_STYLE_WEIGHT_FIELDS,
     _RUN_LOOK_FIELDS,
     _STYLED_ELEMENT_KINDS,
     _add_or_clear_field,
     _build_named_style_requests,
     _clear_paragraph_gap_requests,
     _font_family_requests,
+    _has_unread_table,
+    _is_paragraph_start,
     _Look,
     _own_paragraph_spacing_fields,
     _read_body_styles,
+    _read_for_run_looks,
     _read_named_styles,
     _RunLooks,
     _text_style_and_fields,
@@ -2840,8 +2844,11 @@ class TestApplyThemeTool:
         call_kwargs = mock_docs.documents().batchUpdate.call_args[1]
         reqs = call_kwargs["body"]["requests"]
         assert any("updateNamedStyle" in r for r in reqs)
-        # Default mode must NOT fetch the doc (no paragraph scan)
-        mock_docs.documents().get.assert_not_called()
+        # Default mode must NOT fetch the doc (no paragraph scan): a font entry reads
+        # only the named styles' weights (PR #1681 QA round 1).
+        gets = mock_docs.documents().get.call_args_list
+        assert gets and all(c.kwargs.get("fields") == _NAMED_STYLE_WEIGHT_FIELDS for c in gets)
+        assert "writeControl" not in call_kwargs["body"]
 
     async def test_apply_theme_empty_theme_returns_error(self):
         tools = self._setup()
@@ -3344,7 +3351,9 @@ class TestApplyThemeTool:
         mock_docs.documents().batchUpdate().execute.return_value = {}
         ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
         await tools["apply_theme"](doc_id="doc123", theme=theme, ctx=ctx)
-        mock_docs.documents().get.assert_not_called()
+        # A font entry reads only the named styles' weights, never the body.
+        gets = mock_docs.documents().get.call_args_list
+        assert all(c.kwargs.get("fields") == _NAMED_STYLE_WEIGHT_FIELDS for c in gets)
 
     @staticmethod
     def _table_gap_doc():
@@ -3666,7 +3675,7 @@ class TestFontFamilyRequests:
 
 
 class TestRunLooks:
-    def test_reads_bold_and_a_non_default_weight_only(self):
+    def test_reads_each_runs_own_bold_and_weight(self):
         doc = _font_doc(
             _para(
                 1,
@@ -3680,7 +3689,32 @@ class TestRunLooks:
         assert _RunLooks.from_document(doc).within(1, 12) == [
             _Look(1, 3, bold=True),
             _Look(3, 5, weight=300),
+            _Look(5, 8, weight=400),
+            _Look(8, 12),
         ]
+
+    def test_a_run_inherits_its_named_styles_weight(self):
+        # PR #1681 QA round 1: a named style's weight, else NORMAL_TEXT's.
+        doc = _font_doc(
+            _para(1, 4, (1, 4, {})),
+            _para(4, 8, (4, 8, {}), style="HEADING_1"),
+            _para(8, 12, (8, 12, {}), style="HEADING_2"),
+        )
+        doc["namedStyles"] = {
+            "styles": [
+                {
+                    "namedStyleType": "NORMAL_TEXT",
+                    "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}},
+                },
+                {
+                    "namedStyleType": "HEADING_2",
+                    "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 700}},
+                },
+            ]
+        }
+        looks = _RunLooks.from_document(doc)
+        assert [look.inherited for look in looks.within(1, 12)] == [300, 300, 700]
+        assert looks.named_weight("HEADING_3") == 300
 
     def test_walks_table_cells(self):
         # #1289 item 4: a bold run inside a cell is read like one in the body.
@@ -3689,7 +3723,7 @@ class TestRunLooks:
             _para(1, 4, (1, 4, {})),
             {"startIndex": 4, "endIndex": 11, "table": {"tableRows": [{"tableCells": [cell]}]}},
         )
-        assert _RunLooks.from_document(doc).within(1, 11) == [_Look(7, 10, bold=True)]
+        assert _RunLooks.from_document(doc).within(5, 11) == [_Look(5, 7), _Look(7, 10, bold=True)]
 
     def test_walks_a_table_of_contents(self):
         # #1289 item 6.
@@ -3702,49 +3736,117 @@ class TestRunLooks:
         del second["startIndex"]
         second["paragraph"]["elements"][0].pop("startIndex")
         doc = _font_doc(_para(1, 5, (1, 5, {})), second)
-        assert _RunLooks.from_document(doc).within(1, 9) == [_Look(5, 9, bold=True)]
+        assert _RunLooks.from_document(doc).within(5, 9) == [_Look(5, 9, bold=True)]
 
-    def test_set_bold_splits_looks_and_covers_plain_text(self):
-        looks = _RunLooks([_Look(1, 5, weight=300)], [])
+    def test_set_bold_splits_looks(self):
+        looks = _RunLooks([_Look(1, 5, weight=300), _Look(5, 8)], [])
         looks.set_bold(3, 8, True)
-        # Bold stores weight 400, and the plain text after the run gets a look too.
+        # Bold stores weight 400 over a run's own weight.
         assert looks.within(1, 10) == [
             _Look(1, 3, weight=300),
-            _Look(3, 5, bold=True),
+            _Look(3, 5, bold=True, weight=400),
             _Look(5, 8, bold=True),
         ]
         looks.set_bold(1, 4, None)
-        # Unbolded text keeps its weight; text with neither has no look.
         assert looks.within(1, 10) == [
             _Look(1, 3, weight=300),
-            _Look(4, 5, bold=True),
+            _Look(3, 4, weight=400),
+            _Look(4, 5, bold=True, weight=400),
             _Look(5, 8, bold=True),
         ]
 
     def test_set_bold_false_keeps_the_weight(self):
-        looks = _RunLooks([_Look(1, 5, bold=True)], [])
+        looks = _RunLooks([_Look(1, 5, bold=True, weight=600)], [])
         looks.set_bold(1, 5, False)
-        assert looks.within(1, 5) == [_Look(1, 5, bold=False)]
+        assert looks.within(1, 5) == [_Look(1, 5, bold=False, weight=600)]
 
-    def test_reset_paragraphs_clears_every_paragraph_the_range_touches(self):
+    def test_reset_paragraphs_gives_the_new_styles_weight(self):
         looks = _RunLooks(
             [_Look(1, 3, bold=True), _Look(6, 8, weight=300), _Look(11, 12, bold=True)],
             [(1, 5), (5, 10), (10, 15)],
+            {"HEADING_1": 700},
         )
-        looks.reset_paragraphs(4, 6)
-        assert looks.within(1, 15) == [_Look(11, 12, bold=True)]
+        looks.reset_paragraphs(4, 6, "HEADING_1")
+        assert looks.within(1, 15) == [
+            _Look(1, 3, inherited=700),
+            _Look(6, 8, inherited=700),
+            _Look(11, 12, bold=True),
+        ]
 
-    def test_at_a_plain_index_is_a_plain_look(self):
-        assert _RunLooks([_Look(1, 3, bold=True)], []).at(5) == _Look(5, 6)
+    def test_at_reads_the_run_at_an_index(self):
+        looks = _RunLooks([_Look(1, 3, bold=True)], [])
+        assert looks.at(2) == _Look(1, 3, bold=True)
+        assert looks.at(5) == _Look(5, 6)
+
+    def test_is_paragraph_start_walks_a_table_of_contents(self):
+        # PR #1681 QA round 1: an insert at a TOC entry's first index probes the
+        # entry's own first character, as _RunLooks reads it.
+        toc = {"content": [_para(2, 8, (2, 8, {})), _para(8, 14, (8, 14, {}))]}
+        doc = _font_doc({"startIndex": 1, "endIndex": 15, "tableOfContents": toc})
+        assert _is_paragraph_start(doc, 8)
+        assert not _is_paragraph_start(doc, 9)
 
     def test_mask_reads_every_styled_kind_nested_tables_and_a_toc(self):
-        # #1289 item 2: only ranges and textStyles, never a run's text.
+        # #1289 item 2: only ranges, named styles and textStyles, never a run's text.
         for kind in _STYLED_ELEMENT_KINDS:
             assert f"{kind}/textStyle" in _RUN_LOOK_FIELDS
         assert "content," not in _RUN_LOOK_FIELDS.replace("content(", "")
-        assert _RUN_LOOK_FIELDS.startswith("revisionId,")
+        assert _RUN_LOOK_FIELDS.startswith(f"revisionId,{_NAMED_STYLE_WEIGHT_FIELDS},")
+        assert "paragraphStyle/namedStyleType" in _RUN_LOOK_FIELDS
         assert _RUN_LOOK_FIELDS.count("table/tableRows/tableCells/content(") == 4
         assert _RUN_LOOK_FIELDS.count("tableOfContents/content(") == 1
+        # The level past the deepest one read names only the table's rows.
+        assert "table/rows" in _RUN_LOOK_FIELDS
+
+    @staticmethod
+    def _nested(depth: int, leaf: dict) -> dict:
+        """A table `depth` levels deep around `leaf`'s content."""
+        content = [leaf]
+        for _ in range(depth):
+            content = [{"table": {"tableRows": [{"tableCells": [{"content": content}]}]}}]
+        return _font_doc(*content)
+
+    def test_has_unread_table(self):
+        para = _para(1, 3, (1, 3, {}))
+        assert not _has_unread_table(self._nested(4, para))
+        assert _has_unread_table(self._nested(4, {"table": {"rows": 1}}))
+        assert not _has_unread_table(_font_doc(para))
+
+    async def test_a_table_past_the_mask_is_read_whole(self):
+        # PR #1681 QA round 1: the masked read stops at four tables deep.
+        masked = self._nested(4, {"startIndex": 9, "endIndex": 20, "table": {"rows": 1}})
+        whole = self._nested(5, _para(10, 14, (10, 14, {"bold": True})))
+        docs_service = MagicMock()
+        docs_service.documents().get().execute.side_effect = [masked, whole]
+        doc = await _read_for_run_looks(docs_service, "doc123")
+        assert doc is whole
+        calls = docs_service.documents().get.call_args_list
+        assert calls[-2].kwargs["fields"] == _RUN_LOOK_FIELDS
+        assert "fields" not in calls[-1].kwargs
+        assert _RunLooks.from_document(doc).within(10, 14) == [_Look(10, 14, bold=True)]
+
+
+class TestFontFamilyRequestsInheritedWeight:
+    """PR #1681 QA round 1: a run with no weight of its own keeps its named style's."""
+
+    def test_an_inherited_light_weight_is_sent_back(self):
+        requests = _font_family_requests(
+            _RANGE, dict(_GEORGIA), ["weightedFontFamily"], [_Look(2, 4, inherited=300)]
+        )
+        assert requests[1]["updateTextStyle"] == {
+            "range": {"startIndex": 2, "endIndex": 4},
+            "textStyle": {"weightedFontFamily": {"fontFamily": "Georgia", "weight": 300}},
+            "fields": "weightedFontFamily,bold",
+        }
+
+    def test_an_own_400_beats_an_inherited_light_weight(self):
+        requests = _font_family_requests(
+            _RANGE,
+            dict(_GEORGIA),
+            ["weightedFontFamily"],
+            [_Look(2, 4, weight=400, inherited=300)],
+        )
+        assert len(requests) == 1
 
 
 class TestStyleDocRangeFontFamily:
@@ -4034,3 +4136,58 @@ class TestEmitterFontRunClearsBold:
         [request] = _run_style_requests(Run(text="x", bold=True, font_family="Courier New"), 1, 2)
         assert request["updateTextStyle"]["fields"] == "bold,weightedFontFamily"
         assert request["updateTextStyle"]["textStyle"]["bold"] is True
+
+
+class TestApplyThemeKeepsNamedStyleWeight:
+    """PR #1681 QA round 1: a font-only updateNamedStyle stores weight 400 (checked
+    live), so apply_theme sends the weight the style shows now."""
+
+    def _setup(self):
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        return tools
+
+    async def _named_requests(self, theme, named_styles):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = {"namedStyles": {"styles": named_styles}}
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        await tools["apply_theme"](doc_id="doc123", theme=theme, ctx=ctx)
+        requests = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        return {
+            r["updateNamedStyle"]["namedStyle"]["namedStyleType"]: r["updateNamedStyle"][
+                "namedStyle"
+            ]
+            for r in requests
+        }
+
+    async def test_own_and_inherited_weights_are_kept(self):
+        light_normal = {
+            "namedStyleType": "NORMAL_TEXT",
+            "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}},
+        }
+        named = await self._named_requests(
+            {"NORMAL_TEXT": {"font_family": "Georgia"}, "HEADING_2": {"font_family": "Georgia"}},
+            [light_normal, {"namedStyleType": "HEADING_2", "textStyle": {}}],
+        )
+        light_georgia = {"fontFamily": "Georgia", "weight": 300}
+        assert named["NORMAL_TEXT"]["textStyle"]["weightedFontFamily"] == light_georgia
+        # HEADING_2 shows NORMAL_TEXT's weight, so it keeps that.
+        assert named["HEADING_2"]["textStyle"]["weightedFontFamily"] == light_georgia
+
+    async def test_a_400_or_bold_style_sends_no_weight(self):
+        named = await self._named_requests(
+            {
+                "HEADING_1": {"font_family": "Georgia", "bold": True},
+                "HEADING_3": {"font_family": "Georgia"},
+            },
+            [
+                {
+                    "namedStyleType": "HEADING_1",
+                    "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}},
+                }
+            ],
+        )
+        assert named["HEADING_1"]["textStyle"]["weightedFontFamily"] == {"fontFamily": "Georgia"}
+        assert named["HEADING_3"]["textStyle"]["weightedFontFamily"] == {"fontFamily": "Georgia"}

@@ -1312,3 +1312,31 @@ Read text styles from a fresh interpreter with a raw `documents().get()`: no too
 **Result (2026-11-29) ⚠️ PARTIAL — Kit, QA round 1 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `e054b48f`, reconnected after the reset**
 
 Raw reads from a fresh interpreter. Step 3 (`requests: 8`): "Alpha Beta " has `weightedFontFamily {Georgia, 400}` and no `bold` field; "Gamma" keeps `bold: false`; "One" keeps `bold: true`; "Two" is Georgia 300 and "Three" Georgia 600; " Four" is Georgia with no `bold`; "Strong" in the cell keeps `bold: true`. Every family reads `Georgia`, with no spaces. Step 4: `XB` is Courier New with `bold: true`; `XL` is Courier New at 300; `XH` is Courier New with no `bold`. Step 5 (`requests: 7`): "OneXB" keeps `bold: true`, "TwoXL" 300, "Three" 600, all Merriweather; the cell's runs stay Georgia, the `apply_theme(overwrite=True)` cell gap the PR files as #1682. Step 6: the three errors read `ranges[0]: font_family must be a non-empty string or null, got ''`, the same with `'  '`, and `theme['NORMAL_TEXT']: font_family must be a non-empty string, got None`; `revisionId` is the same before and after. Step 7 (`requests: 1`): "One" has no `weightedFontFamily` and keeps `bold: true`. On screen (Playwright, account check passed, URL-verified, title "TC-DOC291"): "Alpha" and "Beta" render bold, "Gamma" doesn't, "Strong" is bold, and "TwoXL" (Merriweather 300) is visibly lighter than "Three" (600). Not run as written: "Two is visibly lighter than Four" at step 3, since the one capture was taken after step 7 and the probe below, when "Four" no longer matched step 3. Probe beyond the checks: with NORMAL_TEXT's named style set to `{Roboto, 300}` and "Four"'s own font cleared, `style_doc_range` with `font_family: "Georgia"` over "Four" (`requests: 1`) stored `{Georgia, 400}`, so the Light weight inherited from the named style was lost. That's sent back on PR #1681 (QA round 1). Doc trashed.
+
+
+### TC-DOC292: A font change keeps a weight from the named style, and bold in a table nested five deep (PR #1681 QA round 1) ⚠️ destructive
+
+**Background:** PR #1681's QA round 1. A font request with no weight stores 400 even when the run's weight came from its named style, and a font-only `updateNamedStyle` resets the style's own weight the same way (both checked live). The font tools now keep that inherited weight, and `apply_theme` keeps each named style's weight. The masked read stopped at four nested tables, so a deeper table's bold was lost; a table the mask cut off now triggers an unmasked re-read. The emitter keeps weight 400 for its code runs, a documented exception this case doesn't test.
+
+**Playwright: required** (step 7: bold in the innermost cell on screen)
+
+Read text and named styles from a fresh interpreter with a raw `documents().get()`, and set the Light named style and build the nested tables with raw `batchUpdate` requests: no tool sets a named style's weight or nests a table in a cell.
+
+**Steps**
+1. `create_doc(title="TC-DOC292", folder_id={FOLDER_ID}, content="<p>One Two Four</p>")` → `{DOC}`
+2. Raw `updateNamedStyle` NORMAL_TEXT `textStyle.weightedFontFamily {Roboto, 300}` (fields `named_style_type,text_style.weighted_font_family`). Raw read: "Four" has no `weightedFontFamily` of its own.
+3. `style_doc_range(doc_id={DOC}, ranges=[{<"Four">, "font_family": "Georgia"}])`; raw read
+4. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": "Merriweather"}, "HEADING_2": {"font_family": "Lora"}})`; raw read of `namedStyles`
+5. `insert_softbreak_paragraph(doc_id={DOC}, index=<end of "One">, lines=[{"text": "XH2", "font_family": "Courier New"}], named_style_type="HEADING_2")`; raw read
+6. Raw requests: an `insertTable` 1×1 at the body's end, then four more, each in the deepest cell, then `insertText` "Deep Strong" in the deepest cell and `updateTextStyle` `bold: true` over "Strong". From the fresh interpreter, `documents().get(fields=style._RUN_LOOK_FIELDS)` and `style._has_unread_table` on it.
+7. `style_doc_range(doc_id={DOC}, ranges=[{<"Deep Strong">, "font_family": "Georgia"}])`; raw read
+
+**Checks**
+- Step 3: no `error`. "Four" is Georgia at weight 300.
+- Step 4: no `error`. NORMAL_TEXT is Merriweather at weight 300; HEADING_2, which had no weight of its own, is Lora at 300.
+- Step 5: no `error`. `XH2` is Courier New at weight 300 with no `bold` field.
+- Step 6: `_has_unread_table` is true: the mask leaves out the fifth table's rows.
+- Step 7: no `error`. "Strong" keeps `bold: true` and is Georgia; "Deep " is Georgia at weight 300.
+- Step 7, on screen (Playwright, URL-verified): "Strong" in the innermost cell is bold.
+
+**Cleanup:** `delete_file` the doc.

@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from typing import Any
 
 from mcp.server.mcpserver import Context
@@ -292,10 +293,11 @@ def register(tool):
         index the character at index, the paragraph's own first character —
         and a line can set a field to false to
         clear an inherited style. A font_family line keeps the bold and font
-        weight the insert inherited, and bold from its paragraph's named style,
-        unless the line sets bold itself, as style_doc_range keeps a run's. With
-        a named_style_type, the paragraph-style request takes the inherited bold
-        and weight away first, so only the named style's bold is kept then.
+        weight the insert inherited, and the bold and weight of its paragraph's
+        named style, unless the line sets bold itself, as style_doc_range keeps a
+        run's. With a named_style_type, the paragraph-style request takes the
+        inherited bold and weight away first, so only that named style's bold and
+        weight are kept then.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -348,14 +350,15 @@ def register(tool):
         # #1499 item 4: inserted text takes its neighbour's own bold and font weight,
         # and a font_family line's font request would change both (_RunLooks), so the
         # neighbour's are read once, before the insert, and kept on each such line,
-        # as style_doc_range keeps a run's (#1273, #1038). At a paragraph's first index
-        # the neighbour is the character at index itself — the paragraph's own first
-        # character — not the one before it (#1584). Not read when named_style_type is
-        # set: the updateParagraphStyle request goes out first and takes the inserted
-        # text's own bold and weight away, so the lines keep none.
+        # as style_doc_range keeps a run's (#1273, #1038), along with the weight the
+        # paragraph's named style gives it (PR #1681 QA round 1). At a paragraph's first
+        # index the neighbour is the character at index itself — the paragraph's own
+        # first character — not the one before it (#1584). With named_style_type, the
+        # updateParagraphStyle request goes out first and takes the inserted text's own
+        # bold and weight away, so a line keeps only that named style's weight.
         neighbour: _Look | None = None
         revision_id: str | None = None
-        if named_style_type is None and any(
+        if any(
             isinstance(line.get("font_family"), str) and line.get("bold") is not True
             for line in lines
         ):
@@ -363,8 +366,12 @@ def register(tool):
                 doc = await _read_for_run_looks(lc.docs_service, doc_id)
             except Exception as e:
                 return {"error": f"failed to fetch doc: {e}"}
-            probe = index if _is_paragraph_start(doc, index) else index - 1
-            neighbour = _RunLooks.from_document(doc).at(probe)
+            run_looks = _RunLooks.from_document(doc)
+            if named_style_type is None:
+                probe = index if _is_paragraph_start(doc, index) else index - 1
+                neighbour = run_looks.at(probe)
+            else:
+                neighbour = _Look(index, index, inherited=run_looks.named_weight(named_style_type))
             revision_id = doc.get("revisionId")
 
         requests: list[dict[str, Any]] = [
@@ -396,7 +403,7 @@ def register(tool):
             if "weightedFontFamily" in text_style:
                 looks = []
                 if neighbour is not None:
-                    looks = [_Look(line_start, line_end, neighbour.bold, neighbour.weight)]
+                    looks = [replace(neighbour, start=line_start, end=line_end)]
                 requests.extend(_font_family_requests(rng, text_style, fields, looks))
             elif fields:
                 # A link-clear-only line legitimately produces an empty text_style
