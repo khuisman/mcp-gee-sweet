@@ -161,6 +161,17 @@ class TestPercentEncodedAnchors:
         assert resolve_heading_anchor("#caf%C3%A9", headings) == 0
         assert resolve_heading_anchor("#cafe", headings) == 1
 
+    def test_only_the_literal_form_resolves_a_fuzzy_encoded_reading(self):
+        # The other half of what "never rewrites" pins (#1579 item 4, #1633
+        # item 2): a heading literally named by the encoded reading — "Caf
+        # C3 A9" — resolves through the literal form's fuzzy tokens, and
+        # code that replaced the anchor with its decoded form ("café") would
+        # return None here, so this case catches the rewrite the test above
+        # is named for: its own fixtures resolve under either, since
+        # "#caf%C3%A9" exact-matches "Café"'s slug decoded whether the
+        # literal form is tried whole or not.
+        assert resolve_heading_anchor("#caf%C3%A9", ["Caf C3 A9"]) == 0
+
     def test_percent_decoding_still_requires_a_real_match(self):
         assert resolve_heading_anchor("#%3F%21", ["Overview"]) is None
 
@@ -180,10 +191,28 @@ class TestPercentEncodedAnchors:
         # fallback runs: "#caf%C3%A9" must resolve to the heading its
         # decoded form names exactly ("Café"), not the heading the encoded
         # reading token-matches ("Caf C3 A9") — the order changes the
-        # result here, where test_plain_anchor_is_tried_whole_before_decoding
+        # result here, where test_percent_decoding_never_rewrites_the_anchor
         # passes in either order (#1553 review).
         headings = ["Café", "Caf C3 A9"]
         assert resolve_heading_anchor("#caf%C3%A9", headings) == 0
+
+    def test_an_uppercase_percent_encoded_anchor_resolves(self):
+        # A browser's address bar percent-encodes the fragment with the
+        # character's own case preserved: "#Caf%C3%A9" for a "Café" heading.
+        # The decoded form keeps that case, and every scheme slugifies
+        # lowercase, so the case-sensitive retry missed the exact match its
+        # lowercase form wins; the literal tokens ("caf", "c3", "a9") match
+        # nothing either, and the link stripped (#1633).
+        assert resolve_heading_anchor("#Caf%C3%A9", ["Café"]) == 0
+
+    def test_an_uppercase_decoded_anchor_exact_match_outranks_a_fuzzy_one(self):
+        # The lowercase retry must not change what an exact match means:
+        # "#Caf%C3%A9" resolves to the heading its decoded form names
+        # exactly ("Café"), not one the encoded reading token-matches
+        # ("Caf C3 A9"), and the decoded form still never reaches the fuzzy
+        # match on its own (#1633).
+        headings = ["Caf C3 A9", "Café"]
+        assert resolve_heading_anchor("#Caf%C3%A9", headings) == 1
 
 
 class TestComputeSchemeSlugs:

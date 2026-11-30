@@ -1584,6 +1584,63 @@ How our converter (EP-1 to EP-4 and EP-8) renders inline styling tags.
 
 **Result (2026-11-23)** pending — no browser in this session, so no on-screen check (Rule 1). Run in an isolated service-account sandbox on a Shared Drive, against `develop` with PR #1436 merged (`faab6cc`), EP-1, one run. Read from the stored text styles (raw `documents().get()`), every check holds. Line 1: one run linked to `https://cs.example.edu/~alice/paper~v2.pdf`, no strike. Line 2: one run linked to `https://example.com/a_b/~site/doc~v2.pdf`, no strike. Line 3: `https://x.com/a` with `strikethrough` and the link. Line 4: `x` struck. Line 5: `a ~~b` italic, ` c~~` plain.
 
+**Result (2026-11-28) ✅ PASS (API); on-screen check not run — no browser in this session.** Re-run under PR #1617's pairing change, in an isolated service-account sandbox on a Shared Drive, against `develop` at `1f2d703` (#1617 merged as `ddc4410`). Lines 1 to 5 were TC-MD515's L11 to L13, L9 and L10, through EP-1 to EP-4 and EP-8. Read from the stored text styles (raw `documents().get()`), every check holds as on 2026-11-23, identically on all five entry points.
+
+### TC-MD515: A `~` run paired with a `~~` run stays literal, as on GitHub; `~~` in a bare URL stays in the link; autolinks off keeps URL text as written (#1612) ⚠️ destructive
+**Prompt**
+**Playwright: required**
+> Render this file through EP-1 to EP-4 and EP-8, each line its own paragraph (blank lines between them), with its `L<n> ` label:
+> L1 `~a ~~b~ c~~` · L2 `~~was ~5 ms~~` · L3 `~a~~b~~` · L4 `~gone~~ text ~gone2~` · L5 `~x *a ~b* c~` · L6 `see https://x.com/~~a~~/b` · L7 `[see https://x.com/~~a~~/b](http://u.com)` · L8 `~v~` · L9 `~~x~~` · L10 `*a ~~b* c~~` · L11 to L13 TC-MD511's lines 1 to 3
+> Then, through EP-1 with `autolink_urls=False`: `https://example.com/~user~/docs`
+
+**Checks**
+- L1, L2: plain text with every tilde visible, nothing struck.
+- L3: `~a` plain, `b` struck. L4: only `gone2` struck; `~gone~~` literal.
+- L5: `x a ~b c` struck, with `a ~b` also italic.
+- L6: one link covering the whole URL `https://x.com/~~a~~/b`, nothing struck.
+- L7: the label `see https://x.com/a/b` linked to `http://u.com`, with `a` struck.
+- L8 to L10 (#1611's regression): `v` and `x` struck; `a ~~b` italic with literal tildes, ` c~~` plain. L11 to L13: TC-MD511's checks.
+- Autolinks off: one plain run `https://example.com/~user~/docs`, not linked and not struck.
+- Every entry point reads the same.
+- Out of scope: `www.a.com/*~~x~~*` (emphasis inside a URL span).
+
+**Result (2026-11-28) ✅ PASS (API); on-screen check not run — no browser in this session.** Run in an isolated service-account sandbox on a Shared Drive, against `develop` at `1f2d703` (PR #1617 merged as `ddc4410`), one run. Read from the stored text styles (raw `documents().get()`): L1 and L2 one plain run each, tildes kept. L3 `L3 ~a` plain, `b` struck. L4 `L4 ~gone~~ text ` plain, `gone2` struck. L5 `x ` struck, `a ~b` italic and struck, ` c` struck. L6 one run linked to `https://x.com/~~a~~/b`, no strike. L7 `see https://x.com/`, `a` (struck) and `/b`, all linked to `http://u.com`. L8 `v` struck, L9 `x` struck, L10 `a ~~b` italic and ` c~~` plain. L11 to L13 as TC-MD511. With indices stripped, EP-2, EP-3, EP-4 and EP-8 are identical to EP-1. Autolinks off: one plain run `https://example.com/~user~/docs`, no link and no strike.
+
+**Result (2026-11-29) ✅ PASS — Rio, QA round 1 on PR #1672, `mcp-gee-sweet-rio` (OAuth, Shared Drive default folder) at `840233f5` (on `develop` `1f2d703`)**
+EP-1 only, one run, with the on-screen check the run above couldn't do. `get_doc_structure`: every line reads exactly as the run above records it, L1 to L13 and the autolinks-off line. On screen (URL-verified, both docs): L1 and L2 plain with every tilde shown; L3 `b` struck; L4 only `gone2` struck; L5 `x a ~b c` struck with `a ~b` italic; L6 one link over `https://x.com/~~a~~/b`, nothing struck; L7 `see https://x.com/a/b` linked with `a` struck; L8 `v`, L9 `x` struck; L10 `a ~~b` italic, ` c~~` plain; L11 and L12 one link over the whole URL; L13 `https://x.com/a` linked and struck; autolinks off shows plain unlinked text. EP-2 to EP-4 and EP-8 rest on the run above. Docs trashed.
+
+---
+
+### TC-MD516: A strike inside emphasis right after a URL strikes; a mismatched tilde attempt leaves its row literal (#1670) ⚠️ destructive
+**Prompt**
+**Playwright: required**
+> Render each line below as its own paragraph through EP-1:
+> `www.a.com/*~~x~~*`
+> `www.a.com/*~x~*`
+> `**www.a.com**~b~`
+> `www.a.com/a_b~~c~~`
+> `~~a *b~ c*`
+> `[see https://x.com/~a~/b](http://u.com)`
+> `https://example.com/docs/_build/~x~/y`
+> `www.a.com/*https://b.com/~x~*`
+> `www.a.com/a*b~~c~~`
+
+**Checks**
+- Line 1: `www.a.com/` linked (to `https://www.a.com/`), then `x` italic and struck; no tildes or asterisks left.
+- Line 2: the same as line 1, with the single-tilde pair.
+- Line 3: `www.a.com` bold and linked, then `b` struck; no tildes left.
+- Line 4: one link covering `www.a.com/a_b~~c`, then a literal `~~`; nothing struck.
+- Line 5: the whole line literal, `~~a *b~ c*`: no italic, nothing struck.
+- Line 6: one link to `http://u.com` whose text reads `see https://x.com/a/b`, with `a` struck.
+- Line 7: one link covering the whole URL, `https://example.com/docs/_build/~x~/y`; nothing struck.
+- Line 8: `www.a.com/` linked, then in italics `https://b.com/~x` linked and a literal `~`; nothing struck.
+- Line 9: one link covering `www.a.com/a*b~~c`, then a literal `~~`; nothing struck.
+- Out of scope: the paired shape of line 1 still differs from GitHub, which links `www.a.com/*~~x` (a documented limitation).
+
+**Result (2026-11-29, PR #1675 QA round 1 @ 3b7d8868, Sky) ✅ PASS — EP-1, lines 1–6, one run.** The export is `[www.a.com/](https://www.a.com/)*~~x~~*`, the same for line 2, `[**www.a.com**](https://www.a.com)~~b~~`, `[www.a.com/a\_b\~\~c](https://www.a.com/a_b~~c)\~\~`, `\~\~a \*b\~ c\*`, and `[see https://x.com/](http://u.com)[~~a~~](http://u.com)[/b](http://u.com)`. The screenshot (URL-verified) shows lines 1 and 3–6 as the checks say; a link popup covered line 2, which the export confirms. The same Doc also showed two inputs outside this case regressing against develop: `https://example.com/docs/_build/~x~/y` links only `https://example.com/docs/_build/` and strikes `x`, and `www.a.com/*https://b.com/~x~*` links `https://b.com/` and strikes `x`. Both are round 1's send-backs. Doc trashed.
+
+**Result (2026-11-29, PR #1675 QA round 2 @ 49d05958, Sky) ✅ PASS — EP-1, lines 1–9, one run.** Lines 1–6 export as in round 1. Line 7 is `[https://example.com/docs/\_build/\~x\~/y](https://example.com/docs/_build/~x~/y)`, line 8 `[www.a.com/](https://www.a.com/)[*https://b.com/\~x*](https://b.com/~x)*\~*`, and line 9 `[www.a.com/a\*b\~\~c](https://www.a.com/a*b~~c)\~\~`. The screenshot (URL-verified) shows lines 1 and 3–9 as the checks say; a link popup covered line 2, which the export confirms. Doc trashed.
+
 ---
 
 ## Line breaks
