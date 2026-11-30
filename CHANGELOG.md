@@ -22,6 +22,7 @@ All notable changes to this project are documented in this file.
 - `search_files` is the one Drive finder. `query` is optional, and it takes `shared_with_me` (files shared with the account), `modified_within_days` and `order_by` (`modified`, newest first, the default; or `name`); every filter combines with the others. `max_results` goes up to 1000, from 100. It's in the `sheets` tool group too, since it takes over finding spreadsheets — #1528
 - `star_file` takes `starred` (default `True`); `starred=False` removes a star, as `unstar_file` did — #1528
 - `style_doc_range` sets paragraph spacing: `line_spacing` (percent, 100 = single), `space_above` and `space_below` (points). `null` clears each one, so the paragraph takes its named style's value again. Setting `named_style_type` also clears a paragraph's own spacing, except what the same range sets — #1439
+- Gmail send confirmation works on MCP 2026-07-28 connections, including Claude Code's. Under the default `GMAIL_SEND=confirm`, `send_message`, `reply_to_message` and `send_draft` used to hold every send from such a client as a draft; now the client shows the same confirmation form, and only a yes sends. The answer has to come back within 10 minutes and before the server restarts. Otherwise the call fails with `Invalid or expired requestState` and the email stays an unsent draft in Gmail's Drafts folder — #1235
 
 ### New tools
 
