@@ -1324,8 +1324,7 @@ async def _confirmation_second_round(ctx: Any, lc: Any) -> dict[str, Any] | None
     if getattr(ctx, "input_responses", None):
         return {
             "error": "A send confirmation's answer came back without the state it was "
-            "asked with, so this call sent nothing and saved no new draft. A draft the "
-            "first round saved is still in Gmail's Drafts folder."
+            "asked with, so this call sent nothing and saved no draft."
         }
     return None
 
@@ -1874,8 +1873,11 @@ def register(tool):
         connection the client shows the form between two rounds of the same call; an
         answer given after 10 minutes, or after the server restarted, fails the call
         with "Invalid or expired requestState" and leaves the email as an unsent
-        draft in Gmail's Drafts folder. A client hook that auto-accepts confirmations
-        with a yes makes this the same as GMAIL_SEND=direct, which sends at once.
+        draft in Gmail's Drafts folder. That error doesn't name the draft, and
+        calling send_message again saves a second one: first find the held draft
+        with list_drafts (query "subject:(<the subject>)"), then send_draft or
+        delete_draft it. A client hook that auto-accepts confirmations with a yes
+        makes this the same as GMAIL_SEND=direct, which sends at once.
 
         Args:
             to: Recipient email address, or a list of addresses.
@@ -2287,7 +2289,10 @@ def register(tool):
         By default (GMAIL_SEND=confirm) the reply is saved as a draft in the
         original thread and sent only when the user confirms it, exactly as
         send_message describes; otherwise it waits in Gmail's Drafts folder.
-        GMAIL_SEND=direct sends at once.
+        If the call fails with "Invalid or expired requestState" (a 2026-07-28
+        confirmation answered after 10 minutes or after a server restart), the reply
+        is already a draft: find it with list_drafts before replying again, which
+        would save a second one. GMAIL_SEND=direct sends at once.
 
         Args:
             message_id: ID of the message being replied to.
