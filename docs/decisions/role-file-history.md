@@ -322,7 +322,7 @@ PR #1656 (#1325) made `get_doc_as_markdown` write an empty first sub-item as `- 
 
 The same pass hit `gh pr checks --watch` exiting 1 with `no checks reported` right after Sky pushed its Result entry, before GitHub had registered the new head's checks. A second watch a moment later showed every check.
 
-### Step 2 runs straight after the reset (2026-11-29)
+### Step 2 runs as soon as step 1 is done (2026-11-29)
 
 PR #1681 (#1338) round 3: Jay's wake named a fix commit plus a `develop` merge. After resetting, Kit read the fix commit, compared the PR's diff across the merge and ran the overlapping tests, then went straight to TC-DOC293 without sending `/qa-kickoff`'s reconnect. The server was still on round 2's code, so the case reproduced round 2's send-back exactly (`requests: 2`, no corrections). The matching request count gave it away. The run was discarded and redone after a reconnect. The pre-live work had pushed the reconnect out of mind, so step 2 now says to run `/qa-kickoff` before any of it.
 
