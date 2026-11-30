@@ -1124,6 +1124,34 @@ class TestHiddenBlockAfterItemText:
         assert item.checked is True
         assert _text(item) == "Ship it"
 
+    def test_a_loose_item_opening_with_a_comment_keeps_its_bullet(self):
+        # #1625 review: at the comment the run buffer held only the <li>'s
+        # "\n" padding, and the arm's flush moved it into pending runs,
+        # where the transparent-<p> and item-heading checks — both
+        # `not _pending_runs` — no longer saw a fresh item: the <p>
+        # interrupted it, and the item read empty. The flush now waits
+        # while everything buffered so far is formatting whitespace, so the
+        # li-to-<p> path drops the padding as develop does.
+        assert _outline("- <!-- x -->\n\n  text\n") == [("UL", 0, "text")]
+        # A bulleted heading keeps its level the same way: `- <!-- x -->\n
+        # # Title` loses its bullet identically.
+        assert _outline("- <!-- x -->\n  # Title\n") == [("UL", 0, "Title")]
+        assert _ast("- <!-- x -->\n  # Title\n")[0].heading_level == 1
+
+    def test_an_empty_task_item_before_a_comment_keeps_its_checkbox(self):
+        # #1625 review: the arm flushed "[ ] " at the comment and the armed
+        # trim's trailing-space strip left "[ ]", which the marker check —
+        # which reads the marker with its following space — no longer
+        # matched, so the empty checkbox read as a plain bullet "[ ]". The
+        # strip keeps a task-list marker's trailing space; the marker reads,
+        # and the item stays the empty checkbox develop shows.
+        [item] = _ast("- [ ] <!-- todo -->\n")
+        assert item.checked is False
+        assert _text(item) == ""
+        [item] = _ast("- [x] <!-- done -->\n")
+        assert item.checked is True
+        assert _text(item) == ""
+
     def test_a_paragraph_holding_only_whitespace_around_a_comment_stays(self):
         # #1625 review: the armed pop removed every whitespace-only run, so a
         # fresh <p> holding only whitespace around the comment — a blank

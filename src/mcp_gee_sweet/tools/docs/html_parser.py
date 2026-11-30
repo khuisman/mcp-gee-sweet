@@ -932,7 +932,13 @@ class _AstParser(HTMLParser):
                 # and stays.
                 if runs and isinstance(runs[-1], Run):
                     stripped = runs[-1].text.rstrip(_ASCII_FORMATTING_WHITESPACE)
-                    if stripped != runs[-1].text:
+                    # A task-list marker keeps its trailing space (#1625 review):
+                    # `- [ ] <!-- todo -->` flushed `"[ ] "` at the comment, and
+                    # this strip left `"[ ]"`, which the marker check — which reads
+                    # the marker with its following space — no longer matched, so
+                    # the empty checkbox read as a plain bullet "[ ]". Develop keeps
+                    # the marker whole; so does the item whose text follows it.
+                    if stripped != runs[-1].text and stripped not in ("[ ]", "[x]", "[X]"):
                         runs[-1] = replace(runs[-1], text=stripped)
             # One shot: it describes the padding right after that boundary, not
             # every flush for the rest of the document.
@@ -2087,8 +2093,26 @@ class _AstParser(HTMLParser):
         first run missed the checkbox. Without the flush the item's text
         stays one run, and the padding that follows the boundary still
         lands in runs of its own once the boundary's flush ends the
-        pre-boundary text — the only kind of run the armed trim drops."""
-        if self._run_buf and self._run_buf[-1].endswith(tuple(_ASCII_FORMATTING_WHITESPACE)):
+        pre-boundary text — the only kind of run the armed trim drops.
+
+        The flush also waits when everything buffered in the segment so far
+        is formatting whitespace (#1625 review): a loose item that opens
+        with the comment — `- <!-- x -->` renders `<li>\n<!-- x -->\n<p>…` —
+        has nothing but the item's own `"\n"` padding there, and flushing
+        it moved that padding into _pending_runs, where the transparent-<p>
+        and item-heading checks (both `not self._pending_runs`) no longer
+        saw a fresh item and let the <p> interrupt it — the item lost its
+        bullet. Unflushed, the padding stays in the run buffer, where the
+        li-to-<p> transparent path drops it as the padding it is, as on
+        develop."""
+        buffered = "".join(
+            r.text if isinstance(r, Run) else _IMAGE_PLACEHOLDER for r in self._pending_runs
+        ) + "".join(self._run_buf)
+        if (
+            self._run_buf
+            and self._run_buf[-1].endswith(tuple(_ASCII_FORMATTING_WHITESPACE))
+            and not _is_formatting_whitespace(buffered)
+        ):
             self._flush_run()
         self._trailing_padding = True
 
