@@ -3,6 +3,8 @@ after the user confirms it in a form elicitation."""
 
 import base64
 import itertools
+import json
+import time
 from contextlib import asynccontextmanager
 from email import message_from_bytes, policy
 from email.message import Message
@@ -12,18 +14,21 @@ from unittest.mock import AsyncMock, MagicMock
 import anyio
 import pytest
 from mcp import Client
+from mcp.server import request_state as request_state_module
 from mcp.server.elicitation import (
     AcceptedElicitation,
     CancelledElicitation,
     DeclinedElicitation,
 )
 from mcp.server.mcpserver import MCPServer
-from mcp.shared.exceptions import NoBackChannelError
+from mcp.shared.exceptions import MCPError, NoBackChannelError
 from mcp.types import (
     ClientCapabilities,
     ElicitationCapability,
+    ElicitRequestFormParams,
     ElicitResult,
     FormElicitationCapability,
+    InputRequiredResult,
     UrlElicitationCapability,
 )
 
@@ -77,6 +82,7 @@ class FakeGmail:
         self.primary = primary
         self.aliases = list(aliases)
         self.drafts_store: dict[str, dict] = {}
+        self.created: list[str] = []
         self.delivered: list[dict] = []
         self._ids = itertools.count(1)
         self.original = {
@@ -123,6 +129,7 @@ class FakeGmail:
 
     def store_draft(self, message: dict) -> dict:
         draft_id = self.new_id("draft")
+        self.created.append(draft_id)
         self.drafts_store[draft_id] = {
             "raw": message["raw"],
             "threadId": message.get("threadId") or self.new_id("thread"),
@@ -820,18 +827,15 @@ class TestThroughMcpClient:
         assert result.structured_content["sent"] is True
         assert [d["via"] for d in fake.delivered] == ["drafts.send"]
 
-    async def test_2026_07_28_holds_messages_and_refuses_send_draft(self):
+    async def test_2026_07_28_without_form_elicitation_holds_every_send(self):
+        # A client with no elicitation callback declares no elicitation capability.
         fake = FakeGmail()
-        async with Client(_server(fake), mode="2026-07-28", elicitation_callback=_accept) as client:
-            sent = await client.call_tool(
-                "send_message", {"to": "bob@corp.example", "subject": "Hi", "body": "Hello"}
-            )
+        async with Client(_server(fake), mode="2026-07-28") as client:
+            sent = await client.call_tool("send_message", _MESSAGE)
             reply = await client.call_tool(
                 "reply_to_message", {"message_id": "orig-1", "body": "Sure"}
             )
-            created = await client.call_tool(
-                "create_draft", {"to": "bob@corp.example", "subject": "Hi", "body": "Hello"}
-            )
+            created = await client.call_tool("create_draft", _MESSAGE)
             refused = await client.call_tool(
                 "send_draft", {"draft_id": created.structured_content["id"]}
             )
@@ -842,3 +846,360 @@ class TestThroughMcpClient:
             assert result.structured_content["reason"] == "no_elicitation"
             assert result.structured_content["draft_id"] in fake.drafts_store
         assert fake.delivered == []
+
+
+_MESSAGE = {"to": "bob@corp.example", "subject": "Hi", "body": "Hello"}
+_MODERN = "2026-07-28"
+
+
+def _answering(result: ElicitResult):
+    async def callback(context, params):
+        return result
+
+    return callback
+
+
+def _answer(action, content=None):
+    return {gmail_module._CONFIRM_REQUEST_KEY: ElicitResult(action=action, content=content)}
+
+
+async def _first_round(client, tool, arguments):
+    """Round 1 of a 2026-07-28 confirmation, without the client's automatic retry."""
+    result = await client.session.call_tool(tool, arguments, allow_input_required=True)
+    assert isinstance(result, InputRequiredResult)
+    return result
+
+
+class TestInputRequiredRoundTrip:
+    """#1235: on 2026-07-28 the confirmation is an InputRequiredResult the client
+    answers by re-sending the call, and only that retry can send."""
+
+    async def test_accept_sends_each_tool_once(self):
+        fake = FakeGmail()
+        accept = _answering(ElicitResult(action="accept", content={"send": True}))
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=accept) as client:
+            sent = await client.call_tool("send_message", _MESSAGE)
+            reply = await client.call_tool(
+                "reply_to_message", {"message_id": "orig-1", "body": "Sure"}
+            )
+            created = await client.call_tool("create_draft", _MESSAGE)
+            draft_id = created.structured_content["id"]
+            from_draft = await client.call_tool("send_draft", {"draft_id": draft_id})
+
+        for result in (sent, reply, from_draft):
+            assert not result.is_error
+            assert result.structured_content["sent"] is True
+            assert result.structured_content["recipient_flags"] == []
+        # One draft per send, created in round 1 only, and each delivered once.
+        assert len(fake.created) == 3
+        assert [d["draft_id"] for d in fake.delivered] == fake.created
+        assert all(d["via"] == "drafts.send" for d in fake.delivered)
+        assert fake.delivered[1]["threadId"] == "thread-orig"
+        assert from_draft.structured_content["draft_id"] == draft_id
+        assert fake.drafts_store == {}
+
+    async def test_first_round_asks_with_the_confirmation_form(self):
+        fake = FakeGmail()
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=_accept) as client:
+            asked = await _first_round(client, "send_message", {**_MESSAGE, "bcc": "x@y.example"})
+
+        [(key, request)] = asked.input_requests.items()
+        assert key == gmail_module._CONFIRM_REQUEST_KEY
+        assert isinstance(request.params, ElicitRequestFormParams)
+        assert request.params.requested_schema["required"] == ["send"]
+        message = request.params.message
+        assert message.startswith("Send this email?")
+        assert "⚠ 1 hidden (Bcc) recipient(s): x@y.example" in message
+        assert "To: bob@corp.example" in message
+        assert "│ Hello" in message
+        # The state is sealed: nothing in it is readable on the wire.
+        assert fake.created[0] not in asked.request_state
+        assert fake.delivered == []
+
+    @pytest.mark.parametrize(
+        ("answer", "reason"),
+        [
+            (ElicitResult(action="decline"), "declined"),
+            (ElicitResult(action="cancel"), "cancelled"),
+            (ElicitResult(action="accept", content={"send": False}), "declined"),
+        ],
+    )
+    async def test_no_yes_leaves_one_draft(self, answer, reason):
+        fake = FakeGmail()
+        async with Client(
+            _server(fake), mode=_MODERN, elicitation_callback=_answering(answer)
+        ) as client:
+            result = await client.call_tool("send_message", _MESSAGE)
+
+        held = result.structured_content
+        assert held["sent"] is False
+        assert held["reason"] == reason
+        assert fake.created == [held["draft_id"]]
+        assert held["draft_id"] in fake.drafts_store
+        assert held["message"]["id"] == fake.drafts_store[held["draft_id"]]["message_id"]
+        assert "It's saved as a draft" in held["note"]
+        assert fake.delivered == []
+
+    @pytest.mark.parametrize(
+        "responses",
+        [
+            None,
+            {},
+            _answer("accept"),
+            _answer("accept", {"send": "not a boolean"}),
+            {"some_other_key": ElicitResult(action="accept", content={"send": True})},
+        ],
+    )
+    async def test_a_retry_without_a_valid_yes_sends_nothing(self, responses):
+        fake = FakeGmail()
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=_accept) as client:
+            asked = await _first_round(client, "send_message", _MESSAGE)
+            result = await client.session.call_tool(
+                "send_message",
+                _MESSAGE,
+                input_responses=responses,
+                request_state=asked.request_state,
+            )
+
+        assert result.structured_content["sent"] is False
+        assert result.structured_content["reason"] == "error"
+        assert len(fake.created) == 1
+        assert fake.delivered == []
+
+    async def test_no_retry_leaves_one_draft(self):
+        fake = FakeGmail()
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=_accept) as client:
+            await _first_round(client, "send_message", _MESSAGE)
+            [draft_id] = fake.created
+
+        assert draft_id in fake.drafts_store
+        assert fake.delivered == []
+
+    @pytest.mark.parametrize(
+        ("tool", "arguments"),
+        [
+            ("send_message", _MESSAGE),
+            ("reply_to_message", {"message_id": "orig-1", "body": "Sure"}),
+            ("send_draft", {"draft_id": "draft-x"}),
+        ],
+    )
+    async def test_an_answer_without_its_state_is_refused(self, tool, arguments):
+        # Run as a first round, it would save a second draft and ask again.
+        fake = FakeGmail()
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=_accept) as client:
+            result = await client.session.call_tool(
+                tool, arguments, input_responses=_answer("accept", {"send": True})
+            )
+
+        assert "without the state" in result.structured_content["error"]
+        assert fake.created == []
+        assert fake.delivered == []
+
+    async def test_send_draft_first_round_creates_nothing(self):
+        fake = FakeGmail()
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=_accept) as client:
+            created = await client.call_tool("create_draft", _MESSAGE)
+            await _first_round(client, "send_draft", {"draft_id": created.structured_content["id"]})
+
+        assert len(fake.created) == 1
+        assert fake.delivered == []
+
+    async def test_draft_edited_between_rounds_isnt_sent(self):
+        fake = FakeGmail()
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=_accept) as client:
+            asked = await _first_round(client, "send_message", _MESSAGE)
+            [draft_id] = fake.created
+            fake.edit_draft(draft_id)
+            result = await client.session.call_tool(
+                "send_message",
+                _MESSAGE,
+                input_responses=_answer("accept", {"send": True}),
+                request_state=asked.request_state,
+            )
+
+        assert result.structured_content["sent"] is False
+        assert result.structured_content["reason"] == "changed"
+        assert draft_id in fake.drafts_store
+        assert fake.delivered == []
+
+    async def test_draft_deleted_between_rounds_reports_the_error(self):
+        fake = FakeGmail()
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=_accept) as client:
+            asked = await _first_round(client, "send_message", _MESSAGE)
+            [draft_id] = fake.created
+            del fake.drafts_store[draft_id]
+            result = await client.session.call_tool(
+                "send_message",
+                _MESSAGE,
+                input_responses=_answer("accept", {"send": True}),
+                request_state=asked.request_state,
+            )
+
+        assert "not found" in result.structured_content["error"]
+        assert result.structured_content["draft_id"] == draft_id
+        assert fake.delivered == []
+
+    async def test_tampered_state_is_refused(self):
+        fake = FakeGmail()
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=_accept) as client:
+            asked = await _first_round(client, "send_message", _MESSAGE)
+            state = asked.request_state
+            tampered = state[:-2] + ("AA" if state[-2:] != "AA" else "BB")
+            with pytest.raises(MCPError, match="Invalid or expired requestState"):
+                await client.session.call_tool(
+                    "send_message",
+                    _MESSAGE,
+                    input_responses=_answer("accept", {"send": True}),
+                    request_state=tampered,
+                )
+
+        assert len(fake.created) == 1
+        assert fake.delivered == []
+
+    async def test_state_from_another_call_is_refused(self):
+        # The state binds the tool and its arguments, so one draft's confirmation
+        # can't send another draft.
+        fake = FakeGmail()
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=_accept) as client:
+            first = (await client.call_tool("create_draft", _MESSAGE)).structured_content["id"]
+            other = (await client.call_tool("create_draft", _MESSAGE)).structured_content["id"]
+            asked = await _first_round(client, "send_draft", {"draft_id": first})
+            for tool, arguments in (
+                ("send_draft", {"draft_id": other}),
+                ("send_message", _MESSAGE),
+            ):
+                with pytest.raises(MCPError, match="Invalid or expired requestState"):
+                    await client.session.call_tool(
+                        tool,
+                        arguments,
+                        input_responses=_answer("accept", {"send": True}),
+                        request_state=asked.request_state,
+                    )
+
+        assert len(fake.created) == 2
+        assert fake.delivered == []
+
+    async def test_expired_state_is_refused(self, monkeypatch):
+        fake = FakeGmail()
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=_accept) as client:
+            asked = await _first_round(client, "send_message", _MESSAGE)
+            later = time.time() + 601
+            monkeypatch.setattr(request_state_module, "time", SimpleNamespace(time=lambda: later))
+            with pytest.raises(MCPError, match="Invalid or expired requestState"):
+                await client.session.call_tool(
+                    "send_message",
+                    _MESSAGE,
+                    input_responses=_answer("accept", {"send": True}),
+                    request_state=asked.request_state,
+                )
+
+        assert len(fake.created) == 1
+        assert fake.delivered == []
+
+    @pytest.mark.parametrize("action", ["accept", "decline"])
+    async def test_reply_warning_reaches_the_final_result(self, monkeypatch, action):
+        async def own_addresses(_lc):
+            return {PRIMARY}, "Couldn't look up your send-as aliases."
+
+        monkeypatch.setattr(gmail_module, "_own_addresses", own_addresses)
+        fake = FakeGmail()
+        content = {"send": True} if action == "accept" else None
+        answer = _answering(ElicitResult(action=action, content=content))
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=answer) as client:
+            result = await client.call_tool(
+                "reply_to_message", {"message_id": "orig-1", "body": "Sure", "reply_all": True}
+            )
+
+        out = result.structured_content
+        assert out["sent"] is (action == "accept")
+        assert out["warning"] == "Couldn't look up your send-as aliases."
+
+
+class TestSecondRoundUsesTheState:
+    """The retry's draft comes from the sealed state, never the arguments (#1235)."""
+
+    @staticmethod
+    def _retry_ctx(fake, state, responses):
+        ctx = _ctx(fake)
+        ctx.protocol_version = _MODERN
+        ctx.request_state = state
+        ctx.input_responses = responses
+        return ctx
+
+    @staticmethod
+    def _state(fake, draft_id, **overrides):
+        stub = fake.draft_stub(draft_id)["message"]
+        state = {
+            "v": gmail_module._CONFIRM_STATE_VERSION,
+            "draft_id": draft_id,
+            "message_id": stub["id"],
+            "thread_id": stub["threadId"],
+            "label_ids": ["DRAFT"],
+            "flags": [],
+            "created": False,
+            "extra": {},
+        }
+        state.update(overrides)
+        return json.dumps(state)
+
+    async def test_send_draft_sends_the_states_draft(self):
+        fake = FakeGmail()
+        named = fake.store_draft({"raw": _raw_message()})["id"]
+        argument = fake.store_draft({"raw": _raw_message()})["id"]
+        ctx = self._retry_ctx(fake, self._state(fake, named), _answer("accept", {"send": True}))
+
+        result = await TOOLS["send_draft"](draft_id=argument, ctx=ctx)
+
+        assert result["sent"] is True
+        assert [d["draft_id"] for d in fake.delivered] == [named]
+        assert argument in fake.drafts_store
+
+    async def test_send_message_retry_composes_and_creates_nothing(self):
+        fake = FakeGmail()
+        named = fake.store_draft({"raw": _raw_message()})["id"]
+        ctx = self._retry_ctx(
+            fake, self._state(fake, named, created=True), _answer("accept", {"send": True})
+        )
+
+        # An attachment that can't be read proves the message isn't composed again.
+        result = await _send_message(
+            fake, ctx, attachments=[{"local_path": "/nonexistent/never-read.pdf"}]
+        )
+
+        assert result["sent"] is True
+        assert fake.created == [named]
+        assert [d["draft_id"] for d in fake.delivered] == [named]
+
+    async def test_unreadable_state_sends_nothing(self):
+        fake = FakeGmail()
+        named = fake.store_draft({"raw": _raw_message()})["id"]
+        for state in ("not json", json.dumps({"v": 99}), json.dumps({"v": 1, "draft_id": named})):
+            ctx = self._retry_ctx(fake, state, _answer("accept", {"send": True}))
+
+            result = await TOOLS["send_draft"](draft_id=named, ctx=ctx)
+
+            assert "couldn't be read" in result["error"]
+        assert fake.delivered == []
+
+    async def test_a_legacy_connection_ignores_request_state(self):
+        # Only a 2026-07-28 call has a second round; on 2025-11-25 a stray
+        # request_state attribute is never read as one.
+        fake = FakeGmail()
+        named = fake.store_draft({"raw": _raw_message()})["id"]
+        ctx = _ctx(fake, answer=_yes())
+        ctx.protocol_version = "2025-11-25"
+        other = fake.store_draft({"raw": _raw_message()})["id"]
+        ctx.request_state = self._state(fake, other)
+
+        result = await TOOLS["send_draft"](draft_id=named, ctx=ctx)
+
+        assert result["sent"] is True
+        assert [d["draft_id"] for d in fake.delivered] == [named]
+
+
+def _raw_message() -> str:
+    msg = Message()
+    msg["To"] = "bob@corp.example"
+    msg["Subject"] = "Hi"
+    msg.set_payload("Hello")
+    return base64.urlsafe_b64encode(msg.as_bytes()).decode()

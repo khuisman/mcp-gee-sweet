@@ -76,14 +76,14 @@ IMAGE_SOURCE_LOCAL = "local"
 
 def _is_host_relative(src: str) -> bool:
     """A protocol-relative "//host/..." whose host starts with a letter or digit,
-    the same test emitter._storable_link_url applies to a link (#1180)."""
+    the same test links.storable_link_url applies to a link (#1180)."""
     return src.startswith("//") and len(src) > 2 and src[2].isascii() and src[2].isalnum()
 
 
 def image_source_kind(src: str) -> str:
     """What an Image.src names: an http(s) URL (a protocol-relative "//host/..."
     included, fetched over https by image_url), a "drive:<file_id>", a "data:" URI
-    (inline bytes, which markdown-it's validateLink lets through for images), or,
+    (inline bytes), or,
     for anything else, a local path. The one classification every image path uses
     (#1232 QA round 1): resolving it, deciding whether a doc edit needs an upload
     folder, and naming it in fallback text. Schemes are case-insensitive (RFC 3986).

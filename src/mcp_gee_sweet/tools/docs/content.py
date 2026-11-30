@@ -44,7 +44,7 @@ from .emitter import (
     heading_image_ids,
     iter_cell_leaves,
     list_item_image_ids,
-    unstorable_link_urls,
+    unstorable_links,
     without_paragraph_gaps,
 )
 from .html_parser import html_to_ast
@@ -112,7 +112,8 @@ class ConvertedContent:
     tables: list[Table]
     image_styles: dict[int, list[dict]]
     placeholder_uris: dict[int, str]
-    unstorable_urls: list[str]
+    # (target, reason) of each link written as plain text (emitter.unstorable_links).
+    unstorable_links: list[tuple[str, str]]
     heading_image_ids: set[int] = field(default_factory=set)
     list_item_image_ids: set[int] = field(default_factory=set)
     # id(request) -> field of each paragraph gap beside a table (#1427), for
@@ -159,7 +160,7 @@ def _convert_doc_content(
         tables=tables,
         image_styles=image_styles,
         placeholder_uris=placeholder_uris,
-        unstorable_urls=unstorable_link_urls(nodes),
+        unstorable_links=unstorable_links(nodes),
         heading_image_ids=heading_image_ids(nodes),
         list_item_image_ids=list_item_image_ids(nodes),
         table_gaps=table_gaps,
@@ -1113,8 +1114,8 @@ async def _discard_backup(lc: SpreadsheetContext, backup: dict[str, Any]) -> str
     )
 
 
-# dropped_links "reason" values (#1180).
-_DROPPED_NO_SCHEME = "no_scheme"
+# dropped_links "reason" value for an anchor the anchor pass strips (#1180); a
+# target the Docs API can't store takes links.link_refusal's reason.
 _DROPPED_NO_MATCHING_HEADING = "no_matching_heading"
 
 
@@ -1124,8 +1125,8 @@ class AppliedContent:
 
     images is the per-image outcome list (None if the content had no images).
     dropped_links lists each link written as plain text instead (#1180), as
-    {"url", "reason"}: "no_scheme" for a target the Docs API can't store
-    (emitter._storable_link_url), "no_matching_heading" for a "#slug" anchor
+    {"url", "reason"}: "no_scheme" or "unsafe_scheme" for a target that isn't
+    storable (links.link_refusal), "no_matching_heading" for a "#slug" anchor
     _resolve_heading_anchors found no heading for."""
 
     images: list[dict[str, Any]] | None = None
@@ -1216,9 +1217,7 @@ async def _apply_doc_content(
     created/found before a subsequent sharing failure — #649). Mirrors
     insert_local_images's own outcome shape for consistency.
     """
-    dropped_links = [
-        {"url": url, "reason": _DROPPED_NO_SCHEME} for url in converted.unstorable_urls
-    ]
+    dropped_links = [{"url": url, "reason": reason} for url, reason in converted.unstorable_links]
     # Filled by the anchor pass before it sends its write, so a write that raises
     # after it may have landed still reports the anchors it strips.
     stripped_anchors: list[str] = []
@@ -1767,7 +1766,9 @@ def register(tool):
             Includes "dropped_links" when a link was written as plain text instead:
             a list of {"url", "reason"}, where reason is "no_scheme" for a target
             Docs can't store as a link (a relative path such as ./guide.md or
-            /guide.md), or "no_matching_heading" for a "#slug" anchor that no
+            /guide.md, a drive path such as C:/x.pdf, or a host and port such as
+            localhost:3000), "unsafe_scheme" for a javascript:, vbscript: or data:
+            target, or "no_matching_heading" for a "#slug" anchor that no
             heading matches. A scheme-less target that names a host is linked
             over https instead: //host/x as https://host/x, www.host as
             https://www.host.
