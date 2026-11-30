@@ -269,19 +269,19 @@ def resolve_heading_anchor(
     anchor copied from GitHub arrives as "#caf%C3%A9" for a "Café" heading
     (or "#cafe%CC%81" for a decomposed "cafe\u0301"), and that encoded form
     is what gets pasted into markdown. The literal anchor is never
-    rewritten — the decoded form is retried beside it, lowercased too, since
-    every scheme slugifies lowercase and the decoded form keeps the
-    anchor's own case ("Café" from "#Caf%C3%A9" never exact-matches "café",
-    #1633), and both forms get
-    the exact scheme match before any fuzzy fallback runs. Which of the
-    exact matches lands first is
-    unobservable (every scheme strips "%", so
-    a percent-encoded anchor can never exactly match a slug as written);
-    what the retry pins is that neither form's exact match can lose to the
-    other's token match (see test_decoded_exact_match_outranks_a_literal_
-    fuzzy_match). The fuzzy fallback runs for the literal form only: a
-    decoded non-ASCII anchor's letters drop out of the token comparison (see
-    _normalize_tokens), so letting the decoded form fuzzy-match would
+    rewritten — the decoded form is retried beside it, and each form is
+    lowercased too, since every scheme slugifies lowercase and an anchor
+    keeps its own case on either side of decoding ("Café" from "#Caf%C3%A9",
+    or a typed "#Ελλάδα", never exact-matches "café"/"ελλάδα" as written,
+    #1633, #1677). Every form gets the exact scheme match before any fuzzy
+    fallback runs. Which of the exact matches lands first is unobservable
+    (every scheme strips "%", so a percent-encoded anchor can never exactly
+    match a slug as written); what the retry pins is that no form's exact
+    match can lose to the literal form's token match (see
+    test_decoded_exact_match_outranks_a_literal_fuzzy_match). The fuzzy
+    fallback runs for the literal form only: a decoded non-ASCII anchor's
+    letters drop out of the token comparison (see _normalize_tokens), so
+    letting the decoded form fuzzy-match would
     resolve a stale anchor to whichever heading shares its ASCII words —
     worse than not resolving it. The residual edges of that design — an
     ASCII percent-encoded anchor that decodes to a space, NFC/NFD
@@ -305,23 +305,23 @@ def resolve_heading_anchor(
         scheme_slugs = compute_scheme_slugs(heading_texts)
 
     decoded = _unquote(anchor)
+    # Every scheme slugifies lowercase, but an anchor keeps its own case on
+    # either side of decoding: percent-encoded from an uppercase character —
+    # "#Caf%C3%A9" for a "Café" heading, exactly what a browser's address
+    # bar produces — or typed uppercase with no encoding at all ("#Ελλάδα"
+    # for an "Ελλάδα" heading). Both lowercase retries are additive like
+    # the decoded one: each can only exact-match a slug the case-sensitive
+    # forms can't, never a different heading (#1633, #1677).
     candidates = [anchor]
-    if decoded != anchor:
-        candidates.append(decoded)
-        # Every scheme slugifies lowercase, but the decoded form keeps the
-        # anchor's own case, so an anchor percent-encoded from an uppercase
-        # character — "#Caf%C3A9" for a "Café" heading, exactly what a
-        # browser's address bar produces — misses the exact match its
-        # lowercase form wins, and drops out of the fuzzy fallback too
-        # ("caf", "c3", "a9" match nothing there). The lowercase retry is
-        # additive like the decoded one: it can only exact-match a slug the
-        # case-sensitive forms can't, never a different heading (#1633).
-        candidates.append(decoded.lower())
+    for retry in (anchor.lower(), decoded, decoded.lower()):
+        if retry != anchor and retry not in candidates:
+            candidates.append(retry)
 
-    # Both forms get the exact scheme match before any fuzzy fallback, so a
-    # decoded candidate that exactly names a heading can't lose to the
-    # literal form's token match (headings "Café" and "Caf C3 A9" with
-    # "#caf%C3%A9" would otherwise pick the second heading, #1553 review).
+    # Every candidate form gets the exact scheme match before any fuzzy
+    # fallback, so a decoded or lowercased candidate that exactly names a
+    # heading can't lose to the literal form's token match (headings
+    # "Café" and "Caf C3 A9" with "#caf%C3%A9" would otherwise pick the
+    # second heading, #1553 review).
     for candidate in candidates:
         for slugs in scheme_slugs:
             if candidate in slugs:

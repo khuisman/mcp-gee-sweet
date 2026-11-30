@@ -237,9 +237,10 @@ CJK letters dropping out of the match.
 decoded form never reaches the fuzzy match, because a decoded anchor's non-ASCII letters
 drop out of the token comparison and a stale anchor would resolve to whichever heading
 shares its ASCII words — a wrong-section link is worse than none. The retry does lowercase
-the decoded form before the exact match — every scheme slugifies lowercase, so an anchor
-percent-encoded from an uppercase character (`#Caf%C3%A9` for a "Café") resolves through
-it — but that's as far as the guessing goes. The same refusal keeps
+every candidate form before the exact match — every scheme slugifies lowercase, so an
+anchor percent-encoded from an uppercase character (`#Caf%C3%A9` for a "Café") and a typed
+uppercase one (`#Ελλάδα` for an "Ελλάδα") both resolve through it — but that's as far as the
+guessing goes. The same refusal keeps
 NFC/NFD normalization out: which spelling a heading's stored text uses is real content, and
 matching either would guess. The literal anchor keeps the fuzzy fallback, so an unencoded
 non-ASCII stale anchor still slips through on that side. A residual edge of the #1357
@@ -247,10 +248,11 @@ anchor family, recorded under its chain stop.
 
 **Workaround:** Paste the anchor decoded — the way the address bar shows it after the jump —
 which fixes the space case (`[x](#Getting Started)` resolves through the spaced-link rule)
-but can't fix a composed/decomposed pair: decoding already happens there, so the pasted
-anchor still carries its own spelling against a heading spelled the other way. For that
-case — or instead of both steps — spell the anchor exactly as the heading's own slug:
-`#getting-started`, not `#Getting%20Started`.
+and, since the lowercase retry runs for a typed anchor too, an uppercase one (`#Café` resolves
+for a "Café" heading). It can't fix a composed/decomposed pair: the pasted anchor still
+carries its own spelling against a heading spelled the other way, whichever case it arrives
+in. For that case — or instead of both steps — spell the anchor exactly as the heading's own
+slug: `#getting-started`, not `#Getting%20Started`.
 
 ---
 
