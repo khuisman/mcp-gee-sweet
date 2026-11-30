@@ -11,8 +11,8 @@ from mcp_gee_sweet.tools.docs.emitter import (
     _IMAGE_TEXT_STYLE_FIELDS,
     _image_insert_requests,
     _run_style_requests,
-    _storable_link_url,
 )
+from mcp_gee_sweet.tools.docs.links import storable_link_url as _storable_link_url
 from mcp_gee_sweet.tools.docs.md_to_html import _md_to_html
 
 

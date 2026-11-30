@@ -237,9 +237,10 @@ CJK letters dropping out of the match.
 decoded form never reaches the fuzzy match, because a decoded anchor's non-ASCII letters
 drop out of the token comparison and a stale anchor would resolve to whichever heading
 shares its ASCII words — a wrong-section link is worse than none. The retry does lowercase
-the decoded form before the exact match — every scheme slugifies lowercase, so an anchor
-percent-encoded from an uppercase character (`#Caf%C3%A9` for a "Café") resolves through
-it — but that's as far as the guessing goes. The same refusal keeps
+every candidate form before the exact match — every scheme slugifies lowercase, so an
+anchor percent-encoded from an uppercase character (`#Caf%C3%A9` for a "Café") and a typed
+uppercase one (`#Ελλάδα` for an "Ελλάδα") both resolve through it — but that's as far as the
+guessing goes. The same refusal keeps
 NFC/NFD normalization out: which spelling a heading's stored text uses is real content, and
 matching either would guess. The literal anchor keeps the fuzzy fallback, so an unencoded
 non-ASCII stale anchor still slips through on that side. A residual edge of the #1357
@@ -247,10 +248,11 @@ anchor family, recorded under its chain stop.
 
 **Workaround:** Paste the anchor decoded — the way the address bar shows it after the jump —
 which fixes the space case (`[x](#Getting Started)` resolves through the spaced-link rule)
-but can't fix a composed/decomposed pair: decoding already happens there, so the pasted
-anchor still carries its own spelling against a heading spelled the other way. For that
-case — or instead of both steps — spell the anchor exactly as the heading's own slug:
-`#getting-started`, not `#Getting%20Started`.
+and, since the lowercase retry runs for a typed anchor too, an uppercase one (`#Café` resolves
+for a "Café" heading). It can't fix a composed/decomposed pair: the pasted anchor still
+carries its own spelling against a heading spelled the other way, whichever case it arrives
+in. For that case — or instead of both steps — spell the anchor exactly as the heading's own
+slug: `#getting-started`, not `#Getting%20Started`.
 
 ---
 
@@ -837,27 +839,40 @@ answering, such as a very large export or `batchUpdate`, raise `HTTP_TIMEOUT_SEC
 
 ## Gmail
 
-### A send confirmation can't ask on a 2026-07-28 connection
+### Claude Desktop never shows the send confirmation
 
-**What:** Under the default `GMAIL_SEND=confirm`, a client connected on MCP 2026-07-28 never
-sees a confirmation: `send_message` and `reply_to_message` save the email as a draft and return
-`sent: false`, and `send_draft` refuses. This happens even when the client declares form
-elicitation. **Claude Code currently connects on 2026-07-28** (2.1.310, checked 2026-10-26),
-so every send from Claude Code is held as a draft.
+**What:** Under the default `GMAIL_SEND=confirm`, on the Chat tab, Claude Desktop 4.23118.0
+with the bundle installed (checked 2026-11-07) never showed this server's confirmation form:
+`send_message` returned `reason: no_elicitation` and left the email as a draft. Claude Desktop's
+own permission prompt may appear first, showing To, Subject and Body. Allowing it only saves the
+draft; nothing is sent.
 
-**Claude Desktop holds sends too.** On the Chat tab, Claude Desktop 4.23118.0 with the bundle
-installed (checked 2026-11-07) never showed this server's confirmation form: `send_message`
-returned `reason: no_elicitation` and left the email as a draft. Claude Desktop's own permission
-prompt may appear first, showing To, Subject and Body. Allowing it only saves the draft; nothing
-is sent. Which protocol version it connects on hasn't been checked, so this may have a different
-cause from the one below, and #1235 may not change it.
+**Why:** Not known. `no_elicitation` means the client didn't declare form elicitation, or (on a
+2025-11-25 connection) the request had no channel to ask on. Which protocol version Claude
+Desktop connects on hasn't been checked since 2026-07-28 connections gained the confirmation
+(#1235).
 
-**Why:** Revision 2026-07-28 removed server-initiated requests. Asking there takes an
-`InputRequiredResult` round trip, which isn't implemented yet (#1235).
+**Workaround:** Send the draft from Gmail's Drafts folder. The bundle install has no setting for
+`GMAIL_SEND`; on a stdio or SSE setup, `GMAIL_SEND=direct` sends at once.
 
-**Workaround:** Send the draft from Gmail's Drafts folder, connect with a client on the
-2025-11-25 `initialize` handshake, or set `GMAIL_SEND=direct`. The bundle install has no setting
-for `GMAIL_SEND`.
+### A 2026-07-28 send confirmation expires after 10 minutes and with the server process
+
+**What:** On an MCP 2026-07-28 connection, the confirmation's answer comes back as a second
+round of the same tool call (#1235). An answer given after 10 minutes, after the server
+restarted, or (in a multi-worker HTTP deployment) to another worker fails the call with
+`Invalid or expired requestState` and sends nothing. The email stays an unsent draft in Gmail's
+Drafts folder, but that error doesn't say so or give its `draft_id`.
+
+**Why:** mcp seals the state that carries the draft between the two rounds with a key held only
+by the server process, and expires it after 600 seconds. It refuses a state it can't verify
+before the tool runs, with fixed text, so the tool can't add the draft's location. The seal is
+what stops a client from swapping in another draft, so it isn't loosened.
+
+Calling `send_message` or `reply_to_message` again saves a second draft, so the tool docstrings
+tell the model to look for the held one first.
+
+**Workaround:** Find the draft in Gmail's Drafts folder (or with `list_drafts`) and send it from
+there, or call `send_draft` on it for a fresh confirmation.
 
 ### The changed-draft check has a short window before the send
 

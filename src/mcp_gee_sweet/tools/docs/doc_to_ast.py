@@ -39,6 +39,7 @@ from .emitter import (
     list_level_indents,
     literal_list_marker,
 )
+from .links import is_script_link
 
 _HEADING_LEVELS = {f"HEADING_{i}": i for i in range(1, 7)}
 
@@ -617,12 +618,16 @@ def _link_url(ts: dict, document: dict) -> str | None:
     rebuilt as the same-document URL the Docs UI uses, the form
     get_doc_structure's docstring documents for heading links. The newer
     `heading`/`bookmark` objects carry a `tabId`; the deprecated flat fields
-    don't, so they fall back to the first tab, the only one this walker reads."""
+    don't, so they fall back to the first tab, the only one this walker reads.
+
+    A stored javascript:, vbscript: or data: target (links.is_script_link) reads as
+    no link, so its text renders plain, as Google's HTML export shows it (#1237):
+    written out as a Markdown link, any renderer would make it live again."""
     link = ts.get("link")
     if not link:
         return None
     if link.get("url"):
-        return link["url"]
+        return None if is_script_link(link["url"]) else link["url"]
     doc_id = document.get("documentId")
     if not doc_id:
         return None

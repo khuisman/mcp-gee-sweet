@@ -531,8 +531,12 @@ class TestDestinationsKeptAsWritten:
         (para,) = _ast("[l](https://x.com/é?a=1&b=2)")
         assert para.runs[0].link_url == "https://x.com/é?a=1&b=2"
 
-    def test_javascript_link_still_refused(self):
-        assert "<a " not in _md_to_html("[j](javascript:alert(1))")
+    def test_javascript_link_reaches_the_link_helper(self):
+        # #1290: markdown-it's own validateLink used to refuse it, which left the
+        # literal "[j](javascript:alert(1))" source in the Doc. It's a link now, and
+        # links.storable_link_url drops it (tests/test_docs_link_storability.py).
+        (para,) = _ast("[j](javascript:alert(1))")
+        assert [(r.text, r.link_url) for r in para.runs] == [("j", "javascript:alert(1)")]
 
 
 class TestSpacedImagePath:
@@ -973,7 +977,10 @@ class TestQaRound3:
 
     def test_spaced_link_rules_leave_commonmark_links_alone(self):
         assert _md_to_html('[a](./x.md "t")') == '<p><a href="./x.md" title="t">a</a></p>\n'
-        assert "<a " not in _md_to_html("[j](javascript:x y)")
+        # A spaced destination with a script scheme is a link like any other
+        # (#1290); the link helper is what refuses it.
+        (para,) = _ast("[j](javascript:x y)")
+        assert [(r.text, r.link_url) for r in para.runs] == [("j", "javascript:x y")]
 
     def test_spaced_destination_that_unescapes_to_a_quote_stays_text(self):
         # CommonMark spec example 41.

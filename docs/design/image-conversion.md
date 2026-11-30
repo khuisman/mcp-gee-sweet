@@ -56,7 +56,7 @@ path's file name, never the whole path, so a server path doesn't land in the doc
 `drive:` ID), else `image`. Alt text that's empty wouldn't help a reader find what's missing.
 
 - **One request pair, either way.** An `insertText` at the image's position, then an
-  `updateTextStyle` with `fields: "link"`: the image's link (through `_storable_link_url`, the
+  `updateTextStyle` with `fields: "link"`: the image's link (through `links.storable_link_url`, the
   text-link rule), or, for an unlinked image, cleared. Inserted text takes the style of the
   character before it, a link included, which an inserted image never does (#977). Its other
   inherited styles stay, so it reads like the text around it.

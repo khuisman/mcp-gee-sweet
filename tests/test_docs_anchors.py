@@ -182,9 +182,11 @@ class TestPercentEncodedAnchors:
         # fuzzy-resolve to the first "Step 1" heading: a wrong-section link
         # is worse than none (#1553 review). The exact scheme match still
         # applies to the decoded form — the encoded CJK letters just don't
-        # name either heading.
+        # name either heading — on either side of the anchor's own case,
+        # which the lowercase retries leave untouched (#1677 review).
         headings = ["Step 1: 準備", "Step 1: 設定"]
         assert resolve_heading_anchor("#step-1-%E5%AE%9F%E8%A1%8C", headings) is None
+        assert resolve_heading_anchor("#Step-1-%E5%AE%9F%E8%A1%8C", headings) is None
 
     def test_decoded_exact_match_outranks_a_literal_fuzzy_match(self):
         # Both forms get the exact scheme match before the literal fuzzy
@@ -204,6 +206,17 @@ class TestPercentEncodedAnchors:
         # lowercase form wins; the literal tokens ("caf", "c3", "a9") match
         # nothing either, and the link stripped (#1633).
         assert resolve_heading_anchor("#Caf%C3%A9", ["Café"]) == 0
+
+    def test_a_typed_uppercase_non_ascii_anchor_resolves(self):
+        # #1677: the lowercase retry used to run only when percent-decoding
+        # changed the anchor, so an anchor typed with its own non-ASCII
+        # characters — "#Ελλάδα" for an "Ελλάδα" heading — never got it and
+        # stripped, while "#ελλάδα" resolved. The retry now runs for the
+        # typed form too; it only adds exact matches, so it still can't
+        # resolve a stale anchor ("#Ελλάδα" names no heading here).
+        assert resolve_heading_anchor("#Ελλάδα", ["Ελλάδα", "x"]) == 0
+        assert resolve_heading_anchor("#ελλάδα", ["Ελλάδα", "x"]) == 0
+        assert resolve_heading_anchor("#Ελλάδα", ["Step 1"]) is None
 
     def test_an_uppercase_decoded_anchor_exact_match_outranks_a_fuzzy_one(self):
         # The lowercase retry must not change what an exact match means:

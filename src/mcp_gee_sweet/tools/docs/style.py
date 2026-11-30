@@ -23,6 +23,7 @@ from .emitter import (
 from .emitter import weighted_font_family as _weighted_font_family
 from .indices import element_spans, isolated_bullet_run_wrap_requests
 from .invalidation import doc_invalidating
+from .links import REASON_UNSAFE_SCHEME, link_refusal, storable_link_url
 
 logger = logging.getLogger(__name__)
 
@@ -377,6 +378,10 @@ def _text_style_and_fields(style: dict) -> tuple[dict, list[str]]:
     May return an empty text_style with a non-empty fields list (a
     clear-only call, e.g. link_url=None/"") — see _add_or_clear_field's own
     docstring for why a caller must gate on `fields`, not `text_style`.
+
+    A link_url goes through links.storable_link_url, the converter's own rule, so a
+    scheme-less host target is stored over https; a caller refuses one it would
+    drop with _link_url_error first (#1189, #1179).
     """
     text_style: dict = {}
     fields: list[str] = []
@@ -401,8 +406,8 @@ def _text_style_and_fields(style: dict) -> tuple[dict, list[str]]:
         text_style["foregroundColor"] = {"color": {"rgbColor": style["foreground_color"]}}
         fields.append("foregroundColor")
     if "link_url" in style:
-        link = {"url": style["link_url"]} if style["link_url"] else None
-        _add_or_clear_field(text_style, fields, "link", link)
+        url = storable_link_url(style["link_url"]) if style["link_url"] else None
+        _add_or_clear_field(text_style, fields, "link", {"url": url} if url else None)
     return text_style, fields
 
 
@@ -595,6 +600,40 @@ def _font_family_error(value: Any, *, nullable: bool) -> str | None:
     if not isinstance(value, str) or not value.strip():
         allowed = "a non-empty string or null" if nullable else "a non-empty string"
         return f"font_family must be {allowed}, got {value!r}"
+    return None
+
+
+def _link_url_error(value: Any) -> str | None:
+    """Why `value` can't be a link_url, or None when it can. Null or "" clears the
+    link. Anything else must be a target links.storable_link_url stores: the
+    converter writes a refused one as plain text, but here the caller named this one
+    link, so the call is refused before any request rather than reporting a link
+    that wasn't set (#1189, #1179; Docs would store a scheme-less target as
+    "http://./x")."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        return f"link_url must be a string or null, got {value!r}"
+    if value.strip().startswith("#"):
+        # The converter keeps "#slug" only because its anchor pass resolves it after
+        # the write; nothing here does, and Docs stores it as a link to nowhere
+        # (checked live, PR #1692 QA round 1).
+        return (
+            f"link_url {value!r} is a #heading anchor, which this tool doesn't resolve; "
+            "link to the heading's URL instead (…/edit?tab=t.0#heading=<headingId>, "
+            "with the headingId from get_doc_structure)"
+        )
+    reason = link_refusal(value)
+    if reason == REASON_UNSAFE_SCHEME:
+        return (
+            f"link_url {value!r} uses a javascript:, vbscript: or data: scheme, "
+            "which isn't stored as a link"
+        )
+    if reason is not None:
+        return (
+            f"link_url {value!r} has no URL scheme, so Docs can't store it as a "
+            "working link; give an absolute URL such as https://example.com/page"
+        )
     return None
 
 
@@ -1419,7 +1458,12 @@ def register(tool):
                       Light or Medium face), its own or its named style's, unless
                       the same range dict sets bold.
                   foreground_color (dict): {"red": 0-1, "green": 0-1, "blue": 0-1}
-                  link_url (str | null): set a hyperlink (null to clear)
+                  link_url (str | null): set a hyperlink (null to clear). A target
+                      with no URL scheme ("./guide.md", "C:/x.pdf",
+                      "localhost:3000"), a "#heading" anchor (not resolved here;
+                      link the heading's URL), or a javascript:, vbscript: or data:
+                      one returns {"error"} and changes nothing; "//host/x" and
+                      "www.host" are linked over https.
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent. A call
@@ -1457,6 +1501,10 @@ def register(tool):
         for i, r in enumerate(ranges):
             if "font_family" in r:
                 problem = _font_family_error(r["font_family"], nullable=True)
+                if problem:
+                    return {"error": f"ranges[{i}]: {problem}"}
+            if "link_url" in r:
+                problem = _link_url_error(r["link_url"])
                 if problem:
                     return {"error": f"ranges[{i}]: {problem}"}
 

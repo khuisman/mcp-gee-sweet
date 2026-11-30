@@ -319,6 +319,27 @@ class TestUploadFileMarkdown:
         html = create["media_body"].getbytes(0, create["media_body"].size()).decode()
         assert "\ufeff" not in html
 
+    async def test_raw_markdown_upload_writes_script_links_as_text(self):
+        # PR #1692 QA round 1: this HTML is uploaded as it is, with no emitter to
+        # screen its links, so a script link renders as its text.
+        drive, docs = self._services()
+        await _transfer_tools["upload_file"](
+            name="notes.html",
+            content=(
+                "[click](javascript:alert(1)) <vbscript:msgbox> [d](data:text/html,x) "
+                "[pad](<\u00a0javascript:x>) [ok](https://example.com) [f](file:///tmp/x) "
+                "**[b](JavaScript:x)**"
+            ),
+            source_format="markdown",
+            ctx=self._ctx(drive, docs),
+        )
+        create = drive.files.return_value.create.call_args.kwargs
+        html = create["media_body"].getbytes(0, create["media_body"].size()).decode()
+        assert (
+            '<p>click vbscript:msgbox d pad <a href="https://example.com">ok</a> '
+            '<a href="file:///tmp/x">f</a> <strong>b</strong></p>'
+        ) in html
+
     async def test_html_convert_to_doc_still_uses_drive_import(self):
         drive, docs = self._services()
         await _transfer_tools["upload_file"](
