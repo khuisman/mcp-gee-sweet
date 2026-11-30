@@ -79,7 +79,7 @@ from httplib2 import HttpLib2Error  # noqa: E402
 from mcp import UrlElicitationRequiredError  # noqa: E402
 from mcp.server.mcpserver import Context, MCPServer  # noqa: E402
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError  # noqa: E402
-from mcp.types import ToolAnnotations  # noqa: E402
+from mcp.types import InputRequiredResult, ToolAnnotations  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 
 from . import (  # noqa: E402
@@ -260,7 +260,12 @@ def _timed(func):
         request = getattr(getattr(kwargs.get("ctx"), "request_context", None), "request", None)
         over_http = local_files.request_over_http.set(isinstance(request, Request))
         try:
-            return await _run_tracking_reauth(func, args, kwargs)
+            result = await _run_tracking_reauth(func, args, kwargs)
+            if isinstance(result, InputRequiredResult):
+                # A 2026-07-28 round that asks the user and is re-sent with the
+                # answer (#1235): logged 202, so a confirmed send reads as one 200.
+                status = 202
+            return result
         except UrlElicitationRequiredError:
             # A protocol error, not a tool result: mcp sends it as-is (#873).
             status = 401

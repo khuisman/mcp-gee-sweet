@@ -31,6 +31,7 @@ classifiers = [
 ]
 dependencies = [
     "mcp>=2.3.0,<3",
+    "mcp-types>=2.3.0,<3",  # imported directly: MODERN_PROTOCOL_VERSIONS (#1235)
     "anyio>=4.0.0",
     "google-auth>=2.57.0",
     "google-auth-oauthlib>=1.4.1",

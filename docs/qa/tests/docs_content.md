@@ -6727,13 +6727,14 @@ Run against PR #1138's merge in an isolated service-account sandbox on a Shared 
 
 **Checks** (raw `documents().get()`)
 - `./guide.md`, `/guide.md` and the table cell's `cell rel` are plain text with their link text kept and no `link`, through all three entry points.
-- Each of the three calls returns `dropped_links` of exactly `[{"url": "./guide.md", "reason": "no_scheme"}, {"url": "/guide.md", "reason": "no_scheme"}]`. The list holds distinct targets, so `cell rel`'s `./guide.md` shares the body link's entry.
+- The HTML and write calls return `dropped_links` of exactly `[{"url": "./guide.md", "reason": "no_scheme"}, {"url": "/guide.md", "reason": "no_scheme"}]`. The Markdown call returns those two, then `{"url": "javascript:alert(1)", "reason": "unsafe_scheme"}`, `{"url": "data:text/plain,hi", "reason": "unsafe_scheme"}` and `{"url": "vbscript:msgbox", "reason": "unsafe_scheme"}`, in that order (since #1238). The list holds distinct targets, so `cell rel`'s `./guide.md` shares the body link's entry.
+- Since #1238 (#1290), the `script`, `data` and `vbscript` paragraphs read exactly `script`, `data` and `vbscript`, with no `link` and no `[`/`](` source, and `file` is linked to `file:///tmp/qa.txt`.
 - `//example.com/x` is linked as `https://example.com/x` through all three entry points, and isn't in `dropped_links`.
 - `HTTPS://Example.com`, `Mailto:qa@example.com`, `tel:+15555550100`, `ftps://example.com/f`, `vscode://file/tmp/qa.txt`, `https://example.com/ok` and the image link `https://example.com/imglink` are stored exactly as written, and no call fails.
 - The padded HTML target is stored as `https://example.com/x`.
 - Both `#target-heading` anchors (body and table cell) resolve to the heading's `headingId`.
 - The linked image keeps its link.
-- Observation only, not a PASS/FAIL check: record what `file:///tmp/qa.txt`, `javascript:alert(1)`, `data:text/plain,hi` and `vbscript:msgbox` become. Whether the script schemes should be stored is #1189's question (now bundled in #1238), so this case doesn't judge it.
+- TC-DOC291 covers the script schemes at the other entry points.
 
 **Cleanup:** `delete_file` each doc.
 
@@ -6747,6 +6748,10 @@ Run against PR #1149's merge in an isolated service-account sandbox on a Shared 
 `mcp-gee-sweet-rio` (OAuth) at PR head 68f2dc91, whose `src/` matches `develop` b2f868f2. The Docs went into the Shared Drive default folder, and the raw `documents().get()` came from a fresh interpreter. All three calls returned no error and `dropped_links` exactly `[{"url": "./guide.md", "reason": "no_scheme"}, {"url": "/guide.md", "reason": "no_scheme"}]`. `relative`, `root relative` and `cell rel` are plain text with no `link`. `protocol relative` is linked to `https://example.com/x` in all three Docs, and the padded HTML target is stored as `https://example.com/x`. Stored as written: `HTTPS://Example.com`, `Mailto:qa@example.com`, `tel:+15555550100`, `ftps://example.com/f`, `vscode://file/tmp/qa.txt`, `https://example.com/ok`, and the image link `https://example.com/imglink`. The Markdown body anchor, the cell anchor and the HTML anchor each became `…/edit?tab=t.0#heading=<the heading's headingId>`, the Doc's own `HEADING_2`. Observation: same as the run above. `file:`, `javascript:`, `data:` and `vbscript:` paragraphs hold their literal Markdown source, now tracked as #1290. Docs trashed.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard C2 on `jay`** — All three calls returned exactly `dropped_links: [{"url": "./guide.md", "reason": "no_scheme"}, {"url": "/guide.md", "reason": "no_scheme"}]` and no error. Raw read: `relative`, `root relative` and `cell rel` plain text, no link, in every Doc; `//example.com/x` linked `https://example.com/x` everywhere; HTTPS://Example.com, Mailto:qa@example.com, tel:+15555550100, ftps://example.com/f, vscode://file/tmp/qa.txt, https://example.com/ok and the image's https://example.com/imglink stored as written; the padded HTML target stored `https://example.com/x`. Both `#target-heading` anchors (body and cell) point at `…#heading=h.t5bb9q3m2iy0`, the heading's own headingId (HTML Doc: h.gpfi0zp3fk6z, matches). Observation (#1238's question): `file:`, `javascript:`, `data:` and `vbscript:` links land as their literal Markdown source text, e.g. `[file](file:///tmp/qa.txt)`, unlinked.
+
+**Result (2026-11-30) ✅ PASS — Kit, PR #1692 round 1 (`2926f78`).** `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, raw `documents().get()` from a fresh interpreter. The HTML and write calls returned `dropped_links` exactly `[{"url": "./guide.md", "reason": "no_scheme"}, {"url": "/guide.md", "reason": "no_scheme"}]`. The Markdown call returned those two, then `javascript:alert(1)`, `data:text/plain,hi` and `vbscript:msgbox` as `unsafe_scheme`, in that order. `relative`, `root relative` and `cell rel` are plain text with no `link`. The `script`, `data` and `vbscript` paragraphs read exactly `script`, `data`, `vbscript`, with no `link` and no `[`/`](` source, and `file` is linked to `file:///tmp/qa.txt`. `protocol relative` is linked to `https://example.com/x` in all three Docs, and the padded HTML target is stored as `https://example.com/x`. Stored as written: `HTTPS://Example.com`, `Mailto:qa@example.com`, `tel:+15555550100`, `ftps://example.com/f`, `vscode://file/tmp/qa.txt`, `https://example.com/ok`, and the image link `https://example.com/imglink`. The Markdown body anchor, the cell anchor and the HTML anchor each resolved to `…/edit?tab=t.0#heading=<that Doc's heading's headingId>`. Run folder trashed.
+
+**Result (2026-11-30) ✅ PASS — Kit, PR #1692 round 2 (`b11b7fd`).** Re-run after round 1's fixes changed `links._judge`, on `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, raw `documents().get()` from a fresh interpreter. Every check gave the same results as round 1: the same `dropped_links` from each call (the Markdown call with the three `unsafe_scheme` entries after the two `no_scheme` ones); `relative`, `root relative`, `cell rel`, `script`, `data` and `vbscript` plain with no `link`; `file` linked to `file:///tmp/qa.txt`; `//example.com/x` and the padded HTML target stored as `https://example.com/x`; every schemed target and the image link stored as written; and all three anchors resolved to their Doc's own `headingId`. Run folder trashed.
 
 ---
 
@@ -7866,3 +7871,84 @@ Run in an isolated service-account sandbox on a Shared Drive, against `develop` 
 **Result (2026-11-29) ✅ PASS** Run against PR #1679's head `9f766b7` on `mcp-gee-sweet-sky` (OAuth user, folder in the Shared Drive). Setup step 3: `{FILE_A}` had no `anyone` permission. Step 1: `{docId, index: 1, shared: false}`, no `share_error`/`revoke_error`; listing shows no `anyone` permission. Step 2: `shared: true`; listing shows `anyoneWithLink`/`reader`. Step 3: `shared: true, already_shared: true`; listing still shows `anyoneWithLink`. Step 4: three `inlineObject` runs at indices 1–3, before `Start`. Visual (URL-verified, Playwright signed into the fixture account): the images render before `Start`, revoked ones included; the fixture is a 1×1 pixel, so the C, B, A order can't be told apart on screen and rests on step 4. Extra probe: a file shared `anyone`/`writer` beforehand returned `already_shared: true` and kept `writer` (Drive didn't downgrade it). A discoverable `anyone` grant couldn't be set up: this Workspace domain saves an `allowFileDiscovery: true` create as link-only. Cleanup: run folder trashed with everything in it.
 
 **Result (2026-11-29) ✅ PASS — Sky, PR #1679 round 2 (`9a4e69f`).** Steps 1–4 re-run after the round 1 fixes, fresh files and doc: step 1 `shared: false`, no `anyone` permission after; step 2 `shared: true`, `anyoneWithLink`/`reader` kept; step 3 `shared: true, already_shared: true`, `anyoneWithLink` kept; step 4 three `inlineObject` runs before `Start`. Extra probe for the per-file hold (round 1's concurrency finding): two subagents released together at a `mkdir` barrier each called `insert_inline_image(drive_file_id=<one unshared file>)` into the same doc, three iterations (`docs/qa/run.md` "Running true-concurrency test cases" mechanism, both on `mcp-gee-sweet-sky`). Iteration 1's calls finished 27 ms apart. All six returned `{docId, index: 1, shared: false}`, no `share_error` or `revoke_error`; the doc gained six images; the file has no `anyone` permission after. Run folder trashed.
+
+---
+
+## One link rule at every entry point (#1238)
+
+### TC-DOC291: Script-scheme, drive-letter and host:port links: the converter writes them as text, the editing tools refuse them, and get_doc_as_markdown renders a stored one as text ⚠️ destructive
+**Purpose:** One helper (`tools/docs/links.py`) decides which link targets a Doc may hold (#1238). `javascript:`, `vbscript:` and `data:` targets are refused, with the scheme read the way a browser reads it: case-insensitive, padded, or with a tab or newline inside the scheme (#1189). A drive path (`C:\x`) or host:port (`localhost:3000/x`) isn't a scheme (#1191). The converter writes a refused target as plain text and reports it in `dropped_links`. `style_doc_range` and `insert_softbreak_paragraph` return `{"error"}` and change nothing (#1189, #1179). `get_doc_as_markdown` renders a script link that's already stored as its text (#1237). TC-DOC241 covers the Markdown fixture's script links (#1290).
+
+**Setup:** none.
+
+**Playwright: required**
+
+**Steps (part A, the converter)**
+1. `create_doc(title="QA-TC-DOC291-convert", folder_id={FOLDER_ID}, content='<p><a href=" javascript:alert(1)">padded</a></p><p><a href="&nbsp;javascript:alert(1)">nbsp</a></p><p><a href="java&#9;script:alert(1)">tabbed</a></p><p><a href="JavaScript:alert(1)">mixed</a></p><p><a href="data:text/html,hi">data</a></p><p><a href="vbscript:msgbox"><img src="https://www.gstatic.com/images/branding/product/2x/docs_48dp.png" alt="pixel"></a></p><p><a href="C:\docs\guide.md">drive</a></p><p><a href="localhost:3000/x">local</a></p><p><a href="example.com:8080">port</a></p><p><a href="tel:911">phone</a></p><p><a href="https://example.com/ok">ok</a></p>')`
+
+**Checks (part A)** (raw `documents().get()`)
+- No error. `dropped_links` is exactly `[{"url": "javascript:alert(1)", "reason": "unsafe_scheme"}, {"url": "java\tscript:alert(1)", "reason": "unsafe_scheme"}, {"url": "JavaScript:alert(1)", "reason": "unsafe_scheme"}, {"url": "data:text/html,hi", "reason": "unsafe_scheme"}, {"url": "vbscript:msgbox", "reason": "unsafe_scheme"}, {"url": "C:\\docs\\guide.md", "reason": "no_scheme"}, {"url": "localhost:3000/x", "reason": "no_scheme"}, {"url": "example.com:8080", "reason": "no_scheme"}]`.
+- `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` are plain text with no `link`. (`nbsp`'s target strips to `padded`'s, so it shares that `dropped_links` entry.) The image is embedded with no `link`.
+- `phone` is linked to `tel:911` and `ok` to `https://example.com/ok`.
+
+**Steps (part B, the editing tools)** — on the part A doc, `{DOC}`. Note its `revisionId` from `documents().get()` first.
+2. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "bold": true}, {"start_index": 1, "end_index": 3, "link_url": "javascript:alert(1)"}])`
+3. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "link_url": "./guide.md"}])`, then the same with `"link_url": "localhost:3000"`, then with `"link_url": " VBScript:x"`. Then the same once each with `"link_url"` set to `"\u00a0javascript:alert(1)"` (a no-break space in front, written as that JSON escape), `"#intro"`, `"localhost:"`, `"example.com:123456"` and `"localhost:3000abc"` (PR #1692 QA round 1).
+4. `insert_softbreak_paragraph(doc_id={DOC}, index=1, lines=[{"text": "TC-DOC291 one"}, {"text": "two", "link_url": "data:text/plain,hi"}])`
+5. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "link_url": "www.example.com/x"}])`
+
+**Checks (part B)**
+- Step 2 returns `{"error"}` starting `ranges[1]: link_url 'javascript:alert(1)' uses a javascript:, vbscript: or data: scheme`. Step 3's three calls return `{"error"}` starting `ranges[0]: link_url `, the first two saying it has no URL scheme and the third naming the javascript:, vbscript: or data: scheme. Step 4 returns `{"error"}` starting `lines[1]: link_url `.
+- Step 3's five later calls also return `{"error"}` starting `ranges[0]: link_url `: the no-break-space one names the javascript:, vbscript: or data: scheme, `#intro` says it's a #heading anchor this tool doesn't resolve, and the three host targets say there's no URL scheme.
+- After steps 2 to 4, `revisionId` is unchanged and the first paragraph is still the plain, unbolded `padded`.
+- Step 5 succeeds, and the raw read shows characters 1–3 linked to `https://www.example.com/x`, not `http://`.
+
+**Steps (part C, a script link already stored)** — the tools no longer write one, so plant it with a scratch script from the checkout under test, using the same OAuth token as the server under test.
+6. `create_doc(title="QA-TC-DOC291-read", folder_id={FOLDER_ID}, content="<h2>Target</h2><p>js</p><p>data</p><p>padded</p><p>pic</p><p>ok</p><p>phone</p><p>jump</p>")`. Call its ID `{READ_DOC}`.
+7. `insert_inline_image(doc_id={READ_DOC}, index=<the start of the "pic" paragraph>, uri="https://www.gstatic.com/images/branding/product/2x/docs_48dp.png")`, then `refresh_cache(doc_id={READ_DOC})`.
+8. Run, with `{READ_DOC}` filled in. It links each paragraph's text (the image, in `pic`'s paragraph) to its target, and `jump` to the heading:
+```
+uv run python3 -c "
+from googleapiclient.discovery import build
+from mcp_gee_sweet import auth
+docs = build('docs', 'v1', credentials=auth._oauth_creds())
+doc = docs.documents().get(documentId='{READ_DOC}').execute()
+paras = [e for e in doc['body']['content'] if 'paragraph' in e]
+heading_id = paras[0]['paragraph']['paragraphStyle']['headingId']
+targets = {'js': {'url': 'JavaScript:alert(1)'}, 'data': {'url': 'data:text/html,hi'},
+    'padded': {'url': ' javascript:alert(1)'}, 'ok': {'url': 'https://example.com/ok'},
+    'phone': {'url': 'tel:+15555550100'}, 'jump': {'headingId': heading_id}}
+reqs = []
+for p in paras[1:]:
+    el = p['paragraph']['elements'][0]
+    text = el.get('textRun', {}).get('content', '').strip()
+    link = {'url': 'vbscript:msgbox'} if 'inlineObjectElement' in el else targets.get(text)
+    if link:
+        reqs.append({'updateTextStyle': {'range': {'startIndex': p['startIndex'], 'endIndex': p['endIndex'] - 1},
+            'textStyle': {'link': link}, 'fields': 'link'}})
+docs.documents().batchUpdate(documentId='{READ_DOC}', body={'requests': reqs}).execute()
+print(len(reqs), 'links set')
+"
+```
+9. `refresh_cache(doc_id={READ_DOC})`, then `get_doc_as_markdown(doc_id={READ_DOC})`.
+
+**Checks (part C)**
+- Step 8 prints `7 links set`.
+- The Markdown holds `js`, `data` and `padded` as plain lines, with no `javascript`, `data:` or `[` on them. The image renders as `![…](…)` with no surrounding `[…](vbscript:msgbox)`, and the output contains neither `javascript` nor `vbscript`.
+- `[ok](https://example.com/ok)`, `[phone](tel:+15555550100)` and `[jump](https://docs.google.com/document/d/{READ_DOC}/edit?tab=t.0#heading=<the heading's headingId>)` are unchanged.
+
+**Steps (part D, an HTML upload of raw Markdown)**
+10. `upload_file(name="QA-TC-DOC291-upload.html", folder_id={FOLDER_ID}, source_format="markdown", content="[click](javascript:alert(1)) <vbscript:msgbox> [ok](https://example.com/ok)")`, then `download_file(file_id=<its id>, local_path=<a scratch directory>)` and read the downloaded file.
+
+**Checks (part D)**
+- The file's body has `click` and `vbscript:msgbox` as plain text, with no `<a href="javascript:` or `<a href="vbscript:`, and `<a href="https://example.com/ok">ok</a>`.
+
+**Checks (Playwright)**
+- In `{DOC}`, `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` render as plain text with no link styling, and `phone`, `ok` and characters 1–3 (step 5) render as links.
+- Observation only, not a PASS/FAIL check: in `{READ_DOC}`, click `js` and record what Docs does (opens nothing, warns, or runs it). #1189's live check couldn't cover the UI.
+
+**Cleanup:** `delete_file` `{DOC}`, `{READ_DOC}` and part D's upload, and remove the downloaded copy.
+
+**Result (2026-11-30) ❌ FAIL — Kit, PR #1692 round 1 (`2926f78`).** Every scripted check passes, but an extra probe of part B's purpose finds a script link stored. `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, raw `documents().get()` from a fresh interpreter. Part A: no error, `dropped_links` exactly as listed (five `unsafe_scheme`, then `C:\docs\guide.md`, `localhost:3000/x` and `example.com:8080` as `no_scheme`). `padded`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` have no `link`, the image is embedded with no `link`, `phone` is linked to `tel:911` and `ok` to `https://example.com/ok`. Part B: steps 2–4 each returned the expected `{"error"}` (`ranges[1]: … uses a javascript:, vbscript: or data: scheme`; `ranges[0]: … has no URL scheme` twice; `ranges[0]: link_url ' VBScript:x' uses …`; `lines[1]: link_url 'data:text/plain,hi' uses …`), and `padded` was still plain and unbolded afterwards. Step 5 stored `https://www.example.com/x` on characters 1–3. **Defect (extra probe):** `style_doc_range(ranges=[{"start_index": 8, "end_index": 14, "link_url": "\u00a0javascript:alert(1)"}])` returned `{"requests": 1}`, and the raw read shows `tabbed` linked to `javascript:alert(1)`: `links._judge` checks the unstripped value for a script scheme, then stores `str.strip()`'s value, which also strips U+00A0. Extra probe: `link_url: "#intro"` is also accepted and stored unresolved as `#intro`. Part C: step 8 printed `7 links set`. The Markdown holds `js`, `data` and `padded` as plain lines, and the image renders as `![](…)pic` with no `vbscript` wrapper; the output contains neither `javascript` nor `vbscript`. `[ok](https://example.com/ok)`, `[phone](tel:+15555550100)` and `[jump](…/edit?tab=t.0#heading=h.k6w84ex6492i)` are as written. Playwright (account check passed on `{DOC}`'s title; URL-verified captures): in `{DOC}`, `data`, `drive`, `local` and `port` render as plain text, and `phone`, `ok` and characters 1–3 render as links (`tabbed` and `mixed` were links only because of the extra probes). Observation: clicking `js` in `{READ_DOC}` opens nothing (the page URL is unchanged), and Docs' link chip says "Invalid link". Run folder trashed.
+
+**Result (2026-11-30) ✅ PASS — Kit, PR #1692 round 2 (`b11b7fd`).** The case as updated by round 1's fixes (the `nbsp` paragraph, five more step 3 calls, part D), on `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, raw `documents().get()` from a fresh interpreter. Part A: no error, `dropped_links` exactly as listed (`nbsp` shares `padded`'s entry). `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` have no `link`, the image is embedded with no `link`, `phone` is linked to `tel:911` and `ok` to `https://example.com/ok`. Part B: steps 2–4 and step 3's five later calls each returned the expected `{"error"}`. `'\xa0javascript:alert(1)'` names the javascript:, vbscript: or data: scheme, `#intro` is "a #heading anchor, which this tool doesn't resolve", and `localhost:`, `example.com:123456` and `localhost:3000abc` have no URL scheme. `revisionId` was unchanged across all of them, and `padded` was still plain and unbolded. Step 5 stored `https://www.example.com/x` on characters 1–3. Part C: step 8 printed `7 links set`. The Markdown holds `js`, `data` and `padded` as plain lines, and the image renders as `![](…)pic`; the output contains neither `javascript` nor `vbscript`. `[ok](https://example.com/ok)`, `[phone](tel:+15555550100)` and `[jump](…/edit?tab=t.0#heading=h.b6duritt5ya4)` are as written. Part D: the downloaded file's body is `<p>click vbscript:msgbox <a href="https://example.com/ok">ok</a></p>`, with no script href. Playwright (URL-verified captures, signed in as the fixture account): in `{DOC}`, `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` render as plain text, and `phone`, `ok` and characters 1–3 render as links. Run folder trashed and the downloaded copy removed.

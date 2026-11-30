@@ -551,6 +551,22 @@ class TestTimed:
         assert '"TOOL list_files"' in msgs[0]
         assert "200" in msgs[0]
 
+    async def test_logs_202_for_a_round_that_asks_the_user(self):
+        # A 2026-07-28 confirmation's first round (#1235) isn't the send itself, so it
+        # mustn't log the 200 its retry logs.
+        from mcp.types import InputRequiredResult
+
+        asked = InputRequiredResult(request_state="s")
+
+        @_timed
+        async def send_message(**kwargs):
+            return asked
+
+        assert await send_message() is asked
+
+        [msg] = self._access_messages()
+        assert '"TOOL send_message" 202 ' in msg
+
     async def test_logs_500_on_exception(self):
         @_timed
         async def my_func(**_kwargs):

@@ -322,6 +322,14 @@ PR #1656 (#1325) made `get_doc_as_markdown` write an empty first sub-item as `- 
 
 The same pass hit `gh pr checks --watch` exiting 1 with `no checks reported` right after Sky pushed its Result entry, before GitHub had registered the new head's checks. A second watch a moment later showed every check.
 
+### Step 2 runs as soon as step 1 is done (2026-11-29)
+
+PR #1681 (#1338) round 3: Jay's wake named a fix commit plus a `develop` merge. After resetting, Kit read the fix commit, compared the PR's diff across the merge and ran the overlapping tests, then went straight to TC-DOC293 without sending `/qa-kickoff`'s reconnect. The server was still on round 2's code, so the case reproduced round 2's send-back exactly (`requests: 2`, no corrections). The matching request count gave it away. The run was discarded and redone after a reconnect. The pre-live work had pushed the reconnect out of mind, so step 2 now says to run `/qa-kickoff` before any of it.
+
+### Probe a PR's "checked live" API model on its variants (2026-11-29)
+
+PR #1681 (#1338) modelled `updateParagraphStyle` with a `namedStyleType` as always dropping every run's own bold and weight (`_RunLooks.reset_paragraphs`), described as checked live. The unit tests mocked the API with that model, and round 1's code review took it as given. In round 2 a raw probe showed otherwise. Docs drops the runs' own text style only when the style written is the one the paragraph already has, and a change to another style keeps it. So `style_doc_range` with `named_style_type` and `font_family` in one dict lost a run's bold and weight, which took a third round to fix. Probing the claim raw on its two variants in round 1 would have caught it a round earlier.
+
 ## `rio.md`
 
 ### Why a non-lane QA role exists

@@ -26,7 +26,7 @@ from mcp_gee_sweet.tools.docs.ast import (
     Table,
 )
 from mcp_gee_sweet.tools.docs.ast_to_markdown import _markers_flank_image_edge, ast_to_markdown
-from mcp_gee_sweet.tools.docs.doc_to_ast import _character_style, document_to_ast
+from mcp_gee_sweet.tools.docs.doc_to_ast import document_to_ast
 from mcp_gee_sweet.tools.docs.html_parser import html_to_ast
 
 # Strict CommonMark, plus GFM pipe tables. Python-Markdown (used by some older
@@ -685,12 +685,14 @@ class TestImageSpanStyle:
         # ...and the image carries only the style it shares with them — the
         # fields its own textStyle also carries size and color in are
         # ignored for it, because _character_style has no such fields to
-        # read into an Image at all (#1583), where the old hasattr() asserts
+        # read into an Image at all (#1583). Asserted on the image itself,
+        # so a future Image that grows the fields and starts reading them
+        # turns this red (#1667), where the old hasattr()/key asserts
         # passed no matter what (#1644).
         assert image.bold is True
         assert image.italic is None
-        assert "font_size" not in _character_style(run_ts)
-        assert "foreground_color" not in _character_style(run_ts)
+        assert getattr(image, "font_size", None) is None
+        assert getattr(image, "foreground_color", None) is None
 
     def test_italic_and_strike_wrap_the_same_span(self):
         style = {"italic": True, "strikethrough": True}
@@ -1200,6 +1202,75 @@ class TestImageSpanStyle:
         # its markers.
         runs = [Run("a "), Image(src=self._URI, alt="logo", bold=True), Run(" b", bold=True)]
         assert ast_to_markdown([Paragraph(runs=runs)]) == f"a **![logo]({self._URI}) b**\n"
+
+    def test_markers_of_different_kinds_beside_the_span_stay_grouped(self):
+        # #1667: the merge guard compared presence, not kind. A struck image
+        # span before a bold run writes `~~` beside `**`, and a `~~x~~`
+        # before a bold+struck span's `**~~`, neither of which can merge —
+        # both stayed grouped before #1654 and split on it. The guard reads
+        # the marker kind that actually sits at the edge now: `*` for a
+        # bold or italic span, `~` for a strike-only one, and falls back
+        # only when the neighbour carries the same kind.
+        runs = [
+            Image(src=self._URI, alt="l", strikethrough=True),
+            Run("(b)", bold=True),
+        ]
+        assert ast_to_markdown([Paragraph(runs=runs)]) == f"~~![l]({self._URI})~~**(b)**\n"
+        runs = [
+            Run("x ", strikethrough=True),
+            Image(src=self._URI, alt="l", bold=True, strikethrough=True),
+            Run(" b", bold=True, strikethrough=True),
+        ]
+        assert ast_to_markdown([Paragraph(runs=runs)]) == f"~~x~~ **~~![l]({self._URI}) b~~**\n"
+        # The matching-kind cases still fall back, as #1654 pinned: a
+        # struck neighbour's live `~~` merges with a struck span's marker.
+        assert _markers_flank_image_edge(
+            [Image(src=self._URI, alt="l", strikethrough=True), Run(" b", strikethrough=True)],
+            ["~~x~~"],
+            [],
+            2,
+            (False, False, True, None),
+        )
+        assert _markers_flank_image_edge(
+            [Run(" b", bold=True), Image(src=self._URI, alt="l", bold=True)],
+            [],
+            [Run(" b", bold=True), Image(src=self._URI, alt="l", bold=True), Run("(c)", bold=True)],
+            2,
+            (True, False, False, None),
+        )
+
+    def test_an_empty_run_beside_the_span_hides_no_breaking_char(self):
+        # #1667 (folded from #1654's review): the closing side read
+        # items[next_i] raw, so an empty run there hid the next character
+        # and the grouped form exported `**a ![logo](u)**b`, whose closing
+        # `**` isn't right-flanking — the image's bold was lost on the
+        # re-import. The guard reads past empty runs to the member that
+        # renders, the mirror of the parts skip on the previous side.
+        runs = [
+            Run("a ", bold=True),
+            Image(src=self._URI, alt="logo", bold=True),
+            Run("", italic=True),
+            Run("b"),
+        ]
+        assert ast_to_markdown([Paragraph(runs=runs)]) == f"**a** ![logo]({self._URI})b\n"
+
+    def test_a_span_edge_run_of_parser_whitespace_stays_inside_the_markers(self):
+        # #1667 (folded): _render_span's edge split read str.isspace(), so a
+        # run made only of \x85 — not whitespace to any parser — moved
+        # outside the markers, and the closing `**` beside it wasn't
+        # right-flanking: the bold was lost. The split reads CommonMark's
+        # whitespace set now, and such a run stays inside the span.
+        runs = [
+            Image(src=self._URI, alt="l", bold=True),
+            Run("\x85", bold=True),
+            Run("b"),
+        ]
+        md = ast_to_markdown([Paragraph(runs=runs)])
+        assert md == f"**![l]({self._URI})\x85**b\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert types.index("strong_open") < types.index("image") < types.index("strong_close")
 
     def test_a_span_ending_in_an_image_falls_back_before_an_emoji(self):
         # The closing marker's mirror: `**a ![logo](u)**\U0001F44D` — the

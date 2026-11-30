@@ -14,6 +14,7 @@ from .style import (
     _font_family_error,
     _font_family_requests,
     _is_paragraph_start,
+    _link_url_error,
     _Look,
     _read_for_run_looks,
     _RunLooks,
@@ -315,7 +316,9 @@ def register(tool):
                       "Consolas"); null clears it, so the line takes its named
                       style's font. A name Docs doesn't recognise renders as Arial.
                   foreground_color (dict): {"red": 0-1, "green": 0-1, "blue": 0-1}
-                  link_url (str | null): set a hyperlink (null to clear)
+                  link_url (str | null): set a hyperlink (null to clear); a
+                      target style_doc_range refuses returns {"error"} here too,
+                      before anything is inserted.
             named_style_type: Optional paragraph style applied to the whole
                 paragraph the inserted block ends up in (per Docs API
                 updateParagraphStyle semantics, this covers the entire paragraph
@@ -347,6 +350,10 @@ def register(tool):
         for i, line in enumerate(lines):
             if "font_family" in line:
                 problem = _font_family_error(line["font_family"], nullable=True)
+                if problem:
+                    return {"error": f"lines[{i}]: {problem}"}
+            if "link_url" in line:
+                problem = _link_url_error(line["link_url"])
                 if problem:
                     return {"error": f"lines[{i}]: {problem}"}
 

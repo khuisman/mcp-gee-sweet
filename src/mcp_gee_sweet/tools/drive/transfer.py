@@ -3211,7 +3211,10 @@ def register(tool):
         if source_format == "markdown":
             from ..docs.md_to_html import _md_to_html
 
-            html_body = await asyncio.to_thread(_md_to_html, content, True)
+            # The HTML is uploaded as it is, with no emitter to screen its links.
+            html_body = await asyncio.to_thread(
+                _md_to_html, content, True, screen_script_links=True
+            )
             upload_content = (
                 f"<!DOCTYPE html><html><head><meta charset='utf-8'></head>"
                 f"<body>{html_body}</body></html>"
