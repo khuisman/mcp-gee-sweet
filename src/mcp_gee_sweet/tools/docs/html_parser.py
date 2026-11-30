@@ -288,6 +288,14 @@ class _OpenElement:
     # segment). None while this element is no such container (#1551: the three
     # fields became one, and presence is the flag).
     container_in_block: tuple[int, int] | None = None
+    # A <p> a container kept open (#1587 review): with no text of its own before
+    # the container, the paragraph doesn't close at it as a browser's parser
+    # would — it keeps its element and swallows the container's text, as a
+    # segment with no text keeps a heading's or a styled <p>'s own shape — and
+    # once one container has kept it open, later ones in the same paragraph
+    # can't split it either, or the shape would depend on where the first
+    # container sat.
+    p_kept_open: bool = False
     # A <p> whose block a container closed (#1551): the element itself, and the
     # inline tags it holds, stay open — their span keeps formatting the text
     # around the container, as a browser reconstructs its formatting elements
@@ -515,7 +523,9 @@ def _break_adjacent_whitespace_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _collapse_soft_breaks(runs: list[Run | Image]) -> list[Run | Image]:
+def _collapse_soft_breaks(
+    runs: list[Run | Image], *, beside_break: bool = True
+) -> list[Run | Image]:
     """`runs` with each source line break inside the text written as a browser shows it
     (#1093): the whitespace around it becomes one space, or nothing next to a <br>'s
     "\\v", which already breaks the line. Only ASCII formatting whitespace collapses, so
@@ -525,7 +535,14 @@ def _collapse_soft_breaks(runs: list[Run | Image]) -> list[Run | Image]:
     is #1229's question, and the trimming rules for a segment's edges (#402, #444,
     #1116) already decide what reaches here. So is <pre> text, whose line breaks are
     the code's, and a table cell's, which is #1221's. Returns new Run objects; the
-    caller's are never changed."""
+    caller's are never changed.
+
+    The "\v"-adjacent pass is the block path's (#1551); a caption asks for it back
+    off (beside_break=False): a caption's <pre> writes its code line breaks "\v" too
+    (see handle_data — the caption path collapses "\n"s, so the code's own breaks
+    can't ride through as them), and the pass can't tell those from a <br>'s, so it
+    stripped each code line's leading indentation (#1587 review). A caption's own
+    <br> keeps the spaces beside it instead, as it always had."""
     texts = [r.text if isinstance(r, Run) else _IMAGE_PLACEHOLDER for r in runs]
     joined = "".join(texts)
     if "\n" not in joined and "\v" not in joined:
@@ -536,13 +553,15 @@ def _collapse_soft_breaks(runs: list[Run | Image]) -> list[Run | Image]:
             continue
         at_line_break = joined[start - 1] == "\v" or joined[end] == "\v"
         edits.append((start, end, "" if at_line_break else " "))
-    for start, end in _break_adjacent_whitespace_spans(joined):
-        # A "\v"-adjacent stretch never holds a "\n" (that pass excludes them),
-        # so it can never overlap a "\n" span above — no overlap check scans
-        # `edits` per stretch, which made K breaks cost O(K²) (#1551 review).
-        if start == 0 or end == len(joined):
-            continue
-        edits.append((start, end, ""))
+    if beside_break:
+        for start, end in _break_adjacent_whitespace_spans(joined):
+            # A "\v"-adjacent stretch never holds a "\n" (that pass excludes
+            # them), so it can never overlap a "\n" span above — no overlap
+            # check scans `edits` per stretch, which made K breaks cost O(K²)
+            # (#1551 review).
+            if start == 0 or end == len(joined):
+                continue
+            edits.append((start, end, ""))
     if not edits:
         return runs
     edits.sort()
@@ -2078,7 +2097,23 @@ class _AstParser(HTMLParser):
         if tag in _CONTAINER_TAGS and self._table_depth == 0:
             self._end_anonymous_block(implicit_too=True)
             if self._block_tag == "p":
-                self._close_paragraph_at_container()
+                p_element = None
+                for element in reversed(self._open_elements):
+                    if element.tag == "p":
+                        p_element = element
+                        break
+                if p_element is not None and (p_element.p_kept_open or self._tail_kind() == "none"):
+                    # A <p> with no text of its own yet doesn't close at the
+                    # container, as a segment with no text keeps a heading's
+                    # or a styled <p>'s own shape (#1587 review): the element
+                    # stays open and the container's text lands in it, so a
+                    # `data-style` paragraph keeps its NamedBlock identity, as
+                    # on develop. Once one container kept it open, later ones
+                    # in the same paragraph can't split it either, or the shape
+                    # would depend on where the first container sat.
+                    p_element.p_kept_open = True
+                else:
+                    self._close_paragraph_at_container()
             if self._block_tag is None:
                 self._open_elements[-1].container_text = True
                 self._container_depth += 1
@@ -2794,10 +2829,13 @@ class _AstParser(HTMLParser):
         # and a <br> that ends it draws no line — the same rules every block's
         # text gets in _emit_block_node (#1230). The line breaks of a <pre>
         # inside the caption are already "\v" (see handle_data), so the
-        # collapsing leaves them hard, as the code's own. Built straight from
-        # the raw runs, a caption that wrapped across source lines reached the
-        # Doc as two paragraphs, and a trailing <br> left an empty line under it.
-        runs = _collapse_soft_breaks(runs)
+        # collapsing leaves them hard, as the code's own — and its "\v"-adjacent
+        # pass stays off here too, or those code breaks read as a <br>'s and
+        # each code line lost its leading indentation (#1587 review). Built
+        # straight from the raw runs, a caption that wrapped across source
+        # lines reached the Doc as two paragraphs, and a trailing <br> left an
+        # empty line under it.
+        runs = _collapse_soft_breaks(runs, beside_break=False)
         if self._ends_with_line_break:
             runs, _ = _drop_final_line_break(runs)
         self._ends_with_line_break = False

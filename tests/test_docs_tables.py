@@ -741,6 +741,20 @@ class TestTableCaption:
         nodes = html_to_ast("<table><caption><pre>\nx</pre></caption><tr><td>c</td></tr></table>")
         assert [r.text for r in nodes[0].runs] == ["x"]
 
+    async def test_caption_pre_code_keeps_each_lines_indentation(self):
+        # #1587 review: the "\v"-adjacent whitespace pass in
+        # _collapse_soft_breaks read a caption <pre>'s code breaks as a
+        # <br>'s and stripped each code line's leading indentation. The
+        # caption path now leaves that pass off, so the code keeps its
+        # indentation, as on develop — and a caption's own <br> keeps the
+        # spaces beside it too, as it always did.
+        nodes = html_to_ast(
+            "<table><caption><pre>def f():\n    return 1</pre></caption><tr><td>x</td></tr></table>"
+        )
+        assert [r.text for r in nodes[0].runs] == ["def f():\v    return 1"]
+        nodes = html_to_ast("<table><caption>a <br> b</caption><tr><td>c</td></tr></table>")
+        assert "".join(r.text for r in nodes[0].runs) == "a \v b"
+
     async def test_whitespace_after_a_no_rows_nested_caption_draws_no_break(self):
         # PR #1586 review: a lone space after </table> drew the caption's
         # pending break and ended the cell on a line holding that space.

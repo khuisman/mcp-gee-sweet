@@ -1589,6 +1589,26 @@ class TestContainerInOpenBlockBreaksItsText:
         assert [type(n).__name__ for n in nodes] == ["BulletItem"]
         assert _node_text(nodes[0]) == "a\vT\vc"
 
+    def test_a_styled_p_whose_only_content_is_a_container_keeps_its_style(self):
+        # #1587 review: the <p> closed empty at the container and its text
+        # came out a plain paragraph — the same shape as the list-item case
+        # above, outside a list. With no text of its own the <p> stays open
+        # and the container's text lands in it, as on develop.
+        nodes = html_to_ast('<p data-style="title"><div>My Title</div></p>')
+        assert [type(n).__name__ for n in nodes] == ["NamedBlock"]
+        assert nodes[0].style_type == "TITLE"
+        assert _node_text(nodes[0]) == "My Title"
+        # Once kept open it stays open: text after the container joins the
+        # same styled paragraph, and a second container splits nothing.
+        nodes = html_to_ast('<p data-style="title"><div>a</div>x<div>b</div></p>')
+        assert [type(n).__name__ for n in nodes] == ["NamedBlock"]
+        assert _node_text(nodes[0]) == "a\vx\vb"
+        # With text of its own before the container, the <p> still closes at
+        # it, as the pinned tests above read.
+        nodes = html_to_ast('<p data-style="title">pre<div>T</div>after</p>')
+        assert [type(n).__name__ for n in nodes] == ["NamedBlock", "Paragraph", "Paragraph"]
+        assert _node_text(nodes[0]) == "pre"
+
     def test_blocks_inside_a_construct_nested_in_the_container_keep_their_shape(self):
         # #1587 review: the container element outlives the construct that
         # interrupted the outer block, but its keep-local rule died with its
