@@ -1231,3 +1231,151 @@ Step 3: `inlineObjectElement` [3, 4) `bold: true`. Step 4: `requests: 2`; the im
 Extra probe, the other element kinds (raw `batchUpdate` from a fresh interpreter, one doc per kind holding `aaa bbb` / `ccc ddd`): for each of `footnoteReference` (`createFootnote`), `pageBreak` (`insertPageBreak`), `person` (`insertPerson`), `dateElement` (`insertDate`), `richLink` (`insertRichLink`, the doc's own URL) and `dropdown` (`createDropdownDefinition` + `insertDropdown`; IDs need the `kix.` and `dropdownItem.` prefixes and two or more options), the element bolded on its own. A control `insertText` right after it comes out bold, so Docs inherits from every one. A `weightedFontFamily` update with no `bold` over the second paragraph's element clears its bold. Then through the tools: `insert_softbreak_paragraph` with a Courier New line right after the element comes out bold and Courier New, and `style_doc_range(font_family="Georgia")` over [1, 5) returns `requests: 2` and leaves the element `bold: true`. No request inserts `autoText`, `columnBreak` or `horizontalRule`, so those three weren't checked. Docs trashed.
 
 ---
+
+## `create_paragraph_bullets` keeps each list marker's look (#1405)
+
+### TC-DOC289: Re-bulleting one item leaves every neighbour's marker as it was ⚠️ destructive ⚠️ requires-oauth
+
+**Background:** #1405. `createParagraphBullets` gives a marker every style its paragraph's whole text shares (`docs/design/markdown-support.md`, #1383), and `create_paragraph_bullets` deletes and remakes the bullets of the requested item's whole list. So after a call on one plain item of a converted list, the neighbours whose whole text was bold, italic, code or strikethrough got markers in that style. The tool now puts each remade marker back to its own `bullet.textStyle` (plain for a paragraph that wasn't listed) and each element's own style back over the same fields. An element that is the paragraph's whole text is guarded with a throwaway zero-width space, as the converter does.
+
+**Prompt**
+**Playwright: required**
+> "Make a doc from the list marker styles fixture, then re-bullet its 'plain' item without changing anything."
+
+Tool calls: `create_doc_from_file(local_path="docs/qa/fixtures/md/syntax/md-list-marker-styles.md", title="TC-DOC289")`, `get_doc_structure(doc_id=<id>)` (note the indices of item 4 (`plain`) in the first list, of `plain child`, and of `quoted plain`). Then, from a fresh interpreter, read every list paragraph's `paragraph.bullet.textStyle` and each `textRun.textStyle` through a raw `documents().get()`, and save `get_doc_as_markdown(doc_id=<id>)`'s output. Then `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <plain start>, "end_index": <plain end>}])`, and read the same fields again. Then `get_doc_structure(doc_id=<id>)` for fresh indices, `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <plain child start>, "end_index": <plain child end>, "nesting_level": 1}, {"start_index": <quoted plain start>, "end_index": <quoted plain end>}])`, and read them a third time.
+
+**Checks**
+- After each call, every list paragraph's `bullet.textStyle` holds no `bold`, `italic`, `strikethrough` or `weightedFontFamily`, as before the calls. A plain marker reads `{"underline": false}` before and after: a plain item whose text sets no style gets no restore, so its marker isn't rewritten (round 1 saw `{}` after one, from a restore it didn't need).
+- After each call, every `textRun.textStyle` is the same as before the calls (bold stays bold, the code item stays Courier New, the link item keeps its link, color and underline), and no item's text holds a `​`.
+- Every `nestingLevel` and `listId` is the same as before the calls.
+- On screen: every marker in the doc is regular weight, roman and black, and the heading item's marker is heading-sized.
+- `get_doc_as_markdown(doc_id=<id>)` after the last call matches the output saved before the calls.
+
+Then, for a neighbour whose text opens with a literal tab: `create_doc(title="TC-DOC289b", content="- alpha\n- beta\n- gamma\n", content_format="markdown")`, `get_doc_structure(doc_id=<id>)`, `insert_doc_text(doc_id=<id>, insertions=[{"index": <beta start>, "text": "\t"}])`, `get_doc_structure(doc_id=<id>)` (fresh indices), `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <alpha start>, "end_index": <alpha end>}])`, `get_doc_structure(doc_id=<id>)`.
+
+- Beta stays at `nestingLevel` 0 in the same list as alpha and gamma. Before this PR it went to 1, since `createParagraphBullets` counted its tab as a level (checked live).
+- Beta's text reads `beta`, its tab gone, as the converter drops one.
+
+Then, for a tab after an image: `insert_inline_image(doc_id=<id>, index=<gamma start>, uri="https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png")`, `insert_doc_text(doc_id=<id>, insertions=[{"index": <gamma start + 1>, "text": "\t"}])`, `get_doc_structure(doc_id=<id>)`, `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <alpha start>, "end_index": <alpha end>}])`, then read gamma through a raw `documents().get()`.
+
+- Gamma still opens with its inline image, then `\tgamma`: the image is kept and so is the tab, which isn't leading (Docs neither counts it as depth nor consumes it, checked live).
+- Gamma stays at `nestingLevel` 0 in alpha's list.
+
+Then, for a `false` that overrides a named style (PR #1665 QA round 2): `create_doc(title="TC-DOC289c", content="1. one\n2. two\n3. three\n", content_format="markdown")`. From a fresh interpreter, make `two` a `HEADING_6` item with an upright marker and no italic of its own, in one raw `batchUpdate`: `updateParagraphStyle` `namedStyleType: HEADING_6` over `two`, `updateTextStyle` `{"italic": false}` (fields `italic`) over `two`'s text, `insertText` `"​"` at its end, `updateTextStyle` `{}` (fields `italic`) over its text, then `deleteContentRange` over the `​`. Read `two`'s `bullet.textStyle` (`{"italic": false}`). Then `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <one start>, "end_index": <one end>}])`, and read it again.
+
+- `two`'s marker still reads `{"italic": false}`, and its text still sets no italic of its own.
+- On screen: `2.` is upright before and after the call.
+
+**Cleanup:** trash all three docs.
+
+**Result (2026-11-29) ⚠️ PARTIAL — Kit, QA round 1 of PR #1665, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `91ff1b66`, reconnected after the reset**
+First call (`plain`, 171–177): `requests: 45`. Second call (`plain child` level 1 + `quoted plain`): `requests: 51`. After each, a raw `documents().get()` compared paragraph by paragraph with the read before the calls: every marker holds no `bold`, `italic`, `strikethrough` or `weightedFontFamily`; every `textRun.textStyle` is unchanged (the link item keeps its link and underline, the code item Courier New); no text changed, so no zero-width space was left; every `nestingLevel` and the paragraph-to-list grouping are unchanged. 7 markers after the first call and 15 after the second read `{}` where they read `{"underline": false}`. `get_doc_as_markdown` after the second call is byte-identical to the output saved before. TC-DOC289b: beta stays at `nestingLevel` 0 in alpha's list, text `beta`. On-screen check not run: the account check on the fixture doc redirected to `accounts.google.com` (this slot's Playwright profile isn't signed in). Extra probe on TC-DOC289b: an inline image inserted at gamma's start, before a literal tab (`[image]["\tgamma\n"]`), then `create_paragraph_bullets` on alpha: the image was deleted and gamma went to `nestingLevel` 1 (sent back, finding 1). The first TC-DOC289b call, with three plain items whose markers read `{"underline": false}`, sent 16 requests; the probe's call, with the same items' markers reading `{}`, sent 4. Both docs trashed.
+
+**Result (2026-11-29) ❌ FAIL — Kit, QA round 2 of PR #1665, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `25bc0856`, reconnected after the reset**
+First call (`plain`, 171–177): `requests: 38`. Second call (`plain child` level 1 + `quoted plain`): `requests: 35`. After each, the raw `documents().get()` comparison with the read before the calls shows no change at all: every marker still reads `{"underline": false}`, every `textRun.textStyle`, `nestingLevel` and list grouping is unchanged, and no text changed. `get_doc_as_markdown` after the second call is byte-identical to the output saved before. On screen (Playwright, account check passed on the fixture doc, URL-verified, title "TC-DOC289"): every marker is regular weight, roman and black, and the heading item's marker is heading-sized. TC-DOC289b: beta stays at `nestingLevel` 0 in alpha's list, text `beta` (`requests: 4`). The image step: gamma still opens with its inline image, then `\tgamma`, at `nestingLevel` 0 in alpha's list (`requests: 3`). Extra probe (fails): a three-item list whose middle item is `HEADING_6` (italic in the default named style) with a marker reading `{"italic": false}` and text that sets no italic, built through a raw `batchUpdate`. `create_paragraph_bullets` on the first item left that marker reading `{"underline": false}`, so it took Heading 6's italic: on a numbered list the editor showed `2.` upright before the call and italic after (sent back). All four docs trashed.
+
+**Result (2026-11-29) ✅ PASS — Kit, QA round 3 of PR #1665, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `dfa7e021`, reconnected after the reset**
+First call (`plain`, 171–177): `requests: 38`. Second call (`plain child` level 1 + `quoted plain`): `requests: 35`. After each, the raw `documents().get()` comparison with the read before the calls shows no change: every marker still reads `{"underline": false}`, and every `textRun.textStyle`, `nestingLevel`, list grouping and text is unchanged. `get_doc_as_markdown` after the second call is byte-identical to the output saved before. On screen (Playwright, URL-verified, title "TC-DOC289"): every marker is regular weight, roman and black, and the heading item's marker is heading-sized. TC-DOC289b: beta stays at `nestingLevel` 0 in alpha's list, text `beta` (`requests: 4`). The image step: gamma still opens with its inline image, then `\tgamma`, at `nestingLevel` 0 in alpha's list (`requests: 3`). TC-DOC289c: before the call, `two`'s marker reads `{"italic": false}` and its text run `{}`; `create_paragraph_bullets` on `one` sent 7 requests, and the marker still reads `{"italic": false}` with the run still `{}`. On screen (URL-verified, title "TC-DOC289c"): `2.` is upright both before and after the call. All three docs trashed.
+
+---
+
+
+## A font change keeps each run's own bold and weight (#1338)
+
+### TC-DOC291: `font_family` keeps inherited bold, explicit unbold, a light weight and a cell's bold, and refuses an empty font ⚠️ destructive
+
+**Background:** #1338 (#1038, #1300, #1289). A `weightedFontFamily` update sends weight 400 unless it names one, takes away a run's own `bold: true`, and writes `bold: false` over bold the run takes from its named style (all checked live). `style_doc_range`, `insert_softbreak_paragraph` and `apply_theme(overwrite=True)` now read each run's own bold and weight first (a masked read), send the font with `bold` cleared, and then give each run its own bold or weight back, in a batch sent with the read's revision as `requiredRevisionId`.
+
+**Playwright: required** (step 3: inherited bold and a light weight on screen)
+
+Read text styles from a fresh interpreter with a raw `documents().get()`: no tool reports a run's font or weight. Set the light weights and the bold named style with raw `batchUpdate` requests, since no tool sets a font weight or a named style's bold alone.
+
+**Steps**
+1. `create_doc(title="TC-DOC291", folder_id={FOLDER_ID}, content="<h1>Alpha Beta Gamma</h1><p>One Two Three Four</p><table><tr><td>Cell Strong</td></tr></table>")` → `{DOC}`
+2. Raw `batchUpdate`: `updateNamedStyle` HEADING_1 `textStyle.bold: true` (fields `named_style_type,text_style.bold`); `updateTextStyle` "Gamma" `bold: false`; "One" `bold: true`; "Two" `weightedFontFamily {Roboto, 300}`; "Three" `weightedFontFamily {Roboto, 600}`; "Strong" `bold: true`. Raw read: record each word's `textStyle`.
+3. `get_doc_structure(doc_id={DOC})` for the heading's, the paragraph's and the cell paragraph's ranges. `style_doc_range(doc_id={DOC}, ranges=[{heading's [start, end - 1)}, "font_family": "Georgia"}, {paragraph's [start, end - 1), "font_family": " Georgia "}, {cell paragraph's [start, end - 1), "font_family": "Georgia"}])`; raw read
+4. `insert_softbreak_paragraph(doc_id={DOC}, index=<end of "One">, lines=[{"text": "XB", "font_family": "Courier New"}])`, then the same at the end of "Two" with text `XL`, and at the end of "Beta" with text `XH`; raw read
+5. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": "Merriweather"}}, overwrite=True)`; raw read
+6. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "font_family": ""}])`, then with `"font_family": "  "`, then `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": null}})`
+7. `style_doc_range(doc_id={DOC}, ranges=[{<"One">, "font_family": null}])`; raw read
+
+**Checks**
+- Step 3: no `error`. "Alpha" and "Beta" have no `bold` field (they render bold from Heading 1, not `bold: false`); "Gamma" keeps `bold: false`; "One" keeps `bold: true`; "Two" is Georgia at weight 300 and "Three" Georgia at 600; "Four" is Georgia with no `bold`; "Strong" in the cell keeps `bold: true`. Every changed word's family is `Georgia`, with no surrounding spaces.
+- Step 3, on screen (Playwright, URL-verified): the heading words other than "Gamma" are bold; "Two" is visibly lighter than "Four".
+- Step 4: `XB` is Courier New and `bold: true`; `XL` is Courier New at weight 300; `XH` is Courier New with no `bold` field.
+- Step 5: no `error`. "One" keeps `bold: true`, "Two" weight 300 and "Three" weight 600, all now Merriweather.
+- Step 6: each call returns an `error` naming `font_family` (`must be a non-empty string or null` for the first two, `must be a non-empty string` for the theme) and changes nothing; the doc's revision is the same before and after.
+- Step 7: no `error`. "One" has no `weightedFontFamily` and keeps `bold: true`.
+
+**Cleanup:** `delete_file` the doc.
+
+**Result (2026-11-29) ⚠️ PARTIAL — Kit, QA round 1 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `e054b48f`, reconnected after the reset**
+
+Raw reads from a fresh interpreter. Step 3 (`requests: 8`): "Alpha Beta " has `weightedFontFamily {Georgia, 400}` and no `bold` field; "Gamma" keeps `bold: false`; "One" keeps `bold: true`; "Two" is Georgia 300 and "Three" Georgia 600; " Four" is Georgia with no `bold`; "Strong" in the cell keeps `bold: true`. Every family reads `Georgia`, with no spaces. Step 4: `XB` is Courier New with `bold: true`; `XL` is Courier New at 300; `XH` is Courier New with no `bold`. Step 5 (`requests: 7`): "OneXB" keeps `bold: true`, "TwoXL" 300, "Three" 600, all Merriweather; the cell's runs stay Georgia, the `apply_theme(overwrite=True)` cell gap the PR files as #1682. Step 6: the three errors read `ranges[0]: font_family must be a non-empty string or null, got ''`, the same with `'  '`, and `theme['NORMAL_TEXT']: font_family must be a non-empty string, got None`; `revisionId` is the same before and after. Step 7 (`requests: 1`): "One" has no `weightedFontFamily` and keeps `bold: true`. On screen (Playwright, account check passed, URL-verified, title "TC-DOC291"): "Alpha" and "Beta" render bold, "Gamma" doesn't, "Strong" is bold, and "TwoXL" (Merriweather 300) is visibly lighter than "Three" (600). Not run as written: "Two is visibly lighter than Four" at step 3, since the one capture was taken after step 7 and the probe below, when "Four" no longer matched step 3. Probe beyond the checks: with NORMAL_TEXT's named style set to `{Roboto, 300}` and "Four"'s own font cleared, `style_doc_range` with `font_family: "Georgia"` over "Four" (`requests: 1`) stored `{Georgia, 400}`, so the Light weight inherited from the named style was lost. That's sent back on PR #1681 (QA round 1). Doc trashed.
+
+**Result (2026-11-29) ⚠️ PARTIAL — Kit, QA round 2 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `5942aca8`, reconnected after the reset**
+
+A regression re-run after the round 1 fix reworked `_RunLooks`. Same setup and indices as round 1. Every raw read matched round 1 run for run. Step 3 (`requests: 8`): "Alpha Beta" Georgia 400 with no `bold`, "Gamma" `bold: false`, "One" `bold: true`, "Two" Georgia 300, "Three" Georgia 600, " Four" Georgia with no `bold`, "Strong" `bold: true`. Step 4: `XB` Courier New `bold: true`, `XL` Courier New 300, `XH` Courier New with no `bold`. Step 5 (`requests: 7`): "OneXB" `bold: true`, "TwoXL" 300, "Three" 600, all Merriweather. Step 6: the same three errors; `revisionId` the same before and after a repeated refusal. Step 7 (`requests: 1`): "One" has no `weightedFontFamily` and keeps `bold: true`. Not run: step 3's on-screen check, since no capture was taken this round. Doc trashed.
+
+
+### TC-DOC292: A font change keeps a weight from the named style, and bold in a table nested five deep (PR #1681 QA round 1) ⚠️ destructive
+
+**Background:** PR #1681's QA round 1. A font request with no weight stores 400 even when the run's weight came from its named style, and a font-only `updateNamedStyle` resets the style's own weight the same way (both checked live). The font tools now keep that inherited weight, and `apply_theme` keeps each named style's weight. The masked read stopped at four nested tables, so a deeper table's bold was lost; a table the mask cut off now triggers an unmasked re-read. The emitter keeps weight 400 for its code runs, a documented exception this case doesn't test.
+
+**Playwright: required** (step 7: bold in the innermost cell on screen)
+
+Read text and named styles from a fresh interpreter with a raw `documents().get()`, and set the Light named style and build the nested tables with raw `batchUpdate` requests: no tool sets a named style's weight or nests a table in a cell.
+
+**Steps**
+1. `create_doc(title="TC-DOC292", folder_id={FOLDER_ID}, content="<p>One Two Four</p>")` → `{DOC}`
+2. Raw `updateNamedStyle` NORMAL_TEXT `textStyle.weightedFontFamily {Roboto, 300}` (fields `named_style_type,text_style.weighted_font_family`). Raw read: "Four" has no `weightedFontFamily` of its own.
+3. `style_doc_range(doc_id={DOC}, ranges=[{<"Four">, "font_family": "Georgia"}])`; raw read
+4. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": "Merriweather"}, "HEADING_2": {"font_family": "Lora"}})`; raw read of `namedStyles`
+5. `insert_softbreak_paragraph(doc_id={DOC}, index=<end of "One">, lines=[{"text": "XH2", "font_family": "Courier New"}], named_style_type="HEADING_2")`; raw read
+6. Raw requests: an `insertTable` 1×1 at the body's end, then four more, each in the deepest cell, then `insertText` "Deep Strong" in the deepest cell and `updateTextStyle` `bold: true` over "Strong". From the fresh interpreter, `documents().get(fields=style._RUN_LOOK_FIELDS)` and `style._has_unread_table` on it.
+7. `style_doc_range(doc_id={DOC}, ranges=[{<"Deep Strong">, "font_family": "Georgia"}])`; raw read
+
+**Checks**
+- Step 3: no `error`. "Four" is Georgia at weight 300.
+- Step 4: no `error`. NORMAL_TEXT is Merriweather at weight 300; HEADING_2, which had no weight of its own, is Lora at 300.
+- Step 5: no `error`. `XH2` is Courier New at weight 300 with no `bold` field.
+- Step 6: `_has_unread_table` is true: the mask leaves out the fifth table's rows.
+- Step 7: no `error`. "Strong" keeps `bold: true` and is Georgia; "Deep " is Georgia at weight 300.
+- Step 7, on screen (Playwright, URL-verified): "Strong" in the innermost cell is bold.
+
+**Cleanup:** `delete_file` the doc.
+
+**Result (2026-11-29) ✅ PASS — Kit, QA round 2 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `5942aca8`, reconnected after the reset**
+
+Raw reads from a fresh interpreter. Step 2: "Four" has no `weightedFontFamily`. Step 3 (`requests: 2`): "Four" is `{Georgia, 300}`. Step 4 (`requests: 2`): NORMAL_TEXT is `{Merriweather, 300}` and HEADING_2 `{Lora, 300}`. Step 5: `XH2` is `{Courier New, 300}` with no `bold`. Step 6: five nested 1×1 tables built by raw `insertTable` (at 51, 55, 59, 63, 67), "Deep Strong" at 71–82; `_has_unread_table` on the masked read is `True`. Step 7 (`requests: 3`): "Deep " is `{Georgia, 300}`, "Strong" `{Georgia, 400}` with `bold: true`. On screen (Playwright, account check passed, URL-verified, title "TC-DOC292"): "Strong" in the innermost cell is bold. Probes beyond the checks, all raw: `updateParagraphStyle` to a different named style (HEADING_2→HEADING_3, NORMAL_TEXT→HEADING_1, and `style_doc_range(named_style_type="HEADING_2")` on a HEADING_1 paragraph) kept the runs' own `bold: true` and `{Georgia, 600}`; re-applying HEADING_2 to a HEADING_2 paragraph (raw, and `insert_softbreak_paragraph(named_style_type="HEADING_2")`) dropped them. So `style_doc_range` with `named_style_type` changing the style and `font_family` in one range dict lost a run's own `bold: true` and its 600 weight, both becoming `{Lora, 300}`, because `_RunLooks.reset_paragraphs` assumes every named style drops them. That's sent back on PR #1681 (QA round 2). Doc trashed.
+
+**Result (2026-11-29) ⚠️ PARTIAL — Kit, QA round 3 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `220d9b72`, reconnected after the reset**
+
+A regression run of steps 1–5, since round 3's fix changed `insert_softbreak_paragraph`'s `named_style_type` branch, which step 5 uses. Step 3 (`requests: 2`): "Four" is `{Georgia, 300}`. Step 4 (`requests: 2`): NORMAL_TEXT is `{Merriweather, 300}` and HEADING_2 `{Lora, 300}`. Step 5: `XH2` is `{Courier New, 300}` with no `bold`. Not run: steps 6–7 and the on-screen check, whose code the round 3 fix doesn't touch. Doc trashed.
+
+
+### TC-DOC293: A `named_style_type` change keeps the runs' own bold and weight through a font change; re-applying the same style doesn't (PR #1681 QA round 2) ⚠️ destructive
+
+**Background:** PR #1681's QA round 2. An `updateParagraphStyle` that changes a paragraph to a different named style keeps every run's own text style. One that re-applies the style the paragraph already has clears them (both checked live). The font tools used to treat every `named_style_type` as the clearing case. So a range with `named_style_type` and `font_family`, on a paragraph changing style, cleared its runs' bold and reset their weight.
+
+Read text styles from a fresh interpreter with a raw `documents().get()`. Set the starting styles with raw `batchUpdate` requests, since no tool sets a font weight alone.
+
+**Playwright: required** (step 3: "Bold" is bold and "Semi" semibold on screen)
+
+**Steps**
+1. `create_doc(title="TC-DOC293", folder_id={FOLDER_ID}, content="<p>Bold Semi end</p><p>Bold Semi end</p><p>Bold Semi end</p>")` → `{DOC}`
+2. Raw `batchUpdate`, for each of the three paragraphs: `updateParagraphStyle` HEADING_3, `updateTextStyle` "Bold" `bold: true`, "Semi" `weightedFontFamily {Georgia, 600}`. Raw read.
+3. `style_doc_range(doc_id={DOC}, ranges=[{<first paragraph [start, end - 1)>, "named_style_type": "HEADING_4", "font_family": "Lora"}])`; raw read
+4. `insert_softbreak_paragraph(doc_id={DOC}, index=<end of the second paragraph's "Bold">, lines=[{"text": "XO", "font_family": "Courier New"}], named_style_type="HEADING_5")`; raw read
+5. `insert_softbreak_paragraph(doc_id={DOC}, index=<end of the third paragraph's "Bold">, lines=[{"text": "XS", "font_family": "Courier New"}], named_style_type="HEADING_3")`; raw read
+
+**Checks**
+- Step 3: no `error`. The paragraph is HEADING_4; "Bold" is Lora with `bold: true`; "Semi" is Lora at weight 600.
+- Step 4: no `error`. The paragraph is HEADING_5; `XO` is Courier New with `bold: true` (inherited from "Bold"); "Bold" keeps `bold: true` and "Semi" keeps `{Georgia, 600}`.
+- Step 5: no `error`. The paragraph stays HEADING_3. Re-applying it cleared every run's own style: "Bold" has no `bold`, the rest of the paragraph has no `weightedFontFamily`, and `XS` is Courier New with no `bold` field.
+
+**Cleanup:** `delete_file` the doc.
+
+**Result (2026-11-29) ✅ PASS — Kit, QA round 3 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `220d9b72`, reconnected after the reset**
+
+Raw reads from a fresh interpreter, each paragraph's `namedStyleType` included. Step 2: each "Bold" has `bold: true` and each "Semi" `{Georgia, 600}`, all three paragraphs HEADING_3. Step 3 (`requests: 4`): the paragraph is HEADING_4; "Bold" is `{Lora, 400}` with `bold: true`; "Semi" is `{Lora, 600}`. Step 4: the paragraph is HEADING_5; `XO` is `{Courier New, 400}` with `bold: true`; "Bold" keeps `bold: true` and "Semi" `{Georgia, 600}`. Step 5: the paragraph stays HEADING_3; "Bold" and " Semi end" have no text style of their own, and `XS` is `{Courier New, 400}` with no `bold`. On screen (Playwright, account check passed, URL-verified, title "TC-DOC293"): in the HEADING_4 line "Bold" is bold and "Semi" visibly heavier than "end". A first run against the server before its reconnect (still round 2's code) was discarded and its doc trashed. Doc trashed.

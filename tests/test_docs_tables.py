@@ -1034,6 +1034,36 @@ class TestCellParaStartForCursor:
         doc_cell = {"content": [_para_elem(10)]}  # no paragraph after the table yet
         assert _cell_para_start_for_cursor(doc_cell, ast_cell, cursor=1) is None
 
+    async def test_after_a_table_past_split_text_returns_the_paragraph_after_it(self):
+        # Text holding a "\n" before the table is two paragraphs, so the paragraph
+        # after the table is the third, not the second (PR #1664 QA round 1).
+        inner = _table(_row(_cell("x")))
+        ast_cell = Cell(children=[Run("l1\nl2"), inner, Run("b")])
+        doc_cell = {
+            "content": [
+                _para_elem(10),
+                _para_elem(13),
+                _table_content_elem({"tableRows": []}),
+                _para_elem(30),
+            ]
+        }
+        assert _cell_para_start_for_cursor(doc_cell, ast_cell, cursor=2) == 30
+
+    async def test_after_the_second_table_skips_split_text_between(self):
+        t1, t2 = _table(_row(_cell("1"))), _table(_row(_cell("2")))
+        ast_cell = Cell(children=[t1, Run("m1\nm2"), t2, Run("c")])
+        doc_cell = {
+            "content": [
+                _para_elem(10),
+                _table_content_elem({"tableRows": []}),
+                _para_elem(20),
+                _para_elem(23),
+                _table_content_elem({"tableRows": []}),
+                _para_elem(40),
+            ]
+        }
+        assert _cell_para_start_for_cursor(doc_cell, ast_cell, cursor=3) == 40
+
 
 class TestTextOffsetSinceLastTable:
     async def test_no_preceding_children_is_zero(self):
@@ -1122,7 +1152,9 @@ class FakeCell:
         self.content: list = [Para("")]
 
     def size(self) -> int:
-        return 1 + sum(c.size() for c in self.content) + 1  # cell start/end markers
+        # A cell's start index, then its content: a cell has no end index of its own
+        # (confirmed live; _inserted_table_length counts the same way, #1321).
+        return 1 + sum(c.size() for c in self.content)
 
     def to_elem(self, start: int) -> dict:
         idx = start + 1
@@ -1166,6 +1198,10 @@ class FakeDoc:
 
     def __init__(self):
         self.content: list = [Para("")]
+        # Each updateTextStyle(fields="*") clear, as the objects it covered when it
+        # was sent: every TableNode wholly inside its range, and every Para whose
+        # mark (its last index) is inside it (#1321).
+        self.style_clears: list[list] = []
 
     def _find_para(self, index: int):
         # Walk the object tree and the freshly computed get() dict in lockstep,
@@ -1195,9 +1231,14 @@ class FakeDoc:
         return result
 
     def insert_text(self, index: int, text: str):
-        para, start, _, _ = self._find_para(index)
+        # A "\n" in inserted text ends a paragraph, as in Docs: the text up to it stays
+        # in this one and the rest goes in new paragraphs after it (PR #1664 QA round 1).
+        para, start, elems, pos = self._find_para(index)
         offset = index - start
-        para.text = para.text[:offset] + text + para.text[offset:]
+        lines = (para.text[:offset] + text + para.text[offset:]).split("\n")
+        para.text = lines[0]
+        for i, line in enumerate(lines[1:], start=1):
+            elems.insert(pos + i, Para(line))
 
     def insert_table(self, index: int, rows: int, cols: int):
         para, start, elems, pos = self._find_para(index)
@@ -1235,6 +1276,8 @@ class FakeDoc:
                 self._check_table_start(loc["tableStartLocation"])
             elif "updateParagraphStyle" in req:
                 self.update_paragraph_style(req["updateParagraphStyle"])
+            elif "updateTextStyle" in req and req["updateTextStyle"]["fields"] == "*":
+                self.record_style_clear(req["updateTextStyle"]["range"])
 
     def _walk_elements(self):
         """Yield (object, startIndex, endIndex) for every Para and TableNode, at any
@@ -1251,6 +1294,16 @@ class FakeDoc:
                             yield from walk(cell_obj.content, cell_elem["content"])
 
         yield from walk(self.content, self.get()["body"]["content"])
+
+    def record_style_clear(self, rng: dict):
+        start, end = rng["startIndex"], rng["endIndex"]
+
+        def inside(obj, s: int, e: int) -> bool:
+            if isinstance(obj, TableNode):
+                return start <= s and e <= end
+            return start <= e - 1 < end  # a Para's mark is its last index
+
+        self.style_clears.append([obj for obj, s, e in self._walk_elements() if inside(obj, s, e)])
 
     def update_paragraph_style(self, ups: dict):
         # Only the alignment field is modelled. A range taking in a whole table would
@@ -1388,6 +1441,75 @@ class TestFillNestedCellContent:
         deep_table = next(c for c in mid_cell.content if isinstance(c, TableNode))
         deep_cell = deep_table.rows[0][0]
         assert [c.text for c in deep_cell.content if isinstance(c, Para) and c.text] == ["deep"]
+
+    @staticmethod
+    def _cell_items(cell: FakeCell) -> tuple[Para, TableNode, Para]:
+        tables = [c for c in cell.content if isinstance(c, TableNode)]
+        assert len(tables) == 1
+        pos = cell.content.index(tables[0])
+        return cell.content[pos - 1], tables[0], cell.content[pos + 1]
+
+    async def test_nested_table_and_the_paragraph_after_it_are_cleared(self):
+        # #1321: insertTable gives a nested table's empty cells, and the paragraph
+        # after it, the style of the text before it (bold "a" made "x" and "b" bold).
+        # Right after its insertTable, one `*` clear covers the table and the next
+        # paragraph's mark, and not the mark of the text before it.
+        inner = _table(_row(_cell("x"), Cell(children=[])))
+        doc = await self._run(Cell(children=[Run("a", bold=True), inner, Run("b")]))
+        before, table, after = self._cell_items(doc.content[0].rows[0][0])
+        assert (before.text, after.text) == ("a", "b")
+        table_clears = [c for c in doc.style_clears if table in c]
+        assert len(table_clears) == 1
+        assert after in table_clears[0]
+        assert before not in table_clears[0]
+
+    async def test_nested_table_cleared_with_no_text_after_it(self):
+        # The paragraph after the table is cleared even when nothing is written in
+        # it, so text typed there later doesn't take the style before the table.
+        inner = _table(_row(Cell(children=[])))
+        doc = await self._run(Cell(children=[Run("c", italic=True), inner]))
+        before, table, after = self._cell_items(doc.content[0].rows[0][0])
+        assert after.text == ""
+        clear = next(c for c in doc.style_clears if table in c)
+        assert after in clear
+        assert before not in clear
+
+    async def test_every_nested_table_at_every_depth_is_cleared(self):
+        # A 2x3 table (a size the length formula was confirmed live for) and a
+        # further table nested in its cell: each gets its own clear, covering it
+        # and the paragraph after it.
+        deep = _table(_row(_cell("deep")))
+        mid = Table(
+            rows=[
+                Row(cells=[Cell(children=[Run("m", bold=True), deep]), _cell("2"), _cell("3")]),
+                Row(cells=[_cell("4"), _cell("5"), _cell("6")]),
+            ]
+        )
+        doc = await self._run(Cell(children=[Run("o", bold=True), mid, Run("after")]))
+        _, mid_table, mid_after = self._cell_items(doc.content[0].rows[0][0])
+        deep_before, deep_table, deep_after = self._cell_items(mid_table.rows[0][0])
+        mid_clear = next(c for c in doc.style_clears if mid_table in c)
+        assert mid_after in mid_clear
+        deep_clear = next(c for c in doc.style_clears if deep_table in c and mid_table not in c)
+        assert deep_after in deep_clear
+        assert deep_before not in deep_clear
+
+    async def test_text_after_a_table_past_multi_line_text_lands_after_it(self):
+        # PR #1664 QA round 1: a cell <pre>'s "\n" splits its text into several
+        # paragraphs, and the text after the nested table went in front of the
+        # pre's last line instead of after the table.
+        inner = _table(_row(_cell("n")))
+        t2 = _table(_row(_cell("m")))
+        doc = await self._run(Cell(children=[Run("l1\nl2"), inner, Run("b1\nb2"), t2, Run("c")]))
+        assert doc.describe_cell(0, 0, 0) == [
+            "Para:l1",
+            "Para:l2",
+            "Table",
+            "Para:b1",
+            "Para:b2",
+            "Table",
+            "Para:c",
+        ]
 
     async def test_plain_cells_produce_no_calls(self):
         ast_table = _table(_row(_cell("plain")))

@@ -304,6 +304,21 @@ class TestUploadFileMarkdown:
         assert '<a href="https://example.com">' in html
         docs.documents.return_value.batchUpdate.assert_not_called()
 
+    async def test_raw_markdown_upload_drops_a_leading_byte_order_mark(self):
+        # This path converts through _md_to_html directly, without the Docs
+        # tools' _convert_doc_content, so it kept the mark the string paths
+        # strip (#1637 item 1); _md_to_html drops it now.
+        drive, docs = self._services()
+        await _transfer_tools["upload_file"](
+            name="notes.html",
+            content="\ufeff" + self._MD,
+            source_format="markdown",
+            ctx=self._ctx(drive, docs),
+        )
+        create = drive.files.return_value.create.call_args.kwargs
+        html = create["media_body"].getbytes(0, create["media_body"].size()).decode()
+        assert "\ufeff" not in html
+
     async def test_html_convert_to_doc_still_uses_drive_import(self):
         drive, docs = self._services()
         await _transfer_tools["upload_file"](

@@ -158,7 +158,7 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 | `delete_doc_range` | Delete one or more content ranges from a Google Doc. | `doc_id`, `deletions` | `docs`, `default` |
 | `insert_page_break` | Insert an explicit page break at a specific index in a Google Doc. | `doc_id`, `index` | `docs` |
 | `insert_softbreak_paragraph` | Insert a single paragraph built from multiple lines joined by soft line breaks (Shift+Enter in the Docs UI). The paragraph's style is left untouched unless a named_style_type is passed, in which case it is set explicitly over the whole paragraph. | `doc_id`, `index`, `lines`, `named_style_type?` | `docs` |
-| `insert_inline_image` | Insert an inline image at a specific index in a Google Doc. | `doc_id`, `index`, `uri?`, `drive_file_id?`, `width?`, `height?`, `auto_downscale?` | `docs` |
+| `insert_inline_image` | Insert an inline image at a specific index in a Google Doc. | `doc_id`, `index`, `uri?`, `drive_file_id?`, `width?`, `height?`, `auto_downscale?`, `revoke_sharing?` | `docs` |
 | `insert_local_images` | Upload local image files to Drive and swap each into a Google Doc at a plain-text marker, in one call. Not available when the server runs with LOCAL_FILE_ACCESS=off. | `doc_id`, `images`, `folder_id?`, `revoke_sharing?`, `auto_downscale?` | `docs`, `local-files` |
 | `insert_doc_table` | Insert an empty table at a specific position in a Google Doc. | `doc_id`, `index`, `rows`, `columns` | `docs` |
 | `insert_table_row_or_column` | Insert a row or a column into an existing table in a Google Doc. | `doc_id`, `dimension`, `table_start_index`, `index`, `after?` | `docs` |

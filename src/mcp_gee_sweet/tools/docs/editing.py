@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from typing import Any
 
 from mcp.server.mcpserver import Context
@@ -10,9 +11,14 @@ from .indices import utf16_len
 from .invalidation import doc_invalidating
 from .style import (
     _NAMED_STYLE_TYPES,
-    _bold_runs_in_range,
+    _font_family_error,
+    _font_family_requests,
     _is_paragraph_start,
+    _Look,
+    _read_for_run_looks,
+    _RunLooks,
     _text_style_and_fields,
+    _write_error,
 )
 
 logger = logging.getLogger(__name__)
@@ -270,9 +276,10 @@ def register(tool):
         blank line between them instead.
 
         Passing a named_style_type applies the Docs API behaviour documented
-        on style_doc_range: updateParagraphStyle re-applies the named style's
-        own text properties over the paragraph's runs, clearing any inline
-        text styles the paragraph carried. It also sidesteps
+        on style_doc_range: when it's the style the paragraph already has,
+        updateParagraphStyle re-applies the named style's own text properties
+        over the paragraph's runs, clearing any inline text styles the paragraph
+        carried; a different style keeps them. It also sidesteps
         delete_doc_range's paragraph-merge style-inheritance gotcha (see its
         docstring). To replace existing content with a soft-break block, delete
         it first with delete_doc_range, then call this tool at the same index
@@ -286,12 +293,14 @@ def register(tool):
         included) — the character before index, or at a paragraph's first
         index the character at index, the paragraph's own first character —
         and a line can set a field to false to
-        clear an inherited style. A font_family line that sends no bold of its
-        own keeps the bold the insert inherited: the weightedFontFamily request
-        would clear it, so it is restored after, as style_doc_range does. Not
-        when a named_style_type is passed, though: the paragraph-style request
-        clears inherited bold over the whole paragraph first, so the inherited
-        bold is neither read nor restored then.
+        clear an inherited style. A font_family line keeps the bold and font
+        weight the insert inherited, and the bold and weight of its paragraph's
+        named style, unless the line sets bold itself, as style_doc_range keeps a
+        run's. With a named_style_type, a line with no weight of its own shows
+        that style's, and when it's the style the paragraph already has, the
+        paragraph-style request
+        takes the inherited bold and weight away first, so only that named style's
+        bold and weight are kept then.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -302,7 +311,9 @@ def register(tool):
                 (same vocabulary as style_doc_range's text-style fields):
                   bold, italic, underline, strikethrough (bool)
                   font_size (float): size in points
-                  font_family (str): font family name (e.g. "Courier New", "Consolas")
+                  font_family (str | null): font family name (e.g. "Courier New",
+                      "Consolas"); null clears it, so the line takes its named
+                      style's font. A name Docs doesn't recognise renders as Arial.
                   foreground_color (dict): {"red": 0-1, "green": 0-1, "blue": 0-1}
                   link_url (str | null): set a hyperlink (null to clear)
             named_style_type: Optional paragraph style applied to the whole
@@ -333,37 +344,43 @@ def register(tool):
         joined_text = "\v".join(line["text"] for line in lines)
         end_index = index + utf16_len(joined_text)
 
-        # #1499 item 4: a font_family line that sends no bold of its own would
-        # clear the direct bold the insert inherits from its neighbour — the
-        # same weightedFontFamily behaviour style_doc_range restores
-        # after (#1273) — so read the neighbour's own bold once,
-        # before the insert. Bold a run carries via its paragraph's named style
-        # is not the run's and not affected by the font request, exactly as
-        # _bold_runs_in_range's own docstring says, so only a directly bold
-        # neighbour restores anything. At a paragraph's first index the
-        # neighbour is the character at index itself — the paragraph's own
-        # first character — not the one before it (#1584). Skipped entirely when
-        # named_style_type is set: the updateParagraphStyle request goes out
-        # first and clears the inherited bold over the whole paragraph, so a
-        # restore would re-bold the font-only lines alone.
-        font_only_lines = {
-            i for i, line in enumerate(lines) if "font_family" in line and "bold" not in line
-        }
-        inherits_bold = False
-        if font_only_lines and named_style_type is None:
+        for i, line in enumerate(lines):
+            if "font_family" in line:
+                problem = _font_family_error(line["font_family"], nullable=True)
+                if problem:
+                    return {"error": f"lines[{i}]: {problem}"}
+
+        # #1499 item 4: inserted text takes its neighbour's own bold and font weight,
+        # and a font_family line's font request would change both (_RunLooks), so the
+        # neighbour's are read once, before the insert, and kept on each such line,
+        # as style_doc_range keeps a run's (#1273, #1038), along with the weight the
+        # paragraph's named style gives it (PR #1681 QA round 1). At a paragraph's first
+        # index the neighbour is the character at index itself — the paragraph's own
+        # first character — not the one before it (#1584). With named_style_type, the
+        # updateParagraphStyle request goes out first: the line shows that style's
+        # weight, and when it's the style the paragraph already has, the request also
+        # takes the inserted text's own bold and weight away, so the line keeps none
+        # (both checked live, PR #1681 QA round 2).
+        neighbour: _Look | None = None
+        revision_id: str | None = None
+        if any(
+            isinstance(line.get("font_family"), str) and line.get("bold") is not True
+            for line in lines
+        ):
             try:
-                doc = await execute_in_thread(
-                    lc.docs_service.documents().get(documentId=doc_id).execute,
-                    lc.docs_service,
-                )
+                doc = await _read_for_run_looks(lc.docs_service, doc_id)
             except Exception as e:
-                return {"error": str(e)}
-            # #1584: Docs styles text inserted at a paragraph's first index
-            # from the character after index, not from the previous
-            # paragraph's newline, so probe the neighbour the insert actually
-            # inherits from.
+                return {"error": f"failed to fetch doc: {e}"}
+            run_looks = _RunLooks.from_document(doc)
             probe = index if _is_paragraph_start(doc, index) else index - 1
-            inherits_bold = bool(_bold_runs_in_range(doc, probe, probe + 1))
+            neighbour = run_looks.at(probe)
+            if named_style_type is not None:
+                inherited = run_looks.named_weight(named_style_type)
+                if run_looks.style_at(index) == named_style_type:
+                    neighbour = _Look(index, index, inherited=inherited)
+                else:
+                    neighbour = replace(neighbour, inherited=inherited)
+            revision_id = doc.get("revisionId")
 
         requests: list[dict[str, Any]] = [
             {"insertText": {"location": {"index": index}, "text": joined_text}},
@@ -388,50 +405,44 @@ def register(tool):
             line_start = cursor
             line_end = line_start + utf16_len(line["text"])
             line_ranges.append({"start_index": line_start, "end_index": line_end})
+            rng = {"startIndex": line_start, "endIndex": line_end}
 
             text_style, fields = _text_style_and_fields(line)
-            # A link-clear-only line legitimately produces an empty text_style
-            # with fields=["link"] — see _text_style_and_fields's own docstring
-            # (#408), the single source of truth for this contract rather than
-            # a second copy of the same prose (issue #448).
-            if fields:
+            if "weightedFontFamily" in text_style:
+                looks = []
+                if neighbour is not None:
+                    looks = [replace(neighbour, start=line_start, end=line_end)]
+                requests.extend(_font_family_requests(rng, text_style, fields, looks))
+            elif fields:
+                # A link-clear-only line legitimately produces an empty text_style
+                # with fields=["link"] — see _text_style_and_fields's own docstring
+                # (#408), the single source of truth for this contract rather than
+                # a second copy of the same prose (issue #448).
                 requests.append(
                     {
                         "updateTextStyle": {
-                            "range": {"startIndex": line_start, "endIndex": line_end},
+                            "range": rng,
                             "textStyle": text_style,
                             "fields": ",".join(fields),
                         }
                     }
                 )
-                # Restore the direct bold the font request clears (#1273), in
-                # the same batchUpdate and after it, as style_doc_range does.
-                # Only a line that sends no bold of its own is restored, only
-                # when the insert inherited bold at all — and never when
-                # named_style_type is set, per the skip above.
-                if named_style_type is None and i in font_only_lines and inherits_bold:
-                    requests.append(
-                        {
-                            "updateTextStyle": {
-                                "range": {"startIndex": line_start, "endIndex": line_end},
-                                "textStyle": {"bold": True},
-                                "fields": "bold",
-                            }
-                        }
-                    )
 
             cursor = line_end + (1 if i < len(lines) - 1 else 0)  # +1 for the "\v" separator
 
+        # The insert's index and the kept look come from the read, so the batch goes
+        # only against the revision it read (#1289).
+        body: dict[str, Any] = {"requests": requests}
+        if revision_id:
+            body["writeControl"] = {"requiredRevisionId": revision_id}
         try:
             with doc_invalidating(lc.doc_cache, doc_id):
                 await execute_in_thread(
-                    lc.docs_service.documents()
-                    .batchUpdate(documentId=doc_id, body={"requests": requests})
-                    .execute,
+                    lc.docs_service.documents().batchUpdate(documentId=doc_id, body=body).execute,
                     lc.docs_service,
                 )
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": _write_error(e, bool(revision_id))}
 
         logger.debug(
             "insert_softbreak_paragraph: %d lines at index %d in doc %s",

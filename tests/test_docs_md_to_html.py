@@ -140,7 +140,7 @@ class TestStrikethrough:
             ("This is ~gone~~ now", None),
         ]
 
-    def test_lone_tildes_inside_a_double_tilde_span_stay_inside(self):
+    def test_a_lone_tilde_inside_a_double_tilde_span_leaves_the_row_literal(self):
         # A `~` run inside a `~~` span that could open or close takes the span
         # with it: cmark-gfm tries the nearest opener whatever the width, and
         # consumes both when the widths differ, so the whole row renders as
@@ -169,7 +169,7 @@ class TestStrikethrough:
 
     def test_tilde_pair_does_not_cross_an_emphasis_pair(self):
         # Once the * pair matches, a tilde run inside it can no longer pair with
-        # one outside, as CommonMark's delimiter rules give on develop (#1436
+        # one outside, as CommonMark's delimiter rules gave before #1436 (#1436
         # review). The unpaired tildes stay literal.
         (para,) = _ast("*a ~~b* c~~")
         assert [(r.text, r.italic, r.strikethrough) for r in para.runs] == [
@@ -290,7 +290,7 @@ class TestStrikethrough:
 
     def test_single_tilde_pair_inside_a_bare_url_stays_text(self):
         # A `~` inside a GFM extended autolink is part of the URL, so the whole
-        # URL links and nothing strikes, as on develop and GitHub (#1436 review).
+        # URL links and nothing strikes, as before #1436 and on GitHub (#1436 review).
         html = _md_to_html("see https://cs.example.edu/~alice/paper~v2.pdf")
         assert "<s>" not in html
         assert 'href="https://cs.example.edu/~alice/paper~v2.pdf"' in html.replace("&amp;", "&")
@@ -302,7 +302,7 @@ class TestStrikethrough:
         # An escaped `\_` is a `text_special` token, which must not split the
         # URL's window: text_join hands the autolink core rule one whole text
         # token, so the tildes stay inside the span, the URL links whole and
-        # nothing strikes, as on develop (#1436 review).
+        # nothing strikes, as before #1436 (#1436 review).
         html = _md_to_html("see https://example.com/a\\_b/~site/doc~v2.pdf")
         assert "<s>" not in html
         assert html.count("<a ") == 1
@@ -310,7 +310,7 @@ class TestStrikethrough:
 
     def test_tilde_pair_inside_a_url_with_an_entity_stays_text(self):
         # Same for `&amp;` in a query string: the entity is a `text_special`
-        # token too, and the URL around it links whole, as on develop
+        # token too, and the URL around it links whole, as before #1436
         # (#1436 review).
         html = _md_to_html("see https://example.com/search?q=a&amp;b=~doc~v2 end")
         assert "<s>" not in html
@@ -353,16 +353,117 @@ class TestStrikethrough:
     def test_tildes_strike_inside_a_markdown_link_label(self):
         # The autolink rule never links text inside a Markdown link, so the
         # span pass gives the label no protection: `~~a~~` strikes there, as
-        # on develop and on GitHub (#1617 review).
+        # it did before #1617 and does on GitHub (#1617 review). A single
+        # `~a~` strikes there too, which is new in #1617: before it, a lone
+        # tilde in URL-shaped label text stayed literal (#1670).
         html = _md_to_html("[see https://x.com/~~a~~/b](http://u.com)")
         assert "<s>a</s>" in html
         assert '<a href="http://u.com">' in html
+        html = _md_to_html("[see https://x.com/~a~/b](http://u.com)")
+        assert "<s>a</s>" in html
 
     def test_tildes_strike_inside_a_raw_html_anchor(self):
         # Raw HTML <a> is the other link form its text never autolinks
         # (#1617 review).
         html = _md_to_html('<a href="http://u.com">see https://x.com/~~a~~/b</a>')
         assert "<s>a</s>" in html
+
+    @pytest.mark.parametrize(
+        "md",
+        [
+            "www.a.com/*~~x~~*",
+            "www.a.com/*~x~*",
+            "www.a.com/_~~x~~_",
+            "www.a.com/**~~x~~**",
+            "https://a.com/*~~x~~*",
+        ],
+    )
+    def test_a_strike_inside_emphasis_after_a_url_strikes(self, md):
+        # The autolink rule runs after emphasis pairs, so the link the reader
+        # sees ends at a paired emphasis delimiter. A dry run of the pairing
+        # finds the delimiters that pair, each one ends its window, and the
+        # tildes past it aren't culled: `x` strikes, as it did before #1617
+        # for the `~~` form (#1670).
+        html = _md_to_html(md)
+        assert html.count("<a ") == 1
+        assert 'a.com/">' in html
+        assert "<s>x</s>" in html
+
+    def test_a_url_ending_at_strong_emphasis_lets_a_later_strike_through(self):
+        # The `**` closer ends the www. window, so `~b~` is outside it (#1542's
+        # window case, fixed by #1670).
+        html = _md_to_html("**www.a.com**~b~")
+        assert "<strong>" in html and "<s>b</s>" in html
+
+    @pytest.mark.parametrize(
+        "md, href",
+        [
+            # A `_` opening a path segment or a query value can open, but
+            # never pairs here, so it stays part of the URL (PR #1675 QA
+            # round 1).
+            (
+                "https://example.com/docs/_build/~x~/y",
+                "https://example.com/docs/_build/~x~/y",
+            ),
+            ("https://x.com/search?q=_foo&u=~bob~", "https://x.com/search?q=_foo&u=~bob"),
+            # The same for an unpaired `*`, and for an intraword `_`, which
+            # can neither open nor close.
+            ("www.a.com/a*b~~c~~", "https://www.a.com/a*b~~c"),
+            ("www.a.com/a_b~~c~~", "https://www.a.com/a_b~~c"),
+            ("www.a.com/*~~x~~", "https://www.a.com/*~~x"),
+        ],
+    )
+    def test_an_emphasis_delimiter_that_never_pairs_stays_part_of_the_url(self, md, href):
+        html = _md_to_html(md)
+        assert "<s>" not in html
+        assert html.count("<a ") == 1
+        assert f'href="{href}"' in html.replace("&amp;", "&")
+
+    def test_a_url_after_a_paired_emphasis_opener_keeps_its_own_tildes(self):
+        # The text after a paired delimiter is its own window, scanned for the
+        # URL the autolink rule links there (PR #1675 QA round 1).
+        html = _md_to_html("www.a.com/*https://b.com/~x~*")
+        assert "<s>" not in html
+        assert 'href="https://www.a.com/"' in html
+        assert 'href="https://b.com/~x"' in html
+
+    def test_a_strike_crossing_a_predicted_emphasis_pair_still_ends_the_url_there(self):
+        # The dry run culls against the uncut windows, so it pairs `*b~~c*`;
+        # the real pass keeps both `~~`, which strike across the first `*` and
+        # consume it. The URL still ends at that `*`, a documented limitation
+        # (PR #1675 QA round 2). Neither link is shorter than develop's.
+        html = _md_to_html("www.a.com/~~*b~~c*")
+        assert html.strip() == '<p><a href="https://www.a.com/">www.a.com/</a><s>*b</s>c*</p>'
+        html = _md_to_html("~www.a.com/_~*_**/")
+        assert '<s><a href="https://www.a.com/">www.a.com/</a>_</s>' in html
+
+    def test_url_shaped_text_with_emphasis_delimiters_stays_verbatim_when_autolinks_are_off(
+        self,
+    ):
+        # With no link to end, no emphasis delimiter ends a window, so the
+        # tildes stay as written (PR #1675 QA round 1).
+        html = _md_to_html("https://example.com/docs/_build/~x~/y", autolink_urls=False)
+        assert "<a " not in html and "<s>" not in html
+        assert "https://example.com/docs/_build/~x~/y" in html
+
+    def test_the_emphasis_dry_run_is_linear(self):
+        # The dry run is one more linear pairing pass on copies (#1670).
+        md = "www.a.com/*~x~* " * 10000
+        start = time.perf_counter()
+        html = _md_to_html(md)
+        assert html.count("<s>") == 10000 and html.count("<a ") == 10000
+        assert time.perf_counter() - start < 5.0
+
+    def test_a_mismatched_tilde_attempt_consumes_the_emphasis_inside_it(self):
+        # `b~` tries the nearest tilde opener, `~~`, and the widths differ, so
+        # cmark-gfm consumes both and the `*a` opener between them; `c*` then
+        # finds no opener and the whole row stays literal. Before #1617 folded
+        # the tilde pairing into balance_pairs, `*b~ c*` turned italic (#1670
+        # item 8, #1542).
+        (para,) = _ast("~~a *b~ c*")
+        assert [(r.text, r.italic, r.strikethrough) for r in para.runs] == [
+            ("~~a *b~ c*", None, None),
+        ]
 
     def test_url_shaped_text_stays_verbatim_when_autolinks_are_off(self):
         # autolink_urls=False leaves a URL as plain text — the parameter's
@@ -1295,3 +1396,36 @@ class TestMarkdownItPy43:
         # dropped each of these from it.
         images = [r for r in _ast(md)[0].runs if isinstance(r, Image)]
         assert [i.alt for i in images] == [alt]
+
+    @pytest.mark.parametrize(
+        ("md", "item_text"),
+        [
+            # A header row ending in a character CommonMark's trim keeps.
+            (
+                "- item\n| a | b |\x85\n|---|---|\n| c | d |\n",
+                "item | a | b |\x85 |---|---| | c | d |",
+            ),
+            (
+                "- item\n| a | b |\x1f\n|---|---|\n| c | d |\n",
+                "item | a | b |\x1f |---|---| | c | d |",
+            ),
+            # A delimiter row ending in one, which already disagreed under 4.2.0.
+            (
+                "- item\n| a | b |\n|---|---|\x85\n| c | d |\n",
+                "item | a | b | |---|---|\x85 | c | d |",
+            ),
+        ],
+    )
+    def test_row_ending_where_markdown_it_keeps_it_is_not_a_table(self, md, item_text):
+        # 4.3.0 trims table rows with CommonMark's whitespace set, which keeps
+        # U+0085 and U+001C-U+001F, so a row ending in one is plain text. D2 trimmed
+        # with Python's set, put its blank line before the rows anyway and ended the
+        # list — for text markdown-it then read as the item's lazy continuation.
+        assert _preprocess(md) == md
+        assert _outline(md) == [("UL", 0, item_text)]
+
+    def test_row_starting_where_markdown_it_keeps_it_opens_a_table(self):
+        # The same set read the other way: a row starting in U+0085 opens a table
+        # for markdown-it (Python's \S said no), so D2 separates it as one.
+        md = "- item\n\x85| a | b\n|-|-|-|\n| c | d |\n"
+        assert _outline(md) == [("UL", 0, "item"), ("TABLE", 2, "")]
