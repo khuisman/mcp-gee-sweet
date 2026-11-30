@@ -90,7 +90,7 @@ def _at_boundary(text: str, pos: int, start_ok: bool) -> bool:
 def valid_gfm_domain(host: str) -> bool:
     """GFM's "valid domain" segment test: non-empty dot-separated segments, with no
     "_" in the last two. Which characters a host may hold is the caller's. Shared with
-    emitter._storable_link_url's www. rewrite (#1180), so an autolink and a written
+    links.storable_link_url's www. rewrite (#1180), so an autolink and a written
     www. link agree on what a host is."""
     segments = host.split(".")
     return all(segments) and "_" not in "".join(segments[-2:])
@@ -110,7 +110,7 @@ def _gfm_url_matches(text: str, start_ok: bool):
         host = re.split(r"[/?#]", label.split("://", 1)[1] if scheme else label, maxsplit=1)[0]
         if not valid_gfm_domain(host):
             continue
-        # https://, not GFM's http://, matching emitter._storable_link_url's www.
+        # https://, not GFM's http://, matching links.storable_link_url's www.
         # rewrite of a written link (#1281).
         href = label if scheme else "https://" + label
         yield m.start(), m.start() + len(label), href
@@ -595,7 +595,7 @@ def _spaced_destination(state, pattern: re.Pattern) -> tuple[re.Match, str, str 
     # that resolves to a quote ("url &quot;tit&quot;") was a title written as entities,
     # not a path; leave it to CommonMark, which reads it as text.
     href = unescapeAll(m.group(2))
-    if '"' in href or "'" in href or not state.md.validateLink(href):
+    if '"' in href or "'" in href:
         return None
     # A label that names a reference definition is that reference, followed by text,
     # as CommonMark reads it ("[foo](not a link)" with "[foo]: /url" defined).
@@ -1109,8 +1109,17 @@ def _build_markdown_parser(autolink_urls: bool) -> MarkdownIt:
     md.inline.ruler2.after("strikethrough", "single_tilde_pairs", _single_tilde_pairs)
     # Keep link and image destinations as written. markdown-it percent-encodes them
     # by default, which breaks a local image path ("café.png" becomes "caf%C3%A9.png")
-    # that _resolve_image_source opens as-is. validateLink still screens schemes.
+    # that _resolve_image_source opens as-is.
     md.normalizeLink = lambda url: url
+    # Every destination is a link or image here, whatever its scheme (#1290). The
+    # default validateLink refuses file:, javascript:, vbscript: and most data:
+    # targets, and a refused one isn't parsed as a link at all: the Doc got the
+    # literal "[text](target)" source and nothing reported it. The emitter decides
+    # what a link may store (links.storable_link_url: a refused target keeps its
+    # text and is reported in dropped_links), and _resolve_image_source what an
+    # image may load (an unloadable one is written as its alt text), the same way
+    # for raw HTML, which never went through validateLink.
+    md.validateLink = lambda url: True
     md.inline.ruler.before("image", "spaced_image", _spaced_image_rule)
     md.inline.ruler.before("link", "spaced_link", _spaced_link_rule)
     if autolink_urls:

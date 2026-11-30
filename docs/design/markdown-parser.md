@@ -29,7 +29,8 @@ _md_to_html(md, autolink_urls)
 | `table`, `strikethrough` rules | GFM's two block/inline extensions. Task lists are left as literal `[ ] `/`[x] ` text, which `html_to_ast` already turns into checkbox items, so no plugin is needed. |
 | `strikethrough_single_tilde` option (#1335, not yet on) | The strikethrough rule takes `~~` only until #1335 turns this option on. With it on, the rule follows GFM: `~x~` strikes like `~~x~~`, a run of three or more tildes is literal text, and an opening and a closing run pair only when they're the same width (`~q~~` doesn't strike). A strike inside a strike (`~~a ~b~ c~~`, `~a ~~b~~ c~`) is then nested `<s>`, which `html_to_ast` reads as all of the text struck with no tilde left, as GitHub renders it (#1462). The export side already respects the three-tilde rule: `get_doc_as_markdown` never writes two struck runs as `~~a~~~~b~~` (`doc-to-markdown.md`). |
 | `_gfm_autolink_rule` (core rule) | GFM extended autolinks: `www.`, `http(s)://`, email. See below. |
-| `normalizeLink` = identity | markdown-it percent-encodes destinations; a local image path like `café.png` would no longer open. `validateLink` still refuses `javascript:` and friends. |
+| `normalizeLink` = identity | markdown-it percent-encodes destinations; a local image path like `café.png` would no longer open. |
+| `validateLink` accepts everything (#1290) | markdown-it's default refused `file:`, `javascript:`, `vbscript:` and `data:` other than `data:image/{gif,png,jpeg,webp}`, and a refused destination isn't a link at all: the Doc got the literal `[text](target)` source, unreported. Every destination is now a link or image, and `links.storable_link_url` decides what a link may store (a refused one is plain text in `dropped_links`), `_resolve_image_source` what an image may load (an unloadable one is its alt text), as for raw HTML (#1238). |
 | `_spaced_image_rule`, `_spaced_link_rule` (inline rules) | `![alt](/path/Screen Shot.png)`, `[notes](./My Notes.md "t")`: Python-Markdown accepted a space in a link or image destination, CommonMark doesn't, and existing `.md` files rely on it. Only that shape is taken: two or more space-separated pieces with no quotes, parens or angle brackets, then an optional quoted title. Anything CommonMark itself parses as a link or image never reaches them. The destination is unescaped like any other (`\_`, `&amp;`) and refused if that yields a quote; the match stops at `posMax` (a link label's end, inside one); a label naming a reference definition stays that reference; and no link opens inside another's label. |
 | `maxNesting` = 100 | The commonmark preset's 20 silently dropped everything deeper, and each list level costs two (`ul` + `li`), so an item's text vanished from about level 10. Python-Markdown kept it. 100 keeps 50 list levels and still parses `">" * 1200`. |
 | `_preprocess` (one line-based pre-pass) | Plan rules D1 and D2. See below. |
@@ -63,7 +64,7 @@ a core rule over text tokens instead:
   The domain is checked after that trim, since it can eat the domain (`http://__`, `www.__`
   aren't links), and a link is scheme-ful only if it starts with `http://` or `https://` (so
   `www.x.com/a://b` still gets a scheme added).
-- A `www.` link gets `https://`, not GFM's `http://` (#1281): `emitter._storable_link_url` gives
+- A `www.` link gets `https://`, not GFM's `http://` (#1281): `links.storable_link_url` gives
   a written scheme-less `www.` target `https://` (#1180), and one host shouldn't get both schemes
   in one doc.
 - Runs after inline parsing, so a code span, an `<autolink>` or raw HTML is never re-matched; text

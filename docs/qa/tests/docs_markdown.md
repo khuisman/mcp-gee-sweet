@@ -780,7 +780,7 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 | LK-09 | Both spans Courier New, not linked | same |
 | LK-10 | Heading 4 with "link" linked | same |
 | LK-11 | Links keep the full query string and the closing `)` of `(disambiguation)` | same |
-| LK-12 | "the guide" is plain text: a scheme-less target can't be stored as a Docs link, so the link is dropped and the text kept (#1120, `emitter._storable_link_url`). "an anchor" links to the LK-01 heading or is dropped as text, not left pointing nowhere (`docs/design/heading-anchor-resolution.md`) | same |
+| LK-12 | "the guide" is plain text: a scheme-less target can't be stored as a Docs link, so the link is dropped and the text kept (#1120, `links.storable_link_url`). "an anchor" links to the LK-01 heading or is dropped as text, not left pointing nowhere (`docs/design/heading-anchor-resolution.md`) | same |
 
 **Result (2026-10-18) ❌ FAIL — 117/144 case×EP cells pass, in both runs; failures: #1116, #1120, #1101, #1102. Includes the `autolink_urls=False` variant. Grid: [`results/2026-10-18-markdown-phase2.md`](../results/2026-10-18-markdown-phase2.md).**
 
