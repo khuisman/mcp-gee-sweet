@@ -7880,21 +7880,22 @@ Run in an isolated service-account sandbox on a Shared Drive, against `develop` 
 **Playwright: required**
 
 **Steps (part A, the converter)**
-1. `create_doc(title="QA-TC-DOC291-convert", folder_id={FOLDER_ID}, content='<p><a href=" javascript:alert(1)">padded</a></p><p><a href="java&#9;script:alert(1)">tabbed</a></p><p><a href="JavaScript:alert(1)">mixed</a></p><p><a href="data:text/html,hi">data</a></p><p><a href="vbscript:msgbox"><img src="https://www.gstatic.com/images/branding/product/2x/docs_48dp.png" alt="pixel"></a></p><p><a href="C:\docs\guide.md">drive</a></p><p><a href="localhost:3000/x">local</a></p><p><a href="example.com:8080">port</a></p><p><a href="tel:911">phone</a></p><p><a href="https://example.com/ok">ok</a></p>')`
+1. `create_doc(title="QA-TC-DOC291-convert", folder_id={FOLDER_ID}, content='<p><a href=" javascript:alert(1)">padded</a></p><p><a href="&nbsp;javascript:alert(1)">nbsp</a></p><p><a href="java&#9;script:alert(1)">tabbed</a></p><p><a href="JavaScript:alert(1)">mixed</a></p><p><a href="data:text/html,hi">data</a></p><p><a href="vbscript:msgbox"><img src="https://www.gstatic.com/images/branding/product/2x/docs_48dp.png" alt="pixel"></a></p><p><a href="C:\docs\guide.md">drive</a></p><p><a href="localhost:3000/x">local</a></p><p><a href="example.com:8080">port</a></p><p><a href="tel:911">phone</a></p><p><a href="https://example.com/ok">ok</a></p>')`
 
 **Checks (part A)** (raw `documents().get()`)
 - No error. `dropped_links` is exactly `[{"url": "javascript:alert(1)", "reason": "unsafe_scheme"}, {"url": "java\tscript:alert(1)", "reason": "unsafe_scheme"}, {"url": "JavaScript:alert(1)", "reason": "unsafe_scheme"}, {"url": "data:text/html,hi", "reason": "unsafe_scheme"}, {"url": "vbscript:msgbox", "reason": "unsafe_scheme"}, {"url": "C:\\docs\\guide.md", "reason": "no_scheme"}, {"url": "localhost:3000/x", "reason": "no_scheme"}, {"url": "example.com:8080", "reason": "no_scheme"}]`.
-- `padded`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` are plain text with no `link`. The image is embedded with no `link`.
+- `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` are plain text with no `link`. (`nbsp`'s target strips to `padded`'s, so it shares that `dropped_links` entry.) The image is embedded with no `link`.
 - `phone` is linked to `tel:911` and `ok` to `https://example.com/ok`.
 
 **Steps (part B, the editing tools)** — on the part A doc, `{DOC}`. Note its `revisionId` from `documents().get()` first.
 2. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "bold": true}, {"start_index": 1, "end_index": 3, "link_url": "javascript:alert(1)"}])`
-3. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "link_url": "./guide.md"}])`, then the same with `"link_url": "localhost:3000"`, then with `"link_url": " VBScript:x"`.
+3. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "link_url": "./guide.md"}])`, then the same with `"link_url": "localhost:3000"`, then with `"link_url": " VBScript:x"`. Then the same once each with `"link_url"` set to `"\u00a0javascript:alert(1)"` (a no-break space in front, written as that JSON escape), `"#intro"`, `"localhost:"`, `"example.com:123456"` and `"localhost:3000abc"` (PR #1692 QA round 1).
 4. `insert_softbreak_paragraph(doc_id={DOC}, index=1, lines=[{"text": "TC-DOC291 one"}, {"text": "two", "link_url": "data:text/plain,hi"}])`
 5. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "link_url": "www.example.com/x"}])`
 
 **Checks (part B)**
 - Step 2 returns `{"error"}` starting `ranges[1]: link_url 'javascript:alert(1)' uses a javascript:, vbscript: or data: scheme`. Step 3's three calls return `{"error"}` starting `ranges[0]: link_url `, the first two saying it has no URL scheme and the third naming the javascript:, vbscript: or data: scheme. Step 4 returns `{"error"}` starting `lines[1]: link_url `.
+- Step 3's five later calls also return `{"error"}` starting `ranges[0]: link_url `: the no-break-space one names the javascript:, vbscript: or data: scheme, `#intro` says it's a #heading anchor this tool doesn't resolve, and the three host targets say there's no URL scheme.
 - After steps 2 to 4, `revisionId` is unchanged and the first paragraph is still the plain, unbolded `padded`.
 - Step 5 succeeds, and the raw read shows characters 1–3 linked to `https://www.example.com/x`, not `http://`.
 
@@ -7932,8 +7933,14 @@ print(len(reqs), 'links set')
 - The Markdown holds `js`, `data` and `padded` as plain lines, with no `javascript`, `data:` or `[` on them. The image renders as `![…](…)` with no surrounding `[…](vbscript:msgbox)`, and the output contains neither `javascript` nor `vbscript`.
 - `[ok](https://example.com/ok)`, `[phone](tel:+15555550100)` and `[jump](https://docs.google.com/document/d/{READ_DOC}/edit?tab=t.0#heading=<the heading's headingId>)` are unchanged.
 
+**Steps (part D, an HTML upload of raw Markdown)**
+10. `upload_file(name="QA-TC-DOC291-upload.html", folder_id={FOLDER_ID}, source_format="markdown", content="[click](javascript:alert(1)) <vbscript:msgbox> [ok](https://example.com/ok)")`, then `download_file(file_id=<its id>, local_path=<a scratch directory>)` and read the downloaded file.
+
+**Checks (part D)**
+- The file's body has `click` and `vbscript:msgbox` as plain text, with no `<a href="javascript:` or `<a href="vbscript:`, and `<a href="https://example.com/ok">ok</a>`.
+
 **Checks (Playwright)**
-- In `{DOC}`, `padded`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` render as plain text with no link styling, and `phone`, `ok` and characters 1–3 (step 5) render as links.
+- In `{DOC}`, `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` render as plain text with no link styling, and `phone`, `ok` and characters 1–3 (step 5) render as links.
 - Observation only, not a PASS/FAIL check: in `{READ_DOC}`, click `js` and record what Docs does (opens nothing, warns, or runs it). #1189's live check couldn't cover the UI.
 
-**Cleanup:** `delete_file` `{DOC}` and `{READ_DOC}`.
+**Cleanup:** `delete_file` `{DOC}`, `{READ_DOC}` and part D's upload, and remove the downloaded copy.

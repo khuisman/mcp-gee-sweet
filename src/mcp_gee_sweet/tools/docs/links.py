@@ -30,13 +30,13 @@ SCRIPT_SCHEMES = frozenset({"javascript", "vbscript", "data"})
 # structural rather than a list that drops working targets every time a new
 # scheme shows up in a document.
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
-# What follows a host:port target's colon (#1191): a port of up to five digits, then
-# the end or a path, query or fragment. "localhost:3000/x" and "example.com:8080"
-# parse as a "localhost:"/"example.com:" scheme, but name a host.
-_PORT = re.compile(r"[0-9]{1,5}(?:[/?#]|$)")
 # The WHATWG URL parser strips leading and trailing C0 controls and spaces, and
 # removes every ASCII tab and newline anywhere, before it reads the scheme. So
 # " javascript:x", "\x01javascript:x" and "java\tscript:x" all run as javascript:.
+# The ends are also stripped of every character str.strip() removes (U+00A0,
+# U+0085, U+2028, U+3000, ...): storable_link_url stores the target str.strip()'d,
+# and anything that renders our Markdown may trim it the same way, so
+# "\u00a0javascript:x" is a javascript: link once it's stored (PR #1692 QA round 1).
 _C0_OR_SPACE = "".join(chr(c) for c in range(0x21))
 _TAB_OR_NEWLINE = str.maketrans("", "", "\t\n\r")
 # A scheme-less target that still names a host gets https:// (#1180). Matched
@@ -54,9 +54,13 @@ _BARE_WWW_LINK = re.compile(
 
 def browser_scheme(link_url: str) -> str | None:
     """The scheme a browser reads `link_url` as, lowercased, or None when it reads
-    none: the target as the WHATWG URL parser sees it (_C0_OR_SPACE stripped from the
-    ends, _TAB_OR_NEWLINE removed everywhere), then RFC 3986's scheme syntax."""
-    url = link_url.strip(_C0_OR_SPACE).translate(_TAB_OR_NEWLINE)
+    none: the target as the WHATWG URL parser sees it, then RFC 3986's scheme syntax.
+    The ends lose _C0_OR_SPACE and what str.strip() removes, alternately until
+    neither changes them, and _TAB_OR_NEWLINE goes everywhere."""
+    url = link_url
+    while (trimmed := url.strip().strip(_C0_OR_SPACE)) != url:
+        url = trimmed
+    url = url.translate(_TAB_OR_NEWLINE)
     match = _SCHEME.match(url)
     return match.group()[:-1].lower() if match else None
 
@@ -70,8 +74,11 @@ def _names_a_scheme(url: str) -> bool:
     """True if stripped `url` starts with a real scheme. Not a single letter, which is
     a Windows drive ("C:/docs/x.pdf", "C:\\docs\\x"), and not a host followed by a port
     ("localhost:3000/x", "example.com:8080"; #1191). A host here is "localhost" or a
-    name with a dot in it: "tel:911" and "sms:5551234" are working links with digits
-    after the colon, and a reverse-DNS app scheme ("com.example.app:/cb") has no port."""
+    name with a dot in it, and a port is anything starting with a digit, or nothing
+    ("localhost:", "example.com:123456", "localhost:3000abc"; PR #1692 QA round 1):
+    a scheme's path doesn't start with one. A dotless name stays a scheme, since
+    "tel:911" and "sms:5551234" are working links with digits after the colon, and
+    a reverse-DNS app scheme ("com.example.app:/cb") has a path, not a port."""
     match = _SCHEME.match(url)
     if not match:
         return False
@@ -79,7 +86,8 @@ def _names_a_scheme(url: str) -> bool:
     if len(scheme) == 1:
         return False
     is_host = "." in scheme or scheme.lower() == "localhost"
-    return not (is_host and _PORT.match(url, match.end()))
+    rest = url[match.end() :]
+    return not (is_host and (not rest or (rest[0].isascii() and rest[0].isdigit())))
 
 
 def link_refusal(link_url: str) -> str | None:
@@ -125,9 +133,11 @@ def storable_link_url(link_url: str | None) -> str | None:
 
 def _judge(link_url: str) -> tuple[str | None, str | None]:
     """(the target to store, None) or (None, the reason it's refused)."""
-    if is_script_link(link_url):
-        return None, REASON_UNSAFE_SCHEME
+    # Judged on the target as stored, stripped, as well as the target as given;
+    # browser_scheme's trimming covers both (PR #1692 QA round 1).
     url = link_url.strip()
+    if is_script_link(url):
+        return None, REASON_UNSAFE_SCHEME
     www = _BARE_WWW_LINK.fullmatch(url)
     if www and valid_gfm_domain(www.group(1)):
         return "https://" + url, None

@@ -52,6 +52,14 @@ SCRIPT_TARGETS = [
     "\tjav\na\rscript:alert(1)",
     "v\tbscript:x",
     "da\nta:text/html,x",
+    # Unicode whitespace that str.strip() removes, so the stored target, and
+    # whatever trims our Markdown, reads the scheme (PR #1692 QA round 1).
+    "\u00a0javascript:alert(1)",
+    "\u3000javascript:alert(1)",
+    "\u2028vbscript:x",
+    "\u0085data:text/html,x",
+    "\u00a0 \x01\u2003javascript:x",
+    "javascript:alert(1)\u00a0",
 ]
 
 # Working links every entry point still stores as written.
@@ -87,6 +95,11 @@ NOT_A_SCHEME = [
     "example.com:8080",
     "example.com:8080/path",
     "app.internal:443?x",
+    # A port is anything starting with a digit, or nothing (PR #1692 QA round 1).
+    "localhost:",
+    "example.com:",
+    "example.com:123456",
+    "localhost:3000abc",
 ]
 
 
@@ -100,7 +113,9 @@ class TestBrowserScheme:
             ("./x.md", None),
             ("#a", None),
             ("", None),
-            ("\u00a0javascript:x", None),  # no-break space isn't a C0 control
+            # Not a C0 control, but str.strip() removes it, as storing does.
+            ("\u00a0javascript:x", "javascript"),
+            ("\u200bjavascript:x", None),  # a zero-width space isn't whitespace
         ],
     )
     def test_scheme_as_a_browser_reads_it(self, target, scheme):
@@ -317,9 +332,18 @@ class TestEditingToolsRefuse:
     def test_link_url_error(self, target):
         assert _link_url_error(target) is not None
 
-    @pytest.mark.parametrize("target", [None, "", *STORED_TARGETS, "//host/x", "www.example.com"])
+    @pytest.mark.parametrize(
+        "target",
+        [None, "", *(t for t in STORED_TARGETS if t[0] != "#"), "//host/x", "www.example.com"],
+    )
     def test_link_url_accepted(self, target):
         assert _link_url_error(target) is None
+
+    @pytest.mark.parametrize("target", ["#setup", " #intro", "#"])
+    def test_heading_anchor_is_refused(self, target):
+        # The converter's anchor pass resolves "#slug"; these tools have none, and
+        # Docs stores it as a link to nowhere (PR #1692 QA round 1).
+        assert "#heading anchor" in _link_url_error(target)
 
     def test_wording_names_the_kind_of_refusal(self):
         assert "javascript:, vbscript: or data:" in _link_url_error("javascript:x")
@@ -338,7 +362,10 @@ class TestEditingToolsRefuse:
         for value in (None, ""):
             assert _text_style_and_fields({"link_url": value}) == ({}, ["link"])
 
-    @pytest.mark.parametrize("target", ["javascript:alert(1)", "./guide.md", "C:/x.pdf"])
+    @pytest.mark.parametrize(
+        "target",
+        ["javascript:alert(1)", "\u00a0javascript:alert(1)", "./guide.md", "C:/x.pdf", "#intro"],
+    )
     async def test_style_doc_range_refuses_before_any_call(self, target):
         docs_svc = MagicMock()
         result = await _docs_tools["style_doc_range"](

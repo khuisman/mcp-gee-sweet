@@ -1111,20 +1111,43 @@ def _build_markdown_parser(autolink_urls: bool) -> MarkdownIt:
     # by default, which breaks a local image path ("café.png" becomes "caf%C3%A9.png")
     # that _resolve_image_source opens as-is.
     md.normalizeLink = lambda url: url
-    # Every destination is a link or image here, whatever its scheme (#1290). The
-    # default validateLink refuses file:, javascript:, vbscript: and most data:
-    # targets, and a refused one isn't parsed as a link at all: the Doc got the
-    # literal "[text](target)" source and nothing reported it. The emitter decides
-    # what a link may store (links.storable_link_url: a refused target keeps its
-    # text and is reported in dropped_links), and _resolve_image_source what an
-    # image may load (an unloadable one is written as its alt text), the same way
-    # for raw HTML, which never went through validateLink.
+    # Every destination is a link or image here, whatever its scheme (#1290). For a
+    # Doc, the emitter decides what a link may store (links.storable_link_url) and
+    # _resolve_image_source what an image may load. HTML that leaves this server as
+    # it is renders with screen_script_links, which writes a script link as its text
+    # (_render_link_open).
     md.validateLink = lambda url: True
+    md.add_render_rule("link_open", _render_link_open)
+    md.add_render_rule("link_close", _render_link_close)
     md.inline.ruler.before("image", "spaced_image", _spaced_image_rule)
     md.inline.ruler.before("link", "spaced_link", _spaced_link_rule)
     if autolink_urls:
         md.core.ruler.push("gfm_autolink", _gfm_autolink_rule)
     return md
+
+
+_SCREENED = "screened_script_link"
+
+
+def _render_link_open(self, tokens, idx, options, env) -> str:
+    """A link's opening tag, or nothing when env asks for screen_script_links and its
+    href is a script link (links.is_script_link), so its text renders plain. Its
+    link_close, the next one, since links don't nest, renders nothing too."""
+    if env.get("screen_script_links"):
+        from .links import is_script_link  # links imports this module
+
+        href = tokens[idx].attrGet("href")
+        if isinstance(href, str) and is_script_link(href):
+            close = next(j for j in range(idx + 1, len(tokens)) if tokens[j].type == "link_close")
+            tokens[close].meta[_SCREENED] = True
+            return ""
+    return self.renderToken(tokens, idx, options, env)
+
+
+def _render_link_close(self, tokens, idx, options, env) -> str:
+    if tokens[idx].meta.get(_SCREENED):
+        return ""
+    return self.renderToken(tokens, idx, options, env)
 
 
 _MARKDOWN_PARSERS = {flag: _build_markdown_parser(flag) for flag in (True, False)}
@@ -1142,7 +1165,9 @@ for _parser in (*_MARKDOWN_PARSERS.values(), _BLOCK_SCANNER):
         _ruler.getRules("")
 
 
-def _md_to_html(md_text: str, autolink_urls: bool = True) -> str:
+def _md_to_html(
+    md_text: str, autolink_urls: bool = True, *, screen_script_links: bool = False
+) -> str:
     """Convert CommonMark/GFM Markdown to HTML with markdown-it-py: tables,
     strikethrough and GFM extended autolinks (bare http(s)://, www. and email
     addresses), plus plan rules D1 and D2 (_preprocess) and D3, leading YAML front
@@ -1151,7 +1176,14 @@ def _md_to_html(md_text: str, autolink_urls: bool = True) -> str:
     autolink_urls=False skips the extended autolinks for callers who want a URL to
     render as plain text — e.g. a placeholder or example. Per-URL suppression (rather
     than disabling it for the whole call) is available by wrapping just that URL in
-    backticks, which already protects it as an inline code span."""
+    backticks, which already protects it as an inline code span.
+
+    Every Markdown link and image destination comes out as written, whatever its
+    scheme (#1290), since the Doc converter's emitter screens them itself.
+    screen_script_links=True, for HTML that goes out as it is (upload_file's raw
+    Markdown), writes a Markdown link with a javascript:, vbscript: or data: target
+    as its text (PR #1692 QA round 1). Raw HTML in the Markdown passes through
+    unscreened either way, as source_format="html" does."""
     # One leading U+FEFF — a byte-order mark pasted into a string, or a file
     # read by something other than the utf-8-sig readers — hides the first
     # Markdown heading (#1607). The file readers drop one through utf-8-sig;
@@ -1164,4 +1196,6 @@ def _md_to_html(md_text: str, autolink_urls: bool = True) -> str:
     # itself does: in a CRLF file a blank line would otherwise read as "\r", not blank.
     md_text = md_text.replace("\r\n", "\n").replace("\r", "\n")
     md_text = strip_front_matter(md_text)
-    return _MARKDOWN_PARSERS[bool(autolink_urls)].render(_preprocess(md_text))
+    return _MARKDOWN_PARSERS[bool(autolink_urls)].render(
+        _preprocess(md_text), {"screen_script_links": screen_script_links}
+    )

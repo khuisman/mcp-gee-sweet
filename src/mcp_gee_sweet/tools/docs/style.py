@@ -614,6 +614,15 @@ def _link_url_error(value: Any) -> str | None:
         return None
     if not isinstance(value, str):
         return f"link_url must be a string or null, got {value!r}"
+    if value.strip().startswith("#"):
+        # The converter keeps "#slug" only because its anchor pass resolves it after
+        # the write; nothing here does, and Docs stores it as a link to nowhere
+        # (checked live, PR #1692 QA round 1).
+        return (
+            f"link_url {value!r} is a #heading anchor, which this tool doesn't resolve; "
+            "link to the heading's URL instead (…/edit?tab=t.0#heading=<headingId>, "
+            "with the headingId from get_doc_structure)"
+        )
     reason = link_refusal(value)
     if reason == REASON_UNSAFE_SCHEME:
         return (
@@ -1451,8 +1460,9 @@ def register(tool):
                   foreground_color (dict): {"red": 0-1, "green": 0-1, "blue": 0-1}
                   link_url (str | null): set a hyperlink (null to clear). A target
                       with no URL scheme ("./guide.md", "C:/x.pdf",
-                      "localhost:3000") or a javascript:, vbscript: or data: one
-                      returns {"error"} and changes nothing; "//host/x" and
+                      "localhost:3000"), a "#heading" anchor (not resolved here;
+                      link the heading's URL), or a javascript:, vbscript: or data:
+                      one returns {"error"} and changes nothing; "//host/x" and
                       "www.host" are linked over https.
 
         Returns:
