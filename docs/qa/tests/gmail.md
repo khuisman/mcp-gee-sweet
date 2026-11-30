@@ -1821,6 +1821,9 @@ Fresh-interpreter harness per the section (legacy client, scripted callback, rio
 **Result (2026-11-29) ✅ PASS — PR #1691 QA round 1 (Sky, @ d1aade1b)**
 Fresh-interpreter harness, `mode="2026-07-28"`, sky slot (oauth, `GMAIL_SEND` unset). Each callback was called once. Step 1's form showed `From:` the QA mailbox, `To:`, `Cc:`, `Subject: [mcp-qa:tc-gm68] accept` and the fenced body. Steps 1 and 6 returned `sent: true` with `SENT`, a `draft_id` (step 6's the `create_draft` one) and `recipient_flags: []`. Steps 2–5 returned `declined`, `cancelled`, `declined`, `declined`, each with a `draft_id` and the Drafts note. Step 5's `thread_id` equals the fixture's, with an `outside_organization` flag for `{SENDER}`. Step 7 found two sent emails and three drafts by subject. The case then expected four, which can't hold because step 5's reply has the fixture's subject; its draft was found in the thread and deleted at cleanup, and this round corrected the check. The access log has a `202` then a `200` for each of steps 1–6. Cleaned up.
 
+**Result (2026-11-29) ✅ PASS — PR #1691 QA round 2 (Sky, @ 02fc7970)**
+Re-run after the fix commit (docstrings, the no-state error's wording, `mcp-types` declared), against the case as round 1 corrected it. Same outcomes: one callback call each, steps 1 and 6 sent, steps 2–5 `declined`/`cancelled`/`declined`/`declined`, step 5 in the fixture's thread. Step 7 found three drafts by subject plus step 5's reply draft, which cleanup deleted, and two sent emails. The access log has a `202`/`200` pair for each tool. Cleaned up.
+
 ---
 
 ### TC-GM69: A 2026-07-28 confirmation refuses a missing, edited, forged, replayed or stale answer (#1235) ⚠️ requires-fresh-interpreter
@@ -1846,6 +1849,9 @@ These steps drive each round by hand with `client.session.call_tool(name, argume
 
 **Result (2026-11-29) ✅ PASS — PR #1691 QA round 1 (Sky, @ d1aade1b)**
 Hand-driven `mode="2026-07-28"` harness, sky slot. Step 1 returned an `InputRequiredResult` with one `confirm_send` request; its `request_state` doesn't contain the draft ID, and one `no retry` draft exists. Step 2's retry returned `sent: false`, `reason: changed`. Step 3's forged state raised `Invalid or expired requestState` (server log: `seal`), step 4's swapped draft raised it on `request binding` (A and B both still found by ID), and step 6's post-restart retry raised it on `unknown key`. Step 5 (run before the restart) returned `sent: false`, `reason: error`, with step 1's `draft_id`. The callback was never called. The case's old order ran step 5 after the restart, which can't pass, so this round reordered it. A first try of step 4 found A and B with `list_drafts` on `replay A`, which also matched B, so it retried B's own state; it was re-run with the IDs `create_draft` returned. Extra probe: three concurrent accepted retries of one sealed `send_draft` state delivered once, and the other two got Gmail's 404. `in:sent` found only that probe's email and the first step-4 try's, both to `{QA+tc-gm69}`, both trashed. Every draft deleted.
+
+**Result (2026-11-29) ✅ PASS — PR #1691 QA round 2 (Sky, @ 02fc7970)**
+Re-run in the case's corrected order, with step 4's drafts taken by their `create_draft` IDs. Step 1: one `confirm_send` request, its state without the draft ID. Step 2: `changed`. Steps 3, 4 and 6 each raised `Invalid or expired requestState` (server log: `seal`, `request binding`, `unknown key`). Step 5: `reason: error` with step 1's `draft_id`. The callback was never called and `in:sent` found nothing for `tc-gm69`. Extra probe: `send_draft` with an answer and no `request_state` now says "this call sent nothing and saved no draft." Every draft deleted.
 
 ---
 
