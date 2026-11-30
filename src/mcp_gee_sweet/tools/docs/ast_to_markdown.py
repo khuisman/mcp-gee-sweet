@@ -672,6 +672,14 @@ def _render_inline_parts(items: list, in_table: bool, cell: bool = False) -> lis
     return parts
 
 
+def _is_commonmark_whitespace(ch: str) -> bool:
+    """CommonMark's own whitespace set (#1644): space, tab, line feed, form
+    feed and carriage return, plus the Unicode Zs category. `str.isspace()`
+    counts more — \x85, \x1c-\x1f, \v and the U+2028/U+2029 separators —
+    none of which a parser reads as whitespace."""
+    return ch in " \t\n\f\r" or unicodedata.category(ch) == "Zs"
+
+
 def _breaks_flanking(ch: str) -> bool:
     """Whether a character beside an emphasis marker stops CommonMark reading
     the marker as flanking: a letter, a digit, or anything else that is
@@ -693,7 +701,7 @@ def _breaks_flanking(ch: str) -> bool:
     documented in known-limitations (#1644)."""
     if not ch:
         return False
-    if ch in " \t\n\f\r" or unicodedata.category(ch) == "Zs":
+    if _is_commonmark_whitespace(ch):
         return False
     if ch.isascii():
         # Every ASCII character that is neither whitespace nor punctuation
@@ -754,6 +762,14 @@ def _markers_flank_image_edge(
         # `[…](url)` — so the character outside never touches them, and a
         # styled neighbour's own marker cannot merge with one either.
         return False
+    # The marker kind that actually sits at the span's edge (#1667): `*`
+    # when the span is bold or italic — _render_plain_run wraps strike
+    # inside them — `~` only for a strike-only span. The guard compares
+    # kinds, not presence: a struck image span before a bold run, or a
+    # bold+struck span after a struck one, writes markers of different
+    # kinds beside each other (`~~**` merges nothing), where checking any
+    # styled neighbour fell the span back for nothing.
+    span_kind = "*" if (style[0] or style[1]) else ("~" if style[2] else "")
     # A leading empty run renders nothing, so the span's marker sits at the
     # edge the run hides: read the first member that renders (#1644).
     edge = group[0]
@@ -776,13 +792,16 @@ def _markers_flank_image_edge(
         # the marker as escaped. Beside an opening asterisk marker the two
         # merge into one `***` run, and a live `~` before a strike marker
         # merges into `~~~~` the same way (#1644).
-        if (
-            _breaks_flanking(prev[-1:])
-            or ((style[0] or style[1]) and _ends_with_unescaped(prev, "*"))
-            or (style[2] and _ends_with_unescaped(prev, "~"))
-        ):
+        if _breaks_flanking(prev[-1:]) or (span_kind and _ends_with_unescaped(prev, span_kind)):
             return True
     nxt = items[next_i] if next_i < len(items) else None
+    # An empty run renders nothing, so the character after it is what the
+    # span's closing marker sits beside: read past empty runs to the next
+    # member that renders (#1667), the mirror of the parts skip above —
+    # reading the empty run raw checked nothing and let `**…)**b` through.
+    while isinstance(nxt, Run) and not nxt.text and next_i + 1 < len(items):
+        next_i += 1
+        nxt = items[next_i]
     # The trailing empty run's mirror: read the last member that renders
     # (#1644).
     tail = group[-1]
@@ -807,10 +826,14 @@ def _markers_flank_image_edge(
         # after the span's closing one when it starts with no whitespace,
         # and the two merge into a single delimiter run — `***` for bold or
         # italic (#1530), `~~~~` for strike (#1644) — so it falls back too.
+        # The kinds have to match for that (#1667): a struck image span
+        # before a bold run writes `~~` beside `**`, and reading any styled
+        # neighbour fell the span back for nothing.
+        nxt_kind = "*" if (nxt.bold or nxt.italic) else ("~" if nxt.strikethrough else "")
         if (
             not linked_or_code
-            and (style[0] or style[1] or style[2])
-            and (nxt.bold or nxt.italic or nxt.strikethrough)
+            and span_kind
+            and nxt_kind == span_kind
             and head
             and not head[0].isspace()
         ):
@@ -829,13 +852,35 @@ def _render_ungrouped(group: list, in_table: bool) -> list[str]:
     return parts
 
 
+def _commonmark_ws_edge(text: str, *, leading: bool) -> str:
+    """The run of CommonMark whitespace at `text`'s leading (or trailing)
+    edge — the set `_is_commonmark_whitespace` reads, not `str.isspace()`
+    (#1667): a run made only of \x85, \x1c-\x1f, \v or a U+2028/U+2029
+    separator is not whitespace to any parser, so the span's edge split
+    moved it outside the markers and left the marker beside a character
+    that breaks flanking, where a parser drops the span."""
+    if leading:
+        i = 0
+        while i < len(text) and _is_commonmark_whitespace(text[i]):
+            i += 1
+        return text[:i]
+    i = len(text)
+    while i > 0 and _is_commonmark_whitespace(text[i - 1]):
+        i -= 1
+    return text[i:]
+
+
 def _render_span(group: list[Run | Image], style: tuple, in_table: bool) -> str:
     """One emphasis span around `group`, its markers kept open across the
     images inside it (#1509) — the shape doc_to_ast reads from a Doc whose
     image sits inside a styled span, and the only Markdown form that round
     trips through the write pipeline back to the same styled span.
 
-    Whitespace at the span's outer edges stays outside the markers, with its
+    Whitespace at the span's outer edges stays outside the markers —
+    CommonMark's own whitespace set (#1667), where `str.isspace()` also
+    moved a run made only of \x85, \x1c-\x1f, \v or a U+2028/U+2029
+    separator, which no parser reads as whitespace, and the marker beside
+    it dropped the span — with its
     line breaks rendered as <br> outside the markers and the span's link, the
     way _render_plain_run keeps a run's edges from breaking CommonMark's
     flanking rule and _render_run keeps a break out of the <a>;
@@ -858,10 +903,10 @@ def _render_span(group: list[Run | Image], style: tuple, in_table: bool) -> str:
             continue
         core = member.text
         if pos == 0:
-            lead = core[: len(core) - len(core.lstrip())]
+            lead = _commonmark_ws_edge(core, leading=True)
             core = core[len(lead) :]
         if pos == last:
-            trail = core[len(core.rstrip()) :]
+            trail = _commonmark_ws_edge(core, leading=False)
             core = core[: len(core) - len(trail)]
         inner.append(_escape(core))
     # The span's outer edges follow _render_run's _split_edge_breaks rule:
