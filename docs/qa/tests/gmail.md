@@ -1608,6 +1608,9 @@ Re-run after the fix commit's refactor (`_draft_then_confirm`): same outcomes as
 **Result (2026-10-25) ✅ PASS — PR #1249 QA round 3 (Sky, @ 0d74b78)**
 Same outcomes as rounds 1 and 2: `no_elicitation` on every call, the reply kept its thread, and the 2026-07-28 callback was called 0 times.
 
+**Result (2026-11-29) ✅ PASS — PR #1691 QA round 1 (Sky, @ d1aade1b)**
+The case as #1235 revised it: step 4 has no callback. Every `send_message`, `reply_to_message` and `send_draft` on both clients returned a tool result with `sent: false`, `reason: no_elicitation` and a `draft_id`. Step 2's draft kept the fixture's `thread_id`. `in:sent` found nothing for `tc-gm60`, and every draft was deleted, the reply's by its ID.
+
 **Result (2026-11-07) ✅ PASS — release plan task 3.2 (Aziz, @ fe87132c)**
 Fresh interpreter from Aziz's worktree (`GMAIL_SEND` unset). Legacy client with no elicitation: `send_message`, `reply_to_message` and `send_draft` each returned a tool result (not `is_error`) with `sent: false`, `reason: no_elicitation` and a `draft_id`. The reply draft kept the original's `thread_id`. 2026-07-28 client with an always-accept callback: `send_message` and `send_draft` both returned `no_elicitation`, and the callback was called 0 times. `get_draft` found all five drafts, and `in:sent` found nothing for `tc-gm60`. Drafts deleted.
 
@@ -1703,7 +1706,7 @@ Run from an interactive Claude Code session on the slot's own tools, not the har
 1. `send_message` with `to: "{QA+tc-gm65}"`, `subject: "[mcp-qa:tc-gm65] declined"`, `body: "mcp-gee-sweet TC-GM65"`. The person reads the form and **declines** it.
 2. `reply_to_message` with `message_id: "{THREAD_MSG}"`, `body: "mcp-gee-sweet TC-GM65 reply"`. The person **dismisses** the form.
 3. `create_draft` with `to: "{QA+tc-gm65}"`, `subject: "[mcp-qa:tc-gm65] send_draft"`, `body: "mcp-gee-sweet TC-GM65"`, then `send_draft` on its `id`. The person checks **Send this email now** and accepts.
-4. From a shell in the slot's worktree, in print mode, where nobody can answer: `claude -p --mcp-config .claude/mcp-configs/<slot>.mcp.json --strict-mcp-config --allowedTools mcp__mcp-gee-sweet-<slot>__send_message "Call send_message with to {QA+tc-gm65}, subject [mcp-qa:tc-gm65] print mode, body mcp-gee-sweet TC-GM65, and print its result as JSON."`
+4. From a shell in the slot's worktree, in print mode, where nobody can answer: `claude -p --mcp-config .claude/mcp-configs/<slot>.mcp.json --strict-mcp-config --allowedTools mcp__mcp-gee-sweet-<slot>__send_message -- "Call send_message with to {QA+tc-gm65}, subject [mcp-qa:tc-gm65] print mode, body mcp-gee-sweet TC-GM65, and print its result as JSON."`
 5. Playwright: open Gmail's Drafts folder for the QA mailbox, then the `thread` fixture's conversation (Playwright mutex per `run.md`)
 6. Needs a person with Claude Desktop, alongside TC-I68's steps 5–7: repeat step 1 from Claude Desktop with `subject: "[mcp-qa:tc-gm65] desktop"`. Without one, record this step as SKIP with that reason.
 
@@ -1728,6 +1731,9 @@ Rio slot's own tools, Claude Code 2.1.318, `GMAIL_SEND` unset. `send_message`, `
 `mcp-gee-sweet-oauth` tools (main checkout, same source), Claude Code 2.1.319, `GMAIL_SEND` unset. `send_message`, `reply_to_message` and `send_draft` each returned `sent: false`, `reason: no_elicitation`, a `draft_id` and the Drafts note. The reply's `message.thread_id` equals the fixture's. Playwright listed both `[mcp-qa:tc-gm65]` drafts and the reply in `#drafts`, and the conversation shows the reply draft inline. Step 5, run by a person in Claude Desktop 4.23118.0 on the Chat tab, on the bundle from TC-I68 and signed in as `{QA}`: no form appeared, and the result was `sent: false`, `reason: no_elicitation`. So it doesn't ask here either. Before the tool ran, the Desktop's own permission prompt showed To, Subject and Body; that's its layer, not this server's confirmation, and allowing it sent nothing. A draft to `{QA+tc-gm65}` was held. `in:sent` found nothing for `tc-gm65`, and the fixture has no new sent reply. Drafts deleted. Run step 5 on the Chat tab: the Code tab uses Claude Code's own servers, so a first attempt there reached a different server and account, and that attempt isn't counted here.
 
 **Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard E on `kit`** — Claude Code 2.1.319, kit slot, `GMAIL_SEND` unset. `send_message`, `reply_to_message` (on M1 `{TEST_THREAD_ID}`) and `send_draft` each returned `sent: false`, `reason: no_elicitation`, a `draft_id`, and the Drafts-folder note; the reply's `message.thread_id` = `{TEST_THREAD_ID}` (with an `outside_organization` flag for {SENDER}). Playwright: `in:drafts tc-gm65` listed `[mcp-qa:tc-gm65] send_draft`, `[mcp-qa:tc-gm65] held`, and the thread conversation with a Draft; the thread view (full page load) showed the unsent `mcp-gee-sweet TC-GM65 reply` draft inline under M1. `in:sent tc-gm65` empty; no new sent reply in the thread. Drafts deleted. Didn't run: step 5 and its check (needs a person with Claude Desktop).
+
+**Result (2026-11-29) ⚠️ PARTIAL — PR #1691 QA round 1 (Sky, @ d1aade1b)**
+Claude Code 2.1.332, sky slot's own tools, `GMAIL_SEND` unset, a person answering. Step 1 returned `sent: false`, `reason: declined`, a `draft_id` and the Drafts note. Step 2 returned `reason: cancelled` with the fixture's `thread_id` (and an `outside_organization` flag for `{SENDER}`). Step 3 returned `sent: true`, `SENT`, the `create_draft` `draft_id` and `recipient_flags: []`; `get_message` shows no `DRAFT`. Each answer reached the result as given, so a form appeared each time. Step 4: the command as written failed on 2.1.332 (`--allowedTools` took the prompt as a value), so this round added `--` before the prompt; re-run, it returned `reason: cancelled` with a `draft_id`. Step 5 (default `playwright`, account check passed): `in:drafts tc-gm65` listed `print mode` and `declined`, not `send_draft`, and the fixture's conversation with the unsent `TC-GM65 reply` draft. `in:sent` found only step 3's email for `tc-gm65`; the fixture gained no sent reply. Cleaned up. Not confirmed this round: the form's content (From, recipients, subject, fenced body) and whether an unchecked box can be submitted, since the person didn't report them. Didn't run: step 6 (needs Claude Desktop).
 
 ---
 
@@ -1807,10 +1813,13 @@ Fresh-interpreter harness per the section (legacy client, scripted callback, rio
 - Every callback is called exactly once. Step 1's form shows `From:` (the QA mailbox), `To: {QA+tc-gm68}`, `Cc: {QA+tc-gm68-cc}`, `Subject: [mcp-qa:tc-gm68] accept` and the fenced body, as TC-GM56's does
 - Steps 1 and 6 return `sent: true`, `id`, `thread_id`, `label_ids` with `SENT`, `draft_id`, and `recipient_flags: []`; step 6's `draft_id` is the `create_draft` one
 - Steps 2–5 return `sent: false` with `reason` `declined`, `cancelled`, `declined` and `declined`, each with a `draft_id` and a `note` naming Gmail's Drafts folder; step 5's `message.thread_id` equals `{THREAD_MSG}`'s
-- Step 7: exactly four drafts (steps 2–5), and exactly two sent emails (`accept` and `send_draft`): each send made one draft and delivered at most once
+- Step 7: exactly three drafts (steps 2–4), and exactly two sent emails (`accept` and `send_draft`): each send made one draft and delivered at most once. Step 5's draft has the fixture's `Re: [mcp-qa:thread]` subject, so the query doesn't list it: `get_draft` on step 5's `draft_id` finds it instead.
 - The access log has, for each of steps 1–6, a `202` line for the tool followed by a `200` line for it
 
-**Cleanup:** `delete_draft` the four held drafts; `trash_message` steps 1 and 6's `id`s.
+**Cleanup:** `delete_draft` the four held drafts, step 5's by its `draft_id`; `trash_message` steps 1 and 6's `id`s.
+
+**Result (2026-11-29) ✅ PASS — PR #1691 QA round 1 (Sky, @ d1aade1b)**
+Fresh-interpreter harness, `mode="2026-07-28"`, sky slot (oauth, `GMAIL_SEND` unset). Each callback was called once. Step 1's form showed `From:` the QA mailbox, `To:`, `Cc:`, `Subject: [mcp-qa:tc-gm68] accept` and the fenced body. Steps 1 and 6 returned `sent: true` with `SENT`, a `draft_id` (step 6's the `create_draft` one) and `recipient_flags: []`. Steps 2–5 returned `declined`, `cancelled`, `declined`, `declined`, each with a `draft_id` and the Drafts note. Step 5's `thread_id` equals the fixture's, with an `outside_organization` flag for `{SENDER}`. Step 7 found two sent emails and three drafts by subject. The case then expected four, which can't hold because step 5's reply has the fixture's subject; its draft was found in the thread and deleted at cleanup, and this round corrected the check. The access log has a `202` then a `200` for each of steps 1–6. Cleaned up.
 
 ---
 
@@ -1823,17 +1832,20 @@ These steps drive each round by hand with `client.session.call_tool(name, argume
 2. Round 1 of `send_message` (`subject: "[mcp-qa:tc-gm69] edited"`, otherwise as step 1). Then `update_draft` on the new draft (find it with `list_drafts`, `query: "subject:(mcp-qa tc-gm69 edited)"`) with `body: "edited"`. Then retry with **yes**.
 3. Round 1 of `send_message` (`subject: "[mcp-qa:tc-gm69] forged"`). Retry with **yes** and `request_state` with its last two characters changed.
 4. `create_draft` twice (`subject: "[mcp-qa:tc-gm69] replay A"` and `"[mcp-qa:tc-gm69] replay B"`, otherwise as step 1). Round 1 of `send_draft` on A. Retry `send_draft` on **B** with **yes** and A's `request_state`.
-5. Round 1 of `send_message` (`subject: "[mcp-qa:tc-gm69] restart"`). Close the client, which stops the server process, start a new `mode="2026-07-28"` client, and retry there with **yes** and the old `request_state`.
-6. Within 10 minutes of step 1, retry step 1's call with `input_responses={}` (no answer) and step 1's `request_state`.
+5. Within 10 minutes of step 1, and on the same client (step 6 restarts the server, whose new key can't read step 1's state), retry step 1's call with `input_responses={}` (no answer) and step 1's `request_state`.
+6. Round 1 of `send_message` (`subject: "[mcp-qa:tc-gm69] restart"`). Close the client, which stops the server process, start a new `mode="2026-07-28"` client, and retry there with **yes** and the old `request_state`.
 
 **Checks**
 - Step 1 returns an `InputRequiredResult` with one `confirm_send` form request; its `request_state` doesn't contain the draft's ID. Nothing is sent, and one draft exists for `no retry`.
 - Step 2's retry returns `sent: false`, `reason: changed`, and the draft is still in Drafts with body `edited`
-- Steps 3, 4 and 5: each retry raises `MCPError` `Invalid or expired requestState`. Draft A and B are both still in Drafts, and so are the `forged` and `restart` drafts.
-- Step 6 returns `sent: false`, `reason: error`, with step 1's `draft_id`
+- Steps 3, 4 and 6: each retry raises `MCPError` `Invalid or expired requestState`. Draft A and B are both still in Drafts (check each by the ID `create_draft` returned: a `list_drafts` query on `replay A` also matches `replay B`, since Gmail drops the one-letter word), and so are the `forged` and `restart` drafts.
+- Step 5 returns `sent: false`, `reason: error`, with step 1's `draft_id`
 - `in:sent` finds nothing for `tc-gm69`
 
 **Cleanup:** `delete_draft` every `tc-gm69` draft.
+
+**Result (2026-11-29) ✅ PASS — PR #1691 QA round 1 (Sky, @ d1aade1b)**
+Hand-driven `mode="2026-07-28"` harness, sky slot. Step 1 returned an `InputRequiredResult` with one `confirm_send` request; its `request_state` doesn't contain the draft ID, and one `no retry` draft exists. Step 2's retry returned `sent: false`, `reason: changed`. Step 3's forged state raised `Invalid or expired requestState` (server log: `seal`), step 4's swapped draft raised it on `request binding` (A and B both still found by ID), and step 6's post-restart retry raised it on `unknown key`. Step 5 (run before the restart) returned `sent: false`, `reason: error`, with step 1's `draft_id`. The callback was never called. The case's old order ran step 5 after the restart, which can't pass, so this round reordered it. A first try of step 4 found A and B with `list_drafts` on `replay A`, which also matched B, so it retried B's own state; it was re-run with the IDs `create_draft` returned. Extra probe: three concurrent accepted retries of one sealed `send_draft` state delivered once, and the other two got Gmail's 404. `in:sent` found only that probe's email and the first step-4 try's, both to `{QA+tc-gm69}`, both trashed. Every draft deleted.
 
 ---
 
