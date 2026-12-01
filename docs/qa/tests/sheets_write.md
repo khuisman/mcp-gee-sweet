@@ -400,14 +400,21 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ---
 
-### TC-W08: Empty ranges dict
+### TC-W08: Empty ranges dict returns an error (issue #32)
 
-**Prompt**
-> "Do a batch cell update on {SPREADSHEET_ID} with an empty set of ranges — no ranges to update"
+**Background:** Sheets answers a `values().batchUpdate()` with no cells as a success that wrote nothing, so an empty call used to read as a write. Decided 2026-10-18 (#32): return `{"error": ...}`. The results below dated before that fix checked the old no-op behavior.
+
+**Tool calls**
+1. `get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet="Sales", range="A20:B20")` (baseline)
+2. `batch_update_cells(spreadsheet_id={SPREADSHEET_ID}, sheet="Sales", ranges={})`
+3. `batch_update_cells(spreadsheet_id={SPREADSHEET_ID}, sheet="Sales", ranges={"A20": [], "B20": [[]]})`
+4. `get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet="Sales", range="A20:B20")`
 
 **Checks**
-- Returns success or a clear no-op response — not a server error
-- 🔍 **Product decision:** should an empty ranges dict be an error or a no-op?
+- Calls 2 and 3 each return exactly `{"error": "ranges holds no cells to write"}`, not a bare `{"spreadsheetId": ...}`
+- Call 4 returns the same values as call 1
+
+**Cleanup:** none (no write occurred).
 
 **Result (2026-09-04) ✅ PASS**
 Empty ranges {} → {"spreadsheetId":"..."} bare, no error, no values write (no-op)
@@ -415,7 +422,11 @@ Empty ranges {} → {"spreadsheetId":"..."} bare, no error, no values write (no-
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
-**Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `ranges={}` → `{"spreadsheetId": "..."}`, no error (no-op). Product decision: no-op, not error.
+**Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `ranges={}` → `{"spreadsheetId": "..."}`, no error (no-op). Product decision: no-op, not error. *(Superseded: #32 decided on 2026-10-18 that empty input returns an error.)*
+
+**Result (2026-12-01) ❌ FAIL — PR #1708 QA round 1 (Sky), head `d9851855`, mcp-gee-sweet-sky** — Baseline `get_sheet_data(Sales, A20:D21)` → `values: []`. Call 1 (`ranges={}`) → `{"error": "ranges cannot be empty"}`. Call 2 (`{"A20": [], "B20": [[]]}`) → `{"error": "ranges cannot be empty"}`. Call 3: A20:B20 still empty, so nothing was written. Both refusals happen before any write, but call 2's message is wrong: that dict has two keys, so it isn't empty. Sent back on PR #1708 to reword the message. Probe beyond the checks: `{"D20": [], "D21": [["qa-probe"]]}` wrote D21 (`totalUpdatedCells: 1`). Sheets accepted the empty D20 ValueRange and listed it in `responses` with no counts. D21 was then cleared, and A20:D21 read back empty.
+
+**Result (2026-12-01) ✅ PASS — PR #1708 QA round 2 (Sky), head `33310b3a`, mcp-gee-sweet-sky** — Call 1 (baseline) → `values: []`. Call 2 (`ranges={}`) → `{"error": "ranges holds no cells to write"}`. Call 3 (`{"A20": [], "B20": [[]]}`) → `{"error": "ranges holds no cells to write"}`. Call 4 → `values: []`, the same as call 1.
 
 ---
 

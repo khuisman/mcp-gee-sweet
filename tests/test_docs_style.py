@@ -19,12 +19,21 @@ from mcp_gee_sweet.tools.docs.emitter import (
     _run_style_requests,
 )
 from mcp_gee_sweet.tools.docs.style import (
+    _NAMED_STYLE_WEIGHT_FIELDS,
+    _RUN_LOOK_FIELDS,
+    _STYLED_ELEMENT_KINDS,
     _add_or_clear_field,
     _build_named_style_requests,
     _clear_paragraph_gap_requests,
+    _font_family_requests,
+    _has_unread_table,
+    _is_paragraph_start,
+    _Look,
     _own_paragraph_spacing_fields,
     _read_body_styles,
+    _read_for_run_looks,
     _read_named_styles,
+    _RunLooks,
     _text_style_and_fields,
 )
 
@@ -514,6 +523,61 @@ class TestThemeHelpers:
 # ---------------------------------------------------------------------------
 
 
+class TestBoldRunsInRangeElementKinds:
+    """#1635: every ParagraphElement kind that carries a textStyle counts as a
+    run for the bold read, not only textRun."""
+
+    def test_kinds_match_the_discovery_document(self):
+        # Pins _STYLED_ELEMENT_KINDS to the Docs API's own schema, so a kind
+        # Google adds with a textStyle fails here instead of reading as plain.
+        import json
+        from pathlib import Path
+
+        import googleapiclient
+
+        path = Path(googleapiclient.__file__).parent / "discovery_cache/documents/docs.v1.json"
+        schemas = json.loads(path.read_text())["schemas"]
+        styled = {
+            name
+            for name, prop in schemas["ParagraphElement"]["properties"].items()
+            if "$ref" in prop and "textStyle" in schemas[prop["$ref"]]["properties"]
+        }
+        assert set(_STYLED_ELEMENT_KINDS) == styled
+        assert len(_STYLED_ELEMENT_KINDS) == len(styled)
+
+    @staticmethod
+    def _doc(elements: list[dict]) -> dict:
+        return {"body": {"content": [{"startIndex": 1, "paragraph": {"elements": elements}}]}}
+
+    def test_bold_image_and_text_merge_into_one_span(self):
+        doc = self._doc(
+            [
+                {
+                    "startIndex": 1,
+                    "endIndex": 2,
+                    "inlineObjectElement": {"inlineObjectId": "i", "textStyle": {"bold": True}},
+                },
+                {
+                    "startIndex": 2,
+                    "endIndex": 4,
+                    "textRun": {"content": "ab", "textStyle": {"bold": True}},
+                },
+            ]
+        )
+        assert _RunLooks.from_document(doc).within(1, 4) == [_Look(1, 2, True), _Look(2, 4, True)]
+
+    def test_element_without_text_style_is_skipped_but_advances_offset(self):
+        # An equation has no textStyle: never bold, but it still takes its
+        # index, so the bold run after it is read at the right position.
+        doc = self._doc(
+            [
+                {"equation": {}, "endIndex": 2},
+                {"textRun": {"content": "B", "textStyle": {"bold": True}}},
+            ]
+        )
+        assert _RunLooks.from_document(doc).within(1, 3) == [_Look(2, 3, True)]
+
+
 class TestStyleDocRangeTool:
     def _setup(self):
         tool, tools = _make_tool_registry()
@@ -575,7 +639,7 @@ class TestStyleDocRangeTool:
         call_kwargs = mock_docs.documents().batchUpdate.call_args[1]
         reqs = call_kwargs["body"]["requests"]
         update = next(r["updateTextStyle"] for r in reqs if "updateTextStyle" in r)
-        assert update["fields"] == "weightedFontFamily"
+        assert update["fields"] == "weightedFontFamily,bold"
         assert update["textStyle"]["weightedFontFamily"] == {"fontFamily": "Courier New"}
 
     async def test_font_family_only_restores_bold_over_bold_runs(self):
@@ -629,12 +693,58 @@ class TestStyleDocRangeTool:
         reqs = mock_docs.documents().batchUpdate.call_args[1]["body"]["requests"]
         assert len(reqs) == 2
         font_update = reqs[0]["updateTextStyle"]
-        assert font_update["fields"] == "weightedFontFamily"
+        assert font_update["fields"] == "weightedFontFamily,bold"
         bold_update = reqs[1]["updateTextStyle"]
         assert bold_update["fields"] == "bold"
         assert bold_update["textStyle"] == {"bold": True}
         # only the bold part of the requested range [7, 11) is restored: [7, 10)
         assert bold_update["range"] == {"startIndex": 7, "endIndex": 10}
+
+    async def test_font_family_only_restores_bold_over_bold_inline_image(self):
+        """#1635: a directly bold inline image in the range is restored with the
+        text around it, so text typed after it later still inherits bold."""
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = {
+            "documentId": "doc123",
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 1,
+                        "endIndex": 7,
+                        "paragraph": {
+                            "elements": [
+                                {
+                                    "startIndex": 1,
+                                    "endIndex": 2,
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "kix.img",
+                                        "textStyle": {"bold": True},
+                                    },
+                                },
+                                {
+                                    "startIndex": 2,
+                                    "endIndex": 7,
+                                    "textRun": {"content": "text\n", "textStyle": {}},
+                                },
+                            ]
+                        },
+                    }
+                ]
+            },
+        }
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+
+        result = await tools["style_doc_range"](
+            doc_id="doc123",
+            ranges=[{"start_index": 1, "end_index": 6, "font_family": "Georgia"}],
+            ctx=ctx,
+        )
+        assert "error" not in result
+        reqs = mock_docs.documents().batchUpdate.call_args[1]["body"]["requests"]
+        assert [r["updateTextStyle"]["fields"] for r in reqs] == ["weightedFontFamily,bold", "bold"]
+        assert reqs[1]["updateTextStyle"]["range"] == {"startIndex": 1, "endIndex": 2}
 
     async def test_adjacent_bold_runs_merge_into_one_restore_request(self):
         """#1273: two adjacent bold runs inside the range restore as one span."""
@@ -819,7 +929,7 @@ class TestStyleDocRangeTool:
         # restore must not re-bold any of it
         assert [u for u in bold_updates if u["textStyle"] == {"bold": True}] == []
         assert reqs[0]["updateTextStyle"]["textStyle"] == {"bold": False}
-        assert reqs[1]["updateTextStyle"]["fields"] == "weightedFontFamily"
+        assert reqs[1]["updateTextStyle"]["fields"] == "weightedFontFamily,bold"
 
     async def test_font_only_after_bold_true_range_restores_bold(self):
         """The reverse direction: bold=True then font_family on plain text must
@@ -868,9 +978,139 @@ class TestStyleDocRangeTool:
         assert bold_updates[1]["range"] == {"startIndex": 1, "endIndex": 10}
 
 
+class TestStyleDocRangeParagraphSpacing:
+    """#1439: style_doc_range sets and clears line_spacing, space_above, space_below."""
+
+    async def _call(self, *ranges):
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        mock_docs = MagicMock()
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        mock_docs.documents().batchUpdate.reset_mock()
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["style_doc_range"](doc_id="doc1", ranges=list(ranges), ctx=ctx)
+        call = mock_docs.documents().batchUpdate.call_args
+        reqs = call[1]["body"]["requests"] if call else None
+        return result, reqs
+
+    async def test_sets_all_three_in_one_paragraph_request(self):
+        result, reqs = await self._call(
+            {
+                "start_index": 3,
+                "end_index": 9,
+                "line_spacing": 115,
+                "space_above": 0,
+                "space_below": 6.5,
+            }
+        )
+        assert result == {"docId": "doc1", "requests": 1}
+        assert reqs == [
+            {
+                "updateParagraphStyle": {
+                    "range": {"startIndex": 3, "endIndex": 9},
+                    "paragraphStyle": {
+                        "lineSpacing": 115,
+                        "spaceAbove": {"magnitude": 0, "unit": "PT"},
+                        "spaceBelow": {"magnitude": 6.5, "unit": "PT"},
+                    },
+                    "fields": "lineSpacing,spaceAbove,spaceBelow",
+                }
+            }
+        ]
+
+    async def test_null_clears_the_field(self):
+        _, reqs = await self._call(
+            {"start_index": 1, "end_index": 4, "line_spacing": None, "space_below": None}
+        )
+        update = reqs[0]["updateParagraphStyle"]
+        assert update["paragraphStyle"] == {}
+        assert update["fields"] == "lineSpacing,spaceBelow"
+
+    async def test_shares_the_request_with_named_style_type(self):
+        _, reqs = await self._call(
+            {"start_index": 1, "end_index": 4, "named_style_type": "HEADING_2", "line_spacing": 200}
+        )
+        assert reqs == [
+            {
+                "updateParagraphStyle": {
+                    "range": {"startIndex": 1, "endIndex": 4},
+                    "paragraphStyle": {"namedStyleType": "HEADING_2", "lineSpacing": 200},
+                    "fields": "namedStyleType,lineSpacing",
+                }
+            }
+        ]
+
+    async def test_paragraph_request_comes_before_text_request(self):
+        _, reqs = await self._call(
+            {"start_index": 1, "end_index": 4, "space_above": 4, "bold": True}
+        )
+        assert [next(iter(r)) for r in reqs] == ["updateParagraphStyle", "updateTextStyle"]
+
+    async def test_named_style_alone_is_unchanged(self):
+        _, reqs = await self._call({"start_index": 1, "end_index": 4, "named_style_type": "TITLE"})
+        assert reqs[0]["updateParagraphStyle"]["fields"] == "namedStyleType"
+        assert reqs[0]["updateParagraphStyle"]["paragraphStyle"] == {"namedStyleType": "TITLE"}
+
+    @pytest.mark.parametrize(
+        ("key", "value", "message"),
+        [
+            ("line_spacing", 0, "line_spacing must be greater than zero"),
+            ("line_spacing", -50, "line_spacing must be greater than zero"),
+            ("space_above", -1, "space_above must be zero or more"),
+            ("space_below", "12", "space_below must be a number or null"),
+            ("line_spacing", True, "line_spacing must be a number or null"),
+            # PR #1631 QA round 1: NaN passes `< 0` and `== 0`, and none is valid JSON.
+            ("line_spacing", float("nan"), "line_spacing must be a number or null"),
+            ("space_above", float("inf"), "space_above must be a number or null"),
+            ("space_below", float("-inf"), "space_below must be a number or null"),
+        ],
+    )
+    async def test_invalid_values_refused_before_any_call(self, key, value, message):
+        result, reqs = await self._call(
+            {"start_index": 1, "end_index": 4, "bold": True},
+            {"start_index": 5, "end_index": 8, key: value},
+        )
+        assert reqs is None
+        assert result["error"].startswith(f"ranges[1]: {message}")
+
+    async def test_invalid_value_refused_before_the_font_family_read(self):
+        # PR #1631 QA round 1: a font_family range makes style_doc_range read the doc
+        # for #1273's bold restore; a bad spacing value must not cost that read, nor
+        # be hidden by its error.
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        mock_docs = MagicMock()
+        mock_docs.documents.return_value.get.return_value.execute.side_effect = Exception("429")
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["style_doc_range"](
+            doc_id="doc1",
+            ranges=[
+                {"start_index": 1, "end_index": 4, "font_family": "Georgia"},
+                {"start_index": 5, "end_index": 8, "space_below": -2},
+            ],
+            ctx=ctx,
+        )
+        assert result == {"error": "ranges[1]: space_below must be zero or more, got -2"}
+        mock_docs.documents.return_value.get.assert_not_called()
+        mock_docs.documents.return_value.batchUpdate.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # create_paragraph_bullets / delete_paragraph_bullets tools (#334)
 # ---------------------------------------------------------------------------
+
+
+def _zero_indent(start, end):
+    return {
+        "updateParagraphStyle": {
+            "range": {"startIndex": start, "endIndex": end},
+            "paragraphStyle": {
+                "indentStart": {"magnitude": 0, "unit": "PT"},
+                "indentFirstLine": {"magnitude": 0, "unit": "PT"},
+            },
+            "fields": "indentStart,indentFirstLine",
+        }
+    }
 
 
 class TestCreateParagraphBulletsTool:
@@ -889,12 +1129,14 @@ class TestCreateParagraphBulletsTool:
         return tools
 
     def _doc(self, paragraphs, lists=None):
-        # paragraphs: list of (start, end, text, bullet_or_None)
+        # paragraphs: list of (start, end, text, bullet_or_None[, paragraphStyle])
         content = []
-        for start, end, text, bullet in paragraphs:
+        for start, end, text, bullet, *style in paragraphs:
             para = {"elements": [{"textRun": {"content": text}}]}
             if bullet is not None:
                 para["bullet"] = bullet
+            if style:
+                para["paragraphStyle"] = style[0]
             content.append({"startIndex": start, "endIndex": end, "paragraph": para})
         doc = {"documentId": "doc123", "body": {"content": content}}
         if lists is not None:
@@ -909,6 +1151,25 @@ class TestCreateParagraphBulletsTool:
                 "nestingLevels": [{"glyphType": "DECIMAL"} for _ in range(num_levels)]
             }
         }
+
+    @staticmethod
+    def _preset_entry(preset):
+        # A list exactly as createParagraphBullets makes it with `preset`, all nine
+        # levels (read live, PR #1662 QA round 1).
+        levels = []
+        for level in range(9):
+            if preset == "BULLET_DISC_CIRCLE_SQUARE":
+                props = {"glyphSymbol": "●○■"[level % 3], "glyphFormat": f"%{level}"}
+            else:
+                glyph_type = ("DECIMAL", "ALPHA", "ROMAN")[level % 3]
+                props = {"glyphType": glyph_type, "glyphFormat": f"%{level}."}
+            props["bulletAlignment"] = "END" if props.get("glyphType") == "ROMAN" else "START"
+            props["startNumber"] = 1
+            props["indentFirstLine"] = {"magnitude": 18 + 36 * level, "unit": "PT"}
+            props["indentStart"] = {"magnitude": 36 + 36 * level, "unit": "PT"}
+            props["textStyle"] = {"underline": False}
+            levels.append(props)
+        return {"listProperties": {"nestingLevels": levels}}
 
     def _bullet_list_entry(self, num_levels=1):
         return {
@@ -1416,6 +1677,506 @@ class TestCreateParagraphBulletsTool:
         )
         assert "error" in result
 
+    async def _requests(self, doc, ranges):
+        tools = self._setup()
+        mock_docs, ctx = self._mocks(doc)
+        result = await tools["create_paragraph_bullets"](doc_id="doc123", ranges=ranges, ctx=ctx)
+        assert "error" not in result
+        return mock_docs.documents().batchUpdate.call_args[1]["body"]["requests"]
+
+    @staticmethod
+    def _indents(first_line, start, border=False):
+        style = {
+            "indentFirstLine": {"magnitude": first_line, "unit": "PT"},
+            "indentStart": {"magnitude": start, "unit": "PT"},
+        }
+        if border:
+            style["borderLeft"] = {"width": {"magnitude": 3, "unit": "PT"}}
+        return style
+
+    def _nested_other_type_doc(self):
+        # #1288's repro as the converter writes it (confirmed live): `1. A` /
+        # `- a1` / `2. B` / `3. C` is one numbered list (L1) with a bullet list
+        # (L2) inside A.
+        return self._doc(
+            [
+                (1, 3, "A\n", {"listId": "L1"}),
+                (3, 6, "a1\n", {"listId": "L2", "nestingLevel": 1}),
+                (6, 8, "B\n", {"listId": "L1"}),
+                (8, 10, "C\n", {"listId": "L1"}),
+            ],
+            lists={
+                "L1": self._preset_entry("NUMBERED_DECIMAL_ALPHA_ROMAN"),
+                "L2": self._preset_entry("BULLET_DISC_CIRCLE_SQUARE"),
+            },
+        )
+
+    @pytest.mark.parametrize("target", [(6, 8), (1, 3), (8, 10)])
+    async def test_run_continues_past_a_nested_list_of_the_other_type(self, target):
+        # #1288: re-bulleting any item of L1 covers the whole list, a1 included,
+        # in one numbered call (so B and C keep counting from A), then takes a1
+        # back out with its own bullet preset behind a barrier.
+        reqs = await self._requests(
+            self._nested_other_type_doc(),
+            [{"start_index": target[0], "end_index": target[1]}],
+        )
+        creates = [r["createParagraphBullets"] for r in reqs if "createParagraphBullets" in r]
+        # A's list: 1..10 plus a1's one tab; then a1's: the anchor (after the
+        # barrier, at 4) through a1 (3..6 plus its tab, two places on).
+        assert creates == [
+            {
+                "range": {"startIndex": 1, "endIndex": 11},
+                "bulletPreset": "NUMBERED_DECIMAL_ALPHA_ROMAN",
+            },
+            {
+                "range": {"startIndex": 4, "endIndex": 9},
+                "bulletPreset": "BULLET_DISC_CIRCLE_SQUARE",
+            },
+        ]
+        main = reqs.index({"createParagraphBullets": creates[0]})
+        assert reqs[main + 1 :] == [
+            {"deleteParagraphBullets": {"range": {"startIndex": 3, "endIndex": 6}}},
+            _zero_indent(3, 6),
+            {"insertText": {"location": {"index": 3}, "text": "\t"}},
+            {"insertText": {"location": {"index": 3}, "text": "\n\n"}},
+            {"createParagraphBullets": creates[1]},
+            {"deleteContentRange": {"range": {"startIndex": 3, "endIndex": 5}}},
+        ]
+
+    async def test_nested_list_inside_a_nested_list_goes_out_after_its_parent(self):
+        # A sublist (L3) inside a1's list (L2) inside A: L2's span covers L3's
+        # item too, then L3's own span takes it back out.
+        doc = self._doc(
+            [
+                (1, 3, "A\n", {"listId": "L1"}),
+                (3, 6, "a1\n", {"listId": "L2", "nestingLevel": 1}),
+                (6, 9, "x1\n", {"listId": "L3", "nestingLevel": 2}),
+                (9, 12, "a2\n", {"listId": "L2", "nestingLevel": 1}),
+                (12, 14, "B\n", {"listId": "L1"}),
+            ],
+            lists={
+                "L1": self._preset_entry("NUMBERED_DECIMAL_ALPHA_ROMAN"),
+                "L2": self._preset_entry("BULLET_DISC_CIRCLE_SQUARE"),
+                "L3": self._preset_entry("NUMBERED_DECIMAL_ALPHA_ROMAN"),
+            },
+        )
+        reqs = await self._requests(doc, [{"start_index": 12, "end_index": 14}])
+        deletes = [
+            r["deleteParagraphBullets"]["range"] for r in reqs if "deleteParagraphBullets" in r
+        ]
+        assert deletes == [
+            {"startIndex": 1, "endIndex": 14},
+            {"startIndex": 3, "endIndex": 12},
+            {"startIndex": 6, "endIndex": 9},
+        ]
+        presets = [
+            r["createParagraphBullets"]["bulletPreset"]
+            for r in reqs
+            if "createParagraphBullets" in r
+        ]
+        assert presets == [
+            "NUMBERED_DECIMAL_ALPHA_ROMAN",
+            "BULLET_DISC_CIRCLE_SQUARE",
+            "NUMBERED_DECIMAL_ALPHA_ROMAN",
+        ]
+
+    @pytest.mark.parametrize(
+        "between",
+        [
+            # Another list at the item's own level isn't inside it.
+            (3, 6, "o1\n", {"listId": "L2"}),
+            # Nor is an unlisted paragraph at the margin.
+            (3, 6, "p1\n", None),
+            # Nor one indented past the item's text.
+            (3, 6, "p1\n", None, {"indentStart": {"magnitude": 72, "unit": "PT"}}),
+        ],
+    )
+    async def test_run_stops_at_a_paragraph_not_inside_the_item(self, between):
+        doc = self._doc(
+            [
+                (1, 3, "A\n", {"listId": "L1"}),
+                between,
+                (6, 8, "B\n", {"listId": "L1"}),
+            ]
+        )
+        reqs = await self._requests(doc, [{"start_index": 6, "end_index": 8}])
+        assert reqs[0] == {"deleteParagraphBullets": {"range": {"startIndex": 6, "endIndex": 8}}}
+
+    def _block_doc(self, block_text="inside A\n"):
+        # A block inside item A (#1094): unlisted, both lines at A's text indent.
+        return self._doc(
+            [
+                (1, 3, "A\n", {"listId": "L1"}),
+                (3, 12, block_text, None, self._indents(36, 36)),
+                (12, 14, "B\n", {"listId": "L1"}),
+            ],
+            lists={"L1": self._numbered_list_entry()},
+        )
+
+    async def test_run_continues_past_a_block_inside_an_item(self):
+        # Docs numbers B past the block, so the run takes it in and gives it
+        # back: its bullet removed and its own indents restored, last.
+        reqs = await self._requests(self._block_doc(), [{"start_index": 12, "end_index": 14}])
+        assert reqs[0] == {"deleteParagraphBullets": {"range": {"startIndex": 1, "endIndex": 14}}}
+        assert reqs[-2:] == [
+            {"deleteParagraphBullets": {"range": {"startIndex": 3, "endIndex": 12}}},
+            {
+                "updateParagraphStyle": {
+                    "range": {"startIndex": 3, "endIndex": 12},
+                    "paragraphStyle": self._indents(36, 36),
+                    "fields": "indentStart,indentFirstLine",
+                }
+            },
+        ]
+
+    async def test_block_opening_with_a_tab_stops_the_run(self):
+        # createParagraphBullets would consume its tab as depth.
+        reqs = await self._requests(
+            self._block_doc("\tinside A\n"), [{"start_index": 12, "end_index": 14}]
+        )
+        assert reqs[0] == {"deleteParagraphBullets": {"range": {"startIndex": 12, "endIndex": 14}}}
+
+    async def test_run_after_a_list_item_gets_a_barrier_at_level_zero(self):
+        # #1297 (option B, maintainer 2026-11-01): createParagraphBullets joins a
+        # range to the same-preset list just before it, so a level-0 span after
+        # a list item goes through the anchor wrap with a barrier and starts
+        # its own list.
+        doc = self._doc(
+            [
+                (1, 9, "Dot one\n", {"listId": "L1"}),
+                (9, 19, "Paren one\n", {"listId": "L2"}),
+            ],
+            lists={"L1": self._numbered_list_entry(), "L2": self._numbered_list_entry()},
+        )
+        reqs = await self._requests(doc, [{"start_index": 9, "end_index": 19}])
+        assert reqs[2:] == [
+            {"insertText": {"location": {"index": 9}, "text": "\n\n"}},
+            {
+                "createParagraphBullets": {
+                    "range": {"startIndex": 10, "endIndex": 21},
+                    "bulletPreset": "NUMBERED_DECIMAL_ALPHA_ROMAN",
+                }
+            },
+            {"deleteContentRange": {"range": {"startIndex": 9, "endIndex": 11}}},
+        ]
+
+    async def test_nested_run_after_a_list_item_gets_a_barrier(self):
+        # #1297's repro: Z bulleted at level 1 right after P's list.
+        doc = self._doc(
+            [
+                (1, 3, "P\n", {"listId": "L1"}),
+                (3, 5, "a\n", {"listId": "L1", "nestingLevel": 1}),
+                (5, 7, "Z\n", None),
+            ],
+            lists={"L1": self._numbered_list_entry(2)},
+        )
+        reqs = await self._requests(
+            doc,
+            [
+                {
+                    "start_index": 5,
+                    "end_index": 7,
+                    "nesting_level": 1,
+                    "bullet_preset": "NUMBERED_DECIMAL_ALPHA_ROMAN",
+                }
+            ],
+        )
+        assert reqs[2:] == [
+            {"insertText": {"location": {"index": 5}, "text": "\t"}},
+            {"insertText": {"location": {"index": 5}, "text": "\n\n"}},
+            {
+                "createParagraphBullets": {
+                    "range": {"startIndex": 6, "endIndex": 10},
+                    "bulletPreset": "NUMBERED_DECIMAL_ALPHA_ROMAN",
+                }
+            },
+            {"deleteContentRange": {"range": {"startIndex": 5, "endIndex": 7}}},
+        ]
+
+    async def test_quoted_items_keep_their_quote_indent(self):
+        # #1090's repro: a quoted level-0/1/0 list re-bulleted from its first
+        # item. Each item gets its level's indents plus 36pt for the quote,
+        # after the bullet call, leaving its border alone.
+        quoted = {"listId": "L1"}
+        doc = self._doc(
+            [
+                (1, 17, "Quoted item one\n", quoted, self._indents(54, 72, border=True)),
+                (
+                    17,
+                    31,
+                    "Quoted nested\n",
+                    {"listId": "L1", "nestingLevel": 1},
+                    self._indents(90, 108, border=True),
+                ),
+                (31, 47, "Quoted item two\n", quoted, self._indents(54, 72, border=True)),
+            ]
+        )
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 17}])
+        create = next(i for i, r in enumerate(reqs) if "createParagraphBullets" in r)
+        restores = reqs[create + 1 :]
+        assert [r["updateParagraphStyle"]["range"] for r in restores] == [
+            {"startIndex": 1, "endIndex": 17},
+            {"startIndex": 17, "endIndex": 31},
+            {"startIndex": 31, "endIndex": 47},
+        ]
+        assert [r["updateParagraphStyle"]["paragraphStyle"] for r in restores] == [
+            self._indents(54, 72),
+            self._indents(90, 108),
+            self._indents(54, 72),
+        ]
+        assert all(
+            r["updateParagraphStyle"]["fields"] == "indentStart,indentFirstLine" for r in restores
+        )
+
+    async def test_quoted_plain_paragraph_keeps_its_quote_indent(self):
+        doc = self._doc([(1, 14, "Quoted plain\n", None, self._indents(36, 36, border=True))])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 14}])
+        assert reqs[-1]["updateParagraphStyle"]["paragraphStyle"] == self._indents(54, 72)
+
+    async def test_unquoted_item_gets_no_indent_restore(self):
+        doc = self._doc([(1, 6, "Item\n", {"listId": "L1"}, self._indents(18, 36))])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 6}])
+        assert "createParagraphBullets" in reqs[-1]
+
+    @pytest.mark.parametrize(
+        "nested_entry",
+        [
+            # A checklist (BULLET_CHECKBOX): no preset here remakes it.
+            {
+                "listProperties": {
+                    "nestingLevels": [{"glyphType": "GLYPH_TYPE_UNSPECIFIED"} for _ in range(9)]
+                }
+            },
+            # A bullet list with one level changed (a custom start number).
+            "custom_start",
+        ],
+    )
+    async def test_run_stops_at_a_nested_list_no_preset_remakes(self, nested_entry):
+        # PR #1662 QA round 1: a nested checklist came back numbered. The walk
+        # takes in only a nested list one of the two presets remakes exactly.
+        if nested_entry == "custom_start":
+            nested_entry = self._preset_entry("BULLET_DISC_CIRCLE_SQUARE")
+            nested_entry["listProperties"]["nestingLevels"][1]["startNumber"] = 3
+        doc = self._nested_other_type_doc()
+        doc["lists"]["L2"] = nested_entry
+        reqs = await self._requests(doc, [{"start_index": 6, "end_index": 8}])
+        assert reqs[0] == {"deleteParagraphBullets": {"range": {"startIndex": 6, "endIndex": 10}}}
+
+    async def test_run_continues_past_a_block_inside_a_nested_item(self):
+        # PR #1662 QA round 1: `1. A` / `- b1` / a block in b1 (72, 72) / `2. B`.
+        # The block is inside b1, the listed paragraph just before it.
+        doc = self._doc(
+            [
+                (1, 3, "A\n", {"listId": "L1"}),
+                (3, 6, "b1\n", {"listId": "L2", "nestingLevel": 1}),
+                (6, 16, "inside b1\n", None, self._indents(72, 72)),
+                (16, 18, "B\n", {"listId": "L1"}),
+            ],
+            lists={
+                "L1": self._preset_entry("NUMBERED_DECIMAL_ALPHA_ROMAN"),
+                "L2": self._preset_entry("BULLET_DISC_CIRCLE_SQUARE"),
+            },
+        )
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 3}])
+        assert reqs[0] == {"deleteParagraphBullets": {"range": {"startIndex": 1, "endIndex": 18}}}
+        assert reqs[-2:] == [
+            {"deleteParagraphBullets": {"range": {"startIndex": 6, "endIndex": 16}}},
+            {
+                "updateParagraphStyle": {
+                    "range": {"startIndex": 6, "endIndex": 16},
+                    "paragraphStyle": self._indents(72, 72),
+                    "fields": "indentStart,indentFirstLine",
+                }
+            },
+        ]
+
+    def _requested_nested_doc(self):
+        # `1. A1` / `- B1` / `- B2` / `- B3` / `2. A2`.
+        return self._doc(
+            [
+                (1, 4, "A1\n", {"listId": "L1"}),
+                (4, 7, "B1\n", {"listId": "L2", "nestingLevel": 1}),
+                (7, 10, "B2\n", {"listId": "L2", "nestingLevel": 1}),
+                (10, 13, "B3\n", {"listId": "L2", "nestingLevel": 1}),
+                (13, 16, "A2\n", {"listId": "L1"}),
+            ],
+            lists={
+                "L1": self._preset_entry("NUMBERED_DECIMAL_ALPHA_ROMAN"),
+                "L2": self._preset_entry("BULLET_DISC_CIRCLE_SQUARE"),
+            },
+        )
+
+    async def test_requested_paragraph_in_a_nested_list_stays_in_it(self):
+        # PR #1662 QA round 1: A1 and B2 (level 1) in one call moved B2 into A's
+        # numbered list and split B1 and B3 apart. B2 stays in L2, whose one span
+        # covers B1..B3 with its own bullet preset.
+        reqs = await self._requests(
+            self._requested_nested_doc(),
+            [
+                {"start_index": 1, "end_index": 4},
+                {"start_index": 7, "end_index": 10, "nesting_level": 1},
+            ],
+        )
+        deletes = [
+            r["deleteParagraphBullets"]["range"] for r in reqs if "deleteParagraphBullets" in r
+        ]
+        assert deletes == [
+            {"startIndex": 1, "endIndex": 16},
+            {"startIndex": 4, "endIndex": 13},
+        ]
+        presets = [
+            r["createParagraphBullets"]["bulletPreset"]
+            for r in reqs
+            if "createParagraphBullets" in r
+        ]
+        assert presets == ["NUMBERED_DECIMAL_ALPHA_ROMAN", "BULLET_DISC_CIRCLE_SQUARE"]
+
+    async def test_requested_paragraph_promoted_out_of_a_nested_list_joins_the_outer(self):
+        # Asked for level 0, B2 is no longer inside A1: it's an item of A's list.
+        reqs = await self._requests(
+            self._requested_nested_doc(),
+            [
+                {"start_index": 1, "end_index": 4},
+                {"start_index": 7, "end_index": 10, "nesting_level": 0},
+            ],
+        )
+        deletes = [
+            r["deleteParagraphBullets"]["range"] for r in reqs if "deleteParagraphBullets" in r
+        ]
+        assert deletes == [
+            {"startIndex": 1, "endIndex": 16},
+            {"startIndex": 4, "endIndex": 7},
+            {"startIndex": 10, "endIndex": 13},
+        ]
+
+    async def test_requested_nested_paragraph_with_another_preset_is_refused(self):
+        tools = self._setup()
+        mock_docs, ctx = self._mocks(self._requested_nested_doc())
+        result = await tools["create_paragraph_bullets"](
+            doc_id="doc123",
+            ranges=[
+                {"start_index": 1, "end_index": 4},
+                {
+                    "start_index": 7,
+                    "end_index": 10,
+                    "nesting_level": 1,
+                    "bullet_preset": "NUMBERED_DECIMAL_ALPHA_ROMAN",
+                },
+            ],
+            ctx=ctx,
+        )
+        assert "error" in result
+        mock_docs.documents().batchUpdate().execute.assert_not_called()
+
+    async def test_zero_width_border_is_not_a_quote(self):
+        # PR #1662 QA round 1: Docs keeps borderLeft when its width is set to 0
+        # (checked live), and that item went from (18, 36) to (54, 72).
+        style = self._indents(18, 36)
+        style["borderLeft"] = {"width": {"unit": "PT"}, "dashStyle": "SOLID"}
+        doc = self._doc([(1, 6, "Item\n", {"listId": "L1"}, style)])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 6}])
+        assert "createParagraphBullets" in reqs[-1]
+
+    async def test_quote_depth_reads_the_lists_own_level_indent(self):
+        # PR #1662 QA round 1: a list with its own level indents (a Word import):
+        # level 0 at 54pt, a quoted item at 90pt is one quote deep, not two.
+        entry = self._preset_entry("BULLET_DISC_CIRCLE_SQUARE")
+        entry["listProperties"]["nestingLevels"][0]["indentStart"] = {"magnitude": 54}
+        doc = self._doc(
+            [(1, 6, "Item\n", {"listId": "L1"}, self._indents(72, 90, border=True))],
+            lists={"L1": entry},
+        )
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 6}])
+        assert reqs[-1]["updateParagraphStyle"]["paragraphStyle"] == self._indents(54, 72)
+
+    async def test_quoted_block_in_an_item_reads_the_items_quote(self):
+        # A quoted block inside a quoted item sits at the item's text indent plus
+        # the quote (72, 72); bulleted, it's one quote deep, not two. It's inside
+        # the item because the list goes on after it, as doc_to_ast reads it.
+        doc = self._doc(
+            [
+                (1, 6, "Item\n", {"listId": "L1"}, self._indents(54, 72, border=True)),
+                (6, 13, "block\n", None, self._indents(72, 72, border=True)),
+                (13, 18, "Next\n", {"listId": "L1"}, self._indents(54, 72, border=True)),
+            ],
+            lists={"L1": self._preset_entry("BULLET_DISC_CIRCLE_SQUARE")},
+        )
+        reqs = await self._requests(doc, [{"start_index": 6, "end_index": 13}])
+        assert reqs[-1]["updateParagraphStyle"]["paragraphStyle"] == self._indents(54, 72)
+
+    @pytest.mark.parametrize(
+        "before",
+        [
+            # `- A` / `> x`: x at A's text indent.
+            [(1, 4, "A\n", {"listId": "L1"}, None)],
+            # `1. N1` / `    1. n2` / `> y`: y at n2's level-0 text indent.
+            [
+                (1, 4, "N1\n", {"listId": "L1"}, None),
+                (4, 7, "n2\n", {"listId": "L1", "nestingLevel": 1}, None),
+            ],
+        ],
+    )
+    async def test_quote_after_a_list_is_not_a_block_in_its_last_item(self, before):
+        # PR #1662 QA round 2: a quote right after a list, at an item's text
+        # indent, read as a block inside the item and lost its quote indent.
+        start = before[-1][1]
+        doc = self._doc(
+            [
+                *[(s, e, t, b, self._indents(18, 36)) for s, e, t, b, _ in before],
+                (start, start + 3, "x\n", None, self._indents(36, 36, border=True)),
+            ],
+            lists={"L1": self._preset_entry("NUMBERED_DECIMAL_ALPHA_ROMAN")},
+        )
+        reqs = await self._requests(doc, [{"start_index": start, "end_index": start + 3}])
+        assert reqs[-1]["updateParagraphStyle"]["paragraphStyle"] == self._indents(54, 72)
+
+    def _quoted_block_doc(self):
+        # `- A` / `  > q` (72, 72) / `- B`: a quote inside unquoted item A.
+        return self._doc(
+            [
+                (1, 4, "A\n", {"listId": "L1"}, self._indents(18, 36)),
+                (4, 7, "q\n", None, self._indents(72, 72, border=True)),
+                (7, 10, "B\n", {"listId": "L1"}, self._indents(18, 36)),
+            ],
+            lists={"L1": self._preset_entry("BULLET_DISC_CIRCLE_SQUARE")},
+        )
+
+    async def test_quoted_block_in_an_unquoted_item_is_one_quote_deep(self):
+        # PR #1662 QA round 2: q came out (90, 108), a quote two deep.
+        reqs = await self._requests(self._quoted_block_doc(), [{"start_index": 4, "end_index": 7}])
+        assert reqs[-1]["updateParagraphStyle"]["paragraphStyle"] == self._indents(54, 72)
+
+    async def test_quoted_block_in_a_nested_item_reads_from_the_deepest_level(self):
+        # PR #1662 QA round 3: `- A` / `    - b` / `      > q` (108, 108) / `- C`.
+        # q is one quote deep inside b; level 0's text indent matched first and
+        # read it as two deep.
+        doc = self._doc(
+            [
+                (1, 4, "A\n", {"listId": "L1"}, self._indents(18, 36)),
+                (4, 7, "b\n", {"listId": "L1", "nestingLevel": 1}, self._indents(54, 72)),
+                (7, 10, "q\n", None, self._indents(108, 108, border=True)),
+                (10, 13, "C\n", {"listId": "L1"}, self._indents(18, 36)),
+            ],
+            lists={"L1": self._preset_entry("BULLET_DISC_CIRCLE_SQUARE")},
+        )
+        reqs = await self._requests(doc, [{"start_index": 7, "end_index": 10}])
+        assert reqs[-1]["updateParagraphStyle"]["paragraphStyle"] == self._indents(54, 72)
+
+    async def test_run_continues_past_a_quoted_block_in_an_item(self):
+        # PR #1662 QA round 2: re-bulleting B restarted the list at q.
+        reqs = await self._requests(self._quoted_block_doc(), [{"start_index": 7, "end_index": 10}])
+        assert reqs[0] == {"deleteParagraphBullets": {"range": {"startIndex": 1, "endIndex": 10}}}
+        assert reqs[-2:] == [
+            {"deleteParagraphBullets": {"range": {"startIndex": 4, "endIndex": 7}}},
+            {
+                "updateParagraphStyle": {
+                    "range": {"startIndex": 4, "endIndex": 7},
+                    "paragraphStyle": self._indents(72, 72),
+                    "fields": "indentStart,indentFirstLine",
+                }
+            },
+        ]
+
     async def test_get_doc_error_returns_error_dict(self):
         tools = self._setup()
         mock_docs = MagicMock()
@@ -1439,6 +2200,291 @@ class TestCreateParagraphBulletsTool:
         assert result == {"error": "boom"}
 
 
+_PLAIN_MARKER = {"underline": False}
+
+
+def _styled_doc(paragraphs, lists=None):
+    """paragraphs: (start, bullet_or_None, [(text, textStyle), ...]), the runs in order,
+    the last ending with the newline. Each element gets its own start and end index."""
+    content = []
+    for start, bullet, runs in paragraphs:
+        elements = []
+        position = start
+        for text, style in runs:
+            elements.append(
+                {
+                    "startIndex": position,
+                    "endIndex": position + len(text),
+                    "textRun": {"content": text, "textStyle": style},
+                }
+            )
+            position += len(text)
+        para = {"elements": elements}
+        if bullet is not None:
+            para["bullet"] = bullet
+        content.append({"startIndex": start, "endIndex": position, "paragraph": para})
+    return {"documentId": "doc123", "body": {"content": content}, "lists": lists or {}}
+
+
+def _text_style(start, end, style, fields):
+    return {
+        "updateTextStyle": {
+            "range": {"startIndex": start, "endIndex": end},
+            "textStyle": style,
+            "fields": fields,
+        }
+    }
+
+
+def _guarded(end, *style):
+    return [
+        {"insertText": {"location": {"index": end}, "text": "​"}},
+        *style,
+        {"deleteContentRange": {"range": {"startIndex": end, "endIndex": end + 1}}},
+    ]
+
+
+class TestCreateParagraphBulletsKeepsMarkers:
+    """#1405: createParagraphBullets gives a marker every style its paragraph's whole
+    text shares, so re-bulleting a list's neighbours gave a whole-bold item a bold
+    marker. Each marker the call remakes goes back to the look it had (plain for a
+    paragraph that wasn't listed), and the text keeps its own styles."""
+
+    def _setup(self):
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        return tools
+
+    async def _requests(self, doc, ranges):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = doc
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["create_paragraph_bullets"](doc_id="doc123", ranges=ranges, ctx=ctx)
+        assert "error" not in result
+        return mock_docs.documents().batchUpdate.call_args[1]["body"]["requests"]
+
+    @staticmethod
+    def _after_bullets(reqs):
+        last = max(i for i, r in enumerate(reqs) if "createParagraphBullets" in r)
+        return reqs[last + 1 :]
+
+    async def test_whole_bold_neighbour_keeps_plain_marker(self):
+        # The issue's repro: item 2 alone is requested, item 1's whole text is bold.
+        bullet = {"listId": "L1", "textStyle": _PLAIN_MARKER}
+        doc = _styled_doc(
+            [
+                (1, bullet, [("Bold\n", {"bold": True})]),
+                (6, bullet, [("plain\n", {})]),
+            ],
+            lists={"L1": TestCreateParagraphBulletsTool._preset_entry("BULLET_DISC_CIRCLE_SQUARE")},
+        )
+        reqs = await self._requests(doc, [{"start_index": 6, "end_index": 12}])
+        assert self._after_bullets(reqs) == [
+            # Item 1: the whole text takes the old marker's look, then its own bold
+            # goes back behind the guard, so the marker keeps the first. The marker's
+            # `underline: false` sets nothing, so it names no field (PR #1665 QA round 1).
+            _text_style(1, 5, {}, "bold"),
+            *_guarded(5, _text_style(1, 5, {"bold": True}, "bold")),
+            # Item 2: nothing sets a style on it or its marker, so it needs nothing.
+        ]
+
+    async def test_explicit_false_on_text_is_written_back(self):
+        # A run's own `bold: false` (keeping a heading item's text from its named
+        # style's bold) names no field itself, but is written back when another
+        # piece's style names that field.
+        bullet = {"listId": "L1"}
+        doc = _styled_doc([(1, bullet, [("a", {"bold": False}), ("b\n", {"bold": True})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 4}])
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 3, {}, "bold"),
+            _text_style(1, 2, {"bold": False}, "bold"),
+            _text_style(2, 3, {"bold": True}, "bold"),
+        ]
+
+    async def test_false_against_named_style_is_kept(self):
+        # PR #1665 QA round 2: a HEADING_6 item (italic in the named style) whose
+        # marker is `italic: false`. That false keeps the marker upright, so it's
+        # named and written back; NORMAL_TEXT's `underline: false` isn't.
+        bullet = {"listId": "L1", "textStyle": {"italic": False, "underline": False}}
+        doc = _styled_doc([(1, bullet, [("H6\n", {})])])
+        doc["body"]["content"][0]["paragraph"]["paragraphStyle"] = {"namedStyleType": "HEADING_6"}
+        doc["namedStyles"] = {
+            "styles": [
+                {"namedStyleType": "NORMAL_TEXT", "textStyle": {"bold": False}},
+                {"namedStyleType": "HEADING_6", "textStyle": {"italic": True}},
+            ]
+        }
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 4}])
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 3, {"italic": False}, "italic"),
+            *_guarded(3, _text_style(1, 3, {}, "italic")),
+        ]
+
+    async def test_false_against_normal_text_is_kept(self):
+        # A heading inherits NORMAL_TEXT's text style, so a NORMAL_TEXT that sets a
+        # field counts for every paragraph.
+        bullet = {"listId": "L1", "textStyle": {"bold": False}}
+        doc = _styled_doc([(1, bullet, [("x\n", {})])])
+        doc["namedStyles"] = {
+            "styles": [{"namedStyleType": "NORMAL_TEXT", "textStyle": {"bold": True}}]
+        }
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 3}])
+        assert self._after_bullets(reqs)[0] == _text_style(1, 2, {"bold": False}, "bold")
+
+    async def test_image_opening_an_item_is_not_a_tab(self):
+        # PR #1665 QA round 1: an item opening with an inline image, then a tab. The
+        # tab isn't leading (Docs neither counts nor consumes it, checked live), so
+        # nothing is deleted and the image stays.
+        bullet = {"listId": "L1"}
+        doc = {
+            "documentId": "doc123",
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 1,
+                        "endIndex": 7,
+                        "paragraph": {
+                            "bullet": bullet,
+                            "elements": [
+                                {"startIndex": 1, "endIndex": 7, "textRun": {"content": "alpha\n"}}
+                            ],
+                        },
+                    },
+                    {
+                        "startIndex": 7,
+                        "endIndex": 15,
+                        "paragraph": {
+                            "bullet": bullet,
+                            "elements": [
+                                {
+                                    "startIndex": 7,
+                                    "endIndex": 8,
+                                    "inlineObjectElement": {"inlineObjectId": "i1"},
+                                },
+                                {
+                                    "startIndex": 8,
+                                    "endIndex": 15,
+                                    "textRun": {"content": "\tgamma\n"},
+                                },
+                            ],
+                        },
+                    },
+                ]
+            },
+            "lists": {},
+        }
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 7}])
+        assert not any("deleteContentRange" in r for r in reqs)
+        create = next(r["createParagraphBullets"] for r in reqs if "createParagraphBullets" in r)
+        assert create["range"] == {"startIndex": 1, "endIndex": 15}
+
+    async def test_tabs_split_across_runs_all_count(self):
+        # Two tab runs (a styled one) before the text: both open the paragraph.
+        bullet = {"listId": "L1"}
+        doc = _styled_doc(
+            [
+                (1, bullet, [("a\n", {})]),
+                (3, bullet, [("\t", {}), ("\t", {"bold": True}), ("b\n", {})]),
+            ]
+        )
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 3}])
+        assert {"deleteContentRange": {"range": {"startIndex": 3, "endIndex": 5}}} in reqs
+
+    async def test_element_already_matching_marker_needs_no_restore(self):
+        bullet = {"listId": "L1", "textStyle": {"bold": True}}
+        doc = _styled_doc([(1, bullet, [("Bold\n", {"bold": True})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 6}])
+        assert self._after_bullets(reqs) == [_text_style(1, 5, {"bold": True}, "bold")]
+
+    async def test_marker_style_each_kind_restored_by_its_fields(self):
+        # Italic, code and strikethrough items: each one's restore names only the
+        # fields its marker and its text hold.
+        bullet = {"listId": "L1"}
+        code = {"weightedFontFamily": {"fontFamily": "Courier New", "weight": 400}}
+        doc = _styled_doc(
+            [
+                (1, bullet, [("it\n", {"italic": True})]),
+                (4, bullet, [("co\n", code)]),
+                (7, bullet, [("st\n", {"strikethrough": True})]),
+            ]
+        )
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 4}])
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 3, {}, "italic"),
+            *_guarded(3, _text_style(1, 3, {"italic": True}, "italic")),
+            _text_style(4, 6, {}, "weightedFontFamily"),
+            *_guarded(6, _text_style(4, 6, code, "weightedFontFamily")),
+            _text_style(7, 9, {}, "strikethrough"),
+            *_guarded(9, _text_style(7, 9, {"strikethrough": True}, "strikethrough")),
+        ]
+
+    async def test_a_styled_marker_keeps_its_own_look(self):
+        # A marker that was bold before the call (styled from the editor) stays bold,
+        # whatever its text: the call changes no marker's look.
+        bullet = {"listId": "L1", "textStyle": {"bold": True}}
+        doc = _styled_doc([(1, bullet, [("a", {}), ("b\n", {"italic": True})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 4}])
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 3, {"bold": True}, "bold,italic"),
+            # Neither run is the whole text, so neither restore needs the guard.
+            _text_style(1, 2, {}, "bold,italic"),
+            _text_style(2, 3, {"italic": True}, "bold,italic"),
+        ]
+
+    async def test_newly_listed_paragraph_gets_a_plain_marker(self):
+        doc = _styled_doc([(1, None, [("Bold\n", {"bold": True})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 6}])
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 5, {}, "bold"),
+            *_guarded(5, _text_style(1, 5, {"bold": True}, "bold")),
+        ]
+
+    async def test_link_is_never_rewritten(self):
+        # A whole-item link leaves its marker plain (live, #1405), and a link read
+        # back isn't always writable as read: it's left out of every request.
+        link = {"link": {"url": "https://example.com"}}
+        doc = _styled_doc([(1, {"listId": "L1"}, [("Link\n", link)])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 6}])
+        assert self._after_bullets(reqs) == []
+
+    async def test_unstyled_list_sends_no_restore(self):
+        bullet = {"listId": "L1"}
+        doc = _styled_doc([(1, bullet, [("a\n", {})]), (3, bullet, [("b\n", {})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 3}])
+        assert self._after_bullets(reqs) == []
+
+    async def test_empty_item_sends_no_restore(self):
+        bullet = {"listId": "L1", "textStyle": {"bold": True}}
+        doc = _styled_doc([(1, bullet, [("\n", {"bold": True})])])
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 2}])
+        assert self._after_bullets(reqs) == []
+
+    async def test_positions_follow_consumed_literal_tabs(self):
+        # createParagraphBullets consumes a paragraph's own leading tab too, so the
+        # bold item after it is restyled one index earlier, and the tab item's own
+        # text starts where its tab was.
+        bullet = {"listId": "L1"}
+        doc = _styled_doc(
+            [
+                (1, bullet, [("\t", {}), ("Tab\n", {"bold": True})]),
+                (6, bullet, [("Bold\n", {"bold": True})]),
+            ]
+        )
+        reqs = await self._requests(doc, [{"start_index": 1, "end_index": 6}])
+        # The literal tab is deleted before the call, which would read it as one
+        # level of depth (checked live): the item stays at level 0.
+        assert reqs[2] == {"deleteContentRange": {"range": {"startIndex": 1, "endIndex": 2}}}
+        assert reqs[3]["createParagraphBullets"]["range"] == {"startIndex": 1, "endIndex": 10}
+        assert self._after_bullets(reqs) == [
+            _text_style(1, 4, {}, "bold"),
+            *_guarded(4, _text_style(1, 4, {"bold": True}, "bold")),
+            _text_style(5, 9, {}, "bold"),
+            *_guarded(9, _text_style(5, 9, {"bold": True}, "bold")),
+        ]
+
+
 class TestDeleteParagraphBulletsTool:
     def _setup(self):
         tool, tools = _make_tool_registry()
@@ -1451,9 +2497,65 @@ class TestDeleteParagraphBulletsTool:
         result = await tools["delete_paragraph_bullets"](doc_id="doc123", ranges=[], ctx=ctx)
         assert "error" in result
 
+    async def test_quoted_item_keeps_its_quote_indent(self):
+        # #1090 (Kit's evidence): deleteParagraphBullets sets both indents to
+        # 36pt per level whatever the quote added (confirmed live), so each
+        # quoted item in range is set to its quote's indent alone, its level's
+        # left off so it reads back as one quote (PR #1662 QA round 1). An
+        # unquoted one, and a quoted one outside the range, get nothing.
+        def para(start, end, level, border):
+            style = {"indentStart": {"magnitude": 72, "unit": "PT"}}
+            if border:
+                style["borderLeft"] = {"width": {"magnitude": 3, "unit": "PT"}}
+            return {
+                "startIndex": start,
+                "endIndex": end,
+                "paragraph": {
+                    "elements": [{"textRun": {"content": "x\n"}}],
+                    "bullet": {"listId": "L1", "nestingLevel": level},
+                    "paragraphStyle": style,
+                },
+            }
+
+        doc = {
+            "body": {
+                "content": [
+                    para(1, 5, 0, True),
+                    para(5, 9, 1, True),
+                    para(9, 13, 0, False),
+                    para(13, 17, 0, True),
+                ]
+            }
+        }
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = doc
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+
+        result = await tools["delete_paragraph_bullets"](
+            doc_id="doc123", ranges=[{"start_index": 1, "end_index": 13}], ctx=ctx
+        )
+        assert "error" not in result
+        reqs = mock_docs.documents().batchUpdate.call_args[1]["body"]["requests"]
+        assert reqs[1:] == [
+            {
+                "updateParagraphStyle": {
+                    "range": {"startIndex": start, "endIndex": end},
+                    "paragraphStyle": {
+                        "indentStart": {"magnitude": indent, "unit": "PT"},
+                        "indentFirstLine": {"magnitude": indent, "unit": "PT"},
+                    },
+                    "fields": "indentStart,indentFirstLine",
+                }
+            }
+            for start, end, indent in [(1, 5, 36), (5, 9, 36)]
+        ]
+
     async def test_sends_one_request_per_range(self):
         tools = self._setup()
         mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = {"body": {"content": []}}
         mock_docs.documents().batchUpdate().execute.return_value = {}
         ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
 
@@ -1742,8 +2844,11 @@ class TestApplyThemeTool:
         call_kwargs = mock_docs.documents().batchUpdate.call_args[1]
         reqs = call_kwargs["body"]["requests"]
         assert any("updateNamedStyle" in r for r in reqs)
-        # Default mode must NOT fetch the doc (no paragraph scan)
-        mock_docs.documents().get.assert_not_called()
+        # Default mode must NOT fetch the doc (no paragraph scan): a font entry reads
+        # only the named styles' weights (PR #1681 QA round 1).
+        gets = mock_docs.documents().get.call_args_list
+        assert gets and all(c.kwargs.get("fields") == _NAMED_STYLE_WEIGHT_FIELDS for c in gets)
+        assert "writeControl" not in call_kwargs["body"]
 
     async def test_apply_theme_empty_theme_returns_error(self):
         tools = self._setup()
@@ -2114,6 +3219,77 @@ class TestApplyThemeTool:
         }
         assert _read_body_styles(doc)["NORMAL_TEXT"] == {"space_below": 4}
 
+    def _collapsed_after_table_doc(self, *, body_before=None, font_size=None):
+        """A heading, a final table, and text later added in the collapsed paragraph:
+        the style _build_trailing_para_after_table_collapse leaves there, as the API
+        returns it (a zero magnitude is omitted)."""
+        collapsed = {"lineSpacing": 1, "spaceAbove": {"unit": "PT"}, "spaceBelow": {"unit": "PT"}}
+        added = self._body_paragraph(collapsed, "added later\n", font="Georgia")
+        if font_size is not None:
+            text_style = added["paragraph"]["elements"][0]["textRun"]["textStyle"]
+            text_style["fontSize"] = {"magnitude": font_size, "unit": "PT"}
+        heading = {
+            "paragraph": {
+                "paragraphStyle": {"namedStyleType": "HEADING_1"},
+                "elements": [{"textRun": {"content": "Title\n", "textStyle": {}}}],
+            }
+        }
+        content = [heading, *([body_before] if body_before else []), {"table": {}}, added]
+        return {"body": {"content": content}}
+
+    def test_text_added_after_a_collapsed_final_table_gives_no_collapse_spacing(self):
+        """Its 1% line spacing as a theme overprints every body line (#1440). With no
+        other body text, it still gives its font."""
+        theme = _read_body_styles(self._collapsed_after_table_doc())
+        assert theme["NORMAL_TEXT"] == {"font_family": "Georgia"}
+
+    def test_a_block_before_the_table_decides_over_collapsed_text(self):
+        """Both are blocks; the first with text gives the fallback, as before."""
+        quote = self._body_paragraph(
+            {"borderLeft": {"width": {"magnitude": 3, "unit": "PT"}}}, "q\n", font="Arial"
+        )
+        theme = _read_body_styles(self._collapsed_after_table_doc(body_before=quote))
+        assert theme["NORMAL_TEXT"] == {"font_family": "Arial"}
+
+    def test_collapsed_paragraph_gives_no_one_point_font(self):
+        """The collapse sets 1pt on a quote separator and the line before a table."""
+        theme = _read_body_styles(self._collapsed_after_table_doc(font_size=1))
+        assert theme["NORMAL_TEXT"] == {"font_family": "Georgia"}
+
+    def test_collapsed_paragraph_keeps_a_real_font_size(self):
+        theme = _read_body_styles(self._collapsed_after_table_doc(font_size=12))
+        assert theme["NORMAL_TEXT"] == {"font_family": "Georgia", "font_size": 12}
+
+    def test_heading_made_from_collapsed_text_gives_no_collapse_spacing(self):
+        doc = self._collapsed_after_table_doc()
+        doc["body"]["content"] = doc["body"]["content"][1:]  # drop the earlier heading
+        doc["body"]["content"][-1]["paragraph"]["paragraphStyle"]["namedStyleType"] = "HEADING_2"
+        assert _read_body_styles(doc) == {"HEADING_2": {"font_family": "Georgia"}}
+
+    def test_collapsed_heading_doesnt_hide_a_later_real_heading(self):
+        """Text after table A made a HEADING_2 keeps the collapse; the real HEADING_2
+        after table B decides (PR #1647 QA round 1)."""
+        doc = self._collapsed_after_table_doc()
+        collapsed_heading = doc["body"]["content"][-1]
+        collapsed_heading["paragraph"]["paragraphStyle"]["namedStyleType"] = "HEADING_2"
+        real_heading = {
+            "paragraph": {
+                "paragraphStyle": {
+                    "namedStyleType": "HEADING_2",
+                    "spaceAbove": {"magnitude": 18, "unit": "PT"},
+                },
+                "elements": [{"textRun": {"content": "Real\n", "textStyle": {}}}],
+            }
+        }
+        doc["body"]["content"] += [{"table": {}}, real_heading]
+        assert _read_body_styles(doc)["HEADING_2"] == {"space_above": 18}
+
+    def test_one_percent_line_spacing_with_real_spacing_is_still_read(self):
+        """Only the whole collapse signature is the emitter's."""
+        style = {"lineSpacing": 1, "spaceBelow": {"magnitude": 4, "unit": "PT"}}
+        doc = {"body": {"content": [self._body_paragraph(style, "body\n")]}}
+        assert _read_body_styles(doc)["NORMAL_TEXT"] == {"line_spacing": 1, "space_below": 4}
+
     @staticmethod
     def _paragraph_gap_doc():
         """A gap paragraph, one with a quote edge's 8pt, and a heading at the gap's value."""
@@ -2175,7 +3351,9 @@ class TestApplyThemeTool:
         mock_docs.documents().batchUpdate().execute.return_value = {}
         ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
         await tools["apply_theme"](doc_id="doc123", theme=theme, ctx=ctx)
-        mock_docs.documents().get.assert_not_called()
+        # A font entry reads only the named styles' weights, never the body.
+        gets = mock_docs.documents().get.call_args_list
+        assert all(c.kwargs.get("fields") == _NAMED_STYLE_WEIGHT_FIELDS for c in gets)
 
     @staticmethod
     def _table_gap_doc():
@@ -2277,6 +3455,88 @@ class TestApplyThemeTool:
         assert styles[0]["paragraphStyle"] == {}
         assert styles[-1]["paragraphStyle"]["spaceBelow"]["magnitude"] == 20
 
+    @staticmethod
+    def _collapse_doc():
+        """Body text; the 1pt collapsed line before a table; the table; the collapsed line
+        after it (no font set); then, still collapsed, text a user typed there later, an
+        image inserted there, and a line holding only a space."""
+        collapsed = {"lineSpacing": 1, "spaceAbove": {"unit": "PT"}, "spaceBelow": {"unit": "PT"}}
+        one_point = {"fontSize": {"magnitude": 1, "unit": "PT"}}
+
+        def paragraph(start, end, text, style=None, text_style=None):
+            return {
+                "startIndex": start,
+                "endIndex": end,
+                "paragraph": {
+                    "paragraphStyle": {"namedStyleType": "NORMAL_TEXT", **(style or {})},
+                    "elements": [{"textRun": {"content": text, "textStyle": text_style or {}}}],
+                },
+            }
+
+        image = paragraph(27, 29, "\n", collapsed)
+        image["paragraph"]["elements"].insert(0, {"inlineObjectElement": {"inlineObjectId": "i"}})
+        return {
+            "body": {
+                "content": [
+                    paragraph(1, 6, "body\n"),
+                    paragraph(6, 7, "\n", collapsed, one_point),
+                    {"startIndex": 7, "endIndex": 20, "table": {}},
+                    paragraph(20, 21, "\n", collapsed),
+                    paragraph(21, 27, "typed\n", collapsed),
+                    image,
+                    paragraph(29, 31, " \n", collapsed),
+                ]
+            }
+        }
+
+    async def _overwrite_requests(self, theme):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = self._collapse_doc()
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        await tools["apply_theme"](doc_id="doc123", theme=theme, ctx=ctx, overwrite=True)
+        requests = mock_docs.documents().batchUpdate.call_args[1]["body"]["requests"]
+        by_start: dict[int, list[dict]] = {}
+        for request in requests:
+            for kind in ("updateParagraphStyle", "updateTextStyle"):
+                if kind in request:
+                    start = request[kind]["range"]["startIndex"]
+                    by_start.setdefault(start, []).append({kind: request[kind]["fields"]})
+        return by_start
+
+    async def test_overwrite_keeps_an_empty_collapsed_paragraphs_collapse(self):
+        """The theme's spacing would undo the collapse (PR #1647 QA round 1)."""
+        theme = {
+            "NORMAL_TEXT": {
+                "line_spacing": 115,
+                "space_above": 4,
+                "space_below": 6,
+                "font_family": "Georgia",
+                "font_size": 11,
+            }
+        }
+        by_start = await self._overwrite_requests(theme)
+        both = [
+            {"updateParagraphStyle": "lineSpacing,spaceAbove,spaceBelow"},
+            {"updateTextStyle": "weightedFontFamily,fontSize,bold"},
+        ]
+        assert by_start[1] == both
+        # The 1pt line before the table keeps its spacing and its 1pt font.
+        assert by_start[6] == [{"updateTextStyle": "weightedFontFamily,bold"}]
+        # The line after the final table keeps its spacing; it has the doc's font size.
+        assert by_start[20] == [{"updateTextStyle": "weightedFontFamily,fontSize,bold"}]
+        # Text typed into it gets the theme's spacing back, as insert_doc_text does, and so
+        # do an image and a line of whitespace: at 1% they overlap the table (PR #1647
+        # QA round 2).
+        assert by_start[21] == both
+        assert by_start[27] == both
+        assert by_start[29] == both
+
+    async def test_overwrite_with_only_spacing_sends_nothing_for_a_collapsed_line(self):
+        by_start = await self._overwrite_requests({"NORMAL_TEXT": {"line_spacing": 115}})
+        assert set(by_start) == {1, 21, 27, 29}
+
     async def test_get_doc_theme_returns_theme_dict(self):
         tools = self._setup()
         mock_docs = MagicMock()
@@ -2316,3 +3576,670 @@ class TestApplyThemeTool:
         assert "HEADING_1" in result
         assert result["HEADING_1"]["font_family"] == "Georgia"
         assert result["HEADING_1"]["font_size"] == 20.0
+
+
+def _para(start: int, end: int, *runs: tuple[int, int, dict], style: str | None = None) -> dict:
+    """A body paragraph [start, end) whose text runs are (start, end, textStyle)."""
+    paragraph: dict = {
+        "elements": [
+            {"startIndex": s, "endIndex": e, "textRun": {"content": "x" * (e - s), "textStyle": ts}}
+            for s, e, ts in runs
+        ]
+    }
+    if style:
+        paragraph["paragraphStyle"] = {"namedStyleType": style}
+    return {"startIndex": start, "endIndex": end, "paragraph": paragraph}
+
+
+def _font_doc(*content: dict, revision: str | None = "rev-1") -> dict:
+    doc: dict = {"body": {"content": list(content)}}
+    if revision:
+        doc["revisionId"] = revision
+    return doc
+
+
+_GEORGIA = {"weightedFontFamily": {"fontFamily": "Georgia"}}
+_RANGE = {"startIndex": 1, "endIndex": 10}
+
+
+class TestFontFamilyRequests:
+    """#1338: one font request over the range clears bold, so bold from a named style
+    keeps inheriting (#1300), then each run with its own bold or weight gets them back
+    (#1273, #1038)."""
+
+    def test_no_look_of_its_own_sends_the_font_and_clears_bold(self):
+        assert _font_family_requests(_RANGE, dict(_GEORGIA), ["weightedFontFamily"], []) == [
+            {
+                "updateTextStyle": {
+                    "range": _RANGE,
+                    "textStyle": _GEORGIA,
+                    "fields": "weightedFontFamily,bold",
+                }
+            }
+        ]
+
+    @pytest.mark.parametrize(
+        ("look", "style", "fields"),
+        [
+            (_Look(2, 4, bold=True), {"bold": True}, "bold"),
+            (_Look(2, 4, bold=False), {"bold": False}, "bold"),
+            (
+                _Look(2, 4, weight=300),
+                {"weightedFontFamily": {"fontFamily": "Georgia", "weight": 300}},
+                "weightedFontFamily,bold",
+            ),
+            (
+                _Look(2, 4, bold=False, weight=600),
+                {"weightedFontFamily": {"fontFamily": "Georgia", "weight": 600}, "bold": False},
+                "weightedFontFamily,bold",
+            ),
+        ],
+    )
+    def test_a_run_gets_its_own_bold_and_weight_back(self, look, style, fields):
+        requests = _font_family_requests(_RANGE, dict(_GEORGIA), ["weightedFontFamily"], [look])
+        assert requests[1:] == [
+            {
+                "updateTextStyle": {
+                    "range": {"startIndex": 2, "endIndex": 4},
+                    "textStyle": style,
+                    "fields": fields,
+                }
+            }
+        ]
+
+    def test_bold_true_in_the_range_needs_nothing_back(self):
+        # Docs stores weight 400 under bold: true, so a light run's weight can't stay.
+        style = {**_GEORGIA, "bold": True}
+        requests = _font_family_requests(
+            _RANGE, style, ["weightedFontFamily", "bold"], [_Look(2, 4, weight=300)]
+        )
+        assert [r["updateTextStyle"]["fields"] for r in requests] == ["weightedFontFamily,bold"]
+
+    def test_bold_false_in_the_range_keeps_a_runs_weight(self):
+        style = {**_GEORGIA, "bold": False}
+        requests = _font_family_requests(
+            _RANGE, style, ["weightedFontFamily", "bold"], [_Look(2, 4, bold=True, weight=300)]
+        )
+        assert requests[1]["updateTextStyle"]["textStyle"] == {
+            "weightedFontFamily": {"fontFamily": "Georgia", "weight": 300},
+            "bold": False,
+        }
+
+    def test_adjacent_runs_needing_the_same_request_share_one(self):
+        looks = [_Look(1, 3, bold=True), _Look(3, 5, bold=True), _Look(6, 8, bold=True)]
+        requests = _font_family_requests(_RANGE, dict(_GEORGIA), ["weightedFontFamily"], looks)
+        assert [r["updateTextStyle"]["range"] for r in requests[1:]] == [
+            {"startIndex": 1, "endIndex": 5},
+            {"startIndex": 6, "endIndex": 8},
+        ]
+
+
+class TestRunLooks:
+    def test_reads_each_runs_own_bold_and_weight(self):
+        doc = _font_doc(
+            _para(
+                1,
+                12,
+                (1, 3, {"bold": True}),
+                (3, 5, {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}}),
+                (5, 8, {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 400}}),
+                (8, 12, {"italic": True}),
+            )
+        )
+        assert _RunLooks.from_document(doc).within(1, 12) == [
+            _Look(1, 3, bold=True),
+            _Look(3, 5, weight=300),
+            _Look(5, 8, weight=400),
+            _Look(8, 12),
+        ]
+
+    def test_a_run_inherits_its_named_styles_weight(self):
+        # PR #1681 QA round 1: a named style's weight, else NORMAL_TEXT's.
+        doc = _font_doc(
+            _para(1, 4, (1, 4, {})),
+            _para(4, 8, (4, 8, {}), style="HEADING_1"),
+            _para(8, 12, (8, 12, {}), style="HEADING_2"),
+        )
+        doc["namedStyles"] = {
+            "styles": [
+                {
+                    "namedStyleType": "NORMAL_TEXT",
+                    "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}},
+                },
+                {
+                    "namedStyleType": "HEADING_2",
+                    "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 700}},
+                },
+            ]
+        }
+        looks = _RunLooks.from_document(doc)
+        assert [look.inherited for look in looks.within(1, 12)] == [300, 300, 700]
+        assert looks.named_weight("HEADING_3") == 300
+
+    def test_walks_table_cells(self):
+        # #1289 item 4: a bold run inside a cell is read like one in the body.
+        cell = {"content": [_para(5, 10, (5, 7, {}), (7, 10, {"bold": True}))]}
+        doc = _font_doc(
+            _para(1, 4, (1, 4, {})),
+            {"startIndex": 4, "endIndex": 11, "table": {"tableRows": [{"tableCells": [cell]}]}},
+        )
+        assert _RunLooks.from_document(doc).within(5, 11) == [_Look(5, 7), _Look(7, 10, bold=True)]
+
+    def test_walks_a_table_of_contents(self):
+        # #1289 item 6.
+        toc = {"content": [_para(2, 8, (2, 8, {"bold": True}))]}
+        doc = _font_doc({"startIndex": 1, "endIndex": 9, "tableOfContents": toc})
+        assert _RunLooks.from_document(doc).within(1, 9) == [_Look(2, 8, bold=True)]
+
+    def test_a_structural_element_without_a_start_follows_the_one_before(self):
+        second = _para(0, 9, (5, 9, {"bold": True}))
+        del second["startIndex"]
+        second["paragraph"]["elements"][0].pop("startIndex")
+        doc = _font_doc(_para(1, 5, (1, 5, {})), second)
+        assert _RunLooks.from_document(doc).within(5, 9) == [_Look(5, 9, bold=True)]
+
+    def test_set_bold_splits_looks(self):
+        looks = _RunLooks([_Look(1, 5, weight=300), _Look(5, 8)], [])
+        looks.set_bold(3, 8, True)
+        # Bold stores weight 400 over a run's own weight.
+        assert looks.within(1, 10) == [
+            _Look(1, 3, weight=300),
+            _Look(3, 5, bold=True, weight=400),
+            _Look(5, 8, bold=True),
+        ]
+        looks.set_bold(1, 4, None)
+        assert looks.within(1, 10) == [
+            _Look(1, 3, weight=300),
+            _Look(3, 4, weight=400),
+            _Look(4, 5, bold=True, weight=400),
+            _Look(5, 8, bold=True),
+        ]
+
+    def test_set_bold_false_keeps_the_weight(self):
+        looks = _RunLooks([_Look(1, 5, bold=True, weight=600)], [])
+        looks.set_bold(1, 5, False)
+        assert looks.within(1, 5) == [_Look(1, 5, bold=False, weight=600)]
+
+    def test_set_named_style_drops_own_looks_only_in_a_paragraph_already_in_it(self):
+        # PR #1681 QA round 2: re-applying a paragraph's own style clears its runs'
+        # inline styles; changing to another style keeps them (both checked live).
+        looks = _RunLooks(
+            [
+                _Look(1, 3, bold=True),
+                _Look(6, 8, weight=300),
+                _Look(11, 12, bold=True),
+            ],
+            [(1, 5, "HEADING_1"), (5, 10, "HEADING_3"), (10, 15, "NORMAL_TEXT")],
+            {"HEADING_1": 700},
+        )
+        looks.set_named_style(4, 6, "HEADING_1")
+        assert looks.within(1, 15) == [
+            _Look(1, 3, inherited=700),
+            _Look(6, 8, weight=300, inherited=700),
+            _Look(11, 12, bold=True),
+        ]
+        assert looks.style_at(7) == "HEADING_1"
+        # Now that the second paragraph is in HEADING_1 too, re-applying it clears.
+        looks.set_named_style(6, 7, "HEADING_1")
+        assert looks.within(5, 10) == [_Look(6, 8, inherited=700)]
+
+    def test_style_at_defaults_to_normal_text(self):
+        looks = _RunLooks([], [(1, 5, "HEADING_2")])
+        assert looks.style_at(2) == "HEADING_2"
+        assert looks.style_at(9) == "NORMAL_TEXT"
+
+    def test_at_reads_the_run_at_an_index(self):
+        looks = _RunLooks([_Look(1, 3, bold=True)], [])
+        assert looks.at(2) == _Look(1, 3, bold=True)
+        assert looks.at(5) == _Look(5, 6)
+
+    def test_is_paragraph_start_walks_a_table_of_contents(self):
+        # PR #1681 QA round 1: an insert at a TOC entry's first index probes the
+        # entry's own first character, as _RunLooks reads it.
+        toc = {"content": [_para(2, 8, (2, 8, {})), _para(8, 14, (8, 14, {}))]}
+        doc = _font_doc({"startIndex": 1, "endIndex": 15, "tableOfContents": toc})
+        assert _is_paragraph_start(doc, 8)
+        assert not _is_paragraph_start(doc, 9)
+
+    def test_mask_reads_every_styled_kind_nested_tables_and_a_toc(self):
+        # #1289 item 2: only ranges, named styles and textStyles, never a run's text.
+        for kind in _STYLED_ELEMENT_KINDS:
+            assert f"{kind}/textStyle" in _RUN_LOOK_FIELDS
+        assert "content," not in _RUN_LOOK_FIELDS.replace("content(", "")
+        assert _RUN_LOOK_FIELDS.startswith(f"revisionId,{_NAMED_STYLE_WEIGHT_FIELDS},")
+        assert "paragraphStyle/namedStyleType" in _RUN_LOOK_FIELDS
+        assert _RUN_LOOK_FIELDS.count("table/tableRows/tableCells/content(") == 4
+        assert _RUN_LOOK_FIELDS.count("tableOfContents/content(") == 1
+        # The level past the deepest one read names only the table's rows.
+        assert "table/rows" in _RUN_LOOK_FIELDS
+
+    @staticmethod
+    def _nested(depth: int, leaf: dict) -> dict:
+        """A table `depth` levels deep around `leaf`'s content."""
+        content = [leaf]
+        for _ in range(depth):
+            content = [{"table": {"tableRows": [{"tableCells": [{"content": content}]}]}}]
+        return _font_doc(*content)
+
+    def test_has_unread_table(self):
+        para = _para(1, 3, (1, 3, {}))
+        assert not _has_unread_table(self._nested(4, para))
+        assert _has_unread_table(self._nested(4, {"table": {"rows": 1}}))
+        assert not _has_unread_table(_font_doc(para))
+
+    async def test_a_table_past_the_mask_is_read_whole(self):
+        # PR #1681 QA round 1: the masked read stops at four tables deep.
+        masked = self._nested(4, {"startIndex": 9, "endIndex": 20, "table": {"rows": 1}})
+        whole = self._nested(5, _para(10, 14, (10, 14, {"bold": True})))
+        docs_service = MagicMock()
+        docs_service.documents().get().execute.side_effect = [masked, whole]
+        doc = await _read_for_run_looks(docs_service, "doc123")
+        assert doc is whole
+        calls = docs_service.documents().get.call_args_list
+        assert calls[-2].kwargs["fields"] == _RUN_LOOK_FIELDS
+        assert "fields" not in calls[-1].kwargs
+        assert _RunLooks.from_document(doc).within(10, 14) == [_Look(10, 14, bold=True)]
+
+
+class TestFontFamilyRequestsInheritedWeight:
+    """PR #1681 QA round 1: a run with no weight of its own keeps its named style's."""
+
+    def test_an_inherited_light_weight_is_sent_back(self):
+        requests = _font_family_requests(
+            _RANGE, dict(_GEORGIA), ["weightedFontFamily"], [_Look(2, 4, inherited=300)]
+        )
+        assert requests[1]["updateTextStyle"] == {
+            "range": {"startIndex": 2, "endIndex": 4},
+            "textStyle": {"weightedFontFamily": {"fontFamily": "Georgia", "weight": 300}},
+            "fields": "weightedFontFamily,bold",
+        }
+
+    def test_an_own_400_beats_an_inherited_light_weight(self):
+        requests = _font_family_requests(
+            _RANGE,
+            dict(_GEORGIA),
+            ["weightedFontFamily"],
+            [_Look(2, 4, weight=400, inherited=300)],
+        )
+        assert len(requests) == 1
+
+
+class TestStyleDocRangeFontFamily:
+    """#1338's tool-level behaviour of style_doc_range's font_family."""
+
+    def _setup(self):
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        return tools
+
+    async def _style(self, ranges, doc=None, write_error=None):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = doc or _font_doc(
+            _para(1, 20, (1, 20, {}))
+        )
+        if write_error:
+            mock_docs.documents().batchUpdate().execute.side_effect = write_error
+        else:
+            mock_docs.documents().batchUpdate().execute.return_value = {}
+        doc_cache = MagicMock()
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=doc_cache)
+        result = await tools["style_doc_range"](doc_id="doc123", ranges=ranges, ctx=ctx)
+        return result, mock_docs, doc_cache
+
+    async def test_three_ranges_in_one_call(self):
+        # #1037 item 2: font only, font plus bold, and no font, each with its exact
+        # textStyle and mask, in one batchUpdate, the doc marked dirty once.
+        result, mock_docs, doc_cache = await self._style(
+            [
+                {"start_index": 1, "end_index": 5, "font_family": "Georgia"},
+                {"start_index": 6, "end_index": 9, "font_family": "Georgia", "bold": True},
+                {"start_index": 10, "end_index": 12, "italic": True},
+            ]
+        )
+        assert "error" not in result
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert [
+            (r["updateTextStyle"]["textStyle"], r["updateTextStyle"]["fields"]) for r in reqs
+        ] == [
+            (_GEORGIA, "weightedFontFamily,bold"),
+            ({"bold": True, **_GEORGIA}, "bold,weightedFontFamily"),
+            ({"italic": True}, "italic"),
+        ]
+        doc_cache.mark_dirty.assert_called_once_with("doc123")
+
+    async def test_read_is_masked_and_the_write_requires_its_revision(self):
+        _, mock_docs, _ = await self._style(
+            [{"start_index": 1, "end_index": 5, "font_family": "Georgia"}]
+        )
+        assert mock_docs.documents().get.call_args.kwargs["fields"] == _RUN_LOOK_FIELDS
+        body = mock_docs.documents().batchUpdate.call_args.kwargs["body"]
+        assert body["writeControl"] == {"requiredRevisionId": "rev-1"}
+
+    async def test_a_changed_document_reports_nothing_applied(self):
+        result, _, _ = await self._style(
+            [{"start_index": 1, "end_index": 5, "font_family": "Georgia"}],
+            write_error=Exception(
+                "The required revision ID 'rev-1' does not match the latest revision."
+            ),
+        )
+        assert "nothing was applied" in result["error"]
+
+    async def test_another_write_error_is_passed_through(self):
+        result, _, _ = await self._style(
+            [{"start_index": 1, "end_index": 5, "font_family": "Georgia"}],
+            write_error=Exception("nope"),
+        )
+        assert result == {"error": "nope"}
+
+    async def test_read_failure_is_named_as_the_read(self):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.side_effect = Exception("boom")
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["style_doc_range"](
+            doc_id="doc123",
+            ranges=[{"start_index": 1, "end_index": 5, "font_family": "Georgia"}],
+            ctx=ctx,
+        )
+        assert result == {"error": "failed to fetch doc: boom"}
+
+    @pytest.mark.parametrize("bad", ["", " \t", 12, {"name": "Arial"}])
+    async def test_bad_font_family_refused_before_any_call(self, bad):
+        result, mock_docs, _ = await self._style(
+            [
+                {"start_index": 1, "end_index": 5, "bold": True},
+                {"start_index": 1, "end_index": 5, "font_family": bad},
+            ]
+        )
+        assert result["error"].startswith(
+            "ranges[1]: font_family must be a non-empty string or null"
+        )
+        mock_docs.documents().get().execute.assert_not_called()
+        mock_docs.documents().batchUpdate().execute.assert_not_called()
+
+    async def test_surrounding_whitespace_is_dropped_from_the_family(self):
+        # "Consolas " would render as Arial.
+        _, mock_docs, _ = await self._style(
+            [{"start_index": 1, "end_index": 5, "font_family": " Consolas "}]
+        )
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert reqs[0]["updateTextStyle"]["textStyle"] == {
+            "weightedFontFamily": {"fontFamily": "Consolas"}
+        }
+
+    async def test_null_clears_the_font_with_no_read(self):
+        _, mock_docs, _ = await self._style(
+            [{"start_index": 1, "end_index": 5, "font_family": None}]
+        )
+        mock_docs.documents().get().execute.assert_not_called()
+        update = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"][0]
+        assert update["updateTextStyle"]["textStyle"] == {}
+        assert update["updateTextStyle"]["fields"] == "weightedFontFamily"
+
+    async def test_bold_in_a_table_cell_is_kept(self):
+        # #1289 item 4, through the tool.
+        cell = {"content": [_para(5, 12, (5, 8, {}), (8, 12, {"bold": True}))]}
+        doc = _font_doc(
+            _para(1, 4, (1, 4, {})),
+            {"startIndex": 4, "endIndex": 13, "table": {"tableRows": [{"tableCells": [cell]}]}},
+        )
+        _, mock_docs, _ = await self._style(
+            [{"start_index": 6, "end_index": 11, "font_family": "Georgia"}], doc
+        )
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert reqs[1]["updateTextStyle"] == {
+            "range": {"startIndex": 8, "endIndex": 11},
+            "textStyle": {"bold": True},
+            "fields": "bold",
+        }
+
+    async def test_named_style_in_the_same_range_drops_the_runs_own_look(self):
+        # Re-applying the paragraph's own style re-applies its text properties first,
+        # so the read's bold and weight aren't put back (checked live).
+        doc = _font_doc(
+            _para(
+                1,
+                12,
+                (1, 4, {"bold": True}),
+                (4, 8, {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}}),
+                (8, 12, {}),
+            )
+        )
+        _, mock_docs, _ = await self._style(
+            [
+                {
+                    "start_index": 1,
+                    "end_index": 11,
+                    "named_style_type": "NORMAL_TEXT",
+                    "font_family": "Georgia",
+                }
+            ],
+            doc,
+        )
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert [next(iter(r)) for r in reqs] == ["updateParagraphStyle", "updateTextStyle"]
+
+    async def test_a_different_named_style_keeps_the_runs_own_look(self):
+        # PR #1681 QA round 2's repro: HEADING_3 -> HEADING_4 plus a font in one dict.
+        doc = _font_doc(
+            _para(
+                1,
+                12,
+                (1, 5, {"bold": True}),
+                (5, 9, {"weightedFontFamily": {"fontFamily": "Georgia", "weight": 600}}),
+                (9, 12, {}),
+                style="HEADING_3",
+            )
+        )
+        _, mock_docs, _ = await self._style(
+            [
+                {
+                    "start_index": 1,
+                    "end_index": 11,
+                    "named_style_type": "HEADING_4",
+                    "font_family": "Lora",
+                }
+            ],
+            doc,
+        )
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert [r["updateTextStyle"] for r in reqs[2:]] == [
+            {
+                "range": {"startIndex": 1, "endIndex": 5},
+                "textStyle": {"bold": True},
+                "fields": "bold",
+            },
+            {
+                "range": {"startIndex": 5, "endIndex": 9},
+                "textStyle": {"weightedFontFamily": {"fontFamily": "Lora", "weight": 600}},
+                "fields": "weightedFontFamily,bold",
+            },
+        ]
+
+    async def test_earlier_font_range_keeps_the_light_run_for_a_later_one(self):
+        doc = _font_doc(
+            _para(1, 12, (1, 6, {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}}))
+        )
+        _, mock_docs, _ = await self._style(
+            [
+                {"start_index": 1, "end_index": 6, "font_family": "Georgia"},
+                {"start_index": 3, "end_index": 6, "font_family": "Arial"},
+            ],
+            doc,
+        )
+        reqs = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        weights = [
+            (
+                r["updateTextStyle"]["range"],
+                r["updateTextStyle"]["textStyle"]["weightedFontFamily"].get("weight"),
+            )
+            for r in reqs
+        ]
+        assert weights == [
+            ({"startIndex": 1, "endIndex": 6}, None),
+            ({"startIndex": 1, "endIndex": 6}, 300),
+            ({"startIndex": 3, "endIndex": 6}, None),
+            ({"startIndex": 3, "endIndex": 6}, 300),
+        ]
+
+
+class TestApplyThemeFontFamily:
+    def _setup(self):
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        return tools
+
+    async def test_overwrite_keeps_a_bold_word_and_a_light_word(self):
+        # Kai's check on #1038: a NORMAL_TEXT font over a paragraph with one bold word.
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = _font_doc(
+            _para(
+                1,
+                12,
+                (1, 4, {}),
+                (4, 8, {"bold": True}),
+                (8, 12, {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}}),
+                style="NORMAL_TEXT",
+            )
+        )
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["apply_theme"](
+            doc_id="doc123",
+            theme={"NORMAL_TEXT": {"font_family": "Georgia"}},
+            overwrite=True,
+            ctx=ctx,
+        )
+        assert "error" not in result
+        body = mock_docs.documents().batchUpdate.call_args.kwargs["body"]
+        assert body["writeControl"] == {"requiredRevisionId": "rev-1"}
+        text = [r["updateTextStyle"] for r in body["requests"] if "updateTextStyle" in r]
+        assert text == [
+            {
+                "range": {"startIndex": 1, "endIndex": 12},
+                "textStyle": _GEORGIA,
+                "fields": "weightedFontFamily,bold",
+            },
+            {
+                "range": {"startIndex": 4, "endIndex": 8},
+                "textStyle": {"bold": True},
+                "fields": "bold",
+            },
+            {
+                "range": {"startIndex": 8, "endIndex": 12},
+                "textStyle": {"weightedFontFamily": {"fontFamily": "Georgia", "weight": 300}},
+                "fields": "weightedFontFamily,bold",
+            },
+        ]
+
+    async def test_theme_bold_wins_over_the_runs_own(self):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = _font_doc(
+            _para(1, 12, (4, 8, {"bold": True}), style="NORMAL_TEXT")
+        )
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        await tools["apply_theme"](
+            doc_id="doc123",
+            theme={"NORMAL_TEXT": {"font_family": "Georgia", "bold": False}},
+            overwrite=True,
+            ctx=ctx,
+        )
+        requests = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        text = [r["updateTextStyle"] for r in requests if "updateTextStyle" in r]
+        assert [t["fields"] for t in text] == ["weightedFontFamily,bold"]
+
+    @pytest.mark.parametrize("bad", [None, "", "  ", 3])
+    async def test_bad_font_family_refused_before_any_call(self, bad):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["apply_theme"](
+            doc_id="doc123", theme={"HEADING_2": {"font_family": bad}}, overwrite=True, ctx=ctx
+        )
+        assert result["error"].startswith(
+            "theme['HEADING_2']: font_family must be a non-empty string"
+        )
+        mock_docs.documents().get().execute.assert_not_called()
+        mock_docs.documents().batchUpdate().execute.assert_not_called()
+
+    async def test_no_read_sends_no_write_control(self):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        await tools["apply_theme"](
+            doc_id="doc123", theme={"HEADING_1": {"font_family": "Georgia"}}, ctx=ctx
+        )
+        assert "writeControl" not in mock_docs.documents().batchUpdate.call_args.kwargs["body"]
+
+
+class TestEmitterFontRunClearsBold:
+    def test_a_code_run_keeps_inheriting_bold(self):
+        # #1300 on the write side: `code` in a heading whose named style is bold.
+        [request] = _run_style_requests(Run(text="x", font_family="Courier New"), 1, 2)
+        assert request["updateTextStyle"]["fields"] == "weightedFontFamily,bold"
+        assert "bold" not in request["updateTextStyle"]["textStyle"]
+
+    def test_a_bold_code_run_sends_bold_once(self):
+        [request] = _run_style_requests(Run(text="x", bold=True, font_family="Courier New"), 1, 2)
+        assert request["updateTextStyle"]["fields"] == "bold,weightedFontFamily"
+        assert request["updateTextStyle"]["textStyle"]["bold"] is True
+
+
+class TestApplyThemeKeepsNamedStyleWeight:
+    """PR #1681 QA round 1: a font-only updateNamedStyle stores weight 400 (checked
+    live), so apply_theme sends the weight the style shows now."""
+
+    def _setup(self):
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        return tools
+
+    async def _named_requests(self, theme, named_styles):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = {"namedStyles": {"styles": named_styles}}
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        await tools["apply_theme"](doc_id="doc123", theme=theme, ctx=ctx)
+        requests = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        return {
+            r["updateNamedStyle"]["namedStyle"]["namedStyleType"]: r["updateNamedStyle"][
+                "namedStyle"
+            ]
+            for r in requests
+        }
+
+    async def test_own_and_inherited_weights_are_kept(self):
+        light_normal = {
+            "namedStyleType": "NORMAL_TEXT",
+            "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}},
+        }
+        named = await self._named_requests(
+            {"NORMAL_TEXT": {"font_family": "Georgia"}, "HEADING_2": {"font_family": "Georgia"}},
+            [light_normal, {"namedStyleType": "HEADING_2", "textStyle": {}}],
+        )
+        light_georgia = {"fontFamily": "Georgia", "weight": 300}
+        assert named["NORMAL_TEXT"]["textStyle"]["weightedFontFamily"] == light_georgia
+        # HEADING_2 shows NORMAL_TEXT's weight, so it keeps that.
+        assert named["HEADING_2"]["textStyle"]["weightedFontFamily"] == light_georgia
+
+    async def test_a_400_or_bold_style_sends_no_weight(self):
+        named = await self._named_requests(
+            {
+                "HEADING_1": {"font_family": "Georgia", "bold": True},
+                "HEADING_3": {"font_family": "Georgia"},
+            },
+            [
+                {
+                    "namedStyleType": "HEADING_1",
+                    "textStyle": {"weightedFontFamily": {"fontFamily": "Roboto", "weight": 300}},
+                }
+            ],
+        )
+        assert named["HEADING_1"]["textStyle"]["weightedFontFamily"] == {"fontFamily": "Georgia"}
+        assert named["HEADING_3"]["textStyle"]["weightedFontFamily"] == {"fontFamily": "Georgia"}

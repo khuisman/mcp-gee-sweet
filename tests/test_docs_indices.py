@@ -2,6 +2,7 @@
 
 from mcp_gee_sweet.tools.docs.indices import (
     _collect_doc_paragraphs,
+    element_spans,
     isolated_bullet_run_wrap_requests,
 )
 
@@ -207,3 +208,45 @@ class TestIsolatedBulletRunWrapRequests:
             },
             {"deleteContentRange": {"range": {"startIndex": 10, "endIndex": 12}}},
         ]
+
+
+class TestElementSpans:
+    """#1289 item 7: the one element-offset walk the three paragraph walkers share."""
+
+    def test_trusts_present_indices(self):
+        para = {"elements": [{"startIndex": 4, "endIndex": 7, "textRun": {"content": "abc"}}]}
+        assert [(s, e) for s, e, _ in element_spans(para, 1)] == [(4, 7)]
+
+    def test_missing_start_follows_the_element_before(self):
+        para = {
+            "elements": [
+                {"textRun": {"content": "a😀"}},
+                {"endIndex": 7, "textRun": {"content": "bcd"}},
+            ]
+        }
+        # The emoji is two UTF-16 code units.
+        assert [(s, e) for s, e, _ in element_spans(para, 1)] == [(1, 4), (4, 7)]
+
+    def test_non_text_element_without_end_takes_one_index(self):
+        para = {
+            "elements": [
+                {"inlineObjectElement": {"inlineObjectId": "i"}},
+                {"textRun": {"content": "x"}},
+            ]
+        }
+        assert [(s, e) for s, e, _ in element_spans(para, 5)] == [(5, 6), (6, 7)]
+
+    def test_collect_doc_paragraphs_counts_an_image_without_an_end(self):
+        # The text after it is at the index after the image, not the image's own.
+        content = [
+            {
+                "startIndex": 1,
+                "paragraph": {
+                    "elements": [
+                        {"inlineObjectElement": {"inlineObjectId": "i"}},
+                        {"textRun": {"content": "ab\n"}},
+                    ]
+                },
+            }
+        ]
+        assert list(_collect_doc_paragraphs(content)) == [("ab\n", [2, 3, 4])]

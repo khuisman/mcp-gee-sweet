@@ -5,6 +5,7 @@ import base64
 import binascii
 import codecs
 import functools
+import json
 import logging
 import os
 import re
@@ -23,10 +24,18 @@ from pathlib import Path
 from typing import Any
 
 import anyio
+from mcp.server.elicitation import render_elicitation_schema
 from mcp.server.mcpserver import Context
 from mcp.shared.exceptions import NoBackChannelError
-from mcp.types import ToolAnnotations
-from pydantic import BaseModel, Field
+from mcp.types import (
+    ElicitRequest,
+    ElicitRequestFormParams,
+    ElicitResult,
+    InputRequiredResult,
+    ToolAnnotations,
+)
+from mcp_types.version import MODERN_PROTOCOL_VERSIONS
+from pydantic import BaseModel, Field, ValidationError
 
 from ..auth import execute_in_thread, get_gmail_unauthorized_message
 from ..local_files import check_read, check_write
@@ -37,7 +46,7 @@ from .response_limits import (
     clamp_max_results,
     enforce_response_size_cap,
     enforce_response_size_floor,
-    pagination_hint,
+    finish_list_page,
     write_capped_result_to_disk,
 )
 
@@ -824,15 +833,7 @@ def _list_page(
     """Shape one list page: the items under `key`, result_size_estimate, and
     next_page_token when there is one, checked against the response-size cap."""
     out: dict[str, Any] = {key: items, "result_size_estimate": result.get("resultSizeEstimate")}
-    if npt := result.get("nextPageToken"):
-        out["next_page_token"] = npt
-    enforce_response_size_cap(
-        out,
-        tool_name=tool_name,
-        hint=pagination_hint("max_results"),
-        local_path_available=False,
-    )
-    return out
+    return finish_list_page(out, result, tool_name=tool_name, page_param="max_results")
 
 
 def _message_summary(msg: dict[str, Any]) -> dict[str, Any]:
@@ -976,6 +977,14 @@ def _existing_draft_from_metadata(message: dict[str, Any]) -> _ExistingDraft:
 # Under GMAIL_SEND=confirm, send_message and reply_to_message save a draft first, and
 # a draft is sent only after the user confirms it in a form elicitation. Every
 # outcome but an explicit yes leaves the draft unsent in Gmail's Drafts folder.
+#
+# The form is asked one of two ways, by the connection's protocol (#1235). Up to
+# 2025-11-25, mid-call through ctx.elicit. On 2026-07-28, which has no
+# server-to-client requests, the tool returns an InputRequiredResult carrying the
+# form and its state, the client asks the user and re-sends the same tools/call with
+# the answer, and that second round sends the draft the state names. mcp seals the
+# state (AES-GCM, per-process key, 600 s, bound to the tool and its arguments), so
+# the second round trusts it and never reads the draft from the arguments.
 
 # Consumer Gmail domains: every account there shares one, so "outside your
 # organization" means nothing and isn't flagged.
@@ -1001,6 +1010,12 @@ _HELD_REASONS = {
         "confirmed is no longer what would go out."
     ),
 }
+
+
+# The key of the one input request a 2026-07-28 confirmation round returns, and the
+# version of the state it carries.
+_CONFIRM_REQUEST_KEY = "confirm_send"
+_CONFIRM_STATE_VERSION = 1
 
 
 class _SendConfirmation(BaseModel):
@@ -1093,15 +1108,22 @@ def _recipient_flags(
 
 
 @dataclass
-class _DraftPreview:
-    """A stored draft as Gmail holds it: what the confirmation shows and what
-    drafts.send would deliver. message_id changes on every drafts.update (checked live,
-    #1081), so it identifies the confirmed content."""
+class _HeldDraft:
+    """What a send needs of the draft it confirmed: its IDs, for the held result, and
+    the message ID the confirmation was built from. message_id changes on every
+    drafts.update (checked live, #1081), so it identifies the confirmed content."""
 
     draft_id: str
     message_id: str | None
     thread_id: str | None
     label_ids: list[str]
+
+
+@dataclass
+class _DraftPreview(_HeldDraft):
+    """A stored draft as Gmail holds it: what the confirmation shows and what
+    drafts.send would deliver."""
+
     from_: str | None
     to: str | None
     cc: str | None
@@ -1253,19 +1275,58 @@ def _confirmation_text(preview: _DraftPreview, flags: list[dict[str, Any]]) -> s
     return "\n".join(lines)
 
 
-def _can_elicit_form(ctx: Any) -> bool:
-    """Whether this call can ask the user through a form elicitation: the client
-    declares form mode (a bare `elicitation: {}` counts, as in mcp's own check) AND
-    the request has a back-channel to send it on. On a 2026-07-28 connection the
-    client still declares the capability, but can_send_request is False (#1081
-    design pass), so the capability alone isn't enough."""
+def _declares_form_elicitation(ctx: Any) -> bool:
+    """Whether the client declares form elicitation (a bare `elicitation: {}` counts,
+    as in mcp's own check). Not whether this call can send one: see
+    _can_elicit_form and _asks_through_result."""
     session = reauth_session(ctx)
-    if getattr(session, "can_send_request", False) is not True:
-        return False
     elicitation = getattr(getattr(session, "client_capabilities", None), "elicitation", None)
     if elicitation is None:
         return False
     return elicitation.form is not None or elicitation.url is None
+
+
+def _can_elicit_form(ctx: Any) -> bool:
+    """Whether this call can ask the user mid-call through ctx.elicit: the client
+    declares form mode AND the request has a back-channel to send it on. On a
+    2026-07-28 connection the client still declares the capability, but
+    can_send_request is False (#1081 design pass), so the capability alone isn't
+    enough; those connections ask through _asks_through_result instead."""
+    session = reauth_session(ctx)
+    if getattr(session, "can_send_request", False) is not True:
+        return False
+    return _declares_form_elicitation(ctx)
+
+
+def _asks_through_result(ctx: Any) -> bool:
+    """Whether this call's protocol asks through an InputRequiredResult round trip
+    (2026-07-28) rather than a mid-call request (#1235). Returning one on an older
+    connection fails the call ("Handler returned an invalid result")."""
+    return getattr(ctx, "protocol_version", None) in MODERN_PROTOCOL_VERSIONS
+
+
+async def _confirmation_second_round(ctx: Any, lc: Any) -> dict[str, Any] | None:
+    """The result of a 2026-07-28 confirmation's second round, when this call is the
+    client's retry; None for a first call, which the tool runs as usual. Every send
+    tool calls this before composing, saving or reading anything, so a retry never
+    makes a draft.
+
+    The retry is recognized by its request_state, which mcp has already unsealed and
+    verified (a forged, swapped or expired one is refused before the tool runs), so
+    it's this server's own plaintext. An answer that comes back without it can't be
+    matched to a draft, and running the call as a first round would save another
+    draft and ask again, so it's refused."""
+    if GMAIL_SEND != "confirm" or not _asks_through_result(ctx):
+        return None
+    state = getattr(ctx, "request_state", None)
+    if isinstance(state, str):
+        return await _finish_confirmed_send(ctx, lc, state)
+    if getattr(ctx, "input_responses", None):
+        return {
+            "error": "A send confirmation's answer came back without the state it was "
+            "asked with, so this call sent nothing and saved no draft."
+        }
+    return None
 
 
 async def _ask_to_send(ctx: Any, preview: _DraftPreview, flags: list[dict[str, Any]]) -> str:
@@ -1289,8 +1350,90 @@ async def _ask_to_send(ctx: Any, preview: _DraftPreview, flags: list[dict[str, A
     return "cancelled" if result.action == "cancel" else "declined"
 
 
+def _confirmation_request(
+    preview: _DraftPreview,
+    flags: list[dict[str, Any]],
+    *,
+    created: bool,
+    extra: dict[str, Any] | None,
+) -> InputRequiredResult:
+    """A 2026-07-28 confirmation's first round: the same form _ask_to_send shows, and
+    the state its answer comes back with. The state holds everything the second
+    round needs (the held result's fields, the message ID to check before sending,
+    and `extra`, the fields the tool adds to its result), so a decline reads nothing
+    from Gmail."""
+    state = {
+        "v": _CONFIRM_STATE_VERSION,
+        "draft_id": preview.draft_id,
+        "message_id": preview.message_id,
+        "thread_id": preview.thread_id,
+        "label_ids": preview.label_ids,
+        "flags": flags,
+        "created": created,
+        "extra": extra or {},
+    }
+    request = ElicitRequest(
+        params=ElicitRequestFormParams(
+            message=_confirmation_text(preview, flags),
+            requested_schema=render_elicitation_schema(_SendConfirmation),
+        )
+    )
+    return InputRequiredResult(
+        input_requests={_CONFIRM_REQUEST_KEY: request},
+        request_state=json.dumps(state, separators=(",", ":")),
+    )
+
+
+def _decode_confirmation_state(
+    state: str,
+) -> tuple[_HeldDraft, list[dict[str, Any]], bool, dict[str, Any]]:
+    """The held draft, recipient flags, `created` and `extra` from
+    _confirmation_request's state. Raises ValueError for anything else (no state
+    this server minted)."""
+    try:
+        data = json.loads(state)
+        if not isinstance(data, dict) or data.get("v") != _CONFIRM_STATE_VERSION:
+            raise ValueError("unknown confirmation state")
+        draft_id = data["draft_id"]
+        if not isinstance(draft_id, str) or not draft_id:
+            raise ValueError("confirmation state has no draft_id")
+        held = _HeldDraft(
+            draft_id=draft_id,
+            message_id=data["message_id"],
+            thread_id=data["thread_id"],
+            label_ids=list(data["label_ids"]),
+        )
+        extra = data["extra"]
+        if not isinstance(extra, dict):
+            raise ValueError("malformed confirmation state")
+        return held, list(data["flags"]), data["created"] is True, extra
+    except (KeyError, TypeError) as e:
+        raise ValueError("malformed confirmation state") from e
+
+
+def _answer_outcome(responses: Any, draft_id: str) -> str:
+    """The second round's answer, read as _ask_to_send reads ctx.elicit's: 'accepted'
+    only for an accept whose content validates with send true. An accept with no or
+    invalid content, or no answer at all, is 'error', as ctx.elicit's ValueError is."""
+    answer = responses.get(_CONFIRM_REQUEST_KEY) if isinstance(responses, dict) else None
+    if not isinstance(answer, ElicitResult):
+        logger.warning("Send confirmation for draft %s came back without an answer", draft_id)
+        return "error"
+    if answer.action == "accept":
+        if answer.content is None:
+            logger.warning("Send confirmation for draft %s was accepted empty", draft_id)
+            return "error"
+        try:
+            data = _SendConfirmation.model_validate(answer.content)
+        except ValidationError:
+            logger.warning("Send confirmation for draft %s doesn't match its form", draft_id)
+            return "error"
+        return "accepted" if data.send is True else "declined"
+    return "cancelled" if answer.action == "cancel" else "declined"
+
+
 def _held_result(
-    preview: _DraftPreview, reason: str, flags: list[dict[str, Any]], *, created: bool
+    draft: _HeldDraft, reason: str, flags: list[dict[str, Any]], *, created: bool
 ) -> dict[str, Any]:
     """The result when the email isn't sent: where the draft is and why."""
     where = (
@@ -1301,55 +1444,88 @@ def _held_result(
     return {
         "sent": False,
         "reason": reason,
-        "draft_id": preview.draft_id,
+        "draft_id": draft.draft_id,
         "message": {
-            "id": preview.message_id,
-            "thread_id": preview.thread_id,
-            "label_ids": preview.label_ids,
+            "id": draft.message_id,
+            "thread_id": draft.thread_id,
+            "label_ids": draft.label_ids,
         },
         "recipient_flags": flags,
-        "note": f"{_HELD_REASONS[reason]} {where} (draft_id {preview.draft_id}), to review "
+        "note": f"{_HELD_REASONS[reason]} {where} (draft_id {draft.draft_id}), to review "
         "and send from Gmail.",
     }
 
 
+def _confirm_error(e: Exception, draft_id: str, *, created: bool) -> dict[str, Any]:
+    """An API failure during a confirmed send, naming the draft so a caller whose
+    draft this call created still learns where it is."""
+    if not created:
+        return {"error": str(e), "draft_id": draft_id}
+    return {
+        "error": f"{e} (This call saved the email as draft {draft_id} in Gmail's "
+        "Drafts folder; check the Sent folder too before retrying.)",
+        "draft_id": draft_id,
+    }
+
+
 async def _confirm_and_send_draft(
-    ctx: Any, lc: Any, draft_id: str, *, created: bool
-) -> dict[str, Any]:
+    ctx: Any, lc: Any, draft_id: str, *, created: bool, extra: dict[str, Any] | None = None
+) -> dict[str, Any] | InputRequiredResult:
     """GMAIL_SEND=confirm's send: read the draft back, ask the user, and send it only
     on an explicit yes and only if it's unchanged since the confirmation was built.
     `created` says the draft was made by this call (send_message/reply_to_message)
-    rather than passed in (send_draft), which only changes the wording.
+    rather than passed in (send_draft), which only changes the wording. On a
+    2026-07-28 connection the ask is the returned InputRequiredResult, and the send
+    happens in _finish_confirmed_send. `extra` holds fields the tool adds to its
+    result, which every result this returns (that second round's too) carries.
 
-    An API failure returns {"error", "draft_id"}, so a caller whose draft this call
-    created still learns where it is."""
+    An API failure returns {"error", "draft_id"}."""
     try:
-        return await _confirm_and_send_steps(ctx, lc, draft_id, created=created)
+        result = await _confirm_and_send_steps(ctx, lc, draft_id, created=created, extra=extra)
     except Exception as e:
-        if not created:
-            return {"error": str(e), "draft_id": draft_id}
-        return {
-            "error": f"{e} (This call saved the email as draft {draft_id} in Gmail's "
-            "Drafts folder; check the Sent folder too before retrying.)",
-            "draft_id": draft_id,
-        }
+        result = _confirm_error(e, draft_id, created=created)
+    if isinstance(result, InputRequiredResult):
+        return result
+    return {**result, **(extra or {})}
 
 
-async def _draft_then_confirm(ctx: Any, lc: Any, message: dict[str, Any]) -> dict[str, Any]:
+async def _finish_confirmed_send(ctx: Any, lc: Any, state: str) -> dict[str, Any]:
+    """A 2026-07-28 confirmation's second round (#1235): the client's retry, with the
+    answer. The draft is the one the state names, never one from the tool's
+    arguments, and no draft is created. It's sent only on an explicit yes, and only
+    if it's unchanged since the first round read it."""
+    try:
+        held, flags, created, extra = _decode_confirmation_state(state)
+    except ValueError:
+        logger.warning("Send confirmation came back with unreadable state", exc_info=True)
+        return {"error": "The send confirmation's state couldn't be read, so nothing was sent."}
+    outcome = _answer_outcome(getattr(ctx, "input_responses", None), held.draft_id)
+    if outcome != "accepted":
+        return {**_held_result(held, outcome, flags, created=created), **extra}
+    try:
+        result = await _send_if_unchanged(lc, held, flags, created=created)
+    except Exception as e:
+        result = _confirm_error(e, held.draft_id, created=created)
+    return {**result, **extra}
+
+
+async def _draft_then_confirm(
+    ctx: Any, lc: Any, message: dict[str, Any], *, extra: dict[str, Any] | None = None
+) -> dict[str, Any] | InputRequiredResult:
     """GMAIL_SEND=confirm's send_message/reply_to_message: save `message` ({"raw",
     optional "threadId"}) as a draft, then confirm and send it like send_draft. A
     drafts.create failure raises, for the tool's own {"error": ...}: nothing was
-    saved, so there's no draft to name."""
+    saved, so there's no draft to name. `extra` is as _confirm_and_send_draft's."""
     draft = await execute_in_thread(
         lc.gmail_service.users().drafts().create(userId=_USER, body={"message": message}).execute,
         lc.gmail_service,
     )
-    return await _confirm_and_send_draft(ctx, lc, draft["id"], created=True)
+    return await _confirm_and_send_draft(ctx, lc, draft["id"], created=True, extra=extra)
 
 
 async def _confirm_and_send_steps(
-    ctx: Any, lc: Any, draft_id: str, *, created: bool
-) -> dict[str, Any]:
+    ctx: Any, lc: Any, draft_id: str, *, created: bool, extra: dict[str, Any] | None
+) -> dict[str, Any] | InputRequiredResult:
     # Independent reads; both finish before the form appears. _own_addresses never
     # raises (it degrades to a warning), so a preview failure is the only error here.
     preview, (own, _) = await asyncio.gather(
@@ -1364,21 +1540,33 @@ async def _confirm_and_send_steps(
         own=own,
         threshold=GMAIL_SEND_WARN_RECIPIENTS,
     )
+    if _asks_through_result(ctx):
+        if not _declares_form_elicitation(ctx):
+            return _held_result(preview, "no_elicitation", flags, created=created)
+        return _confirmation_request(preview, flags, created=created, extra=extra)
     if not _can_elicit_form(ctx):
         return _held_result(preview, "no_elicitation", flags, created=created)
     outcome = await _ask_to_send(ctx, preview, flags)
     if outcome != "accepted":
         return _held_result(preview, outcome, flags, created=created)
+    return await _send_if_unchanged(lc, preview, flags, created=created)
 
-    # drafts.send takes no precondition, so the check is a re-read just before the
-    # send: update_draft (e.g. a parallel call) replaces the message ID. The window
-    # between the two requests remains; it's as short as the API allows.
+
+async def _send_if_unchanged(
+    lc: Any, held: _HeldDraft, flags: list[dict[str, Any]], *, created: bool
+) -> dict[str, Any]:
+    """Send a confirmed draft, unless it changed since the confirmation was built.
+
+    drafts.send takes no precondition, so the check is a re-read just before the
+    send: update_draft (e.g. a parallel call) replaces the message ID. The window
+    between the two requests remains; it's as short as the API allows."""
+    draft_id = held.draft_id
     current = await execute_in_thread(
         lc.gmail_service.users().drafts().get(userId=_USER, id=draft_id, format="minimal").execute,
         lc.gmail_service,
     )
-    if (current.get("message") or {}).get("id") != preview.message_id:
-        return _held_result(preview, "changed", flags, created=created)
+    if (current.get("message") or {}).get("id") != held.message_id:
+        return _held_result(held, "changed", flags, created=created)
     sent = await execute_in_thread(
         lc.gmail_service.users().drafts().send(userId=_USER, body={"id": draft_id}).execute,
         lc.gmail_service,
@@ -1673,7 +1861,7 @@ def register(tool):
         body_html: str | None = None,
         attachments: list[dict[str, Any]] | None = None,
         ctx: Context = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | InputRequiredResult:
         """
         Send a new email message, after the user confirms it (by default).
 
@@ -1681,10 +1869,14 @@ def register(tool):
         sent only when the user confirms it in a form the MCP client shows, which
         lists the sender, every recipient, the subject, attachment names, the start
         of the body, and any recipient flags. Declining, cancelling, no answer, or a
-        client that can't show the form leaves it as an unsent draft. Confirmation
-        needs a client on the 2025-11-25 handshake; on 2026-07-28 connections mail
-        stays a draft. Claude Code currently connects on 2026-07-28, so from it every
-        send is held as a draft. A client hook that auto-accepts confirmations with a yes
+        client that can't show the form leaves it as an unsent draft. On a 2026-07-28
+        connection the client shows the form between two rounds of the same call; an
+        answer given after 10 minutes, or after the server restarted, fails the call
+        with "Invalid or expired requestState" and leaves the email as an unsent
+        draft in Gmail's Drafts folder. That error doesn't name the draft, and
+        calling send_message again saves a second one: first find the held draft
+        with list_drafts (query "subject:(<the subject>)"), then send_draft or
+        delete_draft it. A client hook that auto-accepts confirmations with a yes
         makes this the same as GMAIL_SEND=direct, which sends at once.
 
         Args:
@@ -1712,6 +1904,8 @@ def register(tool):
         if unauthorized := get_gmail_unauthorized_message():
             return {"error": unauthorized}
         lc = ctx.request_context.lifespan_context
+        if (second_round := await _confirmation_second_round(ctx, lc)) is not None:
+            return second_round
         try:
             raw = await _compose_raw(
                 to=to,
@@ -1790,7 +1984,9 @@ def register(tool):
         return _draft_summary(draft)
 
     @tool(annotations=ToolAnnotations(title="Send Draft", destructiveHint=True), default=True)
-    async def send_draft(draft_id: str, ctx: Context = None) -> dict[str, Any]:
+    async def send_draft(
+        draft_id: str, ctx: Context = None
+    ) -> dict[str, Any] | InputRequiredResult:
         """
         Send an existing draft by ID, after the user confirms it (by default).
 
@@ -1799,9 +1995,9 @@ def register(tool):
         explicit yes sends it. If the client can't show the form, or the user
         doesn't confirm, nothing is sent and the draft stays in Gmail's Drafts
         folder. A draft changed after the confirmation (e.g. by update_draft) is
-        refused, not sent. Confirmation needs a client on the 2025-11-25 handshake;
-        on 2026-07-28 connections (Claude Code, currently) this tool refuses. A client
-        hook that
+        refused, not sent. On a 2026-07-28 connection an answer given after 10
+        minutes, or after the server restarted, fails the call with "Invalid or
+        expired requestState" and leaves the draft unsent. A client hook that
         auto-accepts confirmations with a yes makes this the same as
         GMAIL_SEND=direct, which sends at once.
 
@@ -1818,6 +2014,8 @@ def register(tool):
             return {"error": unauthorized}
         lc = ctx.request_context.lifespan_context
         if GMAIL_SEND == "confirm":
+            if (second_round := await _confirmation_second_round(ctx, lc)) is not None:
+                return second_round
             return await _confirm_and_send_draft(ctx, lc, draft_id, created=False)
         try:
             sent = await execute_in_thread(
@@ -2081,7 +2279,7 @@ def register(tool):
         body_html: str | None = None,
         reply_all: bool = False,
         ctx: Context = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | InputRequiredResult:
         """
         Send a reply in an existing thread, after the user confirms it (by default).
 
@@ -2091,7 +2289,10 @@ def register(tool):
         By default (GMAIL_SEND=confirm) the reply is saved as a draft in the
         original thread and sent only when the user confirms it, exactly as
         send_message describes; otherwise it waits in Gmail's Drafts folder.
-        GMAIL_SEND=direct sends at once.
+        If the call fails with "Invalid or expired requestState" (a 2026-07-28
+        confirmation answered after 10 minutes or after a server restart), the reply
+        is already a draft: find it with list_drafts before replying again, which
+        would save a second one. GMAIL_SEND=direct sends at once.
 
         Args:
             message_id: ID of the message being replied to.
@@ -2116,6 +2317,10 @@ def register(tool):
         if unauthorized := get_gmail_unauthorized_message():
             return {"error": unauthorized}
         lc = ctx.request_context.lifespan_context
+        if (second_round := await _confirmation_second_round(ctx, lc)) is not None:
+            # The reply was composed and saved in the first round, and its warning,
+            # if any, rides the state: the original isn't read again.
+            return second_round
         try:
             original = await execute_in_thread(
                 lc.gmail_service.users()
@@ -2161,6 +2366,12 @@ def register(tool):
         if not to:
             return {"error": "Original message has no From header to reply to."}
 
+        # Only warn when the own-address set decided the recipients: reply_all, or a
+        # reply to the mailbox's own (SENT) message. A plain reply to someone else's
+        # message goes to their Reply-To/From either way (PR #928 QA). Not covered: a
+        # message sent from an unlisted alias via another client, without SENT.
+        extra = {"warning": own_warning} if own_warning and (reply_all or sent_label) else {}
+
         try:
             raw = await _compose_raw(
                 to=to,
@@ -2173,24 +2384,17 @@ def register(tool):
             )
             reply = {"raw": raw, "threadId": original.get("threadId")}
             if GMAIL_SEND == "confirm":
-                out = await _draft_then_confirm(ctx, lc, reply)
-            else:
-                sent = await execute_in_thread(
-                    lc.gmail_service.users().messages().send(userId=_USER, body=reply).execute,
-                    lc.gmail_service,
-                )
-                logger.debug("Replied to message %s with %s", message_id, sent.get("id"))
-                out = {**_message_summary(sent), "sent": True}
+                # Adds `extra` to its result itself, in whichever round has one.
+                return await _draft_then_confirm(ctx, lc, reply, extra=extra)
+            sent = await execute_in_thread(
+                lc.gmail_service.users().messages().send(userId=_USER, body=reply).execute,
+                lc.gmail_service,
+            )
         except Exception as e:
             return {"error": str(e)}
 
-        # Only warn when the own-address set decided the recipients: reply_all, or a
-        # reply to the mailbox's own (SENT) message. A plain reply to someone else's
-        # message goes to their Reply-To/From either way (PR #928 QA). Not covered: a
-        # message sent from an unlisted alias via another client, without SENT.
-        if own_warning and (reply_all or sent_label):
-            out["warning"] = own_warning
-        return out
+        logger.debug("Replied to message %s with %s", message_id, sent.get("id"))
+        return {**_message_summary(sent), "sent": True, **extra}
 
     @tool(annotations=ToolAnnotations(title="Modify Labels", destructiveHint=True), default=True)
     async def modify_labels(

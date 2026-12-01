@@ -1,4 +1,7 @@
 import logging
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from mcp.server.mcpserver import Context
@@ -6,9 +9,21 @@ from mcp.types import ToolAnnotations
 
 from ...auth import execute_in_thread
 from ...deprecation import deprecated_tool
-from .emitter import _BLOCK_SPACING_PT, PARAGRAPH_GAP_PT, _border_width
-from .indices import isolated_bullet_run_wrap_requests, utf16_len
+from .doc_to_ast import _infer_blockquote_depth, _list_level_indent_start
+from .emitter import (
+    _BLOCK_SPACING_PT,
+    PARAGRAPH_GAP_PT,
+    _block_indents,
+    _border_width,
+    _has_collapse_signature,
+    _indent_style_request,
+    _marker_guarded,
+    list_level_indents,
+)
+from .emitter import weighted_font_family as _weighted_font_family
+from .indices import element_spans, isolated_bullet_run_wrap_requests
 from .invalidation import doc_invalidating
+from .links import REASON_UNSAFE_SCHEME, link_refusal, storable_link_url
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +57,15 @@ def _magnitude(paragraph_style: dict, field_name: str) -> float | None:
 
 def _is_block_paragraph(para: dict) -> bool:
     """Whether a NORMAL_TEXT paragraph is a block rather than body text: a quote or a
-    rule (a left or bottom border), an empty line, or a code block by the emitter's whole
-    signature, since a paragraph merely set in Courier New is body text."""
+    rule (a left or bottom border), an empty line, a paragraph the emitter collapsed
+    (`_has_collapse_signature`: text later added after a doc's final table takes its 1%
+    line spacing, #1440), or a code block by the emitter's whole signature, since a
+    paragraph merely set in Courier New is body text."""
     paragraph_style = para.get("paragraphStyle", {})
-    if _border_width(paragraph_style, "borderLeft") or _border_width(
-        paragraph_style, "borderBottom"
+    if (
+        _border_width(paragraph_style, "borderLeft")
+        or _border_width(paragraph_style, "borderBottom")
+        or _has_collapse_signature({"paragraph": para})
     ):
         return True
     runs = _text_runs(para)
@@ -58,6 +77,28 @@ def _is_block_paragraph(para: dict) -> bool:
             == "Courier New"
             for run in runs
         )
+    )
+
+
+def _is_kept_collapse(para: dict) -> bool:
+    """Whether apply_theme's overwrite pass leaves a paragraph's spacing alone: one
+    carrying the emitter's collapse (`_has_collapse_signature`) whose only content is its
+    closing newline. Anything else in it, an inline image or text, even whitespace,
+    overlaps what's around it at 1% line spacing, so it gets the theme's (PR #1647 QA
+    round 2)."""
+    elements = para.get("elements", [])
+    only_newline = all("textRun" in element for element in elements) and "".join(
+        element["textRun"].get("content", "") for element in elements
+    ) in ("", "\n")
+    return only_newline and _has_collapse_signature({"paragraph": para})
+
+
+def _at_one_point(para: dict) -> bool:
+    """Whether a paragraph's text is in the collapse's 1pt font, which a quote separator
+    and the empty line before a table carry (the line after a final table doesn't)."""
+    return any(
+        element.get("textRun", {}).get("textStyle", {}).get("fontSize", {}).get("magnitude") == 1
+        for element in para.get("elements", [])
     )
 
 
@@ -85,7 +126,13 @@ def _body_style_entry(style_type: str, para: dict) -> dict:
     spacing the emitter writes around a block or between paragraphs isn't read: that's
     what those values are on a server-written doc, and a theme carrying one would set it
     across the whole doc. A text field counts only when every run shares it: a bold
-    lead-in or a code span is that run's own style, not the paragraph's."""
+    lead-in or a code span is that run's own style, not the paragraph's.
+
+    A paragraph carrying the emitter's collapse (`_has_collapse_signature`, of any named
+    style) gives none of what the collapse wrote: not its 1% line spacing or zero
+    spacing, which as a theme would overprint every line (#1440), and not a 1pt font, which
+    the collapse sets on a quote separator or the empty line before a table."""
+    collapsed = _has_collapse_signature({"paragraph": para})
 
     def spacing(field_name: str) -> float | None:
         value = _magnitude(ps, field_name)
@@ -94,18 +141,21 @@ def _body_style_entry(style_type: str, para: dict) -> dict:
 
     entry: dict = {}
     ps = para.get("paragraphStyle", {})
-    if "lineSpacing" in ps:
-        entry["line_spacing"] = ps["lineSpacing"]
-    space_above = spacing("spaceAbove")
-    if space_above is not None:
-        entry["space_above"] = space_above
-    space_below = spacing("spaceBelow")
-    if space_below is not None:
-        entry["space_below"] = space_below
+    if not collapsed:
+        if "lineSpacing" in ps:
+            entry["line_spacing"] = ps["lineSpacing"]
+        space_above = spacing("spaceAbove")
+        if space_above is not None:
+            entry["space_above"] = space_above
+        space_below = spacing("spaceBelow")
+        if space_below is not None:
+            entry["space_below"] = space_below
     run_fields = [_text_fields(run) for run in _text_runs(para)]
     if run_fields:
         first, *rest = run_fields
         entry.update({k: v for k, v in first.items() if all(other.get(k) == v for other in rest)})
+    if collapsed and entry.get("font_size") == 1:
+        del entry["font_size"]
     return entry
 
 
@@ -125,10 +175,15 @@ def _read_body_styles(doc: dict) -> dict:
     QA rounds 1 and 2). So NORMAL_TEXT comes from body text, not a block
     (_is_block_paragraph), and doesn't read that spacing (_body_style_entry). Only a doc
     with no body text at all takes NORMAL_TEXT from its first block with text.
+
+    A paragraph of any other named style carrying the emitter's collapse (text added
+    after a doc's final table, then made a heading) is skipped the same way, so a later
+    real paragraph of that style decides; it's that style's fallback only when there is
+    none (PR #1647 QA round 1).
     """
     theme: dict = {}
     seen: set[str] = set()
-    first_block: dict | None = None
+    fallbacks: dict[str, dict] = {}
     for elem in doc.get("body", {}).get("content", []):
         para = elem.get("paragraph")
         if not para:
@@ -136,18 +191,24 @@ def _read_body_styles(doc: dict) -> dict:
         style_type = para.get("paragraphStyle", {}).get("namedStyleType")
         if style_type not in _NAMED_STYLE_TYPES or style_type in seen:
             continue
-        if style_type == "NORMAL_TEXT" and _is_block_paragraph(para):
-            if first_block is None and _text_runs(para):
-                first_block = para
+        skipped = (
+            _is_block_paragraph(para)
+            if style_type == "NORMAL_TEXT"
+            else _has_collapse_signature({"paragraph": para})
+        )
+        if skipped:
+            if style_type not in fallbacks and _text_runs(para):
+                fallbacks[style_type] = para
             continue
         seen.add(style_type)
         entry = _body_style_entry(style_type, para)
         if entry:
             theme[style_type] = entry
-    if first_block is not None and "NORMAL_TEXT" not in seen:
-        entry = _body_style_entry("NORMAL_TEXT", first_block)
-        if entry:
-            theme["NORMAL_TEXT"] = entry
+    for style_type, para in fallbacks.items():
+        if style_type not in seen:
+            entry = _body_style_entry(style_type, para)
+            if entry:
+                theme[style_type] = entry
     return theme
 
 
@@ -270,9 +331,7 @@ def _paragraph_text(elem: dict) -> str | None:
     return "".join(el.get("textRun", {}).get("content", "") for el in paragraph.get("elements", []))
 
 
-def _add_or_clear_field(
-    text_style: dict, fields: list[str], api_field: str, value: dict | None
-) -> None:
+def _add_or_clear_field(text_style: dict, fields: list[str], api_field: str, value: Any) -> None:
     """Docs API field-mask helper: sets `api_field` to `value` in `text_style`
     when `value` is not None, or omits the key entirely while still naming
     `api_field` in `fields` when it is — the documented way to reset a
@@ -319,6 +378,10 @@ def _text_style_and_fields(style: dict) -> tuple[dict, list[str]]:
     May return an empty text_style with a non-empty fields list (a
     clear-only call, e.g. link_url=None/"") — see _add_or_clear_field's own
     docstring for why a caller must gate on `fields`, not `text_style`.
+
+    A link_url goes through links.storable_link_url, the converter's own rule, so a
+    scheme-less host target is stored over https; a caller refuses one it would
+    drop with _link_url_error first (#1189, #1179).
     """
     text_style: dict = {}
     fields: list[str] = []
@@ -330,27 +393,86 @@ def _text_style_and_fields(style: dict) -> tuple[dict, list[str]]:
         text_style["fontSize"] = {"magnitude": style["font_size"], "unit": "PT"}
         fields.append("fontSize")
     if "font_family" in style:
-        text_style["weightedFontFamily"] = {"fontFamily": style["font_family"]}
-        fields.append("weightedFontFamily")
+        # A null font_family clears the font, so the text takes its named style's
+        # (#1038); a caller checks the value with _font_family_error first.
+        family = style["font_family"]
+        _add_or_clear_field(
+            text_style,
+            fields,
+            "weightedFontFamily",
+            None if family is None else _weighted_font_family(family),
+        )
     if "foreground_color" in style:
         text_style["foregroundColor"] = {"color": {"rgbColor": style["foreground_color"]}}
         fields.append("foregroundColor")
     if "link_url" in style:
-        link = {"url": style["link_url"]} if style["link_url"] else None
-        _add_or_clear_field(text_style, fields, "link", link)
+        url = storable_link_url(style["link_url"]) if style["link_url"] else None
+        _add_or_clear_field(text_style, fields, "link", {"url": url} if url else None)
     return text_style, fields
 
 
-def _build_named_style_requests(style_type: str, entry: dict) -> list[dict]:
+# style_doc_range's paragraph spacing keys (#1439), each with its Docs field and whether
+# zero is a valid value (a 0% line spacing isn't; 0pt of space is).
+_PARAGRAPH_SPACING_KEYS = (
+    ("line_spacing", "lineSpacing", False),
+    ("space_above", "spaceAbove", True),
+    ("space_below", "spaceBelow", True),
+)
+
+
+def _paragraph_spacing_and_fields(style: dict) -> tuple[dict, list[str]] | str:
+    """Build a paragraphStyle dict + field mask from style_doc_range's line_spacing
+    (percent, 100 = single), space_above and space_below (points) keys (#1439).
+
+    A key given as null clears that field, so the paragraph takes its named style's
+    value again: the Docs API resets a field named in `fields` but absent from the
+    style (checked live). Returns an error string for a value that isn't a finite
+    number, a negative one, or a line_spacing of 0.
+    """
+    paragraph_style: dict = {}
+    fields: list[str] = []
+    for key, api_field, zero_ok in _PARAGRAPH_SPACING_KEYS:
+        if key not in style:
+            continue
+        value = style[key]
+        fields.append(api_field)
+        if value is None:
+            continue
+        # NaN and infinity pass every comparison below and aren't valid JSON numbers.
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            return f"{key} must be a number or null, got {value!r}"
+        if value < 0 or (value == 0 and not zero_ok):
+            limit = "zero or more" if zero_ok else "greater than zero"
+            return f"{key} must be {limit}, got {value!r}"
+        if key == "line_spacing":
+            paragraph_style[api_field] = value
+        else:
+            paragraph_style[api_field] = {"magnitude": value, "unit": "PT"}
+    return paragraph_style, fields
+
+
+def _build_named_style_requests(
+    style_type: str, entry: dict, *, weight: int | None = None
+) -> list[dict]:
     """Build an updateNamedStyle batchUpdate request for one named style type.
 
     Field mask paths use snake_case (per Docs API spec) and must include
     named_style_type. The root named_style prefix is implied by the API.
+    `weight` is the weight the style shows now (`_named_style_weights`), sent with a
+    font_family so the style keeps it: a font update with no weight stores 400
+    (checked live, PR #1681 QA round 1).
     """
     ts: dict = {}
     ts_fields: list[str] = []
     if "font_family" in entry:
-        ts["weightedFontFamily"] = {"fontFamily": entry["font_family"]}
+        # A font-only named style update keeps the style's own bold (checked live).
+        if weight == _DEFAULT_WEIGHT or entry.get("bold") is True:
+            weight = None
+        ts["weightedFontFamily"] = _weighted_font_family(entry["font_family"], weight)
         ts_fields.append("text_style.weighted_font_family")
     if "font_size" in entry:
         ts["fontSize"] = {"magnitude": entry["font_size"], "unit": "PT"}
@@ -398,88 +520,898 @@ def _build_named_style_requests(style_type: str, entry: dict) -> list[dict]:
     ]
 
 
-def _normalize_spans(spans: list[dict[str, int]]) -> list[dict[str, int]]:
-    """Sorted, disjoint [startIndex, endIndex) spans; overlapping or adjacent
-    spans merge into one."""
-    merged: list[dict[str, int]] = []
-    for span in sorted(spans, key=lambda s: (s["startIndex"], s["endIndex"])):
-        if merged and span["startIndex"] <= merged[-1]["endIndex"]:
-            merged[-1]["endIndex"] = max(merged[-1]["endIndex"], span["endIndex"])
-        else:
-            merged.append(dict(span))
-    return merged
+def _is_paragraph_start(doc: dict, index: int) -> bool:
+    """Whether index is a paragraph's first index — the position right after
+    the previous paragraph's newline, at the start of a paragraph's own text.
+    #1584: Docs styles text inserted at such an index from the character
+    after index (the paragraph's own first character), not from the newline
+    before it, so a style-inheritance read must probe there instead. Walks
+    table cells and a table of contents' entries, as _RunLooks.from_document
+    does; a missing startIndex is carried forward from the previous item's
+    endIndex (starting at 1), rather than defaulting every list position back
+    to 1 — a missing field only happens on a document's very first element
+    (#1606)."""
 
-
-def _subtract_span(spans: list[dict[str, int]], lo: int, hi: int) -> list[dict[str, int]]:
-    """Remove the [lo, hi) interval from the [startIndex, endIndex) spans."""
-    out: list[dict[str, int]] = []
-    for s in spans:
-        if s["endIndex"] <= lo or s["startIndex"] >= hi:
-            out.append(s)
-            continue
-        if s["startIndex"] < lo:
-            out.append({"startIndex": s["startIndex"], "endIndex": lo})
-        if hi < s["endIndex"]:
-            out.append({"startIndex": hi, "endIndex": s["endIndex"]})
-    return out
-
-
-def _bold_runs_in_range(doc: dict, start_index: int, end_index: int) -> list[dict[str, int]]:
-    """The [startIndex, endIndex) spans of directly bold runs inside a range. #1273
-
-    A `weightedFontFamily` update that sends no `bold` in the same request clears
-    the range's direct bold (the Docs API renders the new font at weight 400), so
-    `style_doc_range` reads these spans from the document first and restores
-    `bold: true` over them in the same batchUpdate, after the font request.
-    Only a run's own `textStyle.bold` counts — bold inherited from a named style
-    is not part of the run and is not affected by the font request. Adjacent bold
-    runs merge into one span, and table cells are walked with their content.
-    A ParagraphElement sometimes carries no `startIndex` — the Docs API omits
-    it, usually on a document's very first element — so the offset is carried
-    forward from the paragraph's own start the way
-    `indices._collect_doc_paragraphs` does, instead of raising a KeyError.
-    """
-    spans: list[dict[str, int]] = []
-
-    def _runs_of_paragraph(para: dict, para_start: int) -> None:
-        offset = para_start
-        for element in para.get("elements") or []:
-            run = element.get("textRun")
-            run_start = element.get("startIndex")
-            if run_start is None:
-                # No startIndex on this element (usually a document's first
-                # one): carry the offset forward from the paragraph's start,
-                # like indices._collect_doc_paragraphs.
-                run_start = offset
-            run_end = element.get("endIndex")
-            if run_end is None:
-                run_end = run_start
-                if run and run.get("content"):
-                    for ch in run["content"]:
-                        run_end += utf16_len(ch)
-            offset = run_end
-            if not run or run_end <= run_start:
-                continue
-            if run_end <= start_index or run_start >= end_index:
-                continue
-            if not (run.get("textStyle") or {}).get("bold"):
-                continue
-            span_start, span_end = max(run_start, start_index), min(run_end, end_index)
-            if spans and spans[-1]["endIndex"] == span_start:
-                spans[-1]["endIndex"] = span_end
-            else:
-                spans.append({"startIndex": span_start, "endIndex": span_end})
-
-    def _walk(items: list) -> None:
+    def _walk(items: list, start: int) -> bool:
+        offset = start
         for item in items or []:
-            para = item.get("paragraph")
-            if para:
-                _runs_of_paragraph(para, item.get("startIndex", 1))
+            item_start = item.get("startIndex", offset)
+            if item.get("paragraph") and item_start == index:
+                return True
+            offset = item.get("endIndex", item_start)
             for row in (item.get("table") or {}).get("tableRows") or []:
                 for cell in row.get("tableCells") or []:
-                    _walk(cell.get("content") or [])
+                    if _walk(cell.get("content") or [], item_start):
+                        return True
+            toc = item.get("tableOfContents")
+            if toc and _walk(toc.get("content") or [], item_start):
+                return True
+        return False
 
-    _walk((doc.get("body") or {}).get("content"))
+    return _walk((doc.get("body") or {}).get("content") or [], 1)
+
+
+# The ParagraphElement kinds that carry their own `textStyle` (Docs API v1;
+# tests/test_docs_style.py pins this against the discovery document). Checked
+# live for seven of them (inlineObjectElement, footnoteReference, pageBreak,
+# person, dateElement, richLink, dropdown): Docs styles text inserted beside
+# each from its bold, and a font request with no bold clears that bold (#1635,
+# PR #1655). autoText, columnBreak and horizontalRule are assumed to behave the
+# same from the schema alone, since no request inserts them.
+_STYLED_ELEMENT_KINDS = (
+    "textRun",
+    "inlineObjectElement",
+    "person",
+    "richLink",
+    "autoText",
+    "footnoteReference",
+    "dateElement",
+    "dropdown",
+    "pageBreak",
+    "columnBreak",
+    "horizontalRule",
+)
+
+
+def _element_spans(para: dict, para_start: int) -> list[tuple[int, int, dict | None]]:
+    """Each ParagraphElement of `para` as (start, end, the element's styled payload, or
+    None for a kind with no `textStyle` of its own, `_STYLED_ELEMENT_KINDS`). Offsets
+    come from indices.element_spans, the one place a missing startIndex or endIndex is
+    worked out (#1289 item 7)."""
+    return [
+        (
+            start,
+            end,
+            next(
+                (element[k] for k in _STYLED_ELEMENT_KINDS if isinstance(element.get(k), dict)),
+                None,
+            ),
+        )
+        for start, end, element in element_spans(para, para_start)
+    ]
+
+
+def _font_family_error(value: Any, *, nullable: bool) -> str | None:
+    """Why `value` can't be a font_family, or None when it can (#1038). Docs refuses an
+    empty or missing fontFamily with a 400 that fails the whole batchUpdate (checked
+    live), so it's caught before any call. None clears the font where `nullable`."""
+    if value is None and nullable:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        allowed = "a non-empty string or null" if nullable else "a non-empty string"
+        return f"font_family must be {allowed}, got {value!r}"
+    return None
+
+
+def _link_url_error(value: Any) -> str | None:
+    """Why `value` can't be a link_url, or None when it can. Null or "" clears the
+    link. Anything else must be a target links.storable_link_url stores: the
+    converter writes a refused one as plain text, but here the caller named this one
+    link, so the call is refused before any request rather than reporting a link
+    that wasn't set (#1189, #1179; Docs would store a scheme-less target as
+    "http://./x")."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        return f"link_url must be a string or null, got {value!r}"
+    if value.strip().startswith("#"):
+        # The converter keeps "#slug" only because its anchor pass resolves it after
+        # the write; nothing here does, and Docs stores it as a link to nowhere
+        # (checked live, PR #1692 QA round 1).
+        return (
+            f"link_url {value!r} is a #heading anchor, which this tool doesn't resolve; "
+            "link to the heading's URL instead (…/edit?tab=t.0#heading=<headingId>, "
+            "with the headingId from get_doc_structure)"
+        )
+    reason = link_refusal(value)
+    if reason == REASON_UNSAFE_SCHEME:
+        return (
+            f"link_url {value!r} uses a javascript:, vbscript: or data: scheme, "
+            "which isn't stored as a link"
+        )
+    if reason is not None:
+        return (
+            f"link_url {value!r} has no URL scheme, so Docs can't store it as a "
+            "working link; give an absolute URL such as https://example.com/page"
+        )
+    return None
+
+
+# The weight Docs gives text when nothing sets one, and what a font request sends
+# when it names none.
+_DEFAULT_WEIGHT = 400
+
+
+def _named_style_weights(doc: dict) -> dict[str, int]:
+    """The font weight each named style gives its text: its own, else NORMAL_TEXT's,
+    else 400. A named style's text style inherits from NORMAL_TEXT's (the Docs API's
+    TextStyle reference), and a run with no weight of its own takes its paragraph's
+    named style's (#1338, PR #1681 QA round 1)."""
+    own: dict[str, int] = {}
+    for style in (doc.get("namedStyles") or {}).get("styles") or []:
+        weight = ((style.get("textStyle") or {}).get("weightedFontFamily") or {}).get("weight")
+        if weight is not None:
+            own[style.get("namedStyleType")] = weight
+    normal = own.get("NORMAL_TEXT", _DEFAULT_WEIGHT)
+    return {name: own.get(name, normal) for name in _NAMED_STYLE_TYPES}
+
+
+@dataclass(frozen=True)
+class _Look:
+    """A span of text's bold and font weight: `bold` and `weight` are the span's own
+    (None when it has none), `inherited` the weight its paragraph's named style gives
+    it, which it shows when it has no weight of its own."""
+
+    start: int
+    end: int
+    bold: bool | None = None
+    weight: int | None = None
+    inherited: int = _DEFAULT_WEIGHT
+
+    @property
+    def shown_weight(self) -> int:
+        return self.inherited if self.weight is None else self.weight
+
+
+class _RunLooks:
+    """Every styled element's bold and weight, read from a document, kept up to date
+    as the requests built from it would change them, so a font request later in the same
+    batch keeps what the earlier ones left (#1273 review, #1338).
+
+    Docs ties a font change to bold and weight (checked live): a `weightedFontFamily`
+    update sends weight 400 unless it names one, whether the weight was the run's own
+    or its named style's, takes away a run's own `bold: true`, and writes `bold: false`
+    over bold the run takes from its named style (#1300). Setting `bold: true` also
+    stores weight 400 over a run's own weight."""
+
+    def __init__(
+        self,
+        looks: list[_Look],
+        paragraphs: list[tuple[int, int, str]],
+        named_weights: dict[str, int] | None = None,
+    ):
+        """`paragraphs` holds each paragraph's [start, end) and named style type."""
+        self._looks = looks
+        self._paragraphs = paragraphs
+        self._named_weights = named_weights or {}
+
+    @classmethod
+    def from_document(cls, doc: dict) -> "_RunLooks":
+        """Walk the body, table cells (#1289 item 4) and a table of contents' entries
+        (#1289 item 6). A structural element with no startIndex (usually the document's
+        first) starts where the one before it ended."""
+        named_weights = _named_style_weights(doc)
+        looks: list[_Look] = []
+        paragraphs: list[tuple[int, int, str]] = []
+
+        def _walk(items: list, start: int) -> None:
+            offset = start
+            for item in items or []:
+                item_start = item.get("startIndex", offset)
+                offset = item.get("endIndex", item_start)
+                para = item.get("paragraph")
+                if para:
+                    style_type = (para.get("paragraphStyle") or {}).get(
+                        "namedStyleType", "NORMAL_TEXT"
+                    )
+                    paragraphs.append((item_start, offset, style_type))
+                    inherited = named_weights.get(style_type, named_weights["NORMAL_TEXT"])
+                    for run_start, run_end, payload in _element_spans(para, item_start):
+                        if payload is None or run_end <= run_start:
+                            continue
+                        text_style = payload.get("textStyle") or {}
+                        weight = (text_style.get("weightedFontFamily") or {}).get("weight")
+                        looks.append(
+                            _Look(run_start, run_end, text_style.get("bold"), weight, inherited)
+                        )
+                for row in (item.get("table") or {}).get("tableRows") or []:
+                    for cell in row.get("tableCells") or []:
+                        _walk(cell.get("content") or [], item_start)
+                toc = item.get("tableOfContents")
+                if toc:
+                    _walk(toc.get("content") or [], item_start)
+
+        _walk((doc.get("body") or {}).get("content") or [], 1)
+        looks.sort(key=lambda look: look.start)
+        return cls(looks, paragraphs, named_weights)
+
+    def named_weight(self, style_type: str) -> int:
+        return self._named_weights.get(style_type, _DEFAULT_WEIGHT)
+
+    def at(self, index: int) -> _Look:
+        """The look of the character at `index`."""
+        for look in self._looks:
+            if look.start <= index < look.end:
+                return look
+        return _Look(index, index + 1, inherited=self.named_weight("NORMAL_TEXT"))
+
+    def within(self, start: int, end: int) -> list[_Look]:
+        """The looks inside [start, end), clipped to it."""
+        return [
+            replace(look, start=max(look.start, start), end=min(look.end, end))
+            for look in self._looks
+            if look.end > start and look.start < end
+        ]
+
+    def _update(self, start: int, end: int, change: Callable[[_Look], _Look]) -> None:
+        """Apply `change` to the looks over [start, end), splitting them at its edges."""
+        out: list[_Look] = []
+        for look in self._looks:
+            if look.end <= start or look.start >= end:
+                out.append(look)
+                continue
+            if look.start < start:
+                out.append(replace(look, end=start))
+            out.append(change(replace(look, start=max(look.start, start), end=min(look.end, end))))
+            if look.end > end:
+                out.append(replace(look, start=end))
+        self._looks = out
+
+    def set_bold(self, start: int, end: int, bold: bool | None) -> None:
+        def change(look: _Look) -> _Look:
+            if bold and look.weight is not None:
+                return replace(look, bold=True, weight=_DEFAULT_WEIGHT)
+            return replace(look, bold=bold)
+
+        self._update(start, end, change)
+
+    def clear_font(self, start: int, end: int) -> None:
+        """A cleared font takes its named style's family and weight."""
+        self._update(start, end, lambda look: replace(look, weight=None))
+
+    def style_at(self, index: int) -> str:
+        """The named style type of the paragraph holding `index`."""
+        for p_start, p_end, style_type in self._paragraphs:
+            if p_start <= index < p_end:
+                return style_type
+        return "NORMAL_TEXT"
+
+    def set_named_style(self, start: int, end: int, style_type: str) -> None:
+        """An updateParagraphStyle setting `style_type` over every paragraph the range
+        touches. Its runs then show that style's weight. A paragraph already in that
+        style also loses every run's own text style, bold and weight included; one
+        changed to another style keeps them (both checked live, PR #1681 QA round 2)."""
+        inherited = self.named_weight(style_type)
+        paragraphs = []
+        for p_start, p_end, current in self._paragraphs:
+            if p_end > start and p_start < end:
+                if current == style_type:
+                    self._update(
+                        p_start,
+                        p_end,
+                        lambda look: replace(look, bold=None, weight=None, inherited=inherited),
+                    )
+                else:
+                    self._update(p_start, p_end, lambda look: replace(look, inherited=inherited))
+                current = style_type
+            paragraphs.append((p_start, p_end, current))
+        self._paragraphs = paragraphs
+
+
+def _font_family_requests(
+    rng: dict[str, int], text_style: dict, fields: list[str], looks: list[_Look]
+) -> list[dict]:
+    """The updateTextStyle requests that set `text_style` (which sets a font) over `rng`
+    and leave each run's bold and weight as `looks` has them (#1038, #1273, #1300).
+
+    The first request sets the range's style, and unless the style sets bold it also
+    clears bold, so text whose bold comes from its named style keeps inheriting it:
+    without the clear, Docs writes `bold: false` there. Then each run with a bold of
+    its own, or a weight other than 400 (its own or its named style's), gets them back
+    in one request, after the first, in the same batch. A bold run's weight isn't sent,
+    since Docs stores 400 under `bold: true`. Adjacent runs that need the same request
+    share one."""
+    family = text_style["weightedFontFamily"]["fontFamily"]
+    sets_bold = "bold" in fields
+    base_fields = fields if sets_bold else [*fields, "bold"]
+    requests = [
+        {
+            "updateTextStyle": {
+                "range": rng,
+                "textStyle": text_style,
+                "fields": ",".join(base_fields),
+            }
+        }
+    ]
+    corrections: list[tuple[int, int, dict, str]] = []
+    for look in looks:
+        bold = text_style.get("bold") if sets_bold else look.bold
+        weight = None if bold is True or look.shown_weight == _DEFAULT_WEIGHT else look.shown_weight
+        if weight is None and (sets_bold or look.bold is None):
+            continue
+        style: dict = {}
+        style_fields: list[str] = []
+        if weight is not None:
+            style["weightedFontFamily"] = _weighted_font_family(family, weight)
+            style_fields.append("weightedFontFamily")
+        _add_or_clear_field(style, style_fields, "bold", bold)
+        mask = ",".join(style_fields)
+        if (
+            corrections
+            and corrections[-1][1] == look.start
+            and corrections[-1][2:] == (style, mask)
+        ):
+            corrections[-1] = (corrections[-1][0], look.end, style, mask)
+        else:
+            corrections.append((look.start, look.end, style, mask))
+    requests.extend(
+        {
+            "updateTextStyle": {
+                "range": {"startIndex": start, "endIndex": end},
+                "textStyle": style,
+                "fields": mask,
+            }
+        }
+        for start, end, style, mask in corrections
+    )
+    return requests
+
+
+# The named styles' weights, all a read for _named_style_weights needs.
+_NAMED_STYLE_WEIGHT_FIELDS = "namedStyles(styles(namedStyleType,textStyle/weightedFontFamily))"
+
+
+def _run_look_fields(table_depth: int = 4) -> str:
+    """The fields mask for a read that only feeds `_RunLooks` (#1289 item 2): each
+    structural element's range, each paragraph's named style, each element's range and
+    own textStyle (never a run's text), the named styles' weights, and the revision the
+    read saw. Tables nest up to `table_depth` deep (the emitter writes a quoted table
+    inside a one-cell wrapper, so two levels are ordinary); a table past that reads only
+    its `rows`, which `_has_unread_table` notices. A table of contents sits only in the
+    body and holds paragraphs."""
+    kinds = ",".join(f"{k}/textStyle" for k in _STYLED_ELEMENT_KINDS)
+    paragraph = f"paragraph(paragraphStyle/namedStyleType,elements(startIndex,endIndex,{kinds}))"
+
+    def content(depth: int) -> str:
+        parts = f"startIndex,endIndex,{paragraph}"
+        if depth:
+            return parts + f",table/tableRows/tableCells/content({content(depth - 1)})"
+        return parts + ",table/rows"
+
+    toc = f"tableOfContents/content({content(0)})"
+    return f"revisionId,{_NAMED_STYLE_WEIGHT_FIELDS},body/content({content(table_depth)},{toc})"
+
+
+_RUN_LOOK_FIELDS = _run_look_fields()
+
+
+def _has_unread_table(doc: dict) -> bool:
+    """Whether a masked read left out a table's rows: a table nested deeper than
+    `_RUN_LOOK_FIELDS` reads (PR #1681 QA round 1)."""
+
+    def _walk(items: list) -> bool:
+        for item in items or []:
+            table = item.get("table")
+            if table is not None:
+                if "tableRows" not in table:
+                    return True
+                for row in table["tableRows"] or []:
+                    for cell in row.get("tableCells") or []:
+                        if _walk(cell.get("content") or []):
+                            return True
+        return False
+
+    return _walk((doc.get("body") or {}).get("content") or [])
+
+
+# Docs' answer to a batchUpdate whose writeControl.requiredRevisionId is no longer the
+# document's latest revision (checked live: a 400 naming the revision ID).
+_STALE_REVISION_TEXT = "does not match the latest revision"
+
+
+def _write_error(error: Exception, guarded: bool) -> str:
+    """A batchUpdate's error for the caller. When the batch was built from a read and
+    sent with its revision (#1289 item 1), a stale revision means nothing was applied
+    and the call can just be made again."""
+    if guarded and _STALE_REVISION_TEXT in str(error):
+        return (
+            "the document changed after this call read it, and the edit was built from "
+            "that read, so nothing was applied; call again"
+        )
+    return str(error)
+
+
+async def _read_for_run_looks(docs_service, doc_id: str) -> dict:
+    """The document as `_RunLooks` reads it: masked to `_RUN_LOOK_FIELDS`, or read whole
+    when the mask left out a deeply nested table's rows."""
+    doc = await execute_in_thread(
+        docs_service.documents().get(documentId=doc_id, fields=_RUN_LOOK_FIELDS).execute,
+        docs_service,
+    )
+    if _has_unread_table(doc):
+        doc = await execute_in_thread(
+            docs_service.documents().get(documentId=doc_id).execute,
+            docs_service,
+        )
+    return doc
+
+
+_BULLET_PRESET = "BULLET_DISC_CIRCLE_SQUARE"
+_NUMBERED_PRESET = "NUMBERED_DECIMAL_ALPHA_ROMAN"
+_LIST_SIGNATURE_FIELDS = (
+    "glyphSymbol",
+    "glyphType",
+    "glyphFormat",
+    "startNumber",
+    "bulletAlignment",
+)
+
+
+def _preset_level_signature(preset: str, level: int) -> dict:
+    """The fields createParagraphBullets gives nesting level `level` of a list made
+    with `preset`, one of the two this module writes (read live, PR #1662 QA round 1),
+    indents aside (`list_level_indents`)."""
+    if preset == _BULLET_PRESET:
+        glyph = {"glyphSymbol": "●○■"[level % 3], "glyphFormat": f"%{level}"}
+    else:
+        glyph_type = ("DECIMAL", "ALPHA", "ROMAN")[level % 3]
+        glyph = {"glyphType": glyph_type, "glyphFormat": f"%{level}."}
+    alignment = "END" if glyph.get("glyphType") == "ROMAN" else "START"
+    return {**glyph, "startNumber": 1, "bulletAlignment": alignment}
+
+
+def _exact_preset(list_entry: dict) -> str | None:
+    """The preset `list_entry` (a doc's `lists` entry) was made with, when every level
+    matches one of the two presets this module writes exactly, glyphs, numbering and
+    indents alike, else None. A list nested inside an item can be taken back out only
+    with a preset that remakes it as it was: a checklist, arrow glyphs or a custom
+    start number would come back as one of the two (PR #1662 QA round 1)."""
+    levels = list_entry.get("listProperties", {}).get("nestingLevels", [])
+    if not levels:
+        return None
+    for preset in (_BULLET_PRESET, _NUMBERED_PRESET):
+        if all(
+            {f: props.get(f) for f in _LIST_SIGNATURE_FIELDS}
+            == {f: _preset_level_signature(preset, level).get(f) for f in _LIST_SIGNATURE_FIELDS}
+            and (_magnitude(props, "indentFirstLine"), _magnitude(props, "indentStart"))
+            == list_level_indents(level)
+            for level, props in enumerate(levels)
+        ):
+            return preset
+    return None
+
+
+def _leading_tab_count(para: dict) -> int:
+    """How many tabs open paragraph `para`: the tabs of its text runs from its start,
+    up to its first other character or non-text element. createParagraphBullets reads
+    those as depth and consumes them. A tab after an opening inline image it neither
+    counts nor consumes (checked live, PR #1665 QA round 1), so it isn't one."""
+    count = 0
+    for element in para.get("elements") or []:
+        content = (element.get("textRun") or {}).get("content")
+        if content is None:
+            break
+        stripped = content.lstrip("\t")
+        count += len(content) - len(stripped)
+        if stripped:
+            break
+    return count
+
+
+def _body_paragraphs(doc: dict) -> list[dict]:
+    """The body's top-level paragraphs in order, each with its range, bullet, quote
+    depth, indents, the text indent its list gives each level up to its own
+    (`text_indents`, from the doc's `lists` map as doc_to_ast reads it), its list's
+    exact preset, whether it opens with a tab and with how many (`_leading_tab_count`),
+    the text style its named style gives it (`named_text_style`), and the range
+    and own text style of each element that has one (`styled`). All of it is read here, from
+    the document as fetched, since every request after the bullet delete moves the
+    indents (#1090).
+
+    A quote needs a left border with a width: Docs keeps the key when a border is set
+    to width 0 (checked live). An unlisted quoted paragraph inside a list item counts
+    its quote from the item's text indent, since its own indent holds that too
+    (`_inside_quote_depth`)."""
+    doc_lists = doc.get("lists", {})
+    named_text_styles = {
+        s.get("namedStyleType"): s.get("textStyle") or {}
+        for s in (doc.get("namedStyles") or {}).get("styles") or []
+    }
+    paragraphs: list[dict] = []
+    for elem in doc.get("body", {}).get("content", []):
+        if "paragraph" not in elem:
+            continue
+        para = elem["paragraph"]
+        style = para.get("paragraphStyle", {})
+        bullet = para.get("bullet")
+        leading_tabs = _leading_tab_count(para)
+        text_indents: list[float] = []
+        preset = None
+        if bullet:
+            entry = doc_lists.get(bullet.get("listId"), {})
+            levels = entry.get("listProperties", {}).get("nestingLevels", [])
+            preset = _exact_preset(entry)
+            for level in range(bullet.get("nestingLevel", 0) + 1):
+                props = levels[level] if level < len(levels) else None
+                text_indents.append(_list_level_indent_start({"nestingLevel": level}, props))
+        quoted = _border_width(style, "borderLeft") > 0
+        paragraph = {
+            "start": elem.get("startIndex", 0),
+            "end": elem.get("endIndex", 0),
+            "bullet": bullet,
+            "preset": preset,
+            "text_indents": text_indents,
+            "quoted": quoted,
+            "quote_depth": 0,
+            "indents": (
+                _magnitude(style, "indentFirstLine") or 0,
+                _magnitude(style, "indentStart") or 0,
+            ),
+            "leading_tab": bool(leading_tabs),
+            "leading_tabs": leading_tabs,
+            # The text style its named style gives it, over NORMAL_TEXT's, which every
+            # other named style inherits from.
+            "named_text_style": {
+                **named_text_styles.get("NORMAL_TEXT", {}),
+                **named_text_styles.get(style.get("namedStyleType", "NORMAL_TEXT"), {}),
+            },
+            "styled": [
+                (lo, hi, run.get("textStyle") or {})
+                for lo, hi, run in _element_spans(para, elem.get("startIndex", 0))
+                if run is not None
+            ],
+            "style": style,
+        }
+        if quoted and bullet:
+            paragraph["quote_depth"] = _infer_blockquote_depth(style, text_indents[-1])
+        paragraphs.append(paragraph)
+    # An unlisted one goes second, since it can read its quote from an item before it.
+    for i, paragraph in enumerate(paragraphs):
+        if paragraph["quoted"] and not paragraph["bullet"]:
+            depth = _inside_quote_depth(paragraphs, i)
+            if depth is None:
+                depth = _infer_blockquote_depth(paragraph["style"], 0)
+            paragraph["quote_depth"] = depth
+    return paragraphs
+
+
+def _inside_quote_depth(paragraphs: list[dict], i: int) -> int | None:
+    """The quote depth of unlisted quoted paragraph `i` when it reads as a block inside
+    the list item it follows (through touching unlisted paragraphs), else None. As
+    doc_to_ast._ListItemContext reads a quote at an item's text indent, it's inside
+    only when the list goes on after it (PR #1662 QA round 2: `- A` / `> x` is a quote
+    after the list, not a block in A): the next touching listed paragraph past the
+    blocks inside the same item is in a list open at the item, or nested deeper."""
+    item = None
+    open_lists: set = set()
+    for j in range(i - 1, -1, -1):
+        if paragraphs[j]["end"] != paragraphs[j + 1]["start"]:
+            break
+        if paragraphs[j]["bullet"]:
+            if item is None:
+                item = paragraphs[j]
+            open_lists.add(paragraphs[j]["bullet"].get("listId"))
+        elif item is not None and _block_quote_depth(paragraphs[j], item) is None:
+            break
+    if item is None:
+        return None
+    depth = _block_quote_depth(paragraphs[i], item)
+    if depth is None:
+        return None
+    for k in range(i + 1, len(paragraphs)):
+        if paragraphs[k - 1]["end"] != paragraphs[k]["start"]:
+            return None
+        after = paragraphs[k]
+        if after["bullet"]:
+            continues = after["bullet"].get("listId") in open_lists
+            return depth if continues or _nesting_level(after) > _nesting_level(item) else None
+        if _block_quote_depth(after, item) is None:
+            return None
+    return None
+
+
+def _nesting_level(paragraph: dict) -> int:
+    return (paragraph["bullet"] or {}).get("nestingLevel", 0)
+
+
+def _block_quote_depth(block: dict, item: dict) -> int | None:
+    """The quote depth unlisted paragraph `block` has as a block inside list item
+    `item` (#1094), or None when it doesn't read as one. As doc_to_ast._ListItemContext
+    reads one: both lines at the text indent of the item's level or a shallower one,
+    plus 36pt per quote level, the item's own and any the block adds (PR #1662 QA round
+    2). The deepest level that matches wins, as there: a shallower one would count the
+    levels between as quotes (PR #1662 QA round 3). A quoted block has at least one; an
+    unquoted one is at the text indent plus the item's quote exactly. Its text mustn't
+    open with a tab, which createParagraphBullets would consume as depth."""
+    first_line, start = block["indents"]
+    if block["leading_tab"] or first_line != start:
+        return None
+    step = _block_indents(1)[1]
+    for indent in reversed(item["text_indents"]):
+        quote_levels, remainder = divmod(start - indent, step)
+        if remainder or quote_levels < item["quote_depth"]:
+            continue
+        if block["quoted"] and quote_levels >= 1:
+            return int(quote_levels)
+        if not block["quoted"] and quote_levels == item["quote_depth"]:
+            return 0
+    return None
+
+
+def _in_item(block: dict, item: dict) -> bool:
+    """Whether unlisted paragraph `block` reads as a block inside list item `item`."""
+    return _block_quote_depth(block, item) is not None
+
+
+def _inside_item(paragraphs: list[dict], gap: list[int], parent: dict) -> bool:
+    """Whether every paragraph of `gap` (indices, in document order) sits inside list
+    item `parent`, the item just before them: a paragraph of a list nested deeper than
+    `parent` whose preset can remake it (`_exact_preset`), or an unlisted block inside
+    the listed paragraph just before it, `parent` or a nested one (PR #1662 QA round 1:
+    a block in a nested item)."""
+    holder = parent
+    for g in gap:
+        paragraph = paragraphs[g]
+        if paragraph["bullet"]:
+            if paragraph["preset"] is None or _nesting_level(paragraph) <= _nesting_level(parent):
+                return False
+            holder = paragraph
+        elif not _in_item(paragraph, holder):
+            return False
+    return True
+
+
+def _list_reach(paragraphs: list[dict], i: int, step: int) -> list[tuple[int, str, int]]:
+    """The paragraphs of paragraph `i`'s list reached from it in direction `step` (+1
+    or -1), each as (index, role, the index of the item of `i`'s list it's inside, or
+    its own). Its own list's items ("item") are reached through touching paragraphs.
+    So is a run of other paragraphs between two of its items (#1288) when every one of
+    them is inside the item before it (`_inside_item`), which Docs numbers past: a
+    paragraph of a list nested deeper than that item ("nested"; the converter writes
+    `1. A` / `- a1` / `2. B` as one numbered list with a bullet list inside), or an
+    unlisted block inside it ("block", #1094). The walk stops at a table, or at a run
+    that isn't inside the item before it."""
+    list_id = paragraphs[i]["bullet"].get("listId")
+    reached: list[tuple[int, str, int]] = []
+    gap: list[int] = []
+    last_item = i
+    j = i
+    while 0 <= j + step < len(paragraphs):
+        k = j + step
+        before, after = (
+            (paragraphs[j], paragraphs[k]) if step > 0 else (paragraphs[k], paragraphs[j])
+        )
+        if before["end"] != after["start"]:
+            break
+        bullet = paragraphs[k]["bullet"]
+        if bullet and bullet.get("listId") == list_id:
+            # The item a gap is inside is the one before it in the document.
+            parent = last_item if step > 0 else k
+            in_order = sorted(gap)
+            if not _inside_item(paragraphs, in_order, paragraphs[parent]):
+                break
+            reached.extend(
+                (g, "nested" if paragraphs[g]["bullet"] else "block", parent) for g in in_order
+            )
+            reached.append((k, "item", k))
+            gap = []
+            last_item = k
+        elif bullet or paragraphs[k]["indents"][1] > 0:
+            gap.append(k)
+        else:
+            break
+        j = k
+    return reached
+
+
+def _zero_indent_request(start: int, end: int) -> dict:
+    """deleteParagraphBullets leaves a level-N item indented 36pt * N, and
+    createParagraphBullets counts that indent as depth on top of the inserted tabs,
+    so re-bulleting an already-listed paragraph compounded its level (#1069,
+    confirmed live). Zeroing both indents first lets the tabs alone set the level."""
+    return {
+        "updateParagraphStyle": {
+            "range": {"startIndex": start, "endIndex": end},
+            "paragraphStyle": {
+                "indentStart": {"magnitude": 0, "unit": "PT"},
+                "indentFirstLine": {"magnitude": 0, "unit": "PT"},
+            },
+            "fields": "indentStart,indentFirstLine",
+        }
+    }
+
+
+def _bullet_requests(units: list[dict], preset: str, *, barrier: bool) -> list[dict]:
+    """Delete, zero the indent, insert each unit's depth-tabs, and bullet `units` (a
+    contiguous span) in one createParagraphBullets call. Every position before the
+    span ends where it was. One in or after it moves back by the literal tabs deleted
+    before it (below), and by nothing else once the call has consumed the depth-tabs;
+    _consumed_tab_map gives where each ends.
+
+    A span with no level-0 unit goes through the anchor wrap (#713), and so does one
+    that needs a `barrier`: createParagraphBullets joins its range to the list of the
+    paragraph just before it when the presets match, whatever the levels (confirmed
+    live, #1241), so a span after a listed paragraph starts its own list (#1297).
+
+    The call counts every tab opening a paragraph as depth, a paragraph's own literal
+    ones (`leading_tabs`) included, and consumes them all, so those are deleted first:
+    left in, they pushed the paragraph a level deeper per tab (checked live, #1405).
+    The tabs go either way; the emitter drops them too (_strip_bullet_leading_tabs)."""
+    start, end = units[0]["start"], units[-1]["end"]
+    requests = [
+        {"deleteParagraphBullets": {"range": {"startIndex": start, "endIndex": end}}},
+        _zero_indent_request(start, end),
+    ]
+    total_tabs = 0
+    # Descending, so an insert or delete never moves a later unit's start.
+    for unit in reversed(units):
+        literal = unit.get("leading_tabs", 0)
+        if literal:
+            total_tabs -= literal
+            requests.append(
+                {
+                    "deleteContentRange": {
+                        "range": {"startIndex": unit["start"], "endIndex": unit["start"] + literal}
+                    }
+                }
+            )
+        total_tabs += unit["nesting_level"]
+        if unit["nesting_level"]:
+            requests.append(
+                {
+                    "insertText": {
+                        "location": {"index": unit["start"]},
+                        "text": "\t" * unit["nesting_level"],
+                    }
+                }
+            )
+    if min(u["nesting_level"] for u in units) == 0 and not barrier:
+        requests.append(
+            {
+                "createParagraphBullets": {
+                    "range": {"startIndex": start, "endIndex": end + total_tabs},
+                    "bulletPreset": preset,
+                }
+            }
+        )
+    else:
+        # The anchor wrap's insert and delete cancel, so positions outside the span
+        # are left where the plain call leaves them.
+        requests.extend(
+            isolated_bullet_run_wrap_requests(start, end + total_tabs, preset, barrier=barrier)
+        )
+    return requests
+
+
+def _consumed_tab_map(run: list[dict]):
+    """A function mapping a position read before `run`'s requests to where it is after
+    them. A run's first _bullet_requests call deletes each paragraph's own literal
+    leading tabs (each unit's `leading_tabs`), so a run's own text moves back by those;
+    every other request in its sequence ends with each position where it started. A position inside a paragraph's leading tabs maps
+    to the paragraph's text start."""
+    consumed = [(u["start"], u["leading_tabs"]) for u in run if u["leading_tabs"]]
+
+    def mapped(position: int) -> int:
+        shift = 0
+        for start, tabs in consumed:
+            if position <= start:
+                break
+            shift += min(position - start, tabs)
+        return position - shift
+
+    return mapped
+
+
+# A marker's look is never restored through a link: a link isn't something
+# createParagraphBullets hands a marker (a whole-item link left it plain, live, #1405),
+# and a link read back can't always be written back as read.
+_MARKER_RESTORE_EXCLUDED = frozenset({"link"})
+
+
+def _marker_restore_requests(unit: dict, mapped) -> list[dict]:
+    """Requests that put list paragraph `unit`'s marker back to the look it had before
+    this call (`marker_style`, its `bullet.textStyle`; a paragraph that wasn't listed
+    gets a plain one), after the bullet pass that remade it, and leave its text as it
+    was (#1405). createParagraphBullets gives a marker every style the paragraph's
+    whole text shares (`docs/design/markdown-support.md`), so a neighbour whose whole
+    text is bold came out with a bold marker, unlike the rest of its list.
+
+    An updateTextStyle covering all of a paragraph's text restyles its marker too, so
+    the first request sets the old marker style over the whole text, naming every field
+    the marker or any element's own style sets to anything but `false` (or to `false`
+    against a paragraph named style that sets it), and the rest put each element's own
+    style back over those fields, one element at a time. An element that is the
+    paragraph's whole text is restored behind emitter._marker_guarded, as the converter
+    styles a run after its bullet pass (`emitter._item_run_style_requests`), or its
+    restore would restyle the marker again. An element whose style over those fields is
+    the marker's needs no restore. That comparison is exact, `false` included: an
+    element's own `bold: false` can be what keeps a heading item's text from its named
+    style's bold, so it's written back whenever its field is named. Nothing is sent when neither the marker nor any
+    element carries a style, or the paragraph has no text."""
+    text_start = mapped(unit["start"])
+    text_end = mapped(unit["end"]) - 1
+    if text_end <= text_start:
+        return []
+    marker = unit["marker_style"]
+    pieces = []
+    for lo, hi, style in unit["styled"]:
+        lo, hi = max(mapped(lo), text_start), min(mapped(hi), text_end)
+        if lo < hi:
+            pieces.append((lo, hi, style))
+    # A `false` counts only where it overrides something: Docs reports most plain
+    # markers with `underline: false` and plain text with no underline at all, and
+    # naming that field sent four requests per item that changed nothing (PR #1665 QA
+    # round 1). But a `false` against a named style that sets the field (a Heading 6
+    # item's `italic: false` marker) is what keeps the marker upright, so it's named
+    # then (QA round 2).
+    named = unit.get("named_text_style") or {}
+    fields = sorted(
+        {
+            f
+            for style in (marker, *(s for _, _, s in pieces))
+            for f, v in style.items()
+            if v is not False or named.get(f) not in (None, False)
+        }
+        - _MARKER_RESTORE_EXCLUDED
+    )
+    if not fields:
+        return []
+
+    def update(lo: int, hi: int, style: dict) -> dict:
+        return {
+            "updateTextStyle": {
+                "range": {"startIndex": lo, "endIndex": hi},
+                "textStyle": {f: style[f] for f in fields if f in style},
+                "fields": ",".join(fields),
+            }
+        }
+
+    first = update(text_start, text_end, marker)
+    requests = [first]
+    for lo, hi, style in pieces:
+        restore = [update(lo, hi, style)]
+        if restore[0]["updateTextStyle"]["textStyle"] == first["updateTextStyle"]["textStyle"]:
+            # The first request already gave it exactly this.
+            continue
+        if (lo, hi) == (text_start, text_end):
+            restore = _marker_guarded(restore, hi)
+        requests.extend(restore)
+    return requests
+
+
+def _nested_lists(run: list[dict]) -> list[list[dict]]:
+    """The lists nested in `run` (#1288) that go back out after its one call: for
+    each stretch of units inside an item, one span per nested list, from its first
+    unit to its last, in document order, so a list comes before the lists nested in
+    it. A span holds what is nested in it too, which the later spans (and the blocks,
+    after them) take back out in turn, as emitter._top_list_requests does."""
+    spans: list[list[dict]] = []
+    stretch: list[dict] = []
+    for unit in [*run, None]:
+        if unit is not None and unit["role"] != "item":
+            stretch.append(unit)
+            continue
+        first: dict[str, int] = {}
+        last: dict[str, int] = {}
+        for index, nested in enumerate(stretch):
+            if nested["role"] != "nested":
+                continue
+            list_id = nested["existing_bullet"].get("listId")
+            first.setdefault(list_id, index)
+            last[list_id] = index
+        for list_id in sorted(first, key=first.__getitem__):
+            spans.append(stretch[first[list_id] : last[list_id] + 1])
+        stretch = []
     return spans
 
 
@@ -508,90 +1440,122 @@ def register(tool):
                 Paragraph style:
                   named_style_type (str): NORMAL_TEXT, HEADING_1 … HEADING_6,
                       TITLE, SUBTITLE
+                  line_spacing (float | null): percent of single spacing
+                      (100 = single, 115 = 1.15x, 150 = 1.5x)
+                  space_above (float | null): points above the paragraph
+                  space_below (float | null): points below the paragraph
+                  Null for any of the three clears the paragraph's own value, so it
+                  takes its named style's again. Paragraph style applies to every
+                  paragraph the range touches.
 
                 Text style:
                   bold (bool), italic (bool), underline (bool), strikethrough (bool)
                   font_size (float): size in points
-                  font_family (str): font family name (e.g. "Courier New", "Consolas")
+                  font_family (str | null): font family name (e.g. "Courier New",
+                      "Consolas"); null clears it, so the text takes its named
+                      style's font. A name Docs doesn't recognise renders as Arial
+                      with no error. Each run keeps its bold and font weight (a
+                      Light or Medium face), its own or its named style's, unless
+                      the same range dict sets bold.
                   foreground_color (dict): {"red": 0-1, "green": 0-1, "blue": 0-1}
-                  link_url (str | null): set a hyperlink (null to clear)
+                  link_url (str | null): set a hyperlink (null to clear). A target
+                      with no URL scheme ("./guide.md", "C:/x.pdf",
+                      "localhost:3000"), a "#heading" anchor (not resolved here;
+                      link the heading's URL), or a javascript:, vbscript: or data:
+                      one returns {"error"} and changes nothing; "//host/x" and
+                      "www.host" are linked over https.
 
         Returns:
-            Confirmation with docId and count of batchUpdate requests sent.
+            Confirmation with docId and count of batchUpdate requests sent. A call
+            that sets a font reads the document first; if it changes before the
+            write, nothing is applied and the error says to call again.
 
         Note:
-            Setting named_style_type also clears the paragraph's existing inline text
-            styles: updateParagraphStyle re-applies the named style's own text
-            properties to the paragraph's runs, even when the named style written is
-            the one the paragraph already had. Within one call, a range dict carrying
+            Setting named_style_type to the style a paragraph already has clears its
+            runs' inline text styles (bold, italic, underline, font): updateParagraphStyle
+            re-applies the named style's own text properties to them. Changing a
+            paragraph to a different named style keeps its runs' inline text styles
+            (both checked live). Within one call, a range dict carrying
             named_style_type plus text-style fields is applied paragraph-style-first,
             text-style-after, so the text styles named in the same dict are applied
             after the named style's re-application — no second call is needed for
             those. A separate call only restores per-run formatting the paragraph
             already had elsewhere, and only after reading the runs to know it.
             Passing only text-style fields never takes the updateParagraphStyle path.
+            Setting named_style_type also clears the paragraph's own line_spacing,
+            space_above and space_below, except any the same range dict sets.
         """
         lc = ctx.request_context.lifespan_context
         if not ranges:
             return {"error": "ranges list is empty"}
 
-        # #1273: a font_family range that sends no bold in the same request
-        # clears the range's direct bold, so the bold spans to restore are read
-        # before the batchUpdate is built.
-        font_only = [i for i, r in enumerate(ranges) if "font_family" in r and "bold" not in r]
-        bold_spans: dict[int, list[dict[str, int]]] = {}
-        if font_only:
+        # Validated before any read, so a bad value costs no API call and isn't hidden
+        # by a read's error (PR #1631 QA round 1).
+        spacing: list[tuple[dict, list[str]]] = []
+        for i, r in enumerate(ranges):
+            built = _paragraph_spacing_and_fields(r)
+            if isinstance(built, str):
+                return {"error": f"ranges[{i}]: {built}"}
+            spacing.append(built)
+
+        for i, r in enumerate(ranges):
+            if "font_family" in r:
+                problem = _font_family_error(r["font_family"], nullable=True)
+                if problem:
+                    return {"error": f"ranges[{i}]: {problem}"}
+            if "link_url" in r:
+                problem = _link_url_error(r["link_url"])
+                if problem:
+                    return {"error": f"ranges[{i}]: {problem}"}
+
+        # A font request changes bold and weight too (_RunLooks), so each run's own
+        # bold and weight are read first and kept (#1273, #1300, #1038). A range that
+        # also sets bold=True needs nothing kept: bold stores weight 400.
+        looks: _RunLooks | None = None
+        revision_id: str | None = None
+        if any(isinstance(r.get("font_family"), str) and r.get("bold") is not True for r in ranges):
             try:
-                doc = await execute_in_thread(
-                    lc.docs_service.documents().get(documentId=doc_id).execute,
-                    lc.docs_service,
-                )
+                doc = await _read_for_run_looks(lc.docs_service, doc_id)
             except Exception as e:
-                return {"error": str(e)}
-            bold_spans = {
-                i: _bold_runs_in_range(doc, ranges[i]["start_index"], ranges[i]["end_index"])
-                for i in font_only
-            }
-            # The document read predates every request in this batch, so an
-            # earlier range in the same call that sets bold over text a
-            # font-only range covers changes what the restore must do: a
-            # bold=True range means the overlap must end up bold, and a
-            # bold=False range means it must stay unbolded (#1273 review).
-            for i in font_only:
-                spans = bold_spans[i]
-                for r in ranges[:i]:
-                    if "bold" not in r:
-                        continue
-                    lo = max(ranges[i]["start_index"], r["start_index"])
-                    hi = min(ranges[i]["end_index"], r["end_index"])
-                    if lo >= hi:
-                        continue
-                    spans = _subtract_span(spans, lo, hi)
-                    if r["bold"]:
-                        spans = _normalize_spans([*spans, {"startIndex": lo, "endIndex": hi}])
-                bold_spans[i] = spans
+                return {"error": f"failed to fetch doc: {e}"}
+            looks = _RunLooks.from_document(doc)
+            revision_id = doc.get("revisionId")
 
         requests = []
         for i, r in enumerate(ranges):
-            rng = {"startIndex": r["start_index"], "endIndex": r["end_index"]}
+            start, end = r["start_index"], r["end_index"]
+            rng = {"startIndex": start, "endIndex": end}
 
+            # One updateParagraphStyle carries the named style and the spacing (#1439),
+            # so the spacing named here is set together with the named style's.
+            paragraph_style, paragraph_fields = spacing[i]
             if "named_style_type" in r:
+                paragraph_style = {"namedStyleType": r["named_style_type"], **paragraph_style}
+                paragraph_fields = ["namedStyleType", *paragraph_fields]
+                if looks:
+                    looks.set_named_style(start, end, r["named_style_type"])
+            if paragraph_fields:
                 requests.append(
                     {
                         "updateParagraphStyle": {
                             "range": rng,
-                            "paragraphStyle": {"namedStyleType": r["named_style_type"]},
-                            "fields": "namedStyleType",
+                            "paragraphStyle": paragraph_style,
+                            "fields": ",".join(paragraph_fields),
                         }
                     }
                 )
 
             text_style, text_fields = _text_style_and_fields(r)
 
-            # A link-clear-only range (link_url=null, #408) legitimately produces
-            # an empty text_style with a non-empty field mask ("link") — the
-            # request must still be sent, so gate on text_fields, not text_style.
-            if text_fields:
+            if "weightedFontFamily" in text_style:
+                # The looks read before the batch, as the earlier ranges in it leave
+                # them (#1273 review).
+                run_looks = looks.within(start, end) if looks else []
+                requests.extend(_font_family_requests(rng, text_style, text_fields, run_looks))
+            elif text_fields:
+                # A link-clear-only range (link_url=null, #408) legitimately produces
+                # an empty text_style with a non-empty field mask ("link") — the
+                # request must still be sent, so gate on text_fields, not text_style.
                 requests.append(
                     {
                         "updateTextStyle": {
@@ -601,34 +1565,27 @@ def register(tool):
                         }
                     }
                 )
-                # Restore the direct bold the font request clears (#1273), in
-                # the same batchUpdate and after the font request, so the range
-                # keeps the bold it already had. A range that sends bold itself
-                # is not in bold_spans and is left alone.
-                for span in bold_spans.get(i, []):
-                    requests.append(
-                        {
-                            "updateTextStyle": {
-                                "range": span,
-                                "textStyle": {"bold": True},
-                                "fields": "bold",
-                            }
-                        }
-                    )
+            if looks:
+                if "bold" in r:
+                    looks.set_bold(start, end, r["bold"])
+                if "font_family" in r and r["font_family"] is None:
+                    looks.clear_font(start, end)
 
         if not requests:
             return {"error": "no recognised style fields in any range"}
 
+        # Built from the read, so sent only against the revision it read (#1289).
+        body: dict[str, Any] = {"requests": requests}
+        if revision_id:
+            body["writeControl"] = {"requiredRevisionId": revision_id}
         try:
             with doc_invalidating(lc.doc_cache, doc_id):
                 await execute_in_thread(
-                    lc.docs_service.documents()
-                    .batchUpdate(documentId=doc_id, body={"requests": requests})
-                    .execute,
+                    lc.docs_service.documents().batchUpdate(documentId=doc_id, body=body).execute,
                     lc.docs_service,
                 )
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": _write_error(e, bool(revision_id))}
 
         logger.debug("style_doc_range: %d requests in doc %s", len(requests), doc_id)
         return {"docId": doc_id, "requests": len(requests)}
@@ -803,6 +1760,22 @@ def register(tool):
         logger.debug("style_doc_table_cells: %d requests in doc %s", len(requests), doc_id)
         return {"docId": doc_id, "requests": len(requests)}
 
+    # The Docs API quirks this tool works around (full detail: CLAUDE.md's
+    # docs/style.py entry):
+    # - createParagraphBullets is a no-op on a paragraph already in a list, leaving
+    #   its leading tabs as literal text, so every paragraph is deleteParagraphBullets'd
+    #   first. That keeps a removed item's indent, which createParagraphBullets would
+    #   read as extra depth, so the indent is zeroed between the two.
+    # - createParagraphBullets has no nestingLevel field: it infers depth from leading
+    #   tabs, relative only to the other paragraphs in the same call. So a target in a
+    #   list is expanded to its contiguous same-list run (_list_reach), each run goes
+    #   in one call, runs are applied in descending position order so tab inserts
+    #   don't move a later run's indices, and a run with no level-0 member is wrapped
+    #   with a throwaway 0-tab anchor paragraph, the same fix emitter.py carries.
+    # - createParagraphBullets joins a range to a same-preset list just before it, so a
+    #   run right after a listed paragraph goes through the anchor wrap with a barrier.
+    # - It gives a marker every style its paragraph's whole text shares, so each
+    #   remade marker's own style is put back afterwards (_marker_restore_requests).
     @tool(annotations=ToolAnnotations(title="Create Paragraph Bullets", destructiveHint=True))
     async def create_paragraph_bullets(
         doc_id: str,
@@ -813,48 +1786,28 @@ def register(tool):
         Turn one or more paragraph ranges into a bulleted or numbered list, with
         explicit nesting depth.
 
-        Wraps the Docs API's createParagraphBullets/deleteParagraphBullets
-        requests:
+        nesting_level is absolute: a paragraph already in a list is re-bulleted at
+        the level asked for, with no need to clear it first, and repeating the same
+        call changes nothing. The other items of a target paragraph's list keep
+        their own levels and numbering. The list continues past what sits inside one
+        of its items (a list nested deeper than the item, or an unlisted paragraph
+        indented to the item's text), which keeps its own list or none. A nested
+        list that doesn't use one of the two presets below unchanged (a checklist,
+        custom glyphs or start numbers) ends the list there. A target paragraph
+        inside a nested list, kept deeper than its item, stays in that list.
 
-        - createParagraphBullets is a no-op on a paragraph that's already
-          part of a list — it neither changes the existing nesting level nor
-          consumes any leading tab characters meant to signal a new one
-          (they're left behind as literal text). Every paragraph this tool
-          touches is deleteParagraphBullets'd first (harmless even if it
-          wasn't previously a list item) so createParagraphBullets always
-          applies to a clean, non-list paragraph. deleteParagraphBullets
-          keeps a removed item's indent, which createParagraphBullets would
-          read as extra depth, so the tool also zeroes each paragraph's
-          indentation before bulleting it. nesting_level is therefore
-          absolute: repeating the same call changes nothing.
-        - createParagraphBullets has no nestingLevel field of its own — the
-          API infers each paragraph's depth from its own leading tab
-          characters, but only relative to whatever ELSE is included in that
-          *same* call. A paragraph immediately adjacent to an existing list
-          item that call doesn't also cover gets pulled back to that
-          neighbor's level regardless of its own tabs (the same class of bug
-          that this project's own markdown-to-Doc converter already fixed).
-          To keep every requested paragraph's relative depth correct, this
-          tool fetches the document, resolves each requested range to the
-          paragraph(s) it covers, and — for any that are already part of a
-          list — expands the affected span to include their full contiguous
-          run of same-list neighbors (preserving each neighbor's own current
-          nesting level unchanged). Contiguous spans sharing one bullet
-          preset are then submitted as a single createParagraphBullets call
-          each, applied in descending document-position order so no
-          not-yet-processed span's indices are invalidated by an earlier
-          span's tab insertions. A span in which every paragraph sits at
-          nesting_level > 0 (no level-0 member to anchor the API's relative
-          depth inference) is wrapped with a throwaway 0-tab anchor paragraph
-          that is bulleted alongside the real items and then deleted, so the
-          items land at their true nesting level instead of collapsing to 0
-          (the same fix emitter.py carries).
+        A range right after a list item always starts a list of its own; to add a
+        paragraph to an existing list, include that list's items in the call. A
+        quoted paragraph keeps its quote's indent on top of its list level's. Every
+        marker the call remakes keeps the look it had (a paragraph that wasn't
+        listed gets a plain one), and each paragraph's text keeps its own styles. A
+        paragraph whose text opens with a literal tab loses it, since the API would
+        read the tab as one more nesting level.
 
         Use get_doc_structure to obtain start_index/end_index for each target
-        range — typically one paragraph's own startIndex/endIndex, or a
-        contiguous span covering several (all promoted to the same
-        nesting_level/bullet_preset). For independent depths per paragraph,
-        pass one range per paragraph.
+        range: typically one paragraph's own startIndex/endIndex, or a contiguous
+        span covering several (all given the same nesting_level and bullet_preset).
+        For independent depths per paragraph, pass one range per paragraph.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -862,16 +1815,11 @@ def register(tool):
                 start_index (int), end_index (int): from get_doc_structure —
                     must overlap at least one existing paragraph.
                 bullet_preset (str, optional): "BULLET_DISC_CIRCLE_SQUARE"
-                    (unordered) or "NUMBERED_DECIMAL_ALPHA_ROMAN" (ordered) —
-                    the only two presets this codebase has verified live
-                    (see emitter.py). The Docs API defines additional
-                    glyph/numbering presets not exercised here; pass the
-                    literal API enum string to use one anyway. If omitted,
-                    an already-listed target paragraph keeps its existing
-                    list's own style (read from the document's own `lists`
-                    map) rather than silently being converted to a
-                    different one; a paragraph with no existing list falls
-                    back to "BULLET_DISC_CIRCLE_SQUARE".
+                    (unordered) or "NUMBERED_DECIMAL_ALPHA_ROMAN" (ordered), the
+                    two presets this tool is tested with; any other Docs API
+                    preset name is passed through as given. If omitted, an
+                    already-listed paragraph keeps its own list's style, and a
+                    paragraph with no list gets "BULLET_DISC_CIRCLE_SQUARE".
                 nesting_level (int, optional): 0 = top-level (default), 1 =
                     one level indented, etc. Must be >= 0.
 
@@ -879,8 +1827,8 @@ def register(tool):
             Confirmation with docId and count of batchUpdate requests sent.
             {"error": ...} if ranges is empty, a nesting_level is negative, a
             range doesn't overlap any paragraph, two explicitly-requested
-            contiguous paragraphs specify conflicting presets, or the Docs
-            API call fails.
+            contiguous paragraphs specify conflicting presets, a paragraph in
+            a nested list is given another preset, or the Docs API call fails.
         """
         lc = ctx.request_context.lifespan_context
         if not ranges:
@@ -919,82 +1867,88 @@ def register(tool):
                     return "BULLET_DISC_CIRCLE_SQUARE"
                 return None
 
-            body_paragraphs = [
-                (
-                    elem.get("startIndex", 0),
-                    elem.get("endIndex", 0),
-                    elem["paragraph"].get("bullet"),
-                )
-                for elem in doc.get("body", {}).get("content", [])
-                if "paragraph" in elem
-            ]
-            by_start = {ps: (pe, b) for ps, pe, b in body_paragraphs}
-            by_end = {pe: (ps, b) for ps, pe, b in body_paragraphs}
+            paragraphs = _body_paragraphs(doc)
+            index_of = {(p["start"], p["end"]): i for i, p in enumerate(paragraphs)}
+
+            def unit(i: int, **fields: Any) -> dict:
+                p = paragraphs[i]
+                return {
+                    "start": p["start"],
+                    "end": p["end"],
+                    "existing_bullet": p["bullet"],
+                    "list_preset": p["preset"],
+                    "quote_depth": p["quote_depth"],
+                    "indents": p["indents"],
+                    "leading_tabs": p["leading_tabs"],
+                    "styled": p["styled"],
+                    "marker_style": (p["bullet"] or {}).get("textStyle") or {},
+                    "named_text_style": p["named_text_style"],
+                    **fields,
+                }
 
             requested: dict[tuple[int, int], dict] = {}
             for r in ranges:
                 r_start, r_end = r["start_index"], r["end_index"]
-                preset_explicit = "bullet_preset" in r
-                nesting_level = r.get("nesting_level", 0)
                 covered = [
-                    (ps, pe, b) for ps, pe, b in body_paragraphs if ps < r_end and pe > r_start
+                    i for i, p in enumerate(paragraphs) if p["start"] < r_end and p["end"] > r_start
                 ]
                 if not covered:
                     return {"error": f"no paragraph overlaps range {r_start}-{r_end}"}
-                for ps, pe, bullet in covered:
-                    requested[(ps, pe)] = {
-                        "start": ps,
-                        "end": pe,
-                        "nesting_level": nesting_level,
-                        "preset": r.get("bullet_preset"),
-                        "preset_explicit": preset_explicit,
-                        "existing_bullet": bullet,
-                    }
+                for i in covered:
+                    p = paragraphs[i]
+                    requested[(p["start"], p["end"])] = unit(
+                        i,
+                        nesting_level=r.get("nesting_level", 0),
+                        preset=r.get("bullet_preset"),
+                        preset_explicit="bullet_preset" in r,
+                        role="item",
+                    )
 
-            # Expand each already-listed requested paragraph to include its
-            # full contiguous same-listId neighbor run (see docstring) —
-            # context paragraphs keep their own current nesting level and
-            # carry no explicit preset of their own (resolved per-run below).
+            # Expand each already-listed requested paragraph to its whole list (see
+            # docstring), across what is inside its items (#1288). Context paragraphs
+            # keep their own current nesting level and carry no explicit preset of
+            # their own (resolved per run below). A context paragraph that any
+            # expansion reached as inside an item stays inside it. A requested one
+            # reached in a nested list stays in that list when the request keeps it
+            # deeper than the item it's in (PR #1662 QA round 1: it moved into the
+            # outer list and split its own); any other requested one is an item, and
+            # goes where the request puts it.
             expanded: dict[tuple[int, int], dict] = dict(requested)
-            for ps, pe, bullet in body_paragraphs:
-                key = (ps, pe)
-                if key not in requested or not bullet:
+            for key in requested:
+                i = index_of[key]
+                if not paragraphs[i]["bullet"]:
                     continue
-                list_id = bullet.get("listId")
-
-                cursor = ps
-                while cursor in by_end:
-                    prev_start, prev_bullet = by_end[cursor]
-                    if not prev_bullet or prev_bullet.get("listId") != list_id:
-                        break
-                    pkey = (prev_start, cursor)
-                    if pkey not in expanded:
-                        expanded[pkey] = {
-                            "start": prev_start,
-                            "end": cursor,
-                            "nesting_level": prev_bullet.get("nestingLevel", 0),
-                            "preset": None,
-                            "preset_explicit": False,
-                            "existing_bullet": prev_bullet,
-                        }
-                    cursor = prev_start
-
-                cursor = pe
-                while cursor in by_start:
-                    next_end, next_bullet = by_start[cursor]
-                    if not next_bullet or next_bullet.get("listId") != list_id:
-                        break
-                    nkey = (cursor, next_end)
-                    if nkey not in expanded:
-                        expanded[nkey] = {
-                            "start": cursor,
-                            "end": next_end,
-                            "nesting_level": next_bullet.get("nestingLevel", 0),
-                            "preset": None,
-                            "preset_explicit": False,
-                            "existing_bullet": next_bullet,
-                        }
-                    cursor = next_end
+                for step in (-1, 1):
+                    for k, role, parent in _list_reach(paragraphs, i, step):
+                        p = paragraphs[k]
+                        kkey = (p["start"], p["end"])
+                        if kkey in requested:
+                            req = requested[kkey]
+                            stays = role == "nested" and req["nesting_level"] > _nesting_level(
+                                paragraphs[parent]
+                            )
+                            if not stays:
+                                continue
+                            if req["preset_explicit"] and req["preset"] != p["preset"]:
+                                return {
+                                    "error": f"the paragraph at index {p['start']} is in a "
+                                    "list nested in another list's item; a bullet_preset "
+                                    "other than its list's own would split that list. "
+                                    "Request its whole list with the new preset instead."
+                                }
+                            req["role"] = "nested"
+                            continue
+                        if kkey in expanded:
+                            if role != "item":
+                                expanded[kkey]["role"] = role
+                            continue
+                        expanded[kkey] = unit(
+                            k,
+                            nesting_level=_nesting_level(p),
+                            preset=None,
+                            preset_explicit=False,
+                            role=role,
+                        )
 
             units = sorted(expanded.values(), key=lambda u: u["start"])
 
@@ -1003,15 +1957,15 @@ def register(tool):
             # relative to siblings within that one call. Only an explicit,
             # conflicting caller-specified preset breaks an otherwise-
             # touching run; an unspecified (context or defaulted) preset
-            # never does, since it's resolved per-run below.
+            # never does, since it's resolved per-run below. Neither does a
+            # paragraph inside an item, which keeps its own list's preset.
+            def explicit(u: dict) -> bool:
+                return u["preset_explicit"] and u["role"] == "item"
+
             runs: list[list[dict]] = [[units[0]]]
             for u in units[1:]:
                 last = runs[-1][-1]
-                conflicts = (
-                    u["preset_explicit"]
-                    and last["preset_explicit"]
-                    and u["preset"] != last["preset"]
-                )
+                conflicts = explicit(u) and explicit(last) and u["preset"] != last["preset"]
                 if u["start"] == last["end"] and not conflicts:
                     runs[-1].append(u)
                 else:
@@ -1022,7 +1976,7 @@ def register(tool):
             # run's tab insertions never invalidate a not-yet-processed
             # run's own indices — same convention as insert_doc_text.
             for run in sorted(runs, key=lambda run: run[0]["start"], reverse=True):
-                explicit_presets = {u["preset"] for u in run if u["preset_explicit"]}
+                explicit_presets = {u["preset"] for u in run if explicit(u)}
                 if len(explicit_presets) > 1:
                     return {
                         "error": "conflicting bullet_preset values among contiguous "
@@ -1032,83 +1986,66 @@ def register(tool):
                     resolved_preset = next(iter(explicit_presets))
                 else:
                     resolved_preset = next(
-                        (p for u in run if (p := infer_preset(u["existing_bullet"])) is not None),
+                        (
+                            p
+                            for u in run
+                            if u["role"] == "item"
+                            and (p := infer_preset(u["existing_bullet"])) is not None
+                        ),
                         "BULLET_DISC_CIRCLE_SQUARE",
                     )
 
-                run_start = run[0]["start"]
-                run_end = run[-1]["end"]
-                requests.append(
-                    {
-                        "deleteParagraphBullets": {
-                            "range": {"startIndex": run_start, "endIndex": run_end}
-                        }
-                    }
+                first = index_of[(run[0]["start"], run[0]["end"])]
+                previous = paragraphs[first - 1] if first else None
+                follows_list = bool(
+                    previous and previous["end"] == run[0]["start"] and previous["bullet"]
                 )
-                # deleteParagraphBullets leaves a level-N item indented
-                # 36pt * N, and createParagraphBullets counts that indent as
-                # depth on top of the inserted tabs, so re-bulleting an
-                # already-listed paragraph compounded its level (#1069,
-                # confirmed live). Zero both indents first so the tabs alone
-                # set the level; the new bullet sets its own indents.
-                requests.append(
-                    {
-                        "updateParagraphStyle": {
-                            "range": {"startIndex": run_start, "endIndex": run_end},
-                            "paragraphStyle": {
-                                "indentStart": {"magnitude": 0, "unit": "PT"},
-                                "indentFirstLine": {"magnitude": 0, "unit": "PT"},
-                            },
-                            "fields": "indentStart,indentFirstLine",
-                        }
-                    }
-                )
-                total_tabs = 0
-                min_nesting = min(u["nesting_level"] for u in run)
-                for unit in sorted(run, key=lambda u: u["start"], reverse=True):
-                    total_tabs += unit["nesting_level"]
-                    if unit["nesting_level"]:
-                        requests.append(
-                            {
-                                "insertText": {
-                                    "location": {"index": unit["start"]},
-                                    "text": "\t" * unit["nesting_level"],
-                                }
-                            }
-                        )
-                if min_nesting == 0:
-                    requests.append(
+                requests.extend(_bullet_requests(run, resolved_preset, barrier=follows_list))
+                # That call put what is inside the run's items in its list. Each
+                # nested list goes back out with the preset that made it (the walk
+                # takes in only a list one of them remakes exactly), a barrier keeping
+                # it from joining the item just before it, the way
+                # emitter._top_list_requests takes a nested list out (#1288). Every
+                # one of these sequences ends with every position where it started.
+                # Every range from here on is mapped past the tabs the run's first
+                # call consumed: a paragraph's own literal leading tabs go with them.
+                mapped = _consumed_tab_map(run)
+                for span in _nested_lists(run):
+                    # The first call already took out each one's literal tabs.
+                    span = [
                         {
-                            "createParagraphBullets": {
-                                "range": {
-                                    "startIndex": run_start,
-                                    "endIndex": run_end + total_tabs,
-                                },
-                                "bulletPreset": resolved_preset,
-                            }
+                            **u,
+                            "start": mapped(u["start"]),
+                            "end": mapped(u["end"]),
+                            "leading_tabs": 0,
                         }
-                    )
-                else:
-                    # Isolated run: no unit sits at nesting_level 0, so
-                    # createParagraphBullets — which assigns each paragraph
-                    # nestingLevel = (its leading-tab count) - (the minimum
-                    # across the call's whole range) — would collapse the entire
-                    # run to nestingLevel 0, rendering the depth-0 disc glyph
-                    # even though the per-level indent is bumped (issue #713;
-                    # same shape as #439, fixed for emitter.py in PR #711).
-                    # isolated_bullet_run_wrap_requests (indices.py, shared with
-                    # emitter.py per #727) prepends a throwaway 0-tab anchor
-                    # paragraph, bullets the extended range (anchor -> level 0,
-                    # real items -> their true level and correct glyph), then
-                    # deletes the anchor. The insert (+1) and delete (-1) cancel,
-                    # so every position outside [run_start, run_end] is left
-                    # exactly where the non-isolated path leaves it and the
-                    # descending-run application order still holds.
-                    requests.extend(
-                        isolated_bullet_run_wrap_requests(
-                            run_start, run_end + total_tabs, resolved_preset
+                        for u in span
+                    ]
+                    requests.extend(_bullet_requests(span, span[0]["list_preset"], barrier=True))
+                # A block inside an item goes back out last, since a nested list's
+                # call bullets one inside it again, and back to its own indents.
+                # Docs numbers the items after it by listId, past it (#1094).
+                for u in run:
+                    if u["role"] == "block":
+                        rng = {"startIndex": mapped(u["start"]), "endIndex": mapped(u["end"])}
+                        requests.append({"deleteParagraphBullets": {"range": rng}})
+                        requests.append(_indent_style_request(rng, u["indents"], border=False))
+                # createParagraphBullets sets the list level's indents, dropping a
+                # quoted paragraph's quote indent; its border survives (#1090).
+                for u in run:
+                    if u["quote_depth"] and u["role"] != "block":
+                        indents = _block_indents(u["quote_depth"], item_level=u["nesting_level"])
+                        requests.append(
+                            _indent_style_request(
+                                {"startIndex": mapped(u["start"]), "endIndex": mapped(u["end"])},
+                                indents,
+                                border=False,
+                            )
                         )
-                    )
+                # Each marker the calls remade goes back to its own look (#1405).
+                for u in run:
+                    if u["role"] != "block":
+                        requests.extend(_marker_restore_requests(u, mapped))
 
             with doc_invalidating(lc.doc_cache, doc_id):
                 await execute_in_thread(
@@ -1134,7 +2071,9 @@ def register(tool):
         ranges, leaving each paragraph's text and other styling untouched.
         The API keeps a nested item's indent as paragraph indentation (36pt
         per nesting level for the standard presets), so a nested item stays
-        indented after its bullet is gone; a top-level item doesn't.
+        indented after its bullet is gone; a top-level item doesn't. A quoted
+        item is left at its quote's indent instead, without its level's, so it
+        reads back as the quote it was.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -1158,6 +2097,30 @@ def register(tool):
         ]
 
         try:
+            doc = await execute_in_thread(
+                lc.docs_service.documents().get(documentId=doc_id).execute,
+                lc.docs_service,
+            )
+            # deleteParagraphBullets sets both indents to 36pt per nesting level,
+            # whatever a quote added (confirmed live), so a quoted item lost its
+            # quote's indent and read back unquoted (#1090). It goes to its quote's
+            # indent alone: a level's 36pt on top read back as another quote level
+            # (PR #1662 QA round 1).
+            for p in _body_paragraphs(doc):
+                if not p["bullet"] or not p["quote_depth"]:
+                    continue
+                if not any(
+                    p["start"] < r["end_index"] and p["end"] > r["start_index"] for r in ranges
+                ):
+                    continue
+                requests.append(
+                    _indent_style_request(
+                        {"startIndex": p["start"], "endIndex": p["end"]},
+                        _block_indents(p["quote_depth"]),
+                        border=False,
+                    )
+                )
+
             with doc_invalidating(lc.doc_cache, doc_id):
                 await execute_in_thread(
                     lc.docs_service.documents()
@@ -1193,7 +2156,10 @@ def register(tool):
         block or an empty line is skipped, unless the doc has no body text, and then the
         first of them with text is used. Its space_above and space_below leave out 8pt
         and 10pt, the spacing a Markdown or HTML write puts around blocks and between
-        paragraphs.
+        paragraphs. Text added after a doc's final table, where a write leaves an empty
+        paragraph at 1% line spacing with no spacing, is skipped too, whatever its named
+        style: a later paragraph of the same style decides, and only when there is none
+        is it read, giving its font but no line spacing, spacing or 1pt font.
 
         Subsequent paragraphs of the same named style type that differ in style are
         ignored — they are treated as intentional individual overrides outside the theme.
@@ -1306,7 +2272,11 @@ def register(tool):
         updated named style defaults.
 
         Set overwrite=True to also apply the theme directly to all existing paragraphs,
-        overwriting their current styles including any individual overrides.
+        overwriting their current styles including any individual overrides. An empty
+        line that a Markdown or HTML write shrank to nearly no height (between two quotes,
+        before a table, or after a doc's final table) keeps its spacing and its 1pt font,
+        or it would show as a blank line or push a blank last page; anything put in one
+        (text or an image) gets the theme's spacing.
 
         Theme entry keys (NORMAL_TEXT, HEADING_1-6, TITLE, SUBTITLE). Each entry can
         include (all optional):
@@ -1314,6 +2284,10 @@ def register(tool):
           color (dict {"red": 0-1, "green": 0-1, "blue": 0-1}),
           line_spacing (float, 100=single, 115=1.15x, 150=1.5x),
           space_above (float, points), space_below (float, points)
+        font_family must be a non-empty string; a name Docs doesn't recognise renders
+        as Arial with no error. A font_family entry keeps the named style's font
+        weight (a Light or Medium face), and with overwrite=True each run's bold and
+        weight, its own or its named style's, unless the entry sets bold.
 
         An optional "table" key applies styling to every table currently in the document:
           border_color (dict), border_width (float, points),
@@ -1345,26 +2319,42 @@ def register(tool):
 
         if not named_style_keys and not table_style:
             return {"error": "theme contains no recognised style keys"}
+        for style_type, entry in named_style_keys.items():
+            if isinstance(entry, dict) and "font_family" in entry:
+                problem = _font_family_error(entry["font_family"], nullable=False)
+                if problem:
+                    return {"error": f"theme[{style_type!r}]: {problem}"}
 
         requests = []
 
-        # Always update named style definitions for each theme entry
-        for style_type, entry in named_style_keys.items():
-            requests.extend(_build_named_style_requests(style_type, entry))
-
         normal_text = named_style_keys.get("NORMAL_TEXT", {})
         sets_paragraph_spacing = "space_above" in normal_text or "space_below" in normal_text
+        sets_font = any("font_family" in entry for entry in named_style_keys.values())
 
-        # Fetch the doc only when needed (overwrite mode, table styling, or paragraph gaps)
+        # Fetch the doc only when needed (overwrite mode, table styling, or paragraph
+        # gaps), or just its named styles' weights for a font entry, which a font-only
+        # updateNamedStyle would reset to 400 (checked live, PR #1681 QA round 1).
         doc: dict | None = None
-        if overwrite or table_style or sets_paragraph_spacing:
+        named_weights: dict[str, int] = {}
+        if overwrite or table_style or sets_paragraph_spacing or sets_font:
+            whole = overwrite or table_style or sets_paragraph_spacing
+            get_kwargs = {} if whole else {"fields": _NAMED_STYLE_WEIGHT_FIELDS}
             try:
-                doc = await execute_in_thread(
-                    lc.docs_service.documents().get(documentId=doc_id).execute,
+                read = await execute_in_thread(
+                    lc.docs_service.documents().get(documentId=doc_id, **get_kwargs).execute,
                     lc.docs_service,
                 )
             except Exception as e:
                 return {"error": f"failed to fetch doc: {e}"}
+            named_weights = _named_style_weights(read)
+            if whole:
+                doc = read
+
+        # Always update named style definitions for each theme entry
+        for style_type, entry in named_style_keys.items():
+            requests.extend(
+                _build_named_style_requests(style_type, entry, weight=named_weights.get(style_type))
+            )
 
         # Before the overwrite pass, whose own space_below on a paragraph must win.
         if sets_paragraph_spacing and doc:
@@ -1373,6 +2363,9 @@ def register(tool):
 
         # When overwrite=True, also apply styles directly to all existing paragraphs
         if overwrite and named_style_keys and doc:
+            # A theme font keeps each run's own bold and weight unless the entry sets
+            # bold, as style_doc_range's does (#1038 review).
+            looks = _RunLooks.from_document(doc)
             for elem in doc.get("body", {}).get("content", []):
                 para = elem.get("paragraph")
                 if not para:
@@ -1382,18 +2375,25 @@ def register(tool):
                     continue
                 entry = named_style_keys[style_type]
                 rng = {"startIndex": elem["startIndex"], "endIndex": elem["endIndex"]}
+                # An empty paragraph the emitter collapsed (a quote separator, the line
+                # before a table, the one after a doc's final table) keeps its collapse:
+                # the theme's spacing would show it as a blank line, or bring back the
+                # blank last page (PR #1647 QA round 1). Text typed into one gets the
+                # theme's spacing, as insert_doc_text gives it the doc's (#1439).
+                kept_collapse = _is_kept_collapse(para)
 
                 ps: dict = {}
                 ps_fields: list[str] = []
-                if "line_spacing" in entry:
-                    ps["lineSpacing"] = entry["line_spacing"]
-                    ps_fields.append("lineSpacing")
-                if "space_above" in entry:
-                    ps["spaceAbove"] = {"magnitude": entry["space_above"], "unit": "PT"}
-                    ps_fields.append("spaceAbove")
-                if "space_below" in entry:
-                    ps["spaceBelow"] = {"magnitude": entry["space_below"], "unit": "PT"}
-                    ps_fields.append("spaceBelow")
+                if not kept_collapse:
+                    if "line_spacing" in entry:
+                        ps["lineSpacing"] = entry["line_spacing"]
+                        ps_fields.append("lineSpacing")
+                    if "space_above" in entry:
+                        ps["spaceAbove"] = {"magnitude": entry["space_above"], "unit": "PT"}
+                        ps_fields.append("spaceAbove")
+                    if "space_below" in entry:
+                        ps["spaceBelow"] = {"magnitude": entry["space_below"], "unit": "PT"}
+                        ps_fields.append("spaceBelow")
                 if ps_fields:
                     requests.append(
                         {
@@ -1408,9 +2408,9 @@ def register(tool):
                 ts: dict = {}
                 ts_fields: list[str] = []
                 if "font_family" in entry:
-                    ts["weightedFontFamily"] = {"fontFamily": entry["font_family"]}
+                    ts["weightedFontFamily"] = _weighted_font_family(entry["font_family"])
                     ts_fields.append("weightedFontFamily")
-                if "font_size" in entry:
+                if "font_size" in entry and not (kept_collapse and _at_one_point(para)):
                     ts["fontSize"] = {"magnitude": entry["font_size"], "unit": "PT"}
                     ts_fields.append("fontSize")
                 if "bold" in entry:
@@ -1422,7 +2422,13 @@ def register(tool):
                 if "color" in entry:
                     ts["foregroundColor"] = {"color": {"rgbColor": entry["color"]}}
                     ts_fields.append("foregroundColor")
-                if ts_fields:
+                if "weightedFontFamily" in ts:
+                    requests.extend(
+                        _font_family_requests(
+                            rng, ts, ts_fields, looks.within(rng["startIndex"], rng["endIndex"])
+                        )
+                    )
+                elif ts_fields:
                     requests.append(
                         {
                             "updateTextStyle": {
@@ -1542,16 +2548,19 @@ def register(tool):
         if not requests:
             return {"error": "no style requests could be built from the given theme"}
 
+        # Ranges built from the read go only against the revision it read (#1289).
+        revision_id = doc.get("revisionId") if doc else None
+        body: dict[str, Any] = {"requests": requests}
+        if revision_id:
+            body["writeControl"] = {"requiredRevisionId": revision_id}
         try:
             with doc_invalidating(lc.doc_cache, doc_id):
                 await execute_in_thread(
-                    lc.docs_service.documents()
-                    .batchUpdate(documentId=doc_id, body={"requests": requests})
-                    .execute,
+                    lc.docs_service.documents().batchUpdate(documentId=doc_id, body=body).execute,
                     lc.docs_service,
                 )
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": _write_error(e, bool(revision_id))}
 
         logger.debug("apply_theme: %d requests in doc %s", len(requests), doc_id)
         return {"docId": doc_id, "requests": len(requests)}

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-import re
 from bisect import bisect_left
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
@@ -32,7 +31,7 @@ from .ast import (
 )
 from .batch_retry import send_dropping_failed_images
 from .indices import isolated_bullet_run_wrap_requests, utf16_len
-from .md_to_html import valid_gfm_domain
+from .links import link_refusal, storable_link_url
 
 logger = logging.getLogger(__name__)
 
@@ -900,21 +899,24 @@ def list_item_image_ids(nodes: list[DocNode]) -> set[int]:
     }
 
 
-def unstorable_link_urls(nodes: list[DocNode]) -> list[str]:
-    """Every distinct link target in `nodes` that _storable_link_url refuses, in
-    document order: the links ast_to_requests and fill_tables will write as plain
-    text (#1180). Walks the same leaves as extract_images, so a linked image and a
-    table cell's runs count too. Each target is the stripped value _storable_link_url
-    judged, so " ./guide.md" and "./guide.md" are one target. An empty or
-    whitespace-only target names nothing to report and is skipped."""
-    dropped: dict[str, None] = {}
+def unstorable_links(nodes: list[DocNode]) -> list[tuple[str, str]]:
+    """(target, reason) for every distinct link target in `nodes` that
+    links.storable_link_url refuses, in document order: the links ast_to_requests
+    and fill_tables will write as plain text (#1180), with links.link_refusal's
+    reason. Walks the same leaves as extract_images, so a linked image and a table
+    cell's runs count too. Each target is the stripped value, so " ./guide.md" and
+    "./guide.md" are one target. An empty or whitespace-only target names nothing
+    to report and is skipped."""
+    dropped: dict[str, str] = {}
     for node in nodes:
         items = iter_cell_leaves(node) if isinstance(node, Table) else node.runs
         for item in items:
             target = (item.link_url or "").strip()
-            if target and _storable_link_url(target) is None:
-                dropped[target] = None
-    return list(dropped)
+            if target and target not in dropped:
+                reason = link_refusal(item.link_url)
+                if reason is not None:
+                    dropped[target] = reason
+    return list(dropped.items())
 
 
 def iter_cell_leaves(table: Table) -> Iterator[Run | Image]:
@@ -2142,63 +2144,6 @@ def _image_insert_requests(
     return [request, *_image_style_requests(image, position, position + 1, in_list_item)]
 
 
-# RFC 3986: a scheme is case-insensitive and an open registry, so acceptance is
-# structural rather than a list that drops working targets every time a new
-# scheme shows up in a document.
-_STORABLE_LINK_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
-# A scheme-less target that still names a host gets https:// (#1180). Matched
-# against the whole target, which may hold no whitespace (a dead link either way).
-# Protocol-relative "//host/x": the host starts with a letter or digit, so "//",
-# "///x", "//?q", "//#x", "//:80" and "//-" name none. A bare "www." host follows
-# GFM's extended www autolink: "www." then a valid domain with at least one more
-# ".", checked by the autolinker's own md_to_html.valid_gfm_domain, so the
-# relative file "WWW.md" isn't taken for a host.
-_HOST_RELATIVE_LINK = re.compile(r"//[A-Za-z0-9][A-Za-z0-9.-]*(?:[:/?#]\S*)?")
-_BARE_WWW_LINK = re.compile(
-    r"(www\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)(?:[/:?#]\S*)?", re.IGNORECASE
-)
-
-
-def _storable_link_url(link_url: str | None) -> str | None:
-    """Return the link to hand the Docs API, or None to degrade the run to plain text.
-
-    Docs normalises a URL that carries no scheme against its own origin, so a
-    relative href ("./guide.md", "/guide.md") that this server passes through
-    unchanged lands as "http://./guide.md" or "http://docs.google.com/guide.md" -
-    a link that goes nowhere, reported as LK-12/EP-8 in the Markdown-fidelity
-    baseline (#1120). A scheme-less target is therefore not storable: the text
-    stays, the broken link is dropped.
-
-    Any scheme counts, not a fixed list: "HTTPS://...", "tel:", "ftps://",
-    "file://" and app links such as "vscode://" are working links today, so a
-    lowercase allow-list would strip the target from links that do resolve.
-
-    "#..." is allowed through because same-document heading anchors are
-    resolved into full URLs by the _resolve_heading_anchors pass, which runs
-    after the write (#409), and a "#slug" is a working in-doc link, not a
-    relative file path.
-
-    A scheme-less target that names a host is rewritten rather than dropped
-    (#1180): "//example.com/x" becomes "https://example.com/x" and
-    "www.example.com" becomes "https://www.example.com". Always https, never
-    http: a host that only serves plain http loses the link, by design. The www
-    rule runs before the scheme match, which would read "www.example.com:8443/x"
-    as a "www.example.com:" scheme and pass it through for Docs to prefix with
-    http://.
-    """
-    if link_url is None:
-        return None
-    url = link_url.strip()
-    www = _BARE_WWW_LINK.fullmatch(url)
-    if www and valid_gfm_domain(www.group(1)):
-        return "https://" + url
-    if url.startswith("#") or _STORABLE_LINK_SCHEME.match(url):
-        return url
-    if _HOST_RELATIVE_LINK.fullmatch(url):
-        return "https:" + url
-    return None
-
-
 def _image_style_requests(image: Image, start: int, end: int, in_list_item: bool) -> list[dict]:
     """The requests giving [start, end), an image just inserted or its fallback text,
     the image's own character style and link and nothing it inherited from the
@@ -2402,6 +2347,17 @@ def _run_style_requests(run: Run, start: int, end: int) -> list[dict]:
     ]
 
 
+def weighted_font_family(family: str, weight: int | None = None) -> dict:
+    """A Docs `weightedFontFamily` value, the one builder for every request that sets a
+    font (#1038). The family is sent without surrounding whitespace, which would make
+    Docs fall back to Arial. An unset weight is 400, so a caller that keeps a run's own
+    weight passes it."""
+    value: dict = {"fontFamily": family.strip()}
+    if weight is not None:
+        value["weight"] = weight
+    return value
+
+
 def _character_text_style(source: Run | Image) -> tuple[dict, list[str]]:
     """The textStyle a Run's or an Image's own non-None style fields set, and the
     names of the fields it sets. An Image has no size or color of its own, since a
@@ -2415,14 +2371,21 @@ def _character_text_style(source: Run | Image) -> tuple[dict, list[str]]:
             text_style[key] = val
             fields.append(key)
 
-    link_url = _storable_link_url(source.link_url)
+    link_url = storable_link_url(source.link_url)
     if link_url is not None:
         text_style["link"] = {"url": link_url}
         fields.append("link")
 
     if source.font_family is not None:
-        text_style["weightedFontFamily"] = {"fontFamily": source.font_family}
+        text_style["weightedFontFamily"] = weighted_font_family(source.font_family)
         fields.append("weightedFontFamily")
+        # A font request writes bold: false over bold the text takes from its
+        # named style (a code span in a bold heading), unless bold is named with it
+        # (checked live, #1300). Named with no value, the run keeps inheriting. Its
+        # weight is 400 even under a Light named style: there's no document to read
+        # one from (PR #1681 QA round 1).
+        if "bold" not in fields:
+            fields.append("bold")
 
     if isinstance(source, Run) and source.font_size is not None:
         text_style["fontSize"] = {"magnitude": source.font_size, "unit": "PT"}
@@ -2726,20 +2689,32 @@ def _is_insertable_table(child: Run | Image | Table) -> bool:
 def _cell_para_start_for_cursor(doc_cell: dict, ast_cell: Cell, cursor: int) -> int | None:
     """Return the startIndex of the paragraph a cell's next unfilled segment belongs in.
 
-    A cell's `content` alternates paragraph/table/paragraph/table/... — the Nth
-    paragraph (0-indexed) is the one immediately after the Nth already-inserted
-    nested table, where N = how many *insertable* Table children precede
-    `cursor` (see _is_insertable_table). This is the paragraph's own
-    startIndex — callers inserting a Table (not text) must add
-    _text_offset_since_last_table() on top, since earlier text in the same
-    paragraph (inserted in a prior round) isn't reflected in the paragraph's
-    unchanged startIndex.
+    That's the cell's first paragraph when no nested table precedes `cursor`, else
+    the paragraph right after the Nth nested table in the cell's `content`, where
+    N = how many *insertable* Table children precede `cursor` (see
+    _is_insertable_table). Found by the table elements, never by counting
+    paragraphs: text holding a "\\n" (a cell's <pre>) is several paragraphs, so the
+    Nth paragraph can sit before the Nth table (PR #1664 QA round 1).
+
+    This is the paragraph's own startIndex — callers inserting a Table (not text)
+    must add _text_offset_since_last_table() on top, since earlier text in the same
+    paragraph (inserted in a prior round), and every paragraph that text split off,
+    isn't reflected in the paragraph's unchanged startIndex. Indices run on across
+    those paragraphs, so the offset still lands past the text.
     """
     tables_before = sum(1 for child in ast_cell.children[:cursor] if _is_insertable_table(child))
-    paragraphs = [elem for elem in doc_cell.get("content", []) if "paragraph" in elem]
-    if tables_before >= len(paragraphs):
+    content = doc_cell.get("content", [])
+    if tables_before == 0:
+        start = next((i for i, elem in enumerate(content) if "paragraph" in elem), None)
+    else:
+        table_positions = [i for i, elem in enumerate(content) if "table" in elem]
+        if tables_before > len(table_positions):
+            return None
+        after = table_positions[tables_before - 1] + 1
+        start = after if after < len(content) and "paragraph" in content[after] else None
+    if start is None:
         return None
-    return paragraphs[tables_before].get("startIndex")
+    return content[start].get("startIndex")
 
 
 def _text_offset_since_last_table(
@@ -2813,15 +2788,44 @@ def _run_group_fill_requests(
     return requests
 
 
+def _nested_table_style_reset(table_start: int, rows: int, columns: int) -> dict:
+    """The updateTextStyle clearing every character style from a nested table just
+    inserted at `table_start` and from the paragraph after it (#1321). It goes right
+    after that table's insertTable, in the same batch, before anything else moves it.
+
+    insertTable gives every empty cell the text style at the insertion point, and the
+    paragraph after the table keeps the mark of the one it split, which Docs styles
+    like that paragraph's text: so after a bold run, every cell of the nested table
+    and the text after it in the cell came out bold, though the AST has them plain
+    (all confirmed live). A top-level table avoids this with a plain placeholder
+    paragraph (_table_placeholder_requests); in a cell, the text before the table is
+    what it lands after. The range starts past the newline insertTable puts in front
+    of the table, which is now the mark of the text before it and keeps that text's
+    style, and ends past the next paragraph's mark. One range spanning a table is
+    accepted and clears every cell inside it (confirmed live)."""
+    end = table_start + _inserted_table_length(rows, columns) + 1
+    return {
+        "updateTextStyle": {
+            "range": {"startIndex": table_start + 1, "endIndex": end},
+            "textStyle": {},
+            "fields": "*",
+        }
+    }
+
+
 def _text_fill_requests(runs: list[Run], text: str, para_start: int) -> list[dict]:
+    """insertText for a cell's text, then each run's own style. Inserted text takes
+    the style of the text at the insertion point: a heading's fontSize (#189), or the
+    style of the text before a nested table, which reaches the table's cells and the
+    paragraph after it (#1321). So the text is cleared of every character style first
+    (`*`), and each run sets only its own."""
     requests: list[dict] = [
         {"insertText": {"location": {"index": para_start}, "text": text}},
-        # Clear any fontSize inherited from a preceding heading — see _build_fill_requests.
         {
             "updateTextStyle": {
                 "range": {"startIndex": para_start, "endIndex": para_start + utf16_len(text)},
                 "textStyle": {},
-                "fields": "fontSize",
+                "fields": "*",
             }
         },
     ]
@@ -2928,7 +2932,8 @@ async def _fill_children_recursive(
                                         "columns": num_cols,
                                         "location": {"index": table_start},
                                     }
-                                }
+                                },
+                                _nested_table_style_reset(table_start, num_rows, num_cols),
                             ],
                         )
                     )
@@ -3509,7 +3514,9 @@ def _build_trailing_para_after_table_collapse(live_doc: dict) -> list[dict]:
     its own: a blank last page. Spacing 0 and 1% line spacing take its height away
     (checked live by the PDF export's page count); a 1pt font alone doesn't, so the font
     is left alone, and text later typed there keeps the doc's size. That text still
-    takes the 1% line spacing and overlaps the table until it's reset, which
+    takes the 1% line spacing and overlaps the table until it's reset. insert_doc_text
+    resets it on the text it writes there (`collapsed_trailing_paragraph`, #1439), and
+    style_doc_range can set it; text typed in the Docs editor keeps it, which
     docs/known-limitations.md names. A rewrite clears it: _replace_doc_content resets
     the final paragraph mark's style before the clear.
     """
@@ -3525,6 +3532,42 @@ def _build_trailing_para_after_table_collapse(live_doc: dict) -> list[dict]:
     if text != "\n" or start is None or end is None:
         return []
     return _collapse_paragraph_requests({"startIndex": start, "endIndex": end}, font_size=False)
+
+
+def _has_collapse_signature(element: dict) -> bool:
+    """True for a paragraph with 1% line spacing and no space above or below, the
+    style `_collapse_paragraph_requests` writes (the API omits a zero magnitude,
+    checked live). A 1% line spacing is never a reader's own choice, since its lines
+    overprint."""
+    style = (element.get("paragraph") or {}).get("paragraphStyle")
+    if style is None or style.get("lineSpacing") != 1:
+        return False
+    return all(
+        (style.get(spacing) or {}).get("magnitude", 0) == 0
+        for spacing in ("spaceAbove", "spaceBelow")
+    )
+
+
+def collapsed_trailing_paragraph(content: list[dict]) -> tuple[int, int] | None:
+    """The (startIndex, endIndex) spanning the paragraphs after a body's final table
+    that carry the collapse `_build_trailing_para_after_table_collapse` writes, else
+    None (#1439).
+
+    Every paragraph from the table to the body's end must carry the signature
+    (`_has_collapse_signature`). That is one paragraph as the emitter leaves it, and
+    several once text with a "\\n" (or Enter in the editor) was added there before
+    #1439: each paragraph started from it takes the same spacing. Recognized by the
+    signature, not by the paragraphs being empty, so text written there is found too.
+    """
+    first = len(content)
+    while first > 0 and _has_collapse_signature(content[first - 1]):
+        first -= 1
+    if first == len(content) or first == 0 or "table" not in content[first - 1]:
+        return None
+    start, end = content[first].get("startIndex"), content[-1].get("endIndex")
+    if start is None or end is None:
+        return None
+    return start, end
 
 
 def _table_start_index(doc_table: dict) -> int | None:

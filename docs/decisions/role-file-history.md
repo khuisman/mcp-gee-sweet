@@ -316,6 +316,20 @@ The stack was a new state model for `html_parser.py`, and every later round rewr
 
 Two rules came out of it, from Joy's retro: bar 1 now covers a root cause whose fix replaces the mechanism the ticket builds on, and step 3 escalates to the user when two rounds in a row each find a regression the previous fix introduced in the same mechanism. Neither adds a ticket path: the escalation files nothing until the user decides, so `decision-review-finding-ticket-bar.md`'s send-back default stands.
 
+### Probe every neighbour of a round-trip fix (2026-11-28)
+
+PR #1656 (#1325) made `get_doc_as_markdown` write an empty first sub-item as `- <!-- -->` so it reads back empty. Its tests and its live case, TC-MD513, covered the item followed by a sibling item and by a code block. Round 1's code review and Sky's script probes found that a paragraph after the comment came back pulled out of the sub-list, and that an empty task item lost its checkbox. Ash's fix put a blank line after the comment when a block follows it. Round 2's probes then found that an empty task item followed by its own nested item still lost its checkbox, so the PR took a third round for the next neighbour over. A script that ran the changed node against every kind of follower in round 1 (sibling, nested item, block, nothing, at two depths, quoted and ordered) would have found the third one in round 1 too, alongside the other two. Each probe takes a second in a fresh interpreter, against the minutes a QA round costs.
+
+The same pass hit `gh pr checks --watch` exiting 1 with `no checks reported` right after Sky pushed its Result entry, before GitHub had registered the new head's checks. A second watch a moment later showed every check.
+
+### Step 2 runs as soon as step 1 is done (2026-11-29)
+
+PR #1681 (#1338) round 3: Jay's wake named a fix commit plus a `develop` merge. After resetting, Kit read the fix commit, compared the PR's diff across the merge and ran the overlapping tests, then went straight to TC-DOC293 without sending `/qa-kickoff`'s reconnect. The server was still on round 2's code, so the case reproduced round 2's send-back exactly (`requests: 2`, no corrections). The matching request count gave it away. The run was discarded and redone after a reconnect. The pre-live work had pushed the reconnect out of mind, so step 2 now says to run `/qa-kickoff` before any of it.
+
+### Probe a PR's "checked live" API model on its variants (2026-11-29)
+
+PR #1681 (#1338) modelled `updateParagraphStyle` with a `namedStyleType` as always dropping every run's own bold and weight (`_RunLooks.reset_paragraphs`), described as checked live. The unit tests mocked the API with that model, and round 1's code review took it as given. In round 2 a raw probe showed otherwise. Docs drops the runs' own text style only when the style written is the one the paragraph already has, and a change to another style keeps it. So `style_doc_range` with `named_style_type` and `font_family` in one dict lost a run's bold and weight, which took a third round to fix. Probing the claim raw on its two variants in round 1 would have caught it a round earlier.
+
 ## `rio.md`
 
 ### Why a non-lane QA role exists
@@ -329,6 +343,10 @@ Rio's first pass on PR #1318, a roadmap-only edit of Kai's, ran `/qa-kickoff` as
 ### Docs text outside `docs/` (2026-11-05)
 
 PR #1374, Amy's contributor-docs change, touches `README.md`, `CONTRIBUTING.md`, and `.github/PULL_REQUEST_TEMPLATE.md`, and no path under `docs/`. `rio.md` then gave it `qa-approved`, while `amy.md` says her PRs need `docs-qa-approved`. The maintainer decided `docs-qa-approved` is right, so `rio.md` now names those three files. The list is explicit so that workflow files and the rest of `.github/` stay on `qa-approved`. `qa-kickoff.md`'s `/code-review` skip widened to the same files, since it's the only instruction to do the claim check the label promises.
+
+### A fix pushed by a session the branch doesn't name (2026-11-20)
+
+PR #1561 came from a `chore/worker/...` branch, so under "The pass" its author was the user. After Rio sent round 1 back, Bob pushed the fix with the user's approval and messaged Rio to re-verify. The go-ahead list accepted a fix notice only from the author or Kai, so Rio asked the user, who said yes. The extra round-trip added nothing: the user had already started the PR's QA cycle and approved the push. The fixer's notice now counts too. Every persona pushes through one GitHub account, so Rio can't confirm who pushed; in Bob's prompt-QA review (PR #1571) the rule gained a condition Rio can check itself: the PR's head has moved past the commit in Rio's latest `sent back` verdict. It covers only a re-verification round on a PR Rio already sent back; a first pass still needs the user or Kai's relayed hand-off.
 
 ### Reconnect before a server call, whatever the diff (2026-11-05)
 
@@ -482,6 +500,10 @@ Friction Kai typically hits during coordination, and where it goes — see `/ret
 ### The docs/roadmap.md direct-push allowance doesn't generalize
 
 - **The docs/roadmap.md direct-push allowance doesn't generalize** — "small and reversible" is a description of that one specific case, not a standing test for bypassing PR review elsewhere. Confirmed 2026-08-06: stretched it to a `uv.lock` fix by analogy, which skipped `ci.yml` entirely (it never triggers on a direct push to `develop`). Hard boundary now spelled out in `merge-pr.md` step 8 — read it there rather than re-deriving from "this feels small" in the moment.
+
+### Running roadmap PR: a 3-day close (2026-11-29)
+
+- The roadmap PR had an open rule but no close rule. Kai's closing lines kept asking the user for a go-ahead to hand PR #1651 to Rio, and Rio kept listing it as a PR waiting on the user. The maintainer set a 3-day close: Kai hands the PR to Rio once it's 3 days old, or before a release cut, and opens the next one without asking. A week was the alternative. 3 days was chosen to keep the review small and `develop`'s roadmap current for contributors and other sessions. The pre-authorized `gh pr create` replaces the 2026-11-27 ask-first rule, which was added only because the auto-mode classifier refused an unasked one. If the classifier refuses again, Kai falls back to asking.
 
 ### The code-scanning ruleset ended direct pushes to `develop` (2026-10-31)
 

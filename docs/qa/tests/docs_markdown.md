@@ -780,7 +780,7 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 | LK-09 | Both spans Courier New, not linked | same |
 | LK-10 | Heading 4 with "link" linked | same |
 | LK-11 | Links keep the full query string and the closing `)` of `(disambiguation)` | same |
-| LK-12 | "the guide" is plain text: a scheme-less target can't be stored as a Docs link, so the link is dropped and the text kept (#1120, `emitter._storable_link_url`). "an anchor" links to the LK-01 heading or is dropped as text, not left pointing nowhere (`docs/design/heading-anchor-resolution.md`) | same |
+| LK-12 | "the guide" is plain text: a scheme-less target can't be stored as a Docs link, so the link is dropped and the text kept (#1120, `links.storable_link_url`). "an anchor" links to the LK-01 heading or is dropped as text, not left pointing nowhere (`docs/design/heading-anchor-resolution.md`) | same |
 
 **Result (2026-10-18) ❌ FAIL — 117/144 case×EP cells pass, in both runs; failures: #1116, #1120, #1101, #1102. Includes the `autolink_urls=False` variant. Grid: [`results/2026-10-18-markdown-phase2.md`](../results/2026-10-18-markdown-phase2.md).**
 
@@ -1549,7 +1549,7 @@ How our converter (EP-1 to EP-4 and EP-8) renders inline styling tags.
 > Render `docs/qa/fixtures/md/state/inline-scope.md` through EP-1 to EP-4 and EP-8 (#1231). Also run TC-MD116's HT-01, HT-02 and HT-07 through EP-1 to EP-4 and EP-8: #1077's and #1119's done-when. Two runs, with an on-screen check.
 
 **Checks**
-- IS-01: "x" (`~~`) and "y" (`<del>`) struck, " and " plain; "h", "i" and "j" struck (`<del>` inside `<s>`), "k." not.
+- IS-01: "x" (`~~`) and "y" (`<del>`) struck, " and " plain; "h", "i" and "j" struck (`<del>` inside `<s>`), "k." not. "v" (`~`) struck like "x" — GFM takes one or two tildes; "~~~w~~~" and "~q~~" not struck — a run of three or more tildes stays literal, and mismatched widths don't strike (#1335).
 - IS-02: the "2" in "H2O" subscript, the "2" in "mc2" superscript, the rest of that text normal; in "abcd", "a" and "c" superscript, "b" subscript, "d" normal.
 - IS-03: "hi" highlighted yellow and bold, the text around it plain.
 - IS-04: in the body row, "x" superscript, "y" struck, "z" highlighted, the spaces between them plain; the second cell's "w" highlighted; the last row's cells plain.
@@ -1561,6 +1561,85 @@ How our converter (EP-1 to EP-4 and EP-8) renders inline styling tags.
 **Result (2026-11-01, PR #1332 round 2 @ 8fd9f042, after the `develop` merge bringing #1326, Kit) ✅ PASS — 10/10 cells, one run through EP-1 to EP-4 and EP-8. The stored-style read-back is identical to round 1's, so the round-1 on-screen checks still apply; no new screenshots.**
 
 **Result (2026-11-08) ✅ PASS — 10/10 case×EP cells pass; failures: none — ornithomimus release pass, shard M7**
+
+**Result (2026-11-23)** pending — no browser in this session, so no on-screen check (Rule 1). Run in an isolated service-account sandbox on a Shared Drive, against `develop` with PR #1436 merged (`faab6cc`), `inline-scope.md` only, one run. Read from the stored text styles (raw `documents().get()`): IS-01's runs are identical through EP-1 to EP-4 and EP-8. `x`, `y`, `hij` and `v` are `strikethrough: true`; ` and ~~~w~~~; ~q~~.` is plain, tildes kept. `get_doc_as_markdown` gives `~~x~~ and ~~y~~; ~~hij~~k. ~~v~~ and \~\~\~w\~\~\~; \~q\~\~.`. IS-02 to IS-04 weren't checked for this PR.
+
+### TC-MD511: A tilde inside a bare URL stays part of the link; a single-tilde pair around a URL strikes it (#1335, #1502) ⚠️ destructive
+**Prompt**
+**Playwright: required**
+> Render each line below as its own paragraph through EP-1:
+> `see https://cs.example.edu/~alice/paper~v2.pdf`
+> `see https://example.com/a\_b/~site/doc~v2.pdf`
+> `~https://x.com/a~`
+> `~~x~~`
+> `*a ~~b* c~~`
+
+**Checks**
+- Line 1: one link covering the whole URL, `https://cs.example.edu/~alice/paper~v2.pdf`; nothing struck.
+- Line 2: one link covering the whole URL, the escape resolved: `https://example.com/a_b/~site/doc~v2.pdf`; nothing struck.
+- Line 3: `https://x.com/a` linked and struck, no tildes left.
+- Line 4: `x` struck.
+- Line 5: `a ~~b` italic with the tildes literal, ` c~~` plain.
+- Out of scope: the mixed-width cases where GitHub renders differently (`~a ~~b~ c~~`, `~~was ~5 ms~~`) and `~~` inside a bare URL (#1612).
+
+**Result (2026-11-23)** pending — no browser in this session, so no on-screen check (Rule 1). Run in an isolated service-account sandbox on a Shared Drive, against `develop` with PR #1436 merged (`faab6cc`), EP-1, one run. Read from the stored text styles (raw `documents().get()`), every check holds. Line 1: one run linked to `https://cs.example.edu/~alice/paper~v2.pdf`, no strike. Line 2: one run linked to `https://example.com/a_b/~site/doc~v2.pdf`, no strike. Line 3: `https://x.com/a` with `strikethrough` and the link. Line 4: `x` struck. Line 5: `a ~~b` italic, ` c~~` plain.
+
+**Result (2026-11-28) ✅ PASS (API); on-screen check not run — no browser in this session.** Re-run under PR #1617's pairing change, in an isolated service-account sandbox on a Shared Drive, against `develop` at `1f2d703` (#1617 merged as `ddc4410`). Lines 1 to 5 were TC-MD515's L11 to L13, L9 and L10, through EP-1 to EP-4 and EP-8. Read from the stored text styles (raw `documents().get()`), every check holds as on 2026-11-23, identically on all five entry points.
+
+### TC-MD515: A `~` run paired with a `~~` run stays literal, as on GitHub; `~~` in a bare URL stays in the link; autolinks off keeps URL text as written (#1612) ⚠️ destructive
+**Prompt**
+**Playwright: required**
+> Render this file through EP-1 to EP-4 and EP-8, each line its own paragraph (blank lines between them), with its `L<n> ` label:
+> L1 `~a ~~b~ c~~` · L2 `~~was ~5 ms~~` · L3 `~a~~b~~` · L4 `~gone~~ text ~gone2~` · L5 `~x *a ~b* c~` · L6 `see https://x.com/~~a~~/b` · L7 `[see https://x.com/~~a~~/b](http://u.com)` · L8 `~v~` · L9 `~~x~~` · L10 `*a ~~b* c~~` · L11 to L13 TC-MD511's lines 1 to 3
+> Then, through EP-1 with `autolink_urls=False`: `https://example.com/~user~/docs`
+
+**Checks**
+- L1, L2: plain text with every tilde visible, nothing struck.
+- L3: `~a` plain, `b` struck. L4: only `gone2` struck; `~gone~~` literal.
+- L5: `x a ~b c` struck, with `a ~b` also italic.
+- L6: one link covering the whole URL `https://x.com/~~a~~/b`, nothing struck.
+- L7: the label `see https://x.com/a/b` linked to `http://u.com`, with `a` struck.
+- L8 to L10 (#1611's regression): `v` and `x` struck; `a ~~b` italic with literal tildes, ` c~~` plain. L11 to L13: TC-MD511's checks.
+- Autolinks off: one plain run `https://example.com/~user~/docs`, not linked and not struck.
+- Every entry point reads the same.
+- Out of scope: `www.a.com/*~~x~~*` (emphasis inside a URL span).
+
+**Result (2026-11-28) ✅ PASS (API); on-screen check not run — no browser in this session.** Run in an isolated service-account sandbox on a Shared Drive, against `develop` at `1f2d703` (PR #1617 merged as `ddc4410`), one run. Read from the stored text styles (raw `documents().get()`): L1 and L2 one plain run each, tildes kept. L3 `L3 ~a` plain, `b` struck. L4 `L4 ~gone~~ text ` plain, `gone2` struck. L5 `x ` struck, `a ~b` italic and struck, ` c` struck. L6 one run linked to `https://x.com/~~a~~/b`, no strike. L7 `see https://x.com/`, `a` (struck) and `/b`, all linked to `http://u.com`. L8 `v` struck, L9 `x` struck, L10 `a ~~b` italic and ` c~~` plain. L11 to L13 as TC-MD511. With indices stripped, EP-2, EP-3, EP-4 and EP-8 are identical to EP-1. Autolinks off: one plain run `https://example.com/~user~/docs`, no link and no strike.
+
+**Result (2026-11-29) ✅ PASS — Rio, QA round 1 on PR #1672, `mcp-gee-sweet-rio` (OAuth, Shared Drive default folder) at `840233f5` (on `develop` `1f2d703`)**
+EP-1 only, one run, with the on-screen check the run above couldn't do. `get_doc_structure`: every line reads exactly as the run above records it, L1 to L13 and the autolinks-off line. On screen (URL-verified, both docs): L1 and L2 plain with every tilde shown; L3 `b` struck; L4 only `gone2` struck; L5 `x a ~b c` struck with `a ~b` italic; L6 one link over `https://x.com/~~a~~/b`, nothing struck; L7 `see https://x.com/a/b` linked with `a` struck; L8 `v`, L9 `x` struck; L10 `a ~~b` italic, ` c~~` plain; L11 and L12 one link over the whole URL; L13 `https://x.com/a` linked and struck; autolinks off shows plain unlinked text. EP-2 to EP-4 and EP-8 rest on the run above. Docs trashed.
+
+---
+
+### TC-MD516: A strike inside emphasis right after a URL strikes; a mismatched tilde attempt leaves its row literal (#1670) ⚠️ destructive
+**Prompt**
+**Playwright: required**
+> Render each line below as its own paragraph through EP-1:
+> `www.a.com/*~~x~~*`
+> `www.a.com/*~x~*`
+> `**www.a.com**~b~`
+> `www.a.com/a_b~~c~~`
+> `~~a *b~ c*`
+> `[see https://x.com/~a~/b](http://u.com)`
+> `https://example.com/docs/_build/~x~/y`
+> `www.a.com/*https://b.com/~x~*`
+> `www.a.com/a*b~~c~~`
+
+**Checks**
+- Line 1: `www.a.com/` linked (to `https://www.a.com/`), then `x` italic and struck; no tildes or asterisks left.
+- Line 2: the same as line 1, with the single-tilde pair.
+- Line 3: `www.a.com` bold and linked, then `b` struck; no tildes left.
+- Line 4: one link covering `www.a.com/a_b~~c`, then a literal `~~`; nothing struck.
+- Line 5: the whole line literal, `~~a *b~ c*`: no italic, nothing struck.
+- Line 6: one link to `http://u.com` whose text reads `see https://x.com/a/b`, with `a` struck.
+- Line 7: one link covering the whole URL, `https://example.com/docs/_build/~x~/y`; nothing struck.
+- Line 8: `www.a.com/` linked, then in italics `https://b.com/~x` linked and a literal `~`; nothing struck.
+- Line 9: one link covering `www.a.com/a*b~~c`, then a literal `~~`; nothing struck.
+- Out of scope: the paired shape of line 1 still differs from GitHub, which links `www.a.com/*~~x` (a documented limitation).
+
+**Result (2026-11-29, PR #1675 QA round 1 @ 3b7d8868, Sky) ✅ PASS — EP-1, lines 1–6, one run.** The export is `[www.a.com/](https://www.a.com/)*~~x~~*`, the same for line 2, `[**www.a.com**](https://www.a.com)~~b~~`, `[www.a.com/a\_b\~\~c](https://www.a.com/a_b~~c)\~\~`, `\~\~a \*b\~ c\*`, and `[see https://x.com/](http://u.com)[~~a~~](http://u.com)[/b](http://u.com)`. The screenshot (URL-verified) shows lines 1 and 3–6 as the checks say; a link popup covered line 2, which the export confirms. The same Doc also showed two inputs outside this case regressing against develop: `https://example.com/docs/_build/~x~/y` links only `https://example.com/docs/_build/` and strikes `x`, and `www.a.com/*https://b.com/~x~*` links `https://b.com/` and strikes `x`. Both are round 1's send-backs. Doc trashed.
+
+**Result (2026-11-29, PR #1675 QA round 2 @ 49d05958, Sky) ✅ PASS — EP-1, lines 1–9, one run.** Lines 1–6 export as in round 1. Line 7 is `[https://example.com/docs/\_build/\~x\~/y](https://example.com/docs/_build/~x~/y)`, line 8 `[www.a.com/](https://www.a.com/)[*https://b.com/\~x*](https://b.com/~x)*\~*`, and line 9 `[www.a.com/a\*b\~\~c](https://www.a.com/a*b~~c)\~\~`. The screenshot (URL-verified) shows lines 1 and 3–9 as the checks say; a link popup covered line 2, which the export confirms. Doc trashed.
 
 ---
 
@@ -1754,6 +1833,118 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 **Result (2026-11-14, PR #1476 QA round 1 @ c6e3445d, Kit) ✅ PASS — one run, before #1436 merged.** Step 2: two runs "a" and "b", both struck. Step 3: `x ~~ab~~ y`. Step 4: the text is `x ab y`, with "ab" as one struck run and no `~`; the second export is `x ~~ab~~ y`. Step 5: the old reading: "a ~b~ c" struck, then " and ~a ", "b" struck, " c~"; it exports as `~~a \~b\~ c~~ and \~a ~~b~~ c\~`. QA fixed the step 2 check: it named a `get_doc_structure` call the step never made and a color that tool doesn't report.
 
 **Result (2026-11-14, PR #1476 QA round 2 @ 4cfa8d2e, Kit) ✅ PASS — steps 1–7, one run, before #1436 merged.** Steps 1–5 are unchanged from round 1. Step 6: three struck runs ("AT&", "amp", ";T\n"); the export is `~~AT\&amp;T~~`; after the update the text is `AT&amp;T`, one struck run. Step 7: two bold struck runs; the export is `x **~~ab~~** y`; after the update "ab" is one bold struck run, with no `*` or `~`. QA added steps 6 and 7 for round 1's send-backs.
+
+---
+
+### TC-MD512: Content markdown-it-py 4.2.0 lost: raw HTML with a blank line in an item, image alt text ⚠️ destructive
+**Prompt**
+> #1596's two fixes, live. Under markdown-it-py 4.2.0 a comment holding a blank line inside a list item hid the rest of the Doc, and an image's fallback text lost its escapes, entities, code and line breaks. Run on a server whose environment has markdown-it-py 4.3.0 or later.
+> 1. `create_doc(title="TC-MD512 html", content=<the Markdown below>, content_format="markdown")`, then `get_doc_structure(doc_id)`:
+>    ```
+>    - a
+>      <!-- hidden comment
+>
+>      - hidden x
+>      -->
+>      - b visible
+>    - after
+>
+>    Last paragraph.
+>    ```
+> 2. `create_doc(title="TC-MD512 alt", content=<the Markdown below>, content_format="markdown")`. Each image path names no file, so each image is written as its fallback text:
+>    ```
+>    ![a \* b](missing-tc-md512-1.png)
+>
+>    ![a &amp; b &copy;](missing-tc-md512-2.png)
+>
+>    ![see `code` here](missing-tc-md512-3.png)
+>
+>    ![line\
+>    break](missing-tc-md512-4.png)
+>    ```
+
+**Checks**
+- Step 1: the Doc's text is "a", "b visible", "after", "Last paragraph.", in that order. "a" and "after" are bullets at nesting level 0 and "b visible" at level 1. Nothing from the comment ("hidden comment", "hidden x", `-->`) appears.
+- Step 2: the response's `images` has four entries, each with an `error` and a `fallback_text` of `a * b`, `a & b ©`, `see code here` and `line break`. The Doc's four paragraphs read the same.
+
+**Cleanup:** trash both Docs.
+
+**Result (2026-11-25, PR #1622 QA round 1 @ 7652bfeb, Rio) ✅ PASS — steps 1–2, one run, server on markdown-it-py 4.3.0.** Step 1: four paragraphs "a" (level 0), "b visible" (level 1), "after" (level 0), one list, then the unbulleted "Last paragraph."; nothing from the comment appears. Step 2: `images` has four entries, each with an `error` (`No file found at …`) and `fallback_text` `a * b`, `a & b ©`, `see code here`, `line break`; the Doc's four paragraphs read the same. Both Docs trashed.
+
+---
+
+### TC-MD513: An exported empty item round-trips: an empty first sub-item, an empty task item, and an empty item holding only a code block (#1325) ⚠️ destructive
+**Prompt**
+> #1323 and #1324, live. An empty first sub-item was exported as a bare `  - ` under its parent's text, which CommonMark reads as a setext underline (the parent comes back a heading) or, numbered, as more of the parent's text. An empty item holding only a block was exported with a blank line after its marker, which ends the item.
+> 1. `create_doc(title="TC-MD513 source", content=<the Markdown below>, content_format="markdown")`. The HTML comment is how this Markdown writes an empty item under a parent's text; the import ignores it:
+>    ````
+>    - a
+>      - <!-- -->
+>      - c
+>
+>    1. x
+>       1. <!-- -->
+>       2. y
+>
+>    Between.
+>
+>    1. 
+>       ```
+>       code
+>       ```
+>    2. b
+>    ````
+> 2. `get_doc_structure(doc_id)` on the source Doc.
+> 3. `get_doc_as_markdown(doc_id)` on the source Doc.
+> 4. `create_doc(title="TC-MD513 round trip", content=<step 3's markdown>, content_format="markdown")`, then `get_doc_structure` on it.
+> 5. PR #1656 QA round 1's two shapes. `create_doc(title="TC-MD513 tasks", content="- [ ] <!-- -->\n- [x] <!-- -->\n\n  - [ ] x\n- [ ] a\n  - [ ] <!-- -->\n\n    - [ ] y\n  - [ ] c\n", content_format="markdown")` (two empty task items, unchecked and checked, the checked one with a sub-item of its own, and an empty unchecked task item as a first sub-item, also with a sub-item of its own; QA round 2), and `create_doc(title="TC-MD513 paragraph", content="<ul><li>a<ul><li>&nbsp;<p>p</p></li></ul></li><li>b</li></ul>")` (HTML: an empty sub-item holding the paragraph "p", which Markdown can't write). For each: `get_doc_structure`, `get_doc_as_markdown`, then `create_doc` with that markdown (`content_format="markdown"`) and `get_doc_structure` on the copy.
+
+**Checks**
+- Step 2: bullets "a" (level 0), an empty item (level 1), "c" (level 1); then numbered "x" (level 0), an empty item (level 1), "y" (level 1); the unbulleted "Between."; then a numbered empty item (level 0), the code paragraph `code` (no bullet, indented under that item), and "b" (level 0). The first and last numbered lists share one `listId` each, with no heading anywhere.
+- Step 3: the markdown contains `- a\n  - <!-- -->\n  - c` and `1. x\n   1. <!-- -->\n   2. y`, and the empty numbered item's line `1. ` is followed directly by the indented fence, with no blank line between them. It doesn't contain `  - \n` or `   1. \n`.
+- Step 4: the structure matches step 2's: same paragraphs, same bullet levels, the same items sharing a `listId` ("b" in the same list as the empty item above it, numbered 2), and no paragraph with a `HEADING_*` style.
+- Step 5, tasks: the source Doc has seven checkbox-list items: empty (level 0, unchecked), empty (level 0, checked), "x" (level 1, unchecked), "a" (level 0, unchecked), empty (level 1, unchecked), "y" (level 2, unchecked), then "c" (level 1, unchecked). The export writes each empty task item as `[ ] <!-- -->` or `[x] <!-- -->` after its marker, with a blank line before the sub-item that follows an empty item, and the copy's structure matches the source's, with no item whose text is `[ ]` or `[x]`.
+- Step 5, paragraph: the source Doc has "a" (level 0), an empty item (level 1), the unbulleted "p" indented under it, then "b" (level 0). The export contains `  - <!-- -->\n\n    p` (a blank line after the comment). The copy has "a" (level 0), "p" as a bullet at level 1, then "b" (level 0), and no other paragraph: the empty item takes the paragraph's text, the known loss #1658 records, and no empty item appears at level 0.
+
+**Cleanup:** trash every Doc the case created.
+
+**Result (2026-11-28, PR #1656 QA round 1 @ fc69b1ba, Sky) ✅ PASS — steps 1–4, one run.** Step 2: "a" (0), empty (1), "c" (1) in one list; "x" (0), empty (1), "y" (1) in one list; unbulleted "Between."; empty item (0), unbulleted "code", "b" (0) sharing the empty item's `listId`; no heading. Step 3: `- a\n  - <!-- -->\n  - c\n1. x\n   1. <!-- -->\n   2. y\n\nBetween.\n\n1. \n   ```\n   code\n   ```\n\n2. b\n\n`, with no bare `  - ` or `   1. ` line. Step 4: same paragraphs, levels and list grouping as step 2, no heading. Also checked outside the case: the step 3 Markdown's lists, uploaded with `upload_local_file(convert=True)` (Drive's own import), keep both empty sub-items empty, with no comment text. An empty sub-item holding a paragraph (`- a\n  - <!-- -->\n    p`) does not round-trip: the Doc reads "a" (0), empty (1), empty (0), "p" (0), a send-back in the round's comment. All Docs trashed.
+
+**Result (2026-11-28, PR #1656 QA round 2 @ 0e19e593, Sky) ⚠️ PARTIAL — steps 1–5 as written pass; one shape next to step 5 fails.** Steps 1–4: same structure and markdown as round 1. Step 5, tasks: source has ☐ (0), ☑ (0), ☐ a (0), ☐ (1), ☐ c (1) in one list; the export is `- [ ] <!-- -->\n- [x] <!-- -->\n- [ ] a\n  - [ ] <!-- -->\n  - [ ] c`; the copy matches the source, with no `[ ]`/`[x]` text. Step 5, paragraph: source "a" (0), empty (1), unbulleted "p", "b" (0); the export has `  - <!-- -->\n\n    p`; the copy is "a" (0), "p" (1), "b" (0), nothing else. Fails outside the case: an empty task item with a sub-item of its own (source built from `- [ ] <!-- -->\n\n  - x\n- [ ] b`) exports `- [ ] <!-- -->\n  - x\n- [ ] b`, and the copy's first item reads `[ ]` as plain text instead of an empty checkbox, a send-back in the round's comment. All Docs trashed.
+
+**Result (2026-11-28, PR #1656 QA round 3 @ f6b94194, Sky) ✅ PASS — steps 1–5, one run.** Steps 1–4: same structure and markdown as rounds 1 and 2. Step 5, tasks: source has ☐ (0), ☑ (0), ☐ x (1), ☐ a (0), ☐ (1), ☐ y (2), ☐ c (1) in one list; the export is `- [ ] <!-- -->\n- [x] <!-- -->\n\n  - [ ] x\n- [ ] a\n  - [ ] <!-- -->\n\n    - [ ] y\n  - [ ] c`; the copy matches the source item for item, with no `[ ]`/`[x]` text. Step 5, paragraph: same as round 2, the copy "a" (0), "p" (1), "b" (0), nothing else. All Docs trashed.
+
+### TC-MD514: An exported ordered list renders with the Doc's numbers: a sublist starting past 1, a numbered task list, adjacent lists, and numbers no marker holds (#1370) ⚠️ destructive
+**Prompt**
+> #1370, the five cases. Before it, `get_doc_as_markdown` wrote a sublist starting at 3 as `1.`, a numbered task item as `- [x]`, two adjacent numbered lists as one Markdown list, and an item numbered `-1` or with 10 digits as text that joined the item before it.
+> 1. `create_doc(title="TC-MD514 source", content=<the HTML below>)` (HTML, since `<ol reversed>` and `<ol start>` under a bullet have no Markdown form that keeps the numbers):
+>    ```
+>    <ul><li>Parent<ol start="3"><li>Child three</li><li>Child four</li></ol></li><li>Next</li></ul>
+>    <p>sep one</p>
+>    <ol start="3"><li>[x] Done</li><li>[ ] Not done</li></ol>
+>    <p>sep two</p>
+>    <ol start="3"><li>a</li></ol><ol start="7"><li>b</li></ol>
+>    <p>sep three</p>
+>    <ol reversed start="1"><li>r one</li><li>r zero</li><li>r minus one</li></ol>
+>    <p>sep four</p>
+>    <ol start="1234567890"><li>huge</li></ol>
+>    ```
+> 2. `get_doc_as_markdown(doc_id)` on the source Doc.
+> 3. Render step 2's markdown with a plain CommonMark parser (`uv run python -c` with `markdown_it.MarkdownIt("commonmark").render(...)`) and note the number each list item renders with.
+> 4. `create_doc(title="TC-MD514 round trip", content=<step 2's markdown>, content_format="markdown")`, then `get_doc_as_markdown` on it.
+> 5. PR #1661 QA round 1's two shapes. `create_doc(title="TC-MD514 shapes", content='<ul><li>a<ol start="3"><li>x</li></ol><ol start="-1"><li>y</li></ol><ol start="7"><li>z</li></ol></li><li>b</li></ul><p>sep</p><ol><ol><li>x</li></ol><li>y</li><li>z</li></ol>')` (a sublist item numbered -1 between two sublists, then a list whose first item is at nesting level 1), then `get_doc_as_markdown` on it, and render that markdown with plain CommonMark as in step 3.
+
+**Checks**
+- Step 2 contains `- Parent\n  <!-- -->\n  3. Child three\n  4. Child four\n- Next`, `3. [x] Done\n4. [ ] Not done`, `3. a\n7) b`, `1. r one\n0) r zero`, then `-1. r minus one` and `1234567890. huge` each as a paragraph of its own (a blank line before it). It contains no `1. Child three`, no `- [x]`, and no `\[x\]`.
+- Step 3: the items render as 3, 4 (under "Parent", inside its bulleted item, with no `<p>` in that list), 3, 4 (the task items), 3, 7, 1, 0, and the `-1.` and `1234567890.` lines render as `<p>` paragraphs, not list items. The `<!-- -->` line comes out as an HTML comment, not as text.
+- Step 4: the copy's export is the same as step 2's, character for character.
+- Step 5: the export starts `- a\n  <!-- -->\n  3. x\n  <!-- -->\n  -1. y\n  <!-- -->\n  7. z\n- b`, with no blank line inside "a"'s item, and ends `1. x\n1) y\n2) z`. CommonMark renders 3, 7 inside "a"'s item with no `<p>` in that list and `-1. y` as its text, then 1, 1, 2.
+
+**Cleanup:** trash every Doc the case created.
+
+**Result (2026-11-28, PR #1661 QA round 1 @ 0710ce85, Sky) ✅ PASS — steps 1–4, one run.** Step 2's export is `- Parent\n  <!-- -->\n  3. Child three\n  4. Child four\n- Next\n\nsep one\n\n3. [x] Done\n4. [ ] Not done\n\nsep two\n\n3. a\n7) b\n\nsep three\n\n1. r one\n0) r zero\n\n-1. r minus one\n\nsep four\n\n1234567890. huge\n\n`, with no `1. Child three`, `- [x]` or `\[x\]`. Step 3: CommonMark renders the items 3, 4 (inside "Parent"'s item, no `<p>` in that list, the comment kept as a comment), 3, 4, 3, 7, 1, 0, and `-1. r minus one` and `1234567890. huge` as `<p>`. Step 4: the copy's export is identical to step 2's. Outside the case, the same pass found a Doc whose list starts at nesting level 1 (`<ol><ol><li>x</li></ol><li>y</li><li>z</li></ol>`) exporting `1. x\n1. y\n2. z`, which renders 1, 2, 3 where the Doc shows 1, 1, 2: that's round 1's send-back, not part of this case's checks. All Docs trashed.
+
+**Result (2026-11-28, PR #1661 QA round 2 @ 1ff5c820, Sky) ✅ PASS — steps 1–5, one run.** Steps 1–4: step 2's export and step 4's copy are character for character the same as round 1's, so step 3 renders the same. Step 5's export is `- a\n  <!-- -->\n  3. x\n  <!-- -->\n  -1. y\n  <!-- -->\n  7. z\n- b\n\nsep\n\n1. x\n1) y\n2) z\n\n`. CommonMark renders 3 and 7 inside "a"'s item with no `<p>` in that list and `-1. y` as its text, then 1, then 1, 2 as a separate list. All Docs trashed.
 
 ---
 

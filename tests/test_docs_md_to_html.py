@@ -117,6 +117,364 @@ class TestStrikethrough:
             (" now", None),
         ]
 
+    def test_single_tilde_strikes_through(self):
+        # GFM accepts one or two tildes: `~gone~` strikes like `~~gone~~` (#1335).
+        (para,) = _ast("This is ~gone~ now")
+        assert [(r.text, r.strikethrough) for r in para.runs] == [
+            ("This is ", None),
+            ("gone", True),
+            (" now", None),
+        ]
+
+    def test_three_tildes_stay_literal(self):
+        # A run of three or more tildes is not strikethrough in GFM (#1335).
+        (para,) = _ast("This is ~~~gone~~~ now")
+        assert [(r.text, r.strikethrough) for r in para.runs] == [
+            ("This is ~~~gone~~~ now", None),
+        ]
+
+    def test_mismatched_tilde_widths_do_not_strike(self):
+        # The opening and closing runs must have the same width (#1335).
+        (para,) = _ast("This is ~gone~~ now")
+        assert [(r.text, r.strikethrough) for r in para.runs] == [
+            ("This is ~gone~~ now", None),
+        ]
+
+    def test_a_lone_tilde_inside_a_double_tilde_span_leaves_the_row_literal(self):
+        # A `~` run inside a `~~` span that could open or close takes the span
+        # with it: cmark-gfm tries the nearest opener whatever the width, and
+        # consumes both when the widths differ, so the whole row renders as
+        # literal text, as measured on GitHub (#1612).
+        (para,) = _ast("~~was ~5 ms~~")
+        assert [(r.text, r.strikethrough) for r in para.runs] == [
+            ("~~was ~5 ms~~", None),
+        ]
+        # An intra-word `~` can open and close, so the pairing arithmetic
+        # skips it as a closer and keeps it as an opener: the `~~` pair still
+        # strikes, as on GitHub (`~~a~b~~` -> <del>a~b</del>).
+        (para,) = _ast("~~a~b~~")
+        assert [(r.text, r.strikethrough) for r in para.runs] == [
+            ("a~b", True),
+        ]
+
+    def test_double_tilde_pair_survives_a_leading_lone_tilde(self):
+        # `~a`'s opener can't pair with the intra-word `~~` closer under the
+        # emphasis arithmetic, so it stays literal while the `~~` pair strikes,
+        # as GitHub renders it: `~a~~b~~` -> `~a<del>b</del>` (#1612).
+        (para,) = _ast("~a~~b~~")
+        assert [(r.text, r.strikethrough) for r in para.runs] == [
+            ("~a", None),
+            ("b", True),
+        ]
+
+    def test_tilde_pair_does_not_cross_an_emphasis_pair(self):
+        # Once the * pair matches, a tilde run inside it can no longer pair with
+        # one outside, as CommonMark's delimiter rules gave before #1436 (#1436
+        # review). The unpaired tildes stay literal.
+        (para,) = _ast("*a ~~b* c~~")
+        assert [(r.text, r.italic, r.strikethrough) for r in para.runs] == [
+            ("a ~~b", True, None),
+            (" c~~", None, None),
+        ]
+        (para,) = _ast("*a ~b* c~")
+        assert [(r.text, r.italic, r.strikethrough) for r in para.runs] == [
+            ("a ~b", True, None),
+            (" c~", None, None),
+        ]
+
+    def test_mixed_width_tilde_rows_render_as_literal_text(self):
+        # cmark-gfm pairs a closer with the nearest tilde opener whatever the
+        # widths, and the attempt consumes both when they differ, so rows that
+        # mix `~` and `~~` runs render as literal text, as measured on GitHub
+        # (#1612). A pairing pass that matched by width first struck "a ~~b"
+        # here (#1436, #1502).
+        (para,) = _ast("~a ~~b~ c~~")
+        assert [(r.text, r.strikethrough) for r in para.runs] == [
+            ("~a ~~b~ c~~", None),
+        ]
+        # The mismatched attempt consumes only the runs it tries, so a clean
+        # pair later in the row still strikes: GitHub renders this row as
+        # `~gone~~ text <del>gone2</del>` (#1612).
+        (para,) = _ast("~gone~~ text ~gone2~")
+        assert [(r.text, r.strikethrough) for r in para.runs] == [
+            ("~gone~~ text ", None),
+            ("gone2", True),
+        ]
+
+    def test_tilde_pairing_is_linear_on_a_paragraph_of_unmatched_runs(self):
+        # One-tilde openers that can never close, then intra-word 2-tilde runs
+        # that pair among themselves: the 1-tilde openers are rejected for
+        # each `~~` closer under the emphasis arithmetic, and the failed
+        # closer sets the openers-bottom bound for later closers of its width,
+        # so the whole pass stays linear in the text, as cmark-gfm's own
+        # process_emphasis does (#1502, #1612).
+        md = " ~a" * 8000 + "b~~" * 8000
+        start = time.perf_counter()
+        assert "<s>" in _md_to_html(md)
+        assert time.perf_counter() - start < 2.0
+        # With URLs in the text, a 1-tilde delimiter must find whether it sits
+        # in a URL span without scanning every span in its window: the spans and
+        # the delimiter offsets are both in order, so a bisect keeps this case
+        # linear too instead of going quadratic (#1436 review). Measured on a
+        # slow host: about 2s this way, 31x over when each delimiter scanned
+        # every span.
+        md = "www.a.com ~ " * 20000
+        start = time.perf_counter()
+        html = _md_to_html(md)
+        assert "<s>" not in html and html.count("<a ") == 20000
+        assert time.perf_counter() - start < 5.0
+
+    def test_tilde_pairing_is_linear_on_nested_tilde_pairs(self):
+        # Nested pairs: each closer pairs with the opener next to it, but the
+        # naive search walked back over the tildes an earlier pair consumed,
+        # one at a time, and `bottom` only moved when a closer failed — about
+        # 64M search steps for this 48 KB paragraph. Each consumed tilde is
+        # now unlinked from the search's previous-pointer chain (cmark's
+        # remove_delimiter), so a closer finds its opener without visiting a
+        # consumed one (#1617 review).
+        md = "~a " * 8000 + "b~ " * 8000
+        start = time.perf_counter()
+        html = _md_to_html(md)
+        assert html.count("<s>") == 8000
+        assert time.perf_counter() - start < 5.0
+
+    def test_tilde_pairing_is_linear_when_closers_step_back_over_consumed_pairs(
+        self,
+    ):
+        # The other quadratic shape: each `x~~` closer's search stepped back
+        # over all the `~a~` pairs consumed before it, and the span it then
+        # consumed was walked again to be marked. Both now skip consumed
+        # tildes outright, and the strike still nests the way cmark-gfm
+        # renders it (#1617 review).
+        md = "~~x " * 4000 + "~a~ " * 4000 + "x~~ " * 4000
+        start = time.perf_counter()
+        html = _md_to_html(md)
+        assert html.count("<s>") == 8000
+        assert time.perf_counter() - start < 5.0
+
+    def test_a_strike_wraps_an_emphasis_span(self):
+        # cmark pairs the `*` closer first, which consumes `~b`, so `c~`
+        # pairs with `~x` and the strike wraps the emphasis: exactly what
+        # develop and GitHub render (#1617 review). The tilde pass used to
+        # pair `~b` with `c~` before the emphasis had paired, and cull `~x`,
+        # so nothing struck.
+        (para,) = _ast("~x *a ~b* c~")
+        assert [(r.text, r.italic, r.strikethrough) for r in para.runs] == [
+            ("x ", None, True),
+            ("a ~b", True, True),
+            (" c", None, True),
+        ]
+        # The same shape with a `~~` strike.
+        (para,) = _ast("~~x *a ~b* c~~")
+        assert [(r.text, r.italic, r.strikethrough) for r in para.runs] == [
+            ("x ", None, True),
+            ("a ~b", True, True),
+            (" c", None, True),
+        ]
+        # The consumption cuts both ways: the tilde pair consumes the
+        # unmatched `*a` inside it, so the later `*` finds no opener and the
+        # strike stands alone, as on GitHub.
+        (para,) = _ast("~x *a b~ c*")
+        assert [(r.text, r.italic, r.strikethrough) for r in para.runs] == [
+            ("x *a b", None, True),
+            (" c*", None, None),
+        ]
+        # A tilde closer inside the span pairs before the `*` closer reaches
+        # it, so the strike nests in the emphasis, as on GitHub.
+        (para,) = _ast("*a ~b c~ d*")
+        assert [(r.text, r.italic, r.strikethrough) for r in para.runs] == [
+            ("a ", True, None),
+            ("b c", True, True),
+            (" d", True, None),
+        ]
+
+    def test_single_tilde_pair_inside_a_bare_url_stays_text(self):
+        # A `~` inside a GFM extended autolink is part of the URL, so the whole
+        # URL links and nothing strikes, as before #1436 and on GitHub (#1436 review).
+        html = _md_to_html("see https://cs.example.edu/~alice/paper~v2.pdf")
+        assert "<s>" not in html
+        assert 'href="https://cs.example.edu/~alice/paper~v2.pdf"' in html.replace("&amp;", "&")
+        # A tilde pair around a URL still strikes, with the URL linked inside.
+        html = _md_to_html("~https://x.com/a~")
+        assert html.count("<a ") == 1 and "<s>" in html
+
+    def test_tilde_pair_inside_a_url_with_an_escape_stays_text(self):
+        # An escaped `\_` is a `text_special` token, which must not split the
+        # URL's window: text_join hands the autolink core rule one whole text
+        # token, so the tildes stay inside the span, the URL links whole and
+        # nothing strikes, as before #1436 (#1436 review).
+        html = _md_to_html("see https://example.com/a\\_b/~site/doc~v2.pdf")
+        assert "<s>" not in html
+        assert html.count("<a ") == 1
+        assert 'href="https://example.com/a_b/~site/doc~v2.pdf"' in html.replace("&amp;", "&")
+
+    def test_tilde_pair_inside_a_url_with_an_entity_stays_text(self):
+        # Same for `&amp;` in a query string: the entity is a `text_special`
+        # token too, and the URL around it links whole, as before #1436
+        # (#1436 review).
+        html = _md_to_html("see https://example.com/search?q=a&amp;b=~doc~v2 end")
+        assert "<s>" not in html
+        assert html.count("<a ") == 1
+        assert 'href="https://example.com/search?q=a&b=~doc~v2"' in html.replace("&amp;", "&")
+
+    def test_tilde_pairs_inside_words_strike(self):
+        # GFM imposes no word-boundary flanking rule on tildes, so this is the
+        # expected strike (#1436, also noted in markdown-support.md).
+        (para,) = _ast("100~200 and 300~400")
+        assert [(r.text, r.strikethrough) for r in para.runs] == [
+            ("100", None),
+            ("200 and 300", True),
+            ("400", None),
+        ]
+
+    def test_double_tilde_pair_inside_a_bare_url_stays_text(self):
+        # A `~~` pair inside a bare URL used to split the link: the runs paired
+        # and struck inside the URL text. GitHub consumes the whole URL into
+        # the autolink before the tildes can pair, so a `~~` run that lies
+        # entirely inside a URL span is dropped like a `~` one is (#1612).
+        html = _md_to_html("see https://x.com/~~a~~/b")
+        assert "<s>" not in html
+        assert 'href="https://x.com/~~a~~/b"' in html
+        # A `~~` run the URL's trimmed label ends before is not inside the
+        # span, so it stays a delimiter — unpaired here, literal text.
+        html = _md_to_html("strike ~~gone~~ at https://x.com/a~~")
+        assert "<s>gone</s>" in html
+
+    def test_a_tilde_survives_a_url_the_autolink_rule_drops(self):
+        # The suppression spans come from _gfm_autolink_matches, so a URL that
+        # an overlapping email match drops — and which the core rule therefore
+        # never links — can't suppress a tilde: `~x~` strikes after the email
+        # link (#1612).
+        html = _md_to_html("a_www.b.com@c.com/~x~")
+        assert html.count("<a ") == 1
+        assert "mailto:a_www.b.com@c.com" in html
+        assert "<s>x</s>" in html
+
+    def test_tildes_strike_inside_a_markdown_link_label(self):
+        # The autolink rule never links text inside a Markdown link, so the
+        # span pass gives the label no protection: `~~a~~` strikes there, as
+        # it did before #1617 and does on GitHub (#1617 review). A single
+        # `~a~` strikes there too, which is new in #1617: before it, a lone
+        # tilde in URL-shaped label text stayed literal (#1670).
+        html = _md_to_html("[see https://x.com/~~a~~/b](http://u.com)")
+        assert "<s>a</s>" in html
+        assert '<a href="http://u.com">' in html
+        html = _md_to_html("[see https://x.com/~a~/b](http://u.com)")
+        assert "<s>a</s>" in html
+
+    def test_tildes_strike_inside_a_raw_html_anchor(self):
+        # Raw HTML <a> is the other link form its text never autolinks
+        # (#1617 review).
+        html = _md_to_html('<a href="http://u.com">see https://x.com/~~a~~/b</a>')
+        assert "<s>a</s>" in html
+
+    @pytest.mark.parametrize(
+        "md",
+        [
+            "www.a.com/*~~x~~*",
+            "www.a.com/*~x~*",
+            "www.a.com/_~~x~~_",
+            "www.a.com/**~~x~~**",
+            "https://a.com/*~~x~~*",
+        ],
+    )
+    def test_a_strike_inside_emphasis_after_a_url_strikes(self, md):
+        # The autolink rule runs after emphasis pairs, so the link the reader
+        # sees ends at a paired emphasis delimiter. A dry run of the pairing
+        # finds the delimiters that pair, each one ends its window, and the
+        # tildes past it aren't culled: `x` strikes, as it did before #1617
+        # for the `~~` form (#1670).
+        html = _md_to_html(md)
+        assert html.count("<a ") == 1
+        assert 'a.com/">' in html
+        assert "<s>x</s>" in html
+
+    def test_a_url_ending_at_strong_emphasis_lets_a_later_strike_through(self):
+        # The `**` closer ends the www. window, so `~b~` is outside it (#1542's
+        # window case, fixed by #1670).
+        html = _md_to_html("**www.a.com**~b~")
+        assert "<strong>" in html and "<s>b</s>" in html
+
+    @pytest.mark.parametrize(
+        "md, href",
+        [
+            # A `_` opening a path segment or a query value can open, but
+            # never pairs here, so it stays part of the URL (PR #1675 QA
+            # round 1).
+            (
+                "https://example.com/docs/_build/~x~/y",
+                "https://example.com/docs/_build/~x~/y",
+            ),
+            ("https://x.com/search?q=_foo&u=~bob~", "https://x.com/search?q=_foo&u=~bob"),
+            # The same for an unpaired `*`, and for an intraword `_`, which
+            # can neither open nor close.
+            ("www.a.com/a*b~~c~~", "https://www.a.com/a*b~~c"),
+            ("www.a.com/a_b~~c~~", "https://www.a.com/a_b~~c"),
+            ("www.a.com/*~~x~~", "https://www.a.com/*~~x"),
+        ],
+    )
+    def test_an_emphasis_delimiter_that_never_pairs_stays_part_of_the_url(self, md, href):
+        html = _md_to_html(md)
+        assert "<s>" not in html
+        assert html.count("<a ") == 1
+        assert f'href="{href}"' in html.replace("&amp;", "&")
+
+    def test_a_url_after_a_paired_emphasis_opener_keeps_its_own_tildes(self):
+        # The text after a paired delimiter is its own window, scanned for the
+        # URL the autolink rule links there (PR #1675 QA round 1).
+        html = _md_to_html("www.a.com/*https://b.com/~x~*")
+        assert "<s>" not in html
+        assert 'href="https://www.a.com/"' in html
+        assert 'href="https://b.com/~x"' in html
+
+    def test_a_strike_crossing_a_predicted_emphasis_pair_still_ends_the_url_there(self):
+        # The dry run culls against the uncut windows, so it pairs `*b~~c*`;
+        # the real pass keeps both `~~`, which strike across the first `*` and
+        # consume it. The URL still ends at that `*`, a documented limitation
+        # (PR #1675 QA round 2). Neither link is shorter than develop's.
+        html = _md_to_html("www.a.com/~~*b~~c*")
+        assert html.strip() == '<p><a href="https://www.a.com/">www.a.com/</a><s>*b</s>c*</p>'
+        html = _md_to_html("~www.a.com/_~*_**/")
+        assert '<s><a href="https://www.a.com/">www.a.com/</a>_</s>' in html
+
+    def test_url_shaped_text_with_emphasis_delimiters_stays_verbatim_when_autolinks_are_off(
+        self,
+    ):
+        # With no link to end, no emphasis delimiter ends a window, so the
+        # tildes stay as written (PR #1675 QA round 1).
+        html = _md_to_html("https://example.com/docs/_build/~x~/y", autolink_urls=False)
+        assert "<a " not in html and "<s>" not in html
+        assert "https://example.com/docs/_build/~x~/y" in html
+
+    def test_the_emphasis_dry_run_is_linear(self):
+        # The dry run is one more linear pairing pass on copies (#1670).
+        md = "www.a.com/*~x~* " * 10000
+        start = time.perf_counter()
+        html = _md_to_html(md)
+        assert html.count("<s>") == 10000 and html.count("<a ") == 10000
+        assert time.perf_counter() - start < 5.0
+
+    def test_a_mismatched_tilde_attempt_consumes_the_emphasis_inside_it(self):
+        # `b~` tries the nearest tilde opener, `~~`, and the widths differ, so
+        # cmark-gfm consumes both and the `*a` opener between them; `c*` then
+        # finds no opener and the whole row stays literal. Before #1617 folded
+        # the tilde pairing into balance_pairs, `*b~ c*` turned italic (#1670
+        # item 8, #1542).
+        (para,) = _ast("~~a *b~ c*")
+        assert [(r.text, r.italic, r.strikethrough) for r in para.runs] == [
+            ("~~a *b~ c*", None, None),
+        ]
+
+    def test_url_shaped_text_stays_verbatim_when_autolinks_are_off(self):
+        # autolink_urls=False leaves a URL as plain text — the parameter's
+        # documented contract in create_doc/write_doc_content — so the cull
+        # keeps running with autolinks off and URL-shaped text keeps its
+        # tildes exactly as written (#1617 review).
+        html = _md_to_html("https://example.com/~user~/docs", autolink_urls=False)
+        assert "<a " not in html
+        assert "https://example.com/~user~/docs" in html
+        assert "<s>" not in html
+
 
 class TestGfmAutolinks:
     @pytest.mark.parametrize(
@@ -173,8 +531,12 @@ class TestDestinationsKeptAsWritten:
         (para,) = _ast("[l](https://x.com/é?a=1&b=2)")
         assert para.runs[0].link_url == "https://x.com/é?a=1&b=2"
 
-    def test_javascript_link_still_refused(self):
-        assert "<a " not in _md_to_html("[j](javascript:alert(1))")
+    def test_javascript_link_reaches_the_link_helper(self):
+        # #1290: markdown-it's own validateLink used to refuse it, which left the
+        # literal "[j](javascript:alert(1))" source in the Doc. It's a link now, and
+        # links.storable_link_url drops it (tests/test_docs_link_storability.py).
+        (para,) = _ast("[j](javascript:alert(1))")
+        assert [(r.text, r.link_url) for r in para.runs] == [("j", "javascript:alert(1)")]
 
 
 class TestSpacedImagePath:
@@ -615,7 +977,10 @@ class TestQaRound3:
 
     def test_spaced_link_rules_leave_commonmark_links_alone(self):
         assert _md_to_html('[a](./x.md "t")') == '<p><a href="./x.md" title="t">a</a></p>\n'
-        assert "<a " not in _md_to_html("[j](javascript:x y)")
+        # A spaced destination with a script scheme is a link like any other
+        # (#1290); the link helper is what refuses it.
+        (para,) = _ast("[j](javascript:x y)")
+        assert [(r.text, r.link_url) for r in para.runs] == [("j", "javascript:x y")]
 
     def test_spaced_destination_that_unescapes_to_a_quote_stays_text(self):
         # CommonMark spec example 41.
@@ -700,6 +1065,203 @@ class TestHtmlShapesFromMarkdownIt:
             ("Paragraph", ""),
             ("Paragraph", "b"),
         ]
+
+
+class TestHiddenBlockAfterItemText:
+    """#1619: a raw HTML comment, <script> or <style> block after a list item's
+    text, and the line break markdown-it writes after it, draw no empty bullet."""
+
+    @pytest.mark.parametrize(
+        "md",
+        [
+            "- c\n  <!-- markdownlint-disable-line -->\n- d\n",
+            "- c\n  <!-- multi\n  line -->\n- d\n",
+            "- c\n  <script>x</script>\n- d\n",
+            "- c\n  <style>s</style>\n- d\n",
+        ],
+    )
+    def test_hidden_block_after_item_text_draws_no_empty_bullet(self, md):
+        # A browser shows nothing for the block or the break after it; the item
+        # held ["c\n"], and an item's "\n" is a paragraph break — the extra
+        # empty bullet. Under markdown-it-py 4.2.0 the same shapes reached the
+        # same runs.
+        assert _outline(md) == [("UL", 0, "c"), ("UL", 0, "d")]
+
+    def test_hidden_attribute_element_after_item_text(self):
+        # The same boundary for an element hidden by attribute, whose end tag
+        # arrives where a comment's never does.
+        nodes = html_to_ast("<ul><li>c<span hidden>x</span>\n</li><li>d</li></ul>")
+        assert [_text(n) for n in nodes] == ["c", "d"]
+
+    def test_text_after_a_hidden_block_keeps_its_paragraph(self):
+        # A blank line still ends the item's paragraph: the comment is a block
+        # boundary, and the text after it is the item's own second paragraph.
+        md = "- c\n  <!-- x -->\n\n  tail text\n- d\n"
+        assert _outline(md) == [("UL", 0, "c"), ("P", 0, "tail text"), ("UL", 0, "d")]
+
+    def test_a_break_before_the_comment_does_not_survive_a_nested_block(self):
+        # #1625 review: the arm's flush moved `c\n` into pending runs, where
+        # _trim_source_line_break — which reads only the run buffer — can't
+        # reach it, and the armed pop kept it because it isn't all
+        # whitespace: `c\n` and the extra empty bullet under it, where
+        # develop trims the same break. The armed trim now cuts a trailing
+        # line-break edge from the last kept run.
+        nodes = html_to_ast("<ul><li>c\n<!-- note -->\n<ul><li>n</li></ul></li></ul>")
+        assert [_text(n) for n in nodes] == ["c", "n"]
+
+    def test_a_break_before_the_comment_does_not_survive_a_rule(self):
+        # The same shape above a rule, the review's second example.
+        nodes = html_to_ast("<p>Intro\n<!-- x -->\n<hr>")
+        assert [_text(n) for n in nodes] == ["Intro", ""]
+
+    def test_a_pretty_printed_break_before_the_comment_draws_no_empty_bullet(self):
+        # The tight close: no nested block follows, so the break before the
+        # comment reaches the item only through the armed trim.
+        nodes = html_to_ast("<ul><li>c\n<!-- lint -->\n</li></ul>")
+        assert [_text(n) for n in nodes] == ["c"]
+
+    def test_a_comment_right_after_a_task_marker_keeps_the_checkbox(self):
+        # #1625 review: flushing at a boundary mid-text split "[x]" from
+        # " Ship it", and the marker check on the item's first run missed
+        # the checkbox — the Doc read a plain bullet "[x] Ship it". The
+        # flush now waits for a formatting-whitespace edge, so the item's
+        # text stays one run and the checkbox reads.
+        md = "- [x]<!-- done --> Ship it\n"
+        [item] = _ast(md)
+        assert item.checked is True
+        assert _text(item) == "Ship it"
+
+    def test_a_loose_item_opening_with_a_comment_keeps_its_bullet(self):
+        # #1625 review: at the comment the run buffer held only the <li>'s
+        # "\n" padding, and the arm's flush moved it into pending runs,
+        # where the transparent-<p> and item-heading checks — both
+        # `not _pending_runs` — no longer saw a fresh item: the <p>
+        # interrupted it, and the item read empty. The flush now waits
+        # while everything buffered so far is formatting whitespace, so the
+        # li-to-<p> path drops the padding as develop does.
+        assert _outline("- <!-- x -->\n\n  text\n") == [("UL", 0, "text")]
+        # A bulleted heading keeps its level the same way: `- <!-- x -->\n
+        # # Title` loses its bullet identically.
+        assert _outline("- <!-- x -->\n  # Title\n") == [("UL", 0, "Title")]
+        assert _ast("- <!-- x -->\n  # Title\n")[0].heading_level == 1
+
+    def test_an_empty_task_item_before_a_comment_keeps_its_checkbox(self):
+        # #1625 review: the arm flushed "[ ] " at the comment and the armed
+        # trim's trailing-space strip left "[ ]", which the marker check —
+        # which reads the marker with its following space — no longer
+        # matched, so the empty checkbox read as a plain bullet "[ ]". The
+        # strip keeps a task-list marker's trailing space; the marker reads,
+        # and the item stays the empty checkbox develop shows.
+        [item] = _ast("- [ ] <!-- todo -->\n")
+        assert item.checked is False
+        assert _text(item) == ""
+        [item] = _ast("- [x] <!-- done -->\n")
+        assert item.checked is True
+        assert _text(item) == ""
+
+    def test_a_paragraph_holding_only_whitespace_around_a_comment_stays(self):
+        # #1625 review: the armed pop removed every whitespace-only run, so a
+        # fresh <p> holding only whitespace around the comment — a blank
+        # spacer paragraph on develop, as <p> </p> is — ended up empty and
+        # wasn't emitted. The trim stands aside when it would empty a freshly-
+        # closed <p> (#402's blank-line-spacer rule), and the paragraph keeps
+        # its whitespace: a space either side of the comment, and the source
+        # line breaks around one too.
+        nodes = html_to_ast("<p> <!-- spacer --> </p>")
+        assert [type(n).__name__ for n in nodes] == ["Paragraph"]
+        assert _text(nodes[0]) == "  "
+        nodes = html_to_ast("<p>\n<!-- x -->\n</p>")
+        assert [type(n).__name__ for n in nodes] == ["Paragraph"]
+        assert _text(nodes[0]) == "\n\n"
+        # The pop still trims a fresh <p>'s padding when the paragraph has
+        # real content before it.
+        nodes = html_to_ast("<p>a\n<!-- x -->\n</p>")
+        assert [type(n).__name__ for n in nodes] == ["Paragraph"]
+        assert _text(nodes[0]) == "a"
+
+    def test_a_styled_run_keeps_its_authored_trailing_space_across_the_boundary(self):
+        # #1703: the armed trailing-space strip reached the segment's last run
+        # whatever flushed it, so a code or link run an inline end tag had
+        # already flushed before the boundary lost the trailing space it was
+        # authored with — `- `a ` ` read as code "a" — where develop before
+        # #1625 kept it. The strip now reaches only the run the arming flush
+        # isolated at the boundary, and an arm that saw an empty buffer — the
+        # flush at `</code>` already ended that text — strips nothing.
+        nodes = html_to_ast("<ul>\n<li><p><code>a </code></p>\n</li>\n</ul>\n")
+        [item] = nodes
+        (run,) = item.runs
+        assert run.text == "a "
+        assert run.font_family == "Courier New"
+        nodes = html_to_ast('<ul>\n<li><p><a href="u">link </a></p>\n</li>\n</ul>\n')
+        [item] = nodes
+        (run,) = item.runs
+        assert run.text == "link "
+        assert run.link_url == "u"
+
+    def test_text_after_the_boundary_keeps_its_trailing_space(self):
+        # #1703: `a <!-- c -->b ` kept both authored edges before #1625; the
+        # armed strip reached the segment's last run — "b ", which the arm
+        # never touched — and cut it to "b". Only the run the arming flush
+        # put at the boundary is ever stripped now, and `item ` before a
+        # comment still loses its padding edge (the test above this one).
+        nodes = html_to_ast("<p>a <!-- c -->b </p>\n")
+        assert [type(n).__name__ for n in nodes] == ["Paragraph"]
+        assert _text(nodes[0]) == "a b "
+        # The same for a code run the comment directly follows: its trailing
+        # space is authored, not padding after the boundary.
+        nodes = html_to_ast("<p><code>a </code><!-- x --></p>\n")
+        assert _text(nodes[0]) == "a "
+
+    def test_an_empty_task_item_with_a_break_before_the_comment_keeps_its_checkbox(self):
+        # #1703: the armed line-break trim ran before the marker exception, so
+        # "[ ] \n" trimmed to "[ ]" — the marker check reads the marker with
+        # its following space, and the empty checkbox read as a plain bullet.
+        # The trim now keeps a task-list marker's space before the break, and
+        # reads the parser's marker constants rather than its own literals.
+        [item] = html_to_ast("<li>[ ] \n<!-- todo -->\n</li>\n")
+        assert item.checked is False
+        assert _text(item) == ""
+        [item] = html_to_ast("<li>[x] \n<!-- done -->\n</li>\n")
+        assert item.checked is True
+        assert _text(item) == ""
+
+    def test_a_whitespace_only_first_paragraph_does_not_swallow_next(self):
+        # #1703: a loose item's first transparent <p> held only whitespace,
+        # which the arming flush left in the run buffer — its all-whitespace
+        # wait — so the second <p> still saw a fresh item and stayed
+        # transparent too: the item swallowed the next paragraph's text.
+        # The segment now counts its transparent paragraphs, and a second
+        # one interrupts the item, as any paragraph after real text always
+        # has. Before #1625 the item stayed empty and "b" was a paragraph
+        # inside it.
+        nodes = html_to_ast("<li><p> </p>\n<p>b</p></li>\n")
+        assert [type(n).__name__ for n in nodes] == ["BulletItem", "Paragraph"]
+        assert _text(nodes[0]) == ""
+        assert _text(nodes[1]) == "b"
+        # A heading reads the same way: after the item's first paragraph it
+        # is a block of its own, not the item's own bulleted heading text.
+        nodes = html_to_ast("<li><p> </p>\n<h3>T</h3></li>\n")
+        assert [type(n).__name__ for n in nodes] == ["BulletItem", "Heading"]
+        assert _text(nodes[0]) == ""
+        assert nodes[1].level == 3
+        assert _text(nodes[1]) == "T"
+
+    def test_the_armed_trim_strips_a_trailing_space_from_the_last_kept_run(self):
+        # #1625 review: "item " ends in whitespace, so the arm's flush put it
+        # in pending runs on its own, and neither the pop (whitespace-only
+        # runs) nor the line-break trim (an edge holding a break) reached its
+        # trailing space — the item read "item " where develop reads "item".
+        # The trim strips the trailing formatting whitespace of the run the
+        # arming flush isolated at the boundary, and of a run the arm left in
+        # the buffer when its whitespace grew after the boundary (#1703); an
+        # authored "&nbsp;" beside the comment still isn't ASCII formatting
+        # whitespace and stays.
+        md = "- item <!-- markdownlint-disable-line -->\n  - x\n"
+        assert _outline(md) == [("UL", 0, "item"), ("UL", 1, "x")]
+        nodes = html_to_ast("<ul><li><p>a</p> </li></ul>")
+        assert [_text(n) for n in nodes] == ["a"]
+        md = "- item\u00a0<!-- x -->\n  - x\n"
+        assert _outline(md) == [("UL", 0, "item\u00a0"), ("UL", 1, "x")]
 
 
 class TestLooseListsAfter1164:
@@ -1004,3 +1566,70 @@ class TestLineBreakQaRound1:
 
     def test_text_in_tags_still_collapses(self):
         assert _html_inserted_text("<p>Line one\nLine two</p>") == "Line one Line two\n"
+
+
+class TestMarkdownItPy43:
+    """Behavior that needs markdown-it-py 4.3.0, the floor in pyproject.toml (#1596).
+    Under 4.2.0 each of these lost content."""
+
+    def test_comment_with_a_blank_line_in_an_item_hides_only_itself(self):
+        # 4.2.0 ended the comment at the blank line and escaped its "-->", so
+        # html_to_ast saw an unclosed "<!--" and dropped the rest of the document.
+        md = "- a\n  <!-- c\n\n  - hidden\n  -->\n  - b\n- after\n"
+        assert _outline(md) == [("UL", 0, "a"), ("UL", 1, "b"), ("UL", 0, "after")]
+
+    def test_pre_with_a_blank_line_in_an_item_stays_one_block(self):
+        md = "- a\n  <pre>\n  x\n\n  - y\n  </pre>\n- b\n"
+        html = _md_to_html(md)
+        assert "<pre>\nx\n\n- y\n</pre>" in html
+        assert "&lt;/pre&gt;" not in html
+
+    @pytest.mark.parametrize(
+        ("md", "alt"),
+        [
+            ("![a \\* b](x.png)", "a * b"),
+            ("![a &amp; b &copy;](x.png)", "a & b ©"),
+            ("![see `code` here](x.png)", "see code here"),
+            ("![line\\\nbreak](x.png)", "line\nbreak"),
+            # A spaced destination (_spaced_image_rule) gets the same alt text.
+            ("![a \\* `c` &amp;](./Screen Shot.png)", "a * c &"),
+        ],
+    )
+    def test_image_alt_keeps_escapes_entities_code_and_breaks(self, md, alt):
+        # The alt is the fallback text for an image Docs can't embed (#1099); 4.2.0
+        # dropped each of these from it.
+        images = [r for r in _ast(md)[0].runs if isinstance(r, Image)]
+        assert [i.alt for i in images] == [alt]
+
+    @pytest.mark.parametrize(
+        ("md", "item_text"),
+        [
+            # A header row ending in a character CommonMark's trim keeps.
+            (
+                "- item\n| a | b |\x85\n|---|---|\n| c | d |\n",
+                "item | a | b |\x85 |---|---| | c | d |",
+            ),
+            (
+                "- item\n| a | b |\x1f\n|---|---|\n| c | d |\n",
+                "item | a | b |\x1f |---|---| | c | d |",
+            ),
+            # A delimiter row ending in one, which already disagreed under 4.2.0.
+            (
+                "- item\n| a | b |\n|---|---|\x85\n| c | d |\n",
+                "item | a | b | |---|---|\x85 | c | d |",
+            ),
+        ],
+    )
+    def test_row_ending_where_markdown_it_keeps_it_is_not_a_table(self, md, item_text):
+        # 4.3.0 trims table rows with CommonMark's whitespace set, which keeps
+        # U+0085 and U+001C-U+001F, so a row ending in one is plain text. D2 trimmed
+        # with Python's set, put its blank line before the rows anyway and ended the
+        # list — for text markdown-it then read as the item's lazy continuation.
+        assert _preprocess(md) == md
+        assert _outline(md) == [("UL", 0, item_text)]
+
+    def test_row_starting_where_markdown_it_keeps_it_opens_a_table(self):
+        # The same set read the other way: a row starting in U+0085 opens a table
+        # for markdown-it (Python's \S said no), so D2 separates it as one.
+        md = "- item\n\x85| a | b\n|-|-|-|\n| c | d |\n"
+        assert _outline(md) == [("UL", 0, "item"), ("TABLE", 2, "")]

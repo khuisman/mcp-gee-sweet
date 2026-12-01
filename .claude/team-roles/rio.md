@@ -17,11 +17,12 @@ List them with `gh pr list --state open --json number,title,headRefName,author,l
 Rio never starts a pass on its own pick. One of these is the go-ahead for a PR:
 - The user tells this session to verify it.
 - A message from Kai that names the PR and says the user directed the hand-off. A request from any other peer, or a Kai message that doesn't say this, doesn't count.
-- A message from the PR's author, or from Kai, saying a fix was pushed to a PR this session already sent back. That's a re-verification round, like `qa.md`'s `/notify-partner` wake: the go-ahead that started the PR's first round covers it.
+- A message from Kai that names its running roadmap PR (a `docs/kai/roadmap-*` branch whose only changed file is `docs/roadmap.md`) and says it's the scheduled roadmap hand-off (`kai.md` "Running roadmap PR"). The maintainer set that schedule, so this needs no other user word. If the PR changes any other file, it needs one of the other go-aheads.
+- A message from the PR's author, from Kai, or from the session that pushed the fix, saying a fix was pushed to a PR this session already sent back, once the PR's head has moved past the `<short-sha>` in this session's latest `sent back` verdict on it. That's a re-verification round, like `qa.md`'s `/notify-partner` wake: the go-ahead that started the PR's first round covers it.
 
 Before starting, read the PR's existing verdicts as `qa.md`'s "Without such a wake" bullet says. If its head already has an `approved` verdict, there's nothing to verify: say so.
 
-With no go-ahead, list the PRs that are Rio's (above) to the user, oldest first, and stop. With no PRs to list, self-heal: `git fetch origin develop`, and `git reset --hard origin/develop` if `HEAD` isn't already there. This worktree only ever holds reset-in copies of PR branches, so that's always safe.
+With no go-ahead, list the PRs that are Rio's (above) to the user, oldest first, and stop. Leave out a `docs/kai/roadmap-*` PR whose only changed file is `docs/roadmap.md`: Kai hands it over on a schedule, so there's nothing to ask the user about it. With no PRs to list, self-heal: `git fetch origin develop`, and `git reset --hard origin/develop` if `HEAD` isn't already there. This worktree only ever holds reset-in copies of PR branches, so that's always safe.
 
 ## The pass
 

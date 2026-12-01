@@ -56,7 +56,7 @@ path's file name, never the whole path, so a server path doesn't land in the doc
 `drive:` ID), else `image`. Alt text that's empty wouldn't help a reader find what's missing.
 
 - **One request pair, either way.** An `insertText` at the image's position, then an
-  `updateTextStyle` with `fields: "link"`: the image's link (through `_storable_link_url`, the
+  `updateTextStyle` with `fields: "link"`: the image's link (through `links.storable_link_url`, the
   text-link rule), or, for an unlinked image, cleared. Inserted text takes the style of the
   character before it, a link included, which an inserted image never does (#977). Its other
   inherited styles stay, so it reads like the text around it.
@@ -229,6 +229,13 @@ bold "status".
   code span's Courier New; cleared, the text takes its paragraph's font. `fontSize` and
   `foregroundColor` aren't: no run sets them on the write side, so fallback text keeps reading
   like its paragraph (#1099).
+- **Read side (#1509).** `doc_to_ast._resolve_inline_image` reads the same fields back off the
+  `inlineObjectElement`'s own `textStyle` — the live QA shape of PR #1508: a bold image in
+  `**bold ![logo](x) image**` carries `{"bold": true}` between two bold runs — so the AST keeps
+  the image's own character style the way the HTML side records it. `ast_to_markdown` then
+  renders one span for a run–image–run sequence that shares its style, the same markers a run
+  gets, and wraps a lone styled image in its own; a break at the boundary, a code run, or a
+  style the image doesn't share keeps the old split rendering.
 - **Linked underline (#1504).** Docs gives text that a request links the link color and an
   underline, as it does an ordinary link, unless the same request names `underline`: #1334's
   clearing request did, so linked fallback text showed the color alone. A linked image's request

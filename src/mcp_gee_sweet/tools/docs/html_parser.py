@@ -99,6 +99,82 @@ _TABLE_STRUCTURE_TAGS = {
     "td",
     "th",
 }
+# The task-list markers markdown-it writes as an item's literal leading text
+# ("[ ] ", "[x] ", "[X] " — the following space included), exactly the strings
+# _make_bullet_item strips. One definition for the stripper and the container
+# break's guard, so the two can't disagree on what a marker is (#1551).
+_TASK_LIST_MARKERS = ("[x] ", "[X] ", "[ ] ")
+# The same markers without the following space: a source line break right after
+# one is that space's stand-in — the soft-break collapse develop read the item
+# through turned "[ ]\ntask" into "[ ] task" — so the stripper takes the base
+# plus the break as the marker, and a <br> is not it: "[ ]<br>x" is the item's
+# own text and break, as "[x]" with nothing after it is (#1551 review).
+_TASK_LIST_MARKER_BASES = tuple(marker[:-1] for marker in _TASK_LIST_MARKERS)
+
+
+def _strips_task_list_marker(text: str) -> str | None:
+    """The task-list marker `text` begins with, exactly as the item's text loses
+    it (#1551): one of _TASK_LIST_MARKERS, or one of _TASK_LIST_MARKER_BASES
+    followed by a line break "\n" — the break the collapse would have left as
+    the marker's own following space, so the item's text starts after it, as a
+    Markdown "- [ ]" with its text on the next line reads. None when there is
+    none — a marker with no following space or break, or one behind leading
+    whitespace, is the item's own text and stays."""
+    for marker in _TASK_LIST_MARKERS:
+        if text.startswith(marker):
+            return marker
+    for base in _TASK_LIST_MARKER_BASES:
+        if text.startswith(base) and text[len(base) : len(base) + 1] == "\n":
+            return base
+    return None
+
+
+def _task_marker_head(head: str, text: str) -> str:
+    """Feed `text` to the task-list-marker state machine a fresh segment runs
+    (#1551): "empty" until its first character, a growing prefix while one of
+    _TASK_LIST_MARKERS still matches, "marker" once the whole marker is in with
+    nothing but formatting whitespace after it, and "other" the moment anything
+    else arrives — a non-marker character, leading whitespace before any marker,
+    a line break inside the marker's first three characters, or an image; a
+    <br> is never part of a marker-only segment. The marker's last character
+    may be a line break "\n" in the space's stead, agreeing with
+    _strips_task_list_marker's bases rule. O(1) to query, where the old
+    guard rescanned the whole segment for every container."""
+    if head == "other":
+        return head
+    if head == "marker":
+        return "other" if any(c not in _ASCII_FORMATTING_WHITESPACE for c in text) else head
+    acc = "" if head == "empty" else head
+    for c in text:
+        if len(acc) == len(_TASK_LIST_MARKERS[0]):
+            if c not in _ASCII_FORMATTING_WHITESPACE:
+                return "other"
+        elif not any(m[len(acc)] == c for m in _TASK_LIST_MARKERS) and not (
+            len(acc) == 3 and c == "\n"
+        ):
+            return "other"
+        else:
+            acc += c
+    return "marker" if len(acc) == len(_TASK_LIST_MARKERS[0]) else acc
+
+
+def _visible_len(text: str) -> int:
+    """How much of `text` a reader sees, the running-count way (#1551): its
+    length with formatting whitespace stripped from either end and line breaks
+    ("\v") removed — a break draws a line, not letters, buffered or flushed
+    alike, where a flushed "\v" used to count as text."""
+    return len(text.strip(_ASCII_FORMATTING_WHITESPACE).replace("\v", ""))
+
+
+# A browser's parser implies </caption> at any of these start tags, plus at a second
+# <caption>: the same implied close keeps one caption's capture from swallowing the
+# table's own content, and keeps a reopened caption from reading as one run with the
+# first (#1402, #1550). `col` closes it in a browser without being a structure tag.
+_CAPTION_IMPLIED_CLOSERS = _TABLE_STRUCTURE_TAGS - {"table"} | {"col", "caption"}
+# Block tags a caption can still hold, in a browser's own caption box, as lines of
+# their own: a <p> and an <hr> can't open a block at table scope, so their boundary
+# reads as the caption's line break (#1550).
+_CAPTION_BREAK_TAGS = {"p", "hr"}
 
 
 def _end_key(tag: str) -> str:
@@ -213,11 +289,27 @@ class _OpenElement:
     # element. See _AstParser._bare_formatting.
     formatting: _ElementFormatting | None = None
     # A container that opened inside an open block (#1403): it breaks the block's
-    # text around its own, and `container_mark`/`container_epoch` say whether any of
-    # its content arrived in the segment its end tag closes in.
-    container_in_block: bool = False
-    container_mark: int = 0
-    container_epoch: int = 0
+    # text around its own. The tuple is (container_mark, segment_epoch) — how much
+    # of the segment a reader saw when it opened, and the segment that size was
+    # taken in — so its end tag can tell whether any of its own content arrived
+    # after it, and whether that still counts (a nested block changed the
+    # segment). None while this element is no such container (#1551: the three
+    # fields became one, and presence is the flag).
+    container_in_block: tuple[int, int] | None = None
+    # A <p> a container kept open (#1587 review): with no text of its own before
+    # the container, the paragraph doesn't close at it as a browser's parser
+    # would — it keeps its element and swallows the container's text, as a
+    # segment with no text keeps a heading's or a styled <p>'s own shape — and
+    # once one container has kept it open, later ones in the same paragraph
+    # can't split it either, or the shape would depend on where the first
+    # container sat.
+    p_kept_open: bool = False
+    # A <p> whose block a container closed (#1551): the element itself, and the
+    # inline tags it holds, stay open — their span keeps formatting the text
+    # around the container, as a browser reconstructs its formatting elements
+    # past the boundary — until the element's own end tag inserts the boundary
+    # a browser's stray-</p> empty <p> draws (see _close_element).
+    p_split: bool = False
 
 
 @dataclass(frozen=True)
@@ -487,7 +579,32 @@ def _soft_break_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _collapse_soft_breaks(runs: list[Run | Image]) -> list[Run | Image]:
+def _break_adjacent_whitespace_spans(text: str) -> list[tuple[int, int]]:
+    """(start, end) of each stretch of _ASCII_FORMATTING_WHITESPACE that touches a
+    "\\v" without holding a "\\n" (#1551): a browser collapses the spaces beside a
+    line break, and the soft-break pass above already handles the "\\n"-holding
+    stretches, so those are left to it. One pass, bounded reads per character."""
+    spans = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        if text[pos] in _ASCII_FORMATTING_WHITESPACE:
+            start = pos
+            while pos < n and text[pos] in _ASCII_FORMATTING_WHITESPACE:
+                pos += 1
+            beside_break = (start > 0 and text[start - 1] == "\v") or (
+                pos < n and text[pos] == "\v"
+            )
+            if beside_break and "\n" not in text[start:pos]:
+                spans.append((start, pos))
+        else:
+            pos += 1
+    return spans
+
+
+def _collapse_soft_breaks(
+    runs: list[Run | Image], *, beside_break: bool = True
+) -> list[Run | Image]:
     """`runs` with each source line break inside the text written as a browser shows it
     (#1093): the whitespace around it becomes one space, or nothing next to a <br>'s
     "\\v", which already breaks the line. Only ASCII formatting whitespace collapses, so
@@ -497,10 +614,17 @@ def _collapse_soft_breaks(runs: list[Run | Image]) -> list[Run | Image]:
     is #1229's question, and the trimming rules for a segment's edges (#402, #444,
     #1116) already decide what reaches here. So is <pre> text, whose line breaks are
     the code's, and a table cell's, which is #1221's. Returns new Run objects; the
-    caller's are never changed."""
+    caller's are never changed.
+
+    The "\v"-adjacent pass is the block path's (#1551); a caption asks for it back
+    off (beside_break=False): a caption's <pre> writes its code line breaks "\v" too
+    (see handle_data — the caption path collapses "\n"s, so the code's own breaks
+    can't ride through as them), and the pass can't tell those from a <br>'s, so it
+    stripped each code line's leading indentation (#1587 review). A caption's own
+    <br> keeps the spaces beside it instead, as it always had."""
     texts = [r.text if isinstance(r, Run) else _IMAGE_PLACEHOLDER for r in runs]
     joined = "".join(texts)
-    if "\n" not in joined:
+    if "\n" not in joined and "\v" not in joined:
         return runs
     edits: list[tuple[int, int, str]] = []
     for start, end in _soft_break_spans(joined):
@@ -508,8 +632,18 @@ def _collapse_soft_breaks(runs: list[Run | Image]) -> list[Run | Image]:
             continue
         at_line_break = joined[start - 1] == "\v" or joined[end] == "\v"
         edits.append((start, end, "" if at_line_break else " "))
+    if beside_break:
+        for start, end in _break_adjacent_whitespace_spans(joined):
+            # A "\v"-adjacent stretch never holds a "\n" (that pass excludes
+            # them), so it can never overlap a "\n" span above — no overlap
+            # check scans `edits` per stretch, which made K breaks cost O(K²)
+            # (#1551 review).
+            if start == 0 or end == len(joined):
+                continue
+            edits.append((start, end, ""))
     if not edits:
         return runs
+    edits.sort()
     result: list[Run | Image] = []
     run_start = 0
     # The edits are sorted and don't overlap, so their ends are sorted too: `first` only
@@ -539,6 +673,52 @@ def _collapse_soft_breaks(runs: list[Run | Image]) -> list[Run | Image]:
             result.append(replace(run, text=new_text))
         run_start = run_end
     return result
+
+
+def _strip_leading_run_break(text: str) -> str:
+    """`text` without the line break that follows a task-list marker (#1551
+    review): a source line break with its indentation — the soft-break collapse
+    reads the break as the marker's own following space, so the item's text
+    starts after it, exactly as develop's post-collapse strip left it — or a
+    <br>'s "\v", which draws no line of the item's own. A whitespace stretch
+    holding no break keeps: it is the item's own spacing, not one."""
+    i = 0
+    while i < len(text) and text[i] in _ASCII_FORMATTING_WHITESPACE:
+        i += 1
+    if i and ("\n" in text[:i] or text[i : i + 1] == "\v"):
+        text = text[i:]
+    if text.startswith("\v"):
+        text = text[1:]
+    return text
+
+
+def _take_task_list_marker(runs: list[Run | Image]) -> tuple[list[Run | Image], bool | None]:
+    """Strip a fresh <li>'s leading task-list marker, as markdown-it writes it
+    (#1551): one of _TASK_LIST_MARKERS — or one of _TASK_LIST_MARKER_BASES
+    whose following space is a line break, as a Markdown "- [ ]" with its text
+    on the next line arrives — plus the break that follows it, which draws no
+    line: a <br>, or the source line break that reads as the marker's own
+    space. Called before the soft-break collapse, whose "\v"-adjacent whitespace
+    pass would otherwise eat the marker's trailing space beside that <br>.
+    An image can never be the first child here in practice (markdown always wraps
+    a bare "![]()" in its own <p>, never mixes it as literal leading text before a
+    checkbox marker) but the isinstance guard keeps this robust regardless."""
+    checked = None
+    if runs and isinstance(runs[0], Run):
+        marker = _strips_task_list_marker(runs[0].text)
+        if marker is not None:
+            checked = not marker.startswith("[ ]")
+            runs[0].text = runs[0].text[len(marker) :]
+            if not runs[0].text:
+                runs.pop(0)
+            if runs and isinstance(runs[0], Run):
+                head = runs[0].text
+                stripped = _strip_leading_run_break(head)
+                if stripped != head:
+                    runs[0].text = stripped
+                    if not runs[0].text:
+                        runs.pop(0)
+    return runs, checked
 
 
 def _has_content(runs: list[Run | Image]) -> bool:
@@ -750,11 +930,34 @@ class _AstParser(HTMLParser):
         # discarded, since a browser draws a line for it (PR #1356 QA round 3).
         # Per-segment, reset by _open_block.
         self._segment_had_line_break = False
-        # True while the segment about to be flushed is a list item whose text
-        # came through its own transparent `<p>` (#1111); makes
-        # _flush_pending_runs trim the HTML padding that follows that `</p>`.
-        # Per-segment state, so _open_block resets it along with the rest.
-        self._li_trailing_padding = False
+        # True while the segment about to be flushed ends at a boundary the parser
+        # drew inside it, so the source whitespace after that boundary is padding,
+        # not the block's content: a transparent `</p>` in a list item (#1111), or a
+        # hidden element's end — an HTML comment, `<script>`/`<style>` block, or an
+        # element with hidden/display:none — where a browser shows nothing for the
+        # element or the line break markdown-it writes after it (#1619). Makes
+        # _flush_pending_runs trim that padding, one shot. Per-segment state, so
+        # _open_block resets it along with the rest.
+        self._trailing_padding = False
+        # The run the arming flush put in _pending_runs at that boundary, if it
+        # flushed one (#1703): the only run the armed edge trims may reach, and
+        # only while it is still the segment's last kept run. A run flushed by
+        # something else — an inline end tag, like `<code>a </code>` right
+        # before the comment — keeps its authored whitespace edge. Per-segment
+        # state, reset by _open_block, cleared with the arm it belongs to.
+        self._padding_edge_run = None
+        # True when an arm saw buffered text it did not flush (#1703): the
+        # boundary then fell inside the segment's own run, and the whitespace
+        # that run gained after it is the boundary's padding — the run grows
+        # pre-boundary text and post-boundary padding into one. An arm that saw
+        # an empty buffer (the text was flushed by an inline end tag) never
+        # sets it: that run's trailing edge predates the boundary and stays.
+        self._padding_edge_shared = False
+        # True once the current list-item segment's first transparent `<p>` (#1111)
+        # has opened: only that first paragraph stays transparent, so a second
+        # `<p>` interrupts the item even when the first one's runs are still all
+        # whitespace (#1703). Per-segment state, reset by _open_block.
+        self._li_had_transparent_p = False
         # True once some construct inside the current block's current segment
         # (since it was last freshly opened or resumed) was silently dropped
         # instead of contributing a run — an unsupported void element like
@@ -850,6 +1053,23 @@ class _AstParser(HTMLParser):
         # later segment (a nested block inside it reopened the outer block) knows
         # the container's own content ended with that block (#1403).
         self._segment_epoch = 0
+        # The open segment's visible size, kept as a running count (#1551): the
+        # pending runs' text and images (_pending_visible) plus the buffered
+        # pieces' (_buffer_visible), each added as it arrives and folded at each
+        # flush, so _segment_visible_size() reads in O(1) where the old scan of
+        # the whole segment made N containers in one block O(N²).
+        self._pending_visible = 0
+        self._buffer_visible = 0
+        # The open segment's task-list-marker state (see _task_marker_head, #1551):
+        # "empty" at the segment's start, "marker" while it holds nothing but a
+        # marker and formatting whitespace, "other" once anything else arrived.
+        self._segment_head = "empty"
+        # True while the <p> a container closed is still waiting for its own
+        # end tag (#1551): the text around the container is that paragraph's
+        # continuation — it opens a block of its own (see handle_data) that the
+        # pending </p> ends, as a browser's stray-</p> empty <p> draws the
+        # boundary — and the inline tags the <p> holds stay live across it.
+        self._p_split_pending = False
         # Open hidden elements (_is_hidden): nothing inside one reaches the Doc.
         self._hidden_depth = 0
 
@@ -900,13 +1120,16 @@ class _AstParser(HTMLParser):
         # Open <pre> tags inside a table cell, whose whitespace is never trimmed
         # and whose runs are code-styled (#1417), like a body <pre>'s.
         self._cell_pre_depth = 0
+        # True between a <pre> that opened inside the caption being captured and
+        # the caption path's first data chunk inside it: a browser's parser
+        # ignores the one line break right after <pre>, so the caption's code
+        # block starts without an empty first line (PR #1586 review). Cleared by
+        # the first data, by </pre> and by the caption capture itself.
+        self._caption_pre_fresh = False
         # #1418: the cell's next text sits right after a nested table's </table>, so
         # its leading source spacing collapses at the start of the line that follows,
         # as a browser draws it (see handle_data). Cleared at a cell's start and end.
         self._cell_after_table = False
-
-        # #1402: whether the innermost open table's own <caption> is capturing
-        # lives on that table's builder (in_caption, as in_cell does), not here.
 
         # --- named block style (data-style on <p>) ---
         self._block_named_style: str | None = None
@@ -997,6 +1220,11 @@ class _AstParser(HTMLParser):
             **self._run_style(),
         )
         self._pending_runs.append(run)
+        # The running count moves with the text (#1551): the pieces' per-strip
+        # contributions become the one whole-run strip the size formula reads
+        # for pending runs, which can differ at the pieces' inner edges.
+        self._pending_visible += _visible_len(text)
+        self._buffer_visible = 0
 
     def _bare_character_style(self) -> dict:
         """_character_style for a bare top-level <img>, wrapped only in inline tags
@@ -1059,20 +1287,82 @@ class _AstParser(HTMLParser):
     def _flush_pending_runs(self) -> list[Run | Image]:
         self._flush_run()
         runs, self._pending_runs = self._pending_runs, []
-        if self._li_trailing_padding:
-            # A list item whose text arrived through its own transparent `<p>`
-            # (#1111) is followed in the source by the padding between `</p>`
-            # and the next tag, which handle_data buffers as the item's own
-            # text. Tight items never see it, so trim it here rather than
-            # handing `['a', '\n']` to the emitter. _is_formatting_whitespace,
-            # not str.strip(): an authored "&nbsp;" is a deliberate spacer and
-            # stays (#402's fresh-`<p>` rule, which this item's text still
-            # arrives through).
-            while runs and isinstance(runs[-1], Run) and _is_formatting_whitespace(runs[-1].text):
-                runs.pop()
-            # One shot: it describes the padding right after that `</p>`, not
+        if self._trailing_padding:
+            # The segment ends at a boundary the parser drew inside it (#1111's
+            # transparent `</p>`, #1619's hidden element), so the source padding
+            # that followed that boundary is not the block's content. Tight items
+            # never see it, so trim it here rather than handing `['a', '\n']` to
+            # the emitter. _is_formatting_whitespace, not str.strip(): an authored
+            # "&nbsp;" is a deliberate spacer and stays (#402's fresh-`<p>` rule,
+            # which this item's text may still have arrived through).
+            #
+            # A fresh `<p>` holding nothing but that padding keeps it (#1625
+            # review): `<p> <!-- spacer --> </p>` is a blank spacer paragraph
+            # on develop, as `<p> </p>` is — the #402 fresh-`<p>` rule again,
+            # unconditional on preserve_if_empty. The pop would empty it, so
+            # the whole trim stands aside while the runs strip to nothing and
+            # the block is a freshly-closed `<p>`, and the paragraph survives.
+            if not (
+                self._block_tag == "p"
+                and not self._block_resumed
+                and runs
+                and all(isinstance(r, Run) and _is_formatting_whitespace(r.text) for r in runs)
+            ):
+                while (
+                    runs and isinstance(runs[-1], Run) and _is_formatting_whitespace(runs[-1].text)
+                ):
+                    runs.pop()
+                # The padding can also be the trailing edge of a run with
+                # content (#1625 review): `item ` before the comment flushed on
+                # its own — it ends in whitespace — and neither the pop
+                # (whole-run) nor the line-break trim (an edge holding a
+                # break) reached its trailing space. That strip now reaches
+                # only the run the arming flush isolated at the boundary, and
+                # only while it is still the segment's last kept run (#1703):
+                # a styled run the flush ended at the boundary — `<code>a
+                # </code>`, a linked run — keeps its authored trailing space,
+                # and a paragraph with text after the boundary keeps every
+                # authored edge, since the block no longer ends at the
+                # boundary. A task-list marker keeps its trailing space — the
+                # marker check reads it with that space (#1625 review).
+                edge = self._padding_edge_run
+                if (
+                    runs
+                    and isinstance(runs[-1], Run)
+                    and (
+                        (edge is not None and runs[-1] is edge)
+                        or (edge is None and self._padding_edge_shared)
+                    )
+                ):
+                    stripped = runs[-1].text.rstrip(_ASCII_FORMATTING_WHITESPACE)
+                    if stripped != runs[-1].text and stripped not in _TASK_LIST_MARKER_BASES:
+                        runs[-1] = replace(runs[-1], text=stripped)
+                # The break before the boundary is source formatting too, but
+                # the arm's flush put it in _pending_runs where
+                # _trim_source_line_break — which reads only _run_buf — can't
+                # reach it (#1625 review): `<li>c\n<!-- … -->\n<ul>` kept
+                # `c\n` and drew the empty bullet #1619 took out. A trailing
+                # line-break edge of the last kept run is post-boundary
+                # padding whenever the arm holds: the flush ends the
+                # pre-boundary text at the boundary, and without a flush the
+                # pre-boundary text did not end at a whitespace edge, so any
+                # break edge in the shared run arrived after the boundary
+                # (#1703). A task-list marker keeps the space its check reads
+                # before that break as well (#1703): `"[ ] \n"` trims to
+                # `"[ ] "`, not to `"[ ]"`, which read as a plain bullet.
+                if runs and isinstance(runs[-1], Run):
+                    text = runs[-1].text
+                    trimmed = _without_line_break_edge(text, leading=False)
+                    if trimmed != text:
+                        base = text.rstrip(_ASCII_FORMATTING_WHITESPACE)
+                        if base in _TASK_LIST_MARKER_BASES:
+                            trimmed = base + " "
+                        runs[-1] = replace(runs[-1], text=trimmed)
+            # One shot: it describes the padding right after that boundary, not
             # every flush for the rest of the document.
-            self._li_trailing_padding = False
+            self._trailing_padding = False
+            self._padding_edge_run = None
+            self._padding_edge_shared = False
         return runs
 
     def _open_block(
@@ -1118,7 +1408,10 @@ class _AstParser(HTMLParser):
         self._segment_had_line_break = False
         self._block_had_unsupported_content = False
         self._block_named_style = named_style
-        self._li_trailing_padding = False
+        self._trailing_padding = False
+        self._padding_edge_run = None
+        self._padding_edge_shared = False
+        self._li_had_transparent_p = False
         self._li_heading_level = None
         self._block_lists = (tuple(self._list_ordered), tuple(self._list_ids))
         # #1414: a fresh <li> that is the first item of an open <ul>. Computed from
@@ -1135,6 +1428,11 @@ class _AstParser(HTMLParser):
         )
         self._run_buf = []
         self._pending_runs = []
+        # The running count and the marker state are per-segment with the buffers
+        # (#1551); _open_block empties both, so they start from zero.
+        self._pending_visible = 0
+        self._buffer_visible = 0
+        self._segment_head = "empty"
 
     def _push_element(self, element: _OpenElement) -> None:
         position = len(self._open_elements)
@@ -1203,6 +1501,43 @@ class _AstParser(HTMLParser):
                 self.handle_endtag(part)
                 return
 
+    def _in_block_container(self) -> bool:
+        """Whether a block container that opened inside an open block (#1403) is
+        still open *in that block's own segment* (#1551 review): a block tag
+        inside it stays local to the container's stretch, where it would
+        otherwise interrupt the outer block and split the item. A construct that
+        interrupts the outer block — a nested list, table, quote or code block
+        inside the container — ends the stretch: _interrupt_open_block cleared
+        _block_tag, so the container's blocks open normally again and its nested
+        <li> keeps its items, exactly as on develop. Also False with no block
+        open at all: the container's element outlives the outer block's close,
+        but its stretch died with it.
+
+        The stretch is the container's own segment, not just any segment the
+        container element survived into (#1587 review): the innermost
+        container's stored epoch has to equal the current one. A block opened
+        inside a construct that interrupted the outer block — a nested list's
+        own <li>, a quote's <p> — sits in a later segment, so the container's
+        keep-local rule no longer reaches it and the block keeps its own level
+        and shape, as on develop."""
+        if self._block_tag is None:
+            return False
+        for element in reversed(self._open_elements):
+            if element.container_in_block is not None:
+                _, epoch = element.container_in_block
+                return epoch == self._segment_epoch
+        return False
+
+    def _in_text_content(self) -> bool:
+        """Whether buffered text is being captured right now: an open block's, a
+        table cell's, or a caption's — the one gate the start- and end-tag inline
+        paths share, so the two can't drift (#1550 cleanup)."""
+        return bool(
+            self._block_tag
+            or self._capturing_caption()
+            or (self._table_depth >= 1 and self._table_stack and self._table_stack[-1].in_cell)
+        )
+
     def _capturing_caption(self) -> bool:
         """True while the innermost open table's own <caption> is capturing text
         (#1402). The state lives on the table builder, as in_cell does, so it
@@ -1219,12 +1554,18 @@ class _AstParser(HTMLParser):
         """True where content with no block of its own gets a paragraph (#1391): directly
         inside a container or a <blockquote>. Unlike the implicit paragraph for bare
         top-level text (#343), its source line breaks are soft breaks: this is HTML, not
-        plain lines, and it opens for an inline tag too, not just for text."""
+        plain lines, and it opens for an inline tag too, not just for text.
+
+        The continuation of a container-split <p> (#1551) counts too
+        (#1587 review): while _p_split_pending holds — no block or table open —
+        an inline tag, an <img> or text after the container opens the
+        continuation block right there, where the text-only window lost the
+        tag's own style and the link before the text arrived."""
         return (
             self._block_tag is None
             and self._table_depth == 0
             and not self._hidden_depth
-            and bool(self._container_depth or self._blockquote_ids)
+            and (self._p_split_pending or bool(self._container_depth or self._blockquote_ids))
         )
 
     def _tail_kind(self) -> str:
@@ -1249,33 +1590,30 @@ class _AstParser(HTMLParser):
     def _segment_visible_size(self) -> int:
         """How much of the open segment a reader sees (#1403): run text and buffered
         pieces minus the formatting whitespace a pretty-printer emits, one per image,
-        line breaks aside. Compared against a container-in-block element's
-        `container_mark` to tell whether the container's own content arrived —
-        whitespace alone doesn't count, since a browser draws a container holding
-        only whitespace as if it were empty (#1470 review)."""
-        size = sum(
-            1 if isinstance(r, Image) else len(r.text.strip(_ASCII_FORMATTING_WHITESPACE))
-            for r in self._pending_runs
-        )
-        return size + sum(
-            len(piece.strip(_ASCII_FORMATTING_WHITESPACE))
-            for piece in self._run_buf
-            if not isinstance(piece, _LineBreak)
-        )
+        line breaks aside. Kept as a running count, added as each piece is buffered
+        and folded at each flush (#1551), so a container's start and close read it
+        in O(1) where the old scan of the whole segment made N containers in one
+        block O(N²). A "\v" counts zero buffered or flushed alike — it draws a
+        line, not letters — where a flushed one used to count as text (latent in
+        #1403). Compared against a container-in-block element's `container_mark`
+        to tell whether the container's own content arrived — whitespace alone
+        doesn't count, since a browser draws a container holding only whitespace
+        as if it were empty (#1470 review)."""
+        return self._pending_visible + self._buffer_visible
 
     def _segment_is_only_a_task_list_marker(self) -> bool:
-        """Whether the open segment holds nothing but a task-list marker like
-        "[ ] " (#1470 review). _make_bullet_item strips such a marker when the
-        item closes, so a container right after it sits at the item's real
-        start; a break there would leave the stripped item beginning with one,
-        where develop writes the checkbox item reading the container's text."""
-        for piece in self._run_buf:
-            if isinstance(piece, (_LineBreak, Image)) or not isinstance(piece, str):
-                return False
-        if any(isinstance(r, Image) for r in self._pending_runs):
-            return False
-        text = "".join(r.text for r in self._pending_runs) + "".join(self._run_buf)
-        return text.strip(_ASCII_FORMATTING_WHITESPACE) in ("[ ]", "[x]", "[X]")
+        """Whether the open segment holds nothing but a task-list marker exactly
+        as _make_bullet_item strips it (#1470 review, #1551): one of
+        _TASK_LIST_MARKERS at the very front — no leading whitespace, which the
+        stripper keeps as the item's own text — followed by nothing but
+        formatting whitespace. Only a fresh <li>'s segment: a resumed one, or
+        any other block's, never strips the marker, so there it is text and the
+        break beside it belongs. O(1) — the state was built as the text
+        arrived (see _task_marker_head), where the old check rescanned the
+        whole segment for every container."""
+        return (
+            self._block_tag == "li" and not self._block_resumed and self._segment_head == "marker"
+        )
 
     def _end_anonymous_block(self, *, implicit_too: bool = False):
         """Emit the paragraph a container's own text opened, if one is open: a container
@@ -1285,12 +1623,51 @@ class _AstParser(HTMLParser):
         tag = self._block_tag
         if tag is None or (tag != _ANONYMOUS_BLOCK and not (implicit_too and self._block_implicit)):
             return
+        self._end_open_block_text()
+
+    def _end_open_block_text(self):
+        """Flush and emit the open block's own text, and close it: the segment's
+        runs go out as the block's own node — the anonymous paragraph a
+        container's text opened (#1391), or a <p> a container just closed, as
+        a browser's parser closes it at any block-level start tag (#1551) —
+        and the block's state clears, so what follows starts a new segment."""
+        tag = self._block_tag
         self._trim_source_line_break()
         runs = _without_trailing_line_break(self._flush_pending_runs())
         self._emit_block_node(tag, runs)
         self._block_tag = None
         self._block_named_style = None
-        self._close_dangling_inline_formatting()
+        if not self._p_split_pending:
+            # While a container-split <p> is still open (#1551), the inline
+            # tags it holds stay live across the boundary for the text after
+            # it — the pending </p> closes them (see _close_element); any other
+            # block boundary closes them as it always did.
+            self._close_dangling_inline_formatting()
+
+    def _close_paragraph_at_container(self):
+        """The <p> a container just interrupted (#1551): its text so far goes out
+        as the paragraph's own node, as a browser's parser closes it at any
+        block-level start tag — but the element itself, and the inline tags it
+        holds, stay open. Their span keeps formatting the container's text and
+        what follows it, as a browser reconstructs its formatting elements past
+        the boundary, where closing the dangling inline state here lost the
+        bold on the container's text and dropped the text after it entirely
+        (#1551 review). The element takes p_split, and its own end tag still
+        inserts the boundary a browser's stray-</p> empty <p> draws: the
+        continuation block the window grows (see handle_data) ends, the kept
+        inline state closes, and an interrupted block resumes — see
+        _close_element."""
+        tag = self._block_tag
+        self._trim_source_line_break()
+        runs = _without_trailing_line_break(self._flush_pending_runs())
+        self._emit_block_node(tag, runs)
+        self._block_tag = None
+        self._block_named_style = None
+        self._p_split_pending = True
+        for element in reversed(self._open_elements):
+            if element.tag == "p":
+                element.p_split = True
+                break
 
     def _trim_source_line_break(self):
         """Drop whitespace holding a line break from the end of the text not yet flushed,
@@ -1305,7 +1682,9 @@ class _AstParser(HTMLParser):
         tail = _without_line_break_edge(text, leading=False)
         self._run_buf = [*kept, tail] if tail else kept
 
-    def _make_bullet_item(self, runs: list[Run | Image]) -> BulletItem:
+    def _make_bullet_item(
+        self, runs: list[Run | Image], *, checked: bool | None = None
+    ) -> BulletItem:
         # The lists open when this segment began, not now: see _block_lists.
         list_ordered, list_path = self._block_lists
         ordered = list_ordered[-1] if list_ordered else False
@@ -1318,23 +1697,9 @@ class _AstParser(HTMLParser):
         # sites, which is exactly the kind of duplication-invites-a-missed-site
         # pattern #417 was filed to close for block-open state.
         depth = max(len(list_ordered) - 1, 0)
-        # Detect task list markers written as literal [x] / [ ] by the markdown library.
-        # An image can never be the first child here in practice (markdown always wraps
-        # a bare "![]()" in its own <p>, never mixes it as literal leading text before a
-        # checkbox marker) but the isinstance guard keeps this robust regardless.
-        checked = None
-        if runs and isinstance(runs[0], Run):
-            first_text = runs[0].text
-            if first_text.startswith(("[x] ", "[X] ")):
-                checked = True
-                runs[0].text = first_text[4:]
-                if not runs[0].text:
-                    runs.pop(0)
-            elif first_text.startswith("[ ] "):
-                checked = False
-                runs[0].text = first_text[4:]
-                if not runs[0].text:
-                    runs.pop(0)
+        # The task-list marker, if any, was already stripped upstream in
+        # _emit_block_node, before the soft-break collapse (#1551); the
+        # checkbox state arrives as `checked`.
         item = BulletItem(
             runs=runs,
             depth=depth,
@@ -1536,6 +1901,14 @@ class _AstParser(HTMLParser):
         # container's boundary is there without it (<div><span></span></div>).
         if tag == _ANONYMOUS_BLOCK:
             preserve_if_empty = False
+        # A fresh <li>'s task-list marker is read before all of that (#1551):
+        # its trailing space is exactly what the "\v"-adjacent whitespace pass
+        # of the collapse below removes beside the <br> that follows it, so
+        # reading it after would miss the marker — and the <br> right after it
+        # goes with it, drawing no line of its own.
+        li_checked: bool | None = None
+        if tag == "li" and not self._block_resumed:
+            runs, li_checked = _take_task_list_marker(runs)
         # Line breaks (#1230). A <pre> interrupted by a nested block lands here too; its
         # text is literal. Bare top-level text keeps its source line breaks (_open_block).
         if tag != "pre":
@@ -1564,7 +1937,7 @@ class _AstParser(HTMLParser):
             # show a marker in a browser. Its whitespace is padding, not text.
             if not _has_content(runs):
                 runs = []
-            self._nodes.append(self._make_bullet_item(runs))
+            self._nodes.append(self._make_bullet_item(runs, checked=li_checked))
             return
         if not _has_content(runs):
             is_fresh_paragraph_whitespace = tag == "p" and bool(runs) and not self._block_resumed
@@ -1818,7 +2191,7 @@ class _AstParser(HTMLParser):
         # nested inside a caption must not close the outer caption, which popped
         # the nested table's element along with it and made the nested row the
         # outer table's own, losing the outer table's next row (PR #1459 review).
-        if self._capturing_caption() and tag in _TABLE_STRUCTURE_TAGS - {"table"} | {"col"}:
+        if self._capturing_caption() and tag in _CAPTION_IMPLIED_CLOSERS:
             self.handle_endtag("caption")
         if tag not in _VOID_TAGS:
             self._push_element(_OpenElement(tag))
@@ -1832,19 +2205,29 @@ class _AstParser(HTMLParser):
                 # buffer is shared across nesting levels, so any text typed before
                 # this point must be flushed now and attached to the outer cell —
                 # otherwise it bleeds into the nested table's own first cell (#108).
+                # The cell's <pre> count is saved on its table's builder and reset
+                # here, and restored at the nested </table>: an open <pre> is the
+                # outer cell's, never the nested table's caption's or cells'
+                # (#1550).
+                self._table_stack[-1].saved_cell_pre_depth = self._cell_pre_depth
+                self._cell_pre_depth = 0
                 self._table_stack[-1].append_runs(self._flush_pending_runs())
                 self._cell_held_runs = []
             elif self._capturing_caption():
                 # A nested table is opening inside the caption's own table's
                 # caption, which stays open across it (deferred with #1402).
                 # The run buffer is shared across nesting levels, as above: the
-                # caption's runs so far move to the table builder's caption_runs
-                # now, or they would bleed into the nested table's own first
-                # cell at its </td> flush. Text after the nested table keeps
-                # capturing into the same caption (PR #1459 review).
+                # caption's runs so far move to the table builder now, or they
+                # would bleed into the nested table's own first cell at its </td>
+                # flush. Text after the nested table keeps capturing into the same
+                # caption, as its own captured stretch, so the text on either side
+                # of the dropped table reads separated, never joined (PR #1459
+                # review, #1550).
+                self._table_stack[-1].saved_cell_pre_depth = self._cell_pre_depth
+                self._cell_pre_depth = 0
                 runs = self._take_caption_runs()
                 if runs:
-                    self._table_stack[-1].caption_runs.extend(runs)
+                    self._table_stack[-1].caption_paragraphs.append(runs)
             self._table_depth += 1
             self._table_stack.append(
                 _TableBuilder(alignment=_cell_alignment(attr_dict, align_attribute=False))
@@ -1868,7 +2251,11 @@ class _AstParser(HTMLParser):
                 # stays counted; only the capture flag is new. It sits on the
                 # table builder, as in_cell does, so it follows table nesting
                 # (a nested table's <tr> can't imply this table's </caption>).
+                # A second <caption> never reaches here capturing: it's in
+                # _CAPTION_IMPLIED_CLOSERS, so the first closed at its start tag
+                # (#1550). A fresh capture starts a fresh break state too.
                 tb.in_caption = True
+                tb.caption_had_break = False
             if tag == "tr":
                 tb.start_row(alignment=_cell_alignment(attr_dict))
                 return
@@ -1936,6 +2323,25 @@ class _AstParser(HTMLParser):
 
         # --- block elements ---
         if tag in _BLOCK_TAGS and self._table_depth == 0:
+            # A block tag inside a container that is itself inside an open block
+            # stays local to the container's stretch (#1551): the container never
+            # became a node of its own, so the block can't become one either —
+            # its boundaries read as the line breaks a browser's box draws, the
+            # same way a <p> inside a caption does (#1550), and the outer block's
+            # segment keeps its text instead of the item splitting. Only while
+            # the segment has text: with nothing of the block's own before it
+            # (#1587 review), a heading or a styled <p> that is the item's only
+            # content, wrapped in a container, is that item's own content as it
+            # was without the container — a bulleted heading keeps its level
+            # and a `data-style` paragraph its NamedBlock identity — where the
+            # local return ran before those branches and read the item plain.
+            if self._in_block_container() and self._tail_kind() != "none":
+                if self._tail_kind() == "text":
+                    self._flush_run()
+                    self._run_buf.append(_LineBreak("\v"))
+                    self._ends_with_line_break = True
+                    self._segment_head = "other"
+                return
             named_style = None
             if tag == "p":
                 style = (attr_dict.get("data-style") or "").lower()
@@ -1959,12 +2365,21 @@ class _AstParser(HTMLParser):
                 and named_style is None
                 and self._block_tag == "li"
                 and not self._block_resumed
+                and not self._li_had_transparent_p
                 and not self._pending_runs
                 and (li_padding == "" or _is_formatting_whitespace(li_padding))
             ):
                 # Drops the `<li>`-to-`<p>` padding that would otherwise be
                 # buffered as the item's own leading text.
                 self._run_buf = []
+                # Only the item's first paragraph stays transparent (#1094);
+                # a second one interrupts and becomes a block inside the item.
+                # The first paragraph's own runs used to prove that by sitting
+                # in _pending_runs — the arming flush guaranteed it (#1111) —
+                # but #1625's arm can leave an all-whitespace first paragraph
+                # in the run buffer instead (#1703), so the segment counts its
+                # transparent paragraphs itself.
+                self._li_had_transparent_p = True
                 return
             # A heading that opens a list item ("- # Title") is the item's own text,
             # in that heading's style (#1094): the item becomes a bulleted heading
@@ -1975,6 +2390,7 @@ class _AstParser(HTMLParser):
                 tag in _HEADING_TAGS
                 and self._block_tag == "li"
                 and not self._block_resumed
+                and not self._li_had_transparent_p
                 and not self._pending_runs
                 and self._li_heading_level is None
                 and (li_padding == "" or _is_formatting_whitespace(li_padding))
@@ -1992,10 +2408,30 @@ class _AstParser(HTMLParser):
             return
 
         # --- block container with no node of its own (#1391) ---
-        # One inside an open block stays an unrecognized tag there, whose text the
-        # block already keeps.
+        # One inside an open block breaks that block's text onto its own line
+        # (#1403) — with one exception: a browser's parser closes a <p> at any
+        # block-level start tag, so a container inside a <p> ends the paragraph
+        # outright, as a construct would, instead of breaking its text (#1551).
         if tag in _CONTAINER_TAGS and self._table_depth == 0:
             self._end_anonymous_block(implicit_too=True)
+            if self._block_tag == "p":
+                p_element = None
+                for element in reversed(self._open_elements):
+                    if element.tag == "p":
+                        p_element = element
+                        break
+                if p_element is not None and (p_element.p_kept_open or self._tail_kind() == "none"):
+                    # A <p> with no text of its own yet doesn't close at the
+                    # container, as a segment with no text keeps a heading's
+                    # or a styled <p>'s own shape (#1587 review): the element
+                    # stays open and the container's text lands in it, so a
+                    # `data-style` paragraph keeps its NamedBlock identity, as
+                    # on develop. Once one container kept it open, later ones
+                    # in the same paragraph can't split it either, or the shape
+                    # would depend on where the first container sat.
+                    p_element.p_kept_open = True
+                else:
+                    self._close_paragraph_at_container()
             if self._block_tag is None:
                 self._open_elements[-1].container_text = True
                 self._container_depth += 1
@@ -2012,8 +2448,7 @@ class _AstParser(HTMLParser):
             # unrecognized tag it always was there. The generic path below still
             # flushes, so the break joins the text before it, as a <br> does.
             element = self._open_elements[-1]
-            element.container_in_block = True
-            element.container_epoch = self._segment_epoch
+            visible = self._segment_visible_size()
             if (
                 not self._in_pre
                 and self._tail_kind() == "text"
@@ -2021,7 +2456,8 @@ class _AstParser(HTMLParser):
             ):
                 self._run_buf.append(_LineBreak("\v"))
                 self._ends_with_line_break = True
-            element.container_mark = self._segment_visible_size()
+                self._segment_head = "other"
+            element.container_in_block = (visible, self._segment_epoch)
 
         # --- thematic break (<hr>) with no open block ---
         # Unlike <img>, which markdown always wraps in a <p> (so an unsupported
@@ -2097,6 +2533,17 @@ class _AstParser(HTMLParser):
             # No src — nothing to embed; fall through to the generic
             # unrecognized-tag handling below (a no-op at depth 0).
 
+        # --- a block tag inside a caption (#1550) ---
+        # A <p> or an <hr> can't open a block at table scope, so inside a caption it
+        # stays unrecognized — but a browser draws each on a line of its own inside
+        # the caption box, so the caption's text on either side reads separated,
+        # never joined. Nothing when no caption text precedes it: a leading <p>
+        # just starts the caption's text, with no empty line before.
+        if self._capturing_caption() and tag in _CAPTION_BREAK_TAGS and self._tail_kind() == "text":
+            self._flush_run()
+            self._run_buf.append(_LineBreak("\v"))
+            self._ends_with_line_break = True
+
         # --- inline elements / unrecognized tags ---
         if tag not in _VOID_TAGS:
             self._tag_depth += 1
@@ -2133,7 +2580,7 @@ class _AstParser(HTMLParser):
             and not in_caption
             and (self._block_tag is None or self._block_implicit or self._block_anonymous)
         )
-        if self._block_tag or in_cell or in_caption:
+        if self._in_text_content():
             self._release_cell_whitespace()
             self._flush_run()
             if bare_side and tag in _INLINE_FORMATTING_TAGS:
@@ -2159,13 +2606,38 @@ class _AstParser(HTMLParser):
             elif tag in _INLINE_CODE and not self._in_pre:
                 self._code_depth += 1
             elif tag == "pre":
-                # Only reachable in a table cell: a body <pre> is handled above.
+                # Only reachable in a table cell or a caption: a body <pre> is
+                # handled above. Inside a caption, the text captured while this
+                # is open keeps its line breaks as the code's (see handle_data),
+                # not as soft breaks a browser shows as one space.
                 self._cell_pre_depth += 1
+                # The caption's <pre> drops the newline a browser's parser
+                # ignores right after its start tag, and the final one before
+                # its </pre> — the same edges the body <pre> trims at its close
+                # (PR #1586 review): fenced code arrives as
+                # "<pre><code>x\n</code></pre>", whose trailing "\n" read as
+                # an empty line, and "<pre>\nx" kept an empty first one.
+                self._caption_pre_fresh = self._capturing_caption()
             elif tag == "br":
                 in_pre = self._in_pre or self._cell_pre_depth > 0
-                self._run_buf.append(_LineBreak("\n" if in_pre else "\v"))
+                # Inside a <pre> in a caption the break is still "\v": the
+                # caption path collapses "\n"s as soft breaks, so the code's own
+                # break can't ride through as one (PR #1586 review).
+                self._run_buf.append(
+                    _LineBreak("\n" if in_pre and not self._capturing_caption() else "\v")
+                )
                 self._ends_with_line_break = True
                 self._segment_had_line_break = True
+                # A break can never be part of a task-list-marker-only segment
+                # (#1551), whichever break it is.
+                self._segment_head = "other"
+                if self._capturing_caption():
+                    # This caption's own <br>: a captured stretch that held one
+                    # is one empty line in a browser even when its final break
+                    # was dropped (#1550). On the table builder, as the capture
+                    # is, so a <br> in an earlier paragraph or cell — none of
+                    # them this caption's — can't leak in (PR #1586 review).
+                    self._table_stack[-1].caption_had_break = True
             elif tag == "img" and not self._in_pre:
                 # In an open block (#333) or a table cell (#1073), where it joins the
                 # cell's children in source order; never inside <pre>, where an
@@ -2186,6 +2658,8 @@ class _AstParser(HTMLParser):
                         _make_image(attr_dict, src, link_url, self._run_style())
                     )
                     self._ends_with_line_break = False
+                    self._pending_visible += 1
+                    self._segment_head = "other"
                 elif self._block_tag:
                     self._block_had_unsupported_content = True
             elif self._block_tag:
@@ -2210,6 +2684,74 @@ class _AstParser(HTMLParser):
             # still stays dropped (#343), since nothing flushes outside a block.
             if not _resets_own_style(tag, attr_dict):
                 self._record_bare_formatting(_formatting_of(tag))
+
+    def handle_comment(self, data):
+        """An HTML comment arrives whole (script/style go through the element stack;
+        a comment never opens one). Nothing in it reaches the Doc, but inside an open
+        block it draws the boundary #1619's trim needs: the whitespace after it is
+        padding after a hidden element, not the block's content."""
+        if (
+            not self._hidden_depth
+            and self._block_tag is not None
+            and not self._in_pre
+            and self._table_depth == 0
+            and not self._capturing_caption()
+        ):
+            self._arm_trailing_padding()
+
+    def _arm_trailing_padding(self) -> None:
+        """A boundary just ended inside the open block — a transparent `</p>` in a
+        list item (#1111), or a hidden element: an HTML comment, `<script>`/`<style>`
+        block, or an element with hidden/display:none (#1619). Arm the one-shot trim
+        _flush_pending_runs does at the block's next flush. A browser shows nothing
+        for the hidden element or for the line break markdown-it writes after it
+        (`<li>c<!-- … -->\n</li>`), where the item held `['c\n']` and an item's "\n" is
+        a paragraph break — an extra empty bullet in the Doc. Not in <pre> (its
+        content is code), a table cell (#1221) or a caption, whose text is captured
+        raw.
+
+        The text so far is flushed first, but only when the buffer ends at a
+        formatting-whitespace edge — the padding the boundary isolates (#1625
+        review): the flush puts that edge in a run of its own, where the
+        line-break trim in _flush_pending_runs reaches it. A boundary
+        mid-text has no padding to isolate, and flushing there split runs
+        that belong together: `- [x]<!-- done --> Ship it` flushed `[x]`
+        away from `" Ship it"`, and the task-marker check on the item's
+        first run missed the checkbox. Without the flush the item's text
+        stays one run, and the padding that follows the boundary still
+        lands in runs of its own once the boundary's flush ends the
+        pre-boundary text — the only kind of run the armed trim drops.
+
+        The flush also waits when everything buffered in the segment so far
+        is formatting whitespace (#1625 review): a loose item that opens
+        with the comment — `- <!-- x -->` renders `<li>\n<!-- x -->\n<p>…` —
+        has nothing but the item's own `"\n"` padding there, and flushing
+        it moved that padding into _pending_runs, where the transparent-<p>
+        and item-heading checks (both `not self._pending_runs`) no longer
+        saw a fresh item and let the <p> interrupt it — the item lost its
+        bullet. Unflushed, the padding stays in the run buffer, where the
+        li-to-<p> transparent path drops it as the padding it is, as on
+        develop."""
+        buffered = "".join(
+            r.text if isinstance(r, Run) else _IMAGE_PLACEHOLDER for r in self._pending_runs
+        ) + "".join(self._run_buf)
+        if (
+            self._run_buf
+            and self._run_buf[-1].endswith(tuple(_ASCII_FORMATTING_WHITESPACE))
+            and not _is_formatting_whitespace(buffered)
+        ):
+            self._flush_run()
+            # The run this flush ended at the boundary is the only one whose
+            # trailing edge can be the boundary's padding (#1703): an edge the
+            # authored text owned — a code run's, a link's — never goes.
+            if self._pending_runs:
+                self._padding_edge_run = self._pending_runs[-1]
+        elif self._run_buf:
+            # No flush — the pre-boundary text does not end at a whitespace
+            # edge — so the run still in the buffer grows past the boundary,
+            # and the whitespace it gains after it is padding (#1703).
+            self._padding_edge_shared = True
+        self._trailing_padding = True
 
     def handle_endtag(self, tag):
         tag = _PRE_ALIASES.get(tag, tag)
@@ -2238,6 +2780,19 @@ class _AstParser(HTMLParser):
         popped = self._pop_elements(tag)
         if popped is None:
             return
+        # A hidden element closing inside an open block draws the same boundary a
+        # comment does in handle_comment (#1619): <script>, <style>, hidden or
+        # display:none elements, and the elements still open inside them, which
+        # close with the tag that names the hidden one.
+        if (
+            any(element.hidden for element in popped)
+            and not self._hidden_depth
+            and self._block_tag is not None
+            and not self._in_pre
+            and self._table_depth == 0
+            and not self._capturing_caption()
+        ):
+            self._arm_trailing_padding()
         for element in popped[:-1]:
             if not element.inert:
                 self._close_element(element.tag, element)
@@ -2261,15 +2816,17 @@ class _AstParser(HTMLParser):
         # _drop_final_line_break when no text ever does follow. The generic path
         # below still flushes, keeping the container's text its own run.
         if (
-            element.container_in_block
+            element.container_in_block is not None
             and self._block_tag is not None
             and self._table_depth == 0
             and not self._in_pre
         ):
-            mark = element.container_mark if element.container_epoch == self._segment_epoch else 0
+            mark, epoch = element.container_in_block
+            mark = mark if epoch == self._segment_epoch else 0
             if self._segment_visible_size() > mark and self._tail_kind() != "break":
                 self._run_buf.append(_LineBreak("\v"))
                 self._ends_with_line_break = True
+                self._segment_head = "other"
         # --- <caption> (#1402) ---
         # Only a caption that was capturing (table scope, no cell open) lands
         # here; a <caption> typed inside a cell never set its table's flag and
@@ -2282,50 +2839,79 @@ class _AstParser(HTMLParser):
             # A cell left open has no </td> to drop what it held.
             self._cell_held_runs = []
             appended_to_cell = False
+            caption_break_pending = False
             if self._table_stack:
                 tb = self._table_stack.pop()
+                # The <pre> count of the cell (or caption) this table opened in,
+                # saved at its start tag, goes back to it (#1550). Consumed
+                # here: a table that opened at table scope saved nothing, and
+                # restoring an earlier table's save again would bring back a
+                # <pre> that closed with the table it belonged to (PR #1586
+                # review).
+                self._cell_pre_depth = (
+                    self._table_stack[-1].saved_cell_pre_depth if self._table_stack else 0
+                )
+                if self._table_stack:
+                    self._table_stack[-1].saved_cell_pre_depth = 0
                 node = tb.build()
-                caption = tb.caption_runs
+                caption = tb.caption_paragraphs
+                # The caption is the table's own text, so it reads above it, as a
+                # browser draws it (#1402) — one paragraph per captured stretch,
+                # so a reopened caption reads as its own line, never joined with
+                # the first (#1550). Inside a cell it reads ahead of the nested
+                # table the same way, one stretch per line.
+                fields = (
+                    {
+                        **self._blockquote_fields(),
+                        **self._list_item_fields(),
+                    }
+                    if self._table_depth == 1
+                    else None
+                )
+                if caption:
+                    if fields is not None:
+                        for chunk in caption:
+                            self._nodes.append(Paragraph(runs=chunk, **fields))
+                    elif self._table_stack and self._table_stack[-1].in_cell:
+                        target = self._table_stack[-1]
+                        for chunk in caption:
+                            target.append_caption_runs(chunk)
+                        if node is None:
+                            # The table built no node, so nothing structural
+                            # follows its caption in the cell: a pending break
+                            # after the last stretch keeps any cell text after it
+                            # off the caption's line, drawn only when such text
+                            # or table arrives — never as a trailing blank line
+                            # at the cell's end (#1550, PR #1586 review). A
+                            # table with rows is a block of its own and needs
+                            # none.
+                            target.append_caption_runs([], break_after=True)
+                            caption_break_pending = True
                 if node is not None:
-                    if self._table_depth == 1:
-                        fields = {
-                            **self._blockquote_fields(),
-                            **self._list_item_fields(),
-                        }
+                    if fields is not None:
                         for name, value in fields.items():
                             setattr(node, name, value)
-                        if caption:
-                            # The caption is the table's own text, so it reads
-                            # above it, as a browser draws it (#1402).
-                            self._nodes.append(Paragraph(runs=caption, **fields))
                         self._nodes.append(node)
                     elif self._table_stack:
-                        if caption and self._table_stack[-1].in_cell:
-                            self._table_stack[-1].append_caption_runs(caption)
                         self._table_stack[-1].append_nested_table(node)
                         appended_to_cell = True
-                elif caption:
-                    # The table has no rows, so no node of its own; its
-                    # caption's text still isn't dropped (#1402).
-                    if self._table_depth == 1:
-                        self._nodes.append(
-                            Paragraph(
-                                runs=caption,
-                                **self._blockquote_fields(),
-                                **self._list_item_fields(),
-                            )
-                        )
-                    elif self._table_stack and self._table_stack[-1].in_cell:
-                        self._table_stack[-1].append_caption_runs(caption)
             self._table_depth -= 1
             # #1418: back inside an open cell, the text that follows starts on the
             # line after the block that just closed, so its leading spacing
             # collapses (see handle_data) — but only when a table node was really
-            # appended to that cell. An empty <table></table> builds no node, so
-            # the text on either side keeps the spacing the source put there, as on
-            # develop ("Before After", not "BeforeAfter"). Outside a cell there is
-            # nothing to trim.
-            self._cell_after_table = appended_to_cell and self._table_stack[-1].in_cell
+            # appended to that cell, or a no-rows table left a caption's break
+            # pending there (#1586 review): that pending break keeps the text
+            # off the caption's line, and the spacing between </table> and the
+            # text is the start of the new line it draws. An empty
+            # <table></table> builds no node and leaves no caption, so the text
+            # on either side keeps the spacing the source put there, as on
+            # develop ("Before After", not "BeforeAfter"). Outside a cell there
+            # is nothing to trim.
+            self._cell_after_table = (
+                (appended_to_cell or caption_break_pending)
+                and bool(self._table_stack)
+                and self._table_stack[-1].in_cell
+            )
             if self._table_depth == 0:
                 self._resume_interrupted_block("table")
             return
@@ -2483,15 +3069,39 @@ class _AstParser(HTMLParser):
                 self._open_block("li", resumed=True, named_style=None)
             return
 
+        # --- the </p> of a <p> a container split (#1551) ---
+        # The container already closed its block (see
+        # _close_paragraph_at_container); this end tag is the boundary a
+        # browser's stray-</p> empty <p> draws. The continuation block the
+        # window grew ends here — "z" and "after" sit on separate lines, as a
+        # browser draws them — the inline state the split kept alive closes
+        # with the element, so nothing leaks past it, and an interrupted block
+        # (a <p> that opened inside a list item, #1094) resumes, as its own
+        # </p> always resumed it — where the frame left on _block_stack made a
+        # later </p> resume it instead, and text after it parse as the item's.
+        if tag == "p" and element.p_split:
+            self._p_split_pending = False
+            if self._block_tag == _ANONYMOUS_BLOCK:
+                self._end_open_block_text()
+            self._close_dangling_inline_formatting()
+            self._resume_interrupted_block("p")
+            return
+
         # --- transparent paragraph inside a list item (#1111) ---
         # Its start tag opened no block of its own, so there is nothing here to
         # emit: the item's `</li>` builds the BulletItem from the runs collected
         # in the meantime. Flushing at this boundary keeps the paragraph's text,
         # and arming the trim makes the `</p>`-to-next-tag padding that
-        # handle_data buffers next land outside the item's runs.
-        if tag == "p" and self._block_tag == "li" and self._table_depth == 0:
-            self._flush_run()
-            self._li_trailing_padding = True
+        # handle_data buffers next land outside the item's runs. A <p> inside a
+        # container-in-block is not the item's transparent wrapper — its break
+        # is the local one below (#1551).
+        if (
+            tag == "p"
+            and self._block_tag == "li"
+            and self._table_depth == 0
+            and not self._in_block_container()
+        ):
+            self._arm_trailing_padding()
             return
 
         # --- block elements ---
@@ -2503,13 +3113,40 @@ class _AstParser(HTMLParser):
             self._resume_interrupted_block(tag)
             return
 
+        # --- a block tag closing inside an in-block container (#1551) ---
+        # The same line its start tag draws (see handle_starttag): a </p> after
+        # text ends that paragraph's line, as the container's box shows it.
+        # The same guards the start-tag side has: never inside a table cell
+        # (#1551 review — a block boundary inside one is not the container's
+        # box, and "x\vy" in the cell lost develop's "xy"), never in <pre>.
+        if (
+            self._in_block_container()
+            and tag in _BLOCK_TAGS
+            and self._table_depth == 0
+            and not self._in_pre
+            and self._tail_kind() == "text"
+        ):
+            self._flush_run()
+            self._run_buf.append(_LineBreak("\v"))
+            self._ends_with_line_break = True
+            self._segment_head = "other"
+        # --- a block tag closing inside a caption (#1550) ---
+        # The same line its start tag draws (see handle_starttag): a </p> after
+        # the caption's text ends that paragraph's line, as a browser's caption
+        # box shows it.
+        if self._capturing_caption() and tag in _CAPTION_BREAK_TAGS and self._tail_kind() == "text":
+            self._flush_run()
+            self._run_buf.append(_LineBreak("\v"))
+            self._ends_with_line_break = True
+
         # --- inline elements / unrecognized tags ---
         # _pop_elements already took a counted element out of _tag_depth.
-        if (
-            self._block_tag
-            or self._capturing_caption()
-            or (self._table_depth >= 1 and self._table_stack and self._table_stack[-1].in_cell)
-        ):
+        # The split <p>'s own inline end tags count here too (#1587 review):
+        # while _p_split_pending holds — no block or table open — an inline
+        # tag the <p> holds closes in its continuation, where the text-only
+        # gate left its depth raised: `<p><b>a<div>b</div></b>c</p>` kept "c"
+        # bold, where the count lowers and "c" reads plain as on develop.
+        if self._in_text_content() or (self._p_split_pending and self._table_depth == 0):
             self._flush_run()
             if tag in _INLINE_BOLD:
                 self._bold_depth = max(0, self._bold_depth - 1)
@@ -2528,7 +3165,11 @@ class _AstParser(HTMLParser):
             elif tag in _INLINE_CODE and not self._in_pre:
                 self._code_depth = max(0, self._code_depth - 1)
             elif tag == "pre":
+                was_caption_pre = self._cell_pre_depth > 0 and self._capturing_caption()
                 self._cell_pre_depth = max(0, self._cell_pre_depth - 1)
+                self._caption_pre_fresh = False
+                if was_caption_pre:
+                    self._strip_caption_pre_final_break()
         elif tag == "a":
             self._close_anchor()
         # A formatting tag's bare-side close needs no branch of its own (#1404):
@@ -2542,16 +3183,41 @@ class _AstParser(HTMLParser):
         if self._cell_held_runs:
             self._flush_run()
             self._pending_runs.extend(self._cell_held_runs)
+            # Back in the segment, back in the running count (#1551).
+            self._pending_visible += sum(_visible_len(r.text) for r in self._cell_held_runs)
             self._cell_held_runs = []
 
     def _hold_cell_whitespace(self, text: str):
         """Hold `text` as a run with the current style and link (see handle_data)."""
         self._flush_run()
         self._run_buf.append(text)
+        self._note_text(text)
         self._flush_run()
         held = self._pending_runs.pop()
         assert isinstance(held, Run)  # _flush_run just made it from non-empty text
         self._cell_held_runs.append(held)
+        # The run left the segment for the hold list; its visible length goes
+        # with it in the running count (#1551).
+        self._pending_visible -= _visible_len(held.text)
+
+    def _strip_caption_pre_final_break(self):
+        """Drop the final line break of a <pre> that just closed inside the
+        caption being captured — the same newline the body </pre> strips
+        ("markdown adds it inside <pre> content"), which the caption path had
+        already written "\v", so the caption's own edge trim, which strips
+        ASCII formatting whitespace, never reached it: a fenced code block
+        `<pre><code>x\n</code></pre>` read as `x` plus an empty line (PR #1586
+        review). Runs here, not the raw buffer, because a </code> before
+        </pre> already flushed them."""
+        while self._pending_runs and isinstance(self._pending_runs[-1], Run):
+            text = self._pending_runs[-1].text
+            stripped = text.rstrip("\v")
+            if stripped == text:
+                break
+            if stripped:
+                self._pending_runs[-1].text = stripped
+                break
+            self._pending_runs.pop()
 
     def _close_anchor(self):
         """Pop whatever href the matching <a> start tag pushed, and nothing
@@ -2567,21 +3233,50 @@ class _AstParser(HTMLParser):
     def _finish_caption(self):
         """Stop capturing <caption> text and keep it on the innermost table
         builder (#1402). Called by </caption>, by the first table-structure tag
-        inside the caption (a browser's parser closes it there), and by the
-        unwind that closes an unclosed caption with its table."""
-        self._table_stack[-1].in_caption = False
+        (or a second <caption>) inside the caption (a browser's parser closes it
+        there), and by the unwind that closes an unclosed caption with its table.
+        The captured stretch is its own paragraph-to-be: a caption reopened
+        later reads as its own line, never joined with this one (#1550)."""
+        tb = self._table_stack[-1]
+        tb.in_caption = False
+        # Read before _take_caption_runs resets it: a stretch that held a <br>
+        # is one empty line in a browser, whatever its tag, so it stays as an
+        # empty paragraph even when its final break was dropped (#1550). On the
+        # builder, so a <br> outside this caption's own capture — an earlier
+        # paragraph, a cell of a table nested inside it — can't leak in (PR
+        # #1586 review).
+        had_break = tb.caption_had_break
         runs = self._take_caption_runs()
-        if runs:
-            self._table_stack[-1].caption_runs.extend(runs)
+        if runs or had_break:
+            tb.caption_paragraphs.append(runs)
 
     def _take_caption_runs(self) -> list[Run | Image]:
         """Take the caption's buffered runs and process them as caption text
         (#1402): leading/trailing formatting whitespace collapsed, soft breaks
         one space, a <br> at the end no line. Also called when a table nests
-        inside the caption, which moves its runs so far to the table builder's
-        caption_runs without closing the caption (PR #1459 review)."""
+        inside the caption, which moves its runs so far to the table builder as
+        their own captured stretch (PR #1459 review, #1550).
+
+        A caption's <pre> keeps its own line breaks (#1550): the text captured
+        inside one is written "\v" as it arrives (see handle_data), the code's
+        own hard breaks, so the soft-break collapsing below leaves them alone —
+        while the text outside the <pre> keeps collapsing as a browser shows it
+        (PR #1586 review).
+
+        The caption path resets _ends_with_line_break and _segment_had_line_break
+        as _open_block does for a block, and this caption's captured <br> flag
+        with them: the flags are per-segment, and the segment after the caption —
+        a row's cells, or the document after the table — starts clean, as does
+        the caption's next stretch, after a nested table or a second <caption>
+        (#1550)."""
         self._flush_run()
         runs, self._pending_runs = self._pending_runs, []
+        # The taken text left the segment: both lists are empty by construction
+        # here (the flush consumed the buffer into the swap), so the running
+        # count and the marker state restart with them (#1551).
+        self._pending_visible = 0
+        self._buffer_visible = 0
+        self._segment_head = "empty"
         # A browser collapses a caption's leading/trailing formatting
         # whitespace; keep it out of what the caption becomes. Authored
         # "&nbsp;" is not ASCII whitespace and stays (#444).
@@ -2596,13 +3291,30 @@ class _AstParser(HTMLParser):
         # A caption's text is HTML, not plain lines: its source line breaks are
         # soft breaks a browser shows as one space (or nothing next to a <br>),
         # and a <br> that ends it draws no line — the same rules every block's
-        # text gets in _emit_block_node (#1230). Built straight from the raw
-        # runs, a caption that wrapped across source lines reached the Doc as
-        # two paragraphs, and a trailing <br> left an empty line under it.
-        runs = _collapse_soft_breaks(runs)
+        # text gets in _emit_block_node (#1230). The line breaks of a <pre>
+        # inside the caption are already "\v" (see handle_data), so the
+        # collapsing leaves them hard, as the code's own — and its "\v"-adjacent
+        # pass stays off here too, or those code breaks read as a <br>'s and
+        # each code line lost its leading indentation (#1587 review). Built
+        # straight from the raw runs, a caption that wrapped across source
+        # lines reached the Doc as two paragraphs, and a trailing <br> left an
+        # empty line under it.
+        runs = _collapse_soft_breaks(runs, beside_break=False)
         if self._ends_with_line_break:
             runs, _ = _drop_final_line_break(runs)
+        self._ends_with_line_break = False
+        self._segment_had_line_break = False
+        if self._table_stack:
+            self._table_stack[-1].caption_had_break = False
         return runs
+
+    def _note_text(self, text: str):
+        """Raw text joined the run buffer: add its visible length to the running
+        count and feed the task-list-marker state machine (#1551). Every path
+        that appends to _run_buf goes through here, so the count and the state
+        can't drift from the buffered pieces they summarize."""
+        self._buffer_visible += _visible_len(text)
+        self._segment_head = _task_marker_head(self._segment_head, text)
 
     def handle_data(self, data):
         if self._hidden_depth:
@@ -2616,6 +3328,20 @@ class _AstParser(HTMLParser):
             # ends the caption.
             if not all(c in _ASCII_FORMATTING_WHITESPACE for c in data):
                 self._ends_with_line_break = False
+            if self._cell_pre_depth > 0:
+                if self._caption_pre_fresh:
+                    # A browser's parser ignores the one line break right after
+                    # <pre>, so the caption's code block starts without an
+                    # empty first line (PR #1586 review).
+                    self._caption_pre_fresh = False
+                    data = data[1:] if data.startswith("\n") else data
+                # Inside a <pre> of this caption: the code's own line breaks are
+                # hard breaks, written "\v" now so the soft-break collapsing at
+                # the caption's close leaves them — only the text inside the
+                # <pre> keeps them, and the text outside keeps collapsing as a
+                # browser shows it (PR #1586 review).
+                data = data.replace("\n", "\v")
+            self._note_text(data)
             self._run_buf.append(data)
             return
         # An "&nbsp;" draws a line in a container, as source indentation doesn't.
@@ -2627,6 +3353,7 @@ class _AstParser(HTMLParser):
         if self._table_depth >= 1 and self._table_stack and self._table_stack[-1].in_cell:
             if self._cell_pre_depth:
                 self._release_cell_whitespace()
+                self._note_text(data)
                 self._run_buf.append(data)
                 return
             # Whitespace holding a line break at a segment's edge (the cell's start or
@@ -2652,6 +3379,7 @@ class _AstParser(HTMLParser):
             text = _without_line_break_edge(data, leading=False)
             if text:
                 self._release_cell_whitespace()
+                self._note_text(text)
                 self._run_buf.append(text)
             if len(text) < len(data):
                 self._hold_cell_whitespace(data[len(text) :])
@@ -2681,13 +3409,33 @@ class _AstParser(HTMLParser):
                     self._ends_with_line_break = False
             if not all(c in _ASCII_FORMATTING_WHITESPACE for c in data):
                 self._ends_with_line_break = False
+            self._note_text(data)
             self._run_buf.append(data)
-        elif self._table_depth == 0 and self._tag_depth == 0 and data.strip():
+        elif (
+            self._table_depth == 0
+            and (self._tag_depth == 0 or self._p_split_pending)
+            and data.strip()
+        ):
             # Genuinely bare text — no wrapping block tag, no enclosing tag of
             # any kind (#343). Implicitly open a paragraph so it isn't
             # silently dropped the way inline-only content
             # (e.g. "<span>no blocks</span>") intentionally is.
-            self._open_block("p", resumed=False, named_style=None, implicit=True)
+            if self._p_split_pending:
+                # The text after a container that closed a <p> is that
+                # paragraph's continuation (#1551 review), not bare text: it
+                # opens a real anonymous block — whose source line breaks
+                # collapse, as the <p>'s own text's do, where the implicit
+                # paragraph kept them — and it opens with an inline tag of the
+                # <p> still open too, whose span the split kept alive, where
+                # bare text dropped it. The pending </p> ends it, as a
+                # browser's stray-</p> empty <p> draws the boundary.
+                data = _without_line_break_edge(data, leading=True)
+                if not data:
+                    return
+                self._open_block(_ANONYMOUS_BLOCK, resumed=False, named_style=None)
+            else:
+                self._open_block("p", resumed=False, named_style=None, implicit=True)
+            self._note_text(data)
             self._run_buf.append(data)
 
     def handle_entityref(self, name):
@@ -2704,6 +3452,19 @@ class _AstParser(HTMLParser):
         or malformed HTML missing a final close tag — so trailing content
         isn't silently dropped."""
         self._end_anonymous_block()
+        # An unclosed <table> closes as its </table> would: its open cell, row
+        # and caption unwind through the ordinary end-tag paths, so the table
+        # builds its node and its caption still reads above it instead of the
+        # whole table — caption included — vanishing at end of input (#1550).
+        while self._table_depth >= 1:
+            before = self._table_depth
+            self.handle_endtag("table")
+            if self._table_depth == before:
+                # Defensive only: no table element is left to close, so the
+                # counts can't be trusted; don't loop on it.
+                self._table_depth = 0
+                self._table_stack.clear()
+                break
         if self._block_tag is not None:
             runs = self._flush_pending_runs()
             self._emit_block_node(
@@ -2736,11 +3497,31 @@ class _TableBuilder:
         # a table nested inside the caption has its own builder, and its <tr>
         # never implies this caption's close (PR #1459 review).
         self.in_caption = False
+        # True once this table's own caption's current captured stretch held a
+        # <br> (#1550): a stretch that held one is one empty line in a browser
+        # even when its final break was dropped. On the builder, as the capture
+        # is, so a <br> outside the caption's own capture — an earlier
+        # paragraph, a cell of a table nested inside it — can't leak in (PR
+        # #1586 review). Reset when a capture starts and when a stretch is
+        # taken, so each stretch answers for only its own <br>.
+        self.caption_had_break = False
+        # The <pre> count of the cell (or caption) this table opened in, saved
+        # at its start tag and restored at its </table>, so an open <pre> never
+        # leaks into a nested table's caption or cells, and the enclosing cell's
+        # own count comes back when the nested table closes (#1550).
+        self.saved_cell_pre_depth = 0
+        # A line break a no-rows nested table's caption left pending at the end
+        # of the cell's content (#1550): drawn only when something follows it
+        # in the cell — the cell's later text, another caption or a nested
+        # table — never as a trailing blank line (PR #1586 review).
+        self._pending_cell_break = False
         # ordered content of the open cell
         self._current_children: list[Run | Image | Table] = []
-        # The <caption>'s runs (#1402), kept instead of dropped with all other
-        # table-scope text; emitted with the table's node at </table>.
-        self.caption_runs: list[Run | Image] = []
+        # The <caption>'s captured stretches (#1402, #1550), kept instead of
+        # dropped with all other table-scope text; emitted with the table's node
+        # at </table>, one paragraph each, so a reopened caption or a stretch
+        # after a nested table reads as its own line, never joined.
+        self.caption_paragraphs: list[list[Run | Image]] = []
 
     def start_row(self, alignment: str | None = None):
         self._current_row_cells = []
@@ -2775,24 +3556,64 @@ class _TableBuilder:
 
     def append_runs(self, runs: list[Run | Image]):
         """Add flushed text runs to this still-open cell's ordered content."""
+        # Only runs a reader sees draw a pending caption break (#1586 review):
+        # whitespace-only runs — a lone space after </table> — kept the break
+        # armed for the content that follows instead of drawing a line that
+        # held nothing but that space.
+        if _has_content(runs):
+            self._flush_pending_cell_break()
         self._current_children.extend(runs)
 
-    def append_caption_runs(self, runs: list[Run | Image]):
-        """Add a nested table's caption to this still-open cell's ordered content
-        (#1402). A browser draws the caption above the nested table, so when the
-        cell already holds text the caption starts on the line after it — not
-        joined onto it, which read the cell as one run-together line."""
-        if self._current_children:
-            self._current_children.append(Run(text="\v"))
-        self._current_children.extend(runs)
+    def _cell_break(self):
+        """One line break at the end of the cell's ordered content, unless the
+        line is already broken: a child run ending in "\v" (a <br>) or a nested
+        table's block already drew it, and another would read as an empty line
+        (#1550)."""
+        if not self._current_children:
+            return
+        last = self._current_children[-1]
+        if isinstance(last, Table) or (isinstance(last, Run) and last.text.endswith("\v")):
+            return
+        self._current_children.append(Run(text="\v"))
+
+    def _flush_pending_cell_break(self):
+        """Draw the break a no-rows nested caption left pending (see
+        append_caption_runs), if one is."""
+        if self._pending_cell_break:
+            self._pending_cell_break = False
+            self._cell_break()
+
+    def append_caption_runs(self, chunk: list[Run | Image], *, break_after: bool = False):
+        """Add a captured caption stretch to this still-open cell's ordered content
+        (#1402, #1550). A browser draws the caption above the nested table, so when
+        the cell already holds text the caption starts on the line after it — not
+        joined onto it, which read the cell as one run-together line, and not after
+        a break the cell's last child already drew. break_after leaves the caption's
+        own line pending instead of drawing it: for a nested table that built no
+        node, nothing structural follows its caption in the cell, so the break that
+        keeps later cell text off the caption's line is drawn only when such text
+        arrives — never as a trailing blank line at the cell's end (PR #1586
+        review)."""
+        if chunk:
+            self._flush_pending_cell_break()
+            self._cell_break()
+            self._current_children.extend(chunk)
+        if break_after:
+            self._pending_cell_break = True
 
     def append_nested_table(self, table: Table):
         """Add a completed nested <table> to this still-open cell's ordered content."""
+        self._flush_pending_cell_break()
         self._current_children.append(table)
 
     def end_cell(self, runs: list[Run | Image]):
         if self._current_cell is None:
             return
+        # The same visible-content gate as append_runs (#1586 review): a
+        # no-rows caption's pending break is never drawn by whitespace alone,
+        # so a trailing space can't turn it into a blank line at the cell's end.
+        if _has_content(runs):
+            self._flush_pending_cell_break()
         meta = self._current_cell
         # Record td width for col_widths (first row only)
         if meta["width_pt"] is not None and len(self.rows) == 0:
@@ -2808,6 +3629,9 @@ class _TableBuilder:
         self._current_cell = None
         self.in_cell = False
         self._current_children = []
+        # The cell ended: a break still pending at its end never draws (#1550,
+        # PR #1586 review).
+        self._pending_cell_break = False
 
     def build(self) -> Table | None:
         if not self.rows:

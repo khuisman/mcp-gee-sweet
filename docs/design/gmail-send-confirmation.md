@@ -1,7 +1,7 @@
 # Safe-by-Default Gmail Sending
 
 **Date:** 2026-10-25
-**Issue:** #1081 (spec revised from the design pass in its thread). Follow-ups: #1235 (confirming on 2026-07-28 connections), #1236 (the same capability-only check in the OAuth re-authorization offer).
+**Issue:** #1081 (spec revised from the design pass in its thread). Follow-ups: #1235 (confirming on 2026-07-28 connections, section below), #1236 (the same capability-only check in the OAuth re-authorization offer).
 
 ## Problem
 
@@ -38,6 +38,20 @@
 
 **Unrecognized `GMAIL_SEND` falls back to `confirm`.** A typo should fail safe, not send.
 
-## Not done here
+## Confirming on 2026-07-28 connections (#1235)
 
-Confirming on 2026-07-28 connections through the `InputRequiredResult` round trip is #1235. On those connections mail stays a draft.
+Revision 2026-07-28 has no server-to-client requests, so `ctx.elicit` can't run there. The form goes through the multi-round-trip flow instead: the tool returns an `InputRequiredResult` carrying the elicitation, the client asks the user, and it re-sends the same `tools/call` with `input_responses` and the echoed `request_state`. Claude Code 2.1.317 declares form elicitation on 2026-07-28 and drives that round trip (checked 2026-11-02 in the issue thread), so its sends get a one-step confirmation instead of a held draft.
+
+**Branch by protocol, not capability.** `_asks_through_result` checks `ctx.protocol_version in MODERN_PROTOCOL_VERSIONS`. An `InputRequiredResult` on a 2025-11-25 connection fails with "Handler returned an invalid result", so that path keeps `ctx.elicit`, unchanged. A 2026-07-28 client that doesn't declare form elicitation gets `no_elicitation`, as before.
+
+**Round 1** is #1081's flow up to the ask: `send_message`/`reply_to_message` save the draft, `send_draft` reads its draft, the preview and flags are built from the stored draft, and `_confirmation_request` returns the same form text and schema `ctx.elicit` would send, under the key `confirm_send`. Its state is JSON holding the draft ID, the message ID the form was built from, the held result's `thread_id` and `label_ids`, the recipient flags, whether this call created the draft, and `extra` (the fields a tool adds to its result: a reply's own-address `warning`).
+
+**Round 2** is the retry, recognized by its `request_state`. Each send tool calls `_confirmation_second_round` before anything else, so it never composes a message, creates a draft, or reads the original again. A retry that carries an answer but no state can't be matched to a draft, and running it as a first round would save a second draft and ask again (a client that keeps doing that would add a draft per round), so it returns `{"error"}` and changes nothing. `_finish_confirmed_send` takes the draft from the state, never from the arguments, reads the answer as `ctx.elicit` reads one (`_answer_outcome`: accept with `send` true sends; accept with `send` false is `declined`; accept with no or invalid content, or no answer, is `error`), and on a yes goes through `_send_if_unchanged`, the same message-ID re-read and `drafts.send` the 2025-11-25 path uses. A decline needs no Gmail read, since the state holds the held result.
+
+**Trusting the state.** `MCPServer` seals `request_state` by default (`RequestStateBoundary`: AES-GCM under a key generated per process, 600 s TTL, bound to the method, tool name, a digest of the arguments, and the server's name as audience). A client can't read the state, forge one, or replay one on another tool or other arguments: the SDK answers `-32602 "Invalid or expired requestState"` before the tool runs. A restart or an answer after 10 minutes is refused the same way, and the draft stays in Drafts. That text is the SDK's, so the tool can't add the draft's location; `docs/known-limitations.md` and the tool docstrings say where it is.
+
+**A client that never retries** leaves round 1's draft, #1081's settled outcome for every non-yes.
+
+**Access log.** `_timed` sees two calls per confirmed send. Round 1 logs 202, round 2 logs 200, so the log still shows one completed send.
+
+**Not reachable on this path:** `timeout`. The client holds the form, and the state's 600 s TTL takes `_CONFIRM_TIMEOUT_SECONDS`'s place.

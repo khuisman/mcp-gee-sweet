@@ -1,6 +1,6 @@
 # Docs Tools — Content (Create/Read/Write, Markdown/HTML Conversion) — QA Test Cases
 
-Source: `src/mcp_gee_sweet/tools/docs/content.py`, plus four submodules bundled here rather than split into their own files (this file is the catch-all for everything issue #233's split didn't carve out a dedicated file for): `editing.py` (`insert_doc_text`, `delete_doc_range`, `insert_page_break`, `insert_softbreak_paragraph`), `images.py` (`insert_inline_image`, `insert_local_images`), `comments.py` (`list_doc_comments`, `add_doc_comment`, `resolve_doc_comment`), `named_ranges.py` (`create_named_range`, `create_bookmark`) — plus the markdown/HTML conversion pipeline these tools drive: `ast.py`, `html_parser.py`, `emitter.py`, `anchors.py`, `indices.py`.
+Source: `src/mcp_gee_sweet/tools/docs/content.py`, plus three submodules bundled here rather than split into their own files (this file is the catch-all for everything issue #233's split didn't carve out a dedicated file for; the comment tools' own cases moved to `drive_comments.md` with #663): `editing.py` (`insert_doc_text`, `delete_doc_range`, `insert_page_break`, `insert_softbreak_paragraph`), `images.py` (`insert_inline_image`, `insert_local_images`), `named_ranges.py` (`create_named_range`, `create_bookmark`) — plus the markdown/HTML conversion pipeline these tools drive: `ast.py`, `html_parser.py`, `emitter.py`, `anchors.py`, `indices.py`.
 
 Fixtures: see [`docs/qa/setup.md`](../setup.md). Substitute `{DOC_ID}` (and, for `insert_local_images`, `{FOLDER_ID}`) from `fixtures.local.md`.
 
@@ -2139,7 +2139,7 @@ Cleanup: run folder QA-orn-A-2026-11-08 trashed (not permanent) with everything 
 ---
 
 ### TC-DOC58: Insert an image with explicit size, from a Drive file ⚠️ requires-oauth ⚠️ destructive
-**Setup:** same as TC-DOC57 (independent fresh upload+share, its own `{FIXTURE_FILE_ID}` — do not reuse TC-DOC57's, which its own cleanup already trashes and de-shares) — this case exercises `drive_file_id` instead of `uri`, closing a gap where no existing test covered the plain (non-`auto_downscale`) `drive_file_id` happy path: TC-DOC161/162 (#400) only cover the oversized-error and auto-downscale cases, and the auto-downscale path shares its own resized copy internally rather than requiring the caller to share anything first
+**Setup:** TC-DOC57's steps 1 and 3 only, with its own fresh upload and its own `{FIXTURE_FILE_ID}` (do not reuse TC-DOC57's, which its own cleanup already trashes and de-shares). Skip the `share_file` step: since #1183 the tool shares a `drive_file_id` itself for the insert and revokes it after (TC-DOC290). This case exercises `drive_file_id` instead of `uri`, closing a gap where no existing test covered the plain (non-`auto_downscale`) `drive_file_id` happy path: TC-DOC161/162 (#400) only cover the oversized-error and auto-downscale cases, and the auto-downscale path shares its own resized copy internally rather than requiring the caller to share anything first
 
 **Prompt**
 **Playwright: required**
@@ -2151,7 +2151,7 @@ Tool call: `insert_inline_image(doc_id={DOC_ID}, index={N}, drive_file_id={FIXTU
 - Call succeeds with no API error
 - 🔍 Visual check: select the inserted image, open Format → Image options → Size & rotation, and confirm width and height both read ≈0.69in (50pt) — **not** 1.39in×0.69in (100pt×50pt). Confirmed live (2026-08-21) that the Docs API treats `width`/`height` as a bounding box fitted preserving the source's own native aspect ratio, not a non-uniform stretch: since `qa-fixture-pixel.png` is natively 1×1 (square), the requested 100×50 box is fit to its shorter side, landing both axes at 50pt. This is expected Docs API behavior, not a tool defect — a non-square source (verified separately with a throwaway 40×20 PNG) does land at the exact requested 100×50. The point of this check is confirming the explicit size was honored at all: 50pt is unambiguously larger than the fixture's own unsized default of 0.75pt×0.75pt (verified live), which the old "smaller than default" wording got backwards for this fixture — the explicit size here is *larger* than default, not smaller.
 
-**Cleanup:** delete inserted image range; remove the `anyone` permission from `{FIXTURE_FILE_ID}` and trash it
+**Cleanup:** delete inserted image range; trash `{FIXTURE_FILE_ID}`
 
 **Result (2026-08-21) ✅ PASS** Uploaded+shared a fresh, independent copy of `qa-fixture-pixel.png` (own `{FIXTURE_FILE_ID}`, not TC-DOC57's). Called `insert_inline_image(drive_file_id={FIXTURE_FILE_ID}, width=100, height=50)` at `N=88`. Response: `{docId, index: 88}` — no API error. Verified applied size via Format → Image options → Size & rotation: width and height both read 0.69in (50pt), confirming Google's Docs API fit the requested 100×50 bounding box to the fixture's native 1:1 aspect ratio rather than stretching non-uniformly (cross-checked against the raw `documents().get()` response directly: `inlineObjects[...].inlineObjectProperties.embeddedObject.size` = `{width: 50pt, height: 50pt}`). Separately confirmed via a throwaway 40×20 non-square PNG that a non-square source *does* land at the exact requested 100×50 — this collapse is specific to a square-native source, not a general tool defect. Also confirmed the fixture's own true default (no explicit size) is 0.75pt×0.75pt, so the 50pt explicit size is clearly *larger* than default, not smaller as the original check wording (fixed this pass) claimed. Cleanup completed: image range deleted, permission removed, file trashed.
 
@@ -2165,6 +2165,8 @@ Needs an anyone share; ran before the user's explicit sharing approval.
 `kit`: Same doc: `insert_inline_image(drive_file_id, width=100, height=50)` returned docId and index, no error. Playwright (`2026-10-19-tc-doc57-58.png`) shows a ~67px (50pt) square, the expected bounding-box fit for a square source. Share removed; files trashed.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, Aziz on `kai-oauth`** — Fresh upload of qa-fixture-pixel.png, shared anyone/reader, `insert_inline_image(drive_file_id=…, index=13, width=100, height=50)` → `{docId, index: 13}`, no error. Raw `documents().get()`: embeddedObject size 50pt × 50pt (fit to the 1:1 source, as the case expects). On screen (playwright-1) the image measures ~0.70in square against the ruler, not 1.39×0.69in; measured on the ruler rather than through the Image options dialog. Share removed, folder trashed. (Shard B's anyone share had been refused by its session's safety check.)
+
+**Result (2026-11-29) ✅ PASS — Sky, PR #1679 round 2 (`9a4e69f`).** Fresh upload of qa-fixture-pixel.png, not shared first (#1183's new setup). `insert_inline_image(drive_file_id=…, index=1, width=100, height=50)` → `{docId, index: 1, shared: false}`, no error. Raw `documents().get()`: embeddedObject size 50pt × 50pt. On screen (URL-verified) a ~0.69in black square before `Start`, against the ruler, not 1.39×0.69in. Folder trashed.
 
 ---
 
@@ -2271,168 +2273,6 @@ Run 2 (ash).
 
 ---
 
-## `list_doc_comments` / `add_doc_comment` / `resolve_doc_comment` (#151)
-
-These operate on the Drive `comments`/`replies` resource, not the Docs API — they work against any file type Drive supports comments on (Docs, Sheets, Slides), but are scoped here to the doc fixture. There is no `delete_doc_comment` tool (out of scope for #151), so comments added during QA are not cleanable via a tool call — they persist as real threads on the fixture doc until removed manually in the Docs UI. Keep test comment text prefixed `QA TC-DOC…` so they're identifiable for manual cleanup.
-
-### TC-DOC96: Add a comment with no quoted-text anchor ⚠️ destructive
-**Prompt**
-> "Add a comment 'QA TC-DOC96: general note.' to doc {DOC_ID}"
-
-**Checks**
-- Returns `id`, `content` matching the input text, `author` (`display_name`/`email_address` populated from the caller's identity), `created_time`
-- `quoted_text` is `null` — no anchor was requested
-- No error
-
-**Cleanup:** none available — no `delete_doc_comment` tool exists; the comment persists on the fixture doc (see section note above)
-
-**Result (2026-07-16) ✅ PASS**
-`add_doc_comment(doc_id=<TEST_DOC_ID>, content="QA TC-DOC96: general note.")` returned `id: "AAAB-5FtNYE"`, `content` matching the input, `author.display_name: "<QA user>"`, `created_time`, `quoted_text: null`. No error. Note: `author.email_address` was `null` rather than populated — this is Drive API behavior for the authenticated OAuth user's own comments (email visibility is a privacy-scoped field), not a tool defect; the tool correctly passes through whatever the API returns.
-
-**Result (2026-09-04) ✅ PASS**
-add_doc_comment (no anchor) returned id, content match, author.display_name="<QA user>" (email_address null - Drive API privacy behavior, not a defect), created_time, quoted_text:null.
-
-**Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
-Run 2 (ash).
-
-**Result (2026-10-19) ✅ PASS — v0.9.3 release pass**
-`oauth`: add_doc_comment returned id, matching content, author.display_name, created_time and quoted_text:null. email_address was null, which is the known Drive privacy behavior.
-
-**Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — Run on the fixture copy. Returned id `doco.PHdj…`, matching content, author.display_name, created_time, `quoted_text: null`. `author.email_address` is null (Drive privacy behavior for the caller's own comments, as in prior passes; see stale wording note).
-
----
-
-### TC-DOC97: Add a comment anchored to quoted text ⚠️ destructive
-**Setup:** `{DOC_ID}` must contain the literal text "QA anchor target" somewhere (use `write_doc_content` to add it first if absent)
-
-**Prompt**
-> "Add a comment 'QA TC-DOC97: anchored note.' to doc {DOC_ID}, quoting the text 'QA anchor target'"
-
-**Checks**
-- Returns `quoted_text: "QA anchor target"` — the anchor round-trips through the API response
-- `list_doc_comments` on the same doc shows this comment with the same `quoted_text`
-
-**Cleanup:** none available (see section note above)
-
-**Result (2026-07-16) ✅ PASS**
-Doc lacked the literal text "QA anchor target", so it was inserted via `insert_doc_text` (not `write_doc_content`, which replaces the whole doc body — using it as the setup note suggests would have wiped the fixture's existing content). `add_doc_comment(doc_id=<TEST_DOC_ID>, content="QA TC-DOC97: anchored note.", quoted_text="QA anchor target")` returned `quoted_text: "QA anchor target"`, round-tripping correctly. Confirmed via `list_doc_comments` in TC-DOC98 below.
-
-**Result (2026-09-04) ✅ PASS**
-Inserted "QA anchor target" text via insert_doc_text, then add_doc_comment with quoted_text="QA anchor target" returned quoted_text round-tripped correctly.
-
-**Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
-Run 2 (ash).
-
-**Result (2026-10-19) ✅ PASS — v0.9.3 release pass**
-`oauth`: I inserted "QA anchor target" with insert_doc_text, then add_doc_comment returned quoted_text "QA anchor target".
-
-**Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — Added "QA anchor target" to the copy with insert_doc_text, then add_doc_comment returned `quoted_text: "QA anchor target"`; list_doc_comments shows the same quoted_text.
-
----
-
-### TC-DOC98: List comments reflects previously added comments
-**Setup:** run TC-DOC96 and TC-DOC97 first
-
-**Prompt**
-> "List the comments on doc {DOC_ID}"
-
-**Checks**
-- Both the TC-DOC96 and TC-DOC97 comments appear in `comments`
-- Each has `resolved: false` and `replies: []`
-- The TC-DOC97 entry has `quoted_text: "QA anchor target"`; the TC-DOC96 entry has `quoted_text: null`
-- `doc_id` in the response matches `{DOC_ID}`
-
-**Cleanup:** none (read-only)
-
-**Result (2026-07-16) ✅ PASS**
-`list_doc_comments(doc_id=<TEST_DOC_ID>)` returned both comments: TC-DOC97 (`quoted_text: "QA anchor target"`) and TC-DOC96 (`quoted_text: null`), both `resolved: false` and `replies: []`, `doc_id` echoed correctly.
-
-**Result (2026-09-04) ✅ PASS**
-list_doc_comments showed both TC-DOC96/97 comments, both resolved:false and replies:[], correct quoted_text values, doc_id matches.
-
-**Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
-Run 2 (ash).
-
-**Result (2026-10-19) ✅ PASS — v0.9.3 release pass**
-`oauth`: list_doc_comments listed both comments with resolved:false and replies:[], the correct quoted_text values, and a matching doc_id.
-
-**Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — Both comments listed, each `resolved:false`, `replies:[]`; DOC97 entry has the quoted_text, DOC96 entry null; `doc_id` matches the copy.
-
----
-
-### TC-DOC99: Resolve a comment ⚠️ destructive
-**Setup:** use the `id` returned by TC-DOC96 as `{COMMENT_ID}`
-
-**Prompt**
-> "Resolve comment {COMMENT_ID} on doc {DOC_ID} with the reply 'Handled.'"
-
-**Checks**
-- Returns `doc_id`, `comment_id`, `reply_id`, and `action: "resolve"`
-- Re-running `list_doc_comments` shows that comment with `resolved: true` and a reply with `content: "Handled."` and `action: "resolve"`
-
-**Cleanup:** none available — resolving doesn't remove the comment thread, just marks it resolved (see section note above)
-
-**Result (2026-07-16) ✅ PASS**
-`resolve_doc_comment(doc_id=<TEST_DOC_ID>, comment_id="AAAB-5FtNYE", reply_content="Handled.")` returned `doc_id`, `comment_id`, `reply_id: "AAAB-5FtNYQ"`, `action: "resolve"`. Re-ran `list_doc_comments`: the TC-DOC96 comment now shows `resolved: true` with a reply `content: "Handled.", action: "resolve"`. The reply also included `modified_time` — confirms the fix from PR review comment (missing `modified_time` on replies) is live.
-
-**Result (2026-09-04) ✅ PASS**
-resolve_doc_comment(TC-DOC96's id) returned doc_id/comment_id/reply_id/action:"resolve". Re-list confirmed resolved:true with reply content "Handled.", action:"resolve", modified_time present.
-
-**Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
-Run 2 (ash).
-
-**Result (2026-10-19) ✅ PASS — v0.9.3 release pass**
-`oauth`: resolve_doc_comment returned doc_id, comment_id, reply_id and action "resolve". A re-list showed resolved:true with a reply "Handled." (action resolve, modified_time present).
-
-**Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — resolve_doc_comment returned doc_id, comment_id, reply_id, `action:"resolve"`; relisting shows the DOC96 comment `resolved:true` with a reply content "Handled.", action "resolve".
-
----
-
-### TC-DOC100: Resolve a non-existent comment ID
-**Prompt**
-> "Resolve comment 'not-a-real-comment-id' on doc {DOC_ID}"
-
-**Checks**
-- API error propagates — not a silent success or server crash
-
-**Cleanup:** none (no mutation applied)
-
-**Result (2026-07-16) ✅ PASS**
-`resolve_doc_comment(doc_id=<TEST_DOC_ID>, comment_id="not-a-real-comment-id")` raised `HttpError 404 ... "Comment not found: not-a-real-comment-id."` — propagated cleanly, no silent success, no server crash.
-
-**Result (2026-09-04) ✅ PASS**
-resolve_doc_comment('not-a-real-comment-id') raised HttpError 404 "Comment not found" — propagated cleanly, no silent success.
-
-**Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
-Run 2 (ash).
-
-**Result (2026-10-19) ✅ PASS — v0.9.3 release pass**
-`oauth`: A fake comment ID raised HttpError 404 "Comment not found".
-
-**Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — Tool error carrying the HttpError 404 "Comment not found: not-a-real-comment-id." Not a silent success or crash.
-
----
-
-### TC-DOC101: List comments on a non-existent doc
-**Prompt**
-> "List the comments on doc 'not-a-real-doc-id'"
-
-**Checks**
-- API error propagates — not a silent empty list or server crash
-
-**Cleanup:** none (no mutation applied)
-
-**Result (2026-07-16) ✅ PASS**
-`list_doc_comments(doc_id="not-a-real-doc-id")` raised `HttpError 404 ... "File not found: not-a-real-doc-id."` — propagated cleanly, no silent empty list, no server crash.
-
-**Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
-Run 2 (ash).
-
-**Result (2026-10-19) ✅ PASS — v0.9.3 release pass**
-`oauth`: A fake doc ID raised HttpError 404 "File not found".
-
-**Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — Tool error carrying HttpError 404 "File not found: not-a-real-doc-id." Not an empty list.
-
 ## HTML/Markdown → Doc image conversion (#332, #333)
 
 **Background:** `_AstParser` in `html_parser.py` has no `<img>` handling at all — `handle_starttag`/`handle_endtag` recognize block tags, inline formatting tags, table tags, and list tags, but an `img` tag matches none of those branches and is silently ignored. Since markdown images (`![alt](src)`) are converted to `<img>` HTML by `_md_to_html` before reaching this same parser, **every** content path that goes through the shared AST pipeline — `create_doc`, `create_doc_from_file`, `write_doc_content`, for both `content_format="html"` and `content_format="markdown"` — drops images with no error, no warning, and no placeholder. The only working path today is the separate `insert_inline_image` tool (TC-DOC57/58), which requires a second pass of index bookkeeping after the doc already exists (the manual workaround documented in #332/#333).
@@ -2443,9 +2283,6 @@ This is worse than a simple drop in two cases, both verified directly against `h
 
 **Fixtures:** `docs/qa/fixtures/tc-doc102-image-conversion.html` and `docs/qa/fixtures/tc-doc103-image-conversion.md` — each covers 8 placement cases: standalone image paragraph, inline mid-paragraph, two consecutive images with no separating text, image wrapped in a link, image inside a list item, image inside a table cell, image inside a nested table cell (HTML only — markdown tables can't nest, matching the documented limitation in TC-DOC51; the markdown fixture substitutes reference-style `![alt][ref]` syntax for its Case 7 instead), and an image with an unreachable URL (included specifically to show the drop happens at parse time, before any HTTP fetch is attempted — a dead image URL fails identically to a live one).
 
-
-**Result (2026-09-04) ✅ PASS**
-list_doc_comments('not-a-real-doc-id') raised HttpError 404 "File not found" — propagated cleanly, no silent empty list.
 
 ### TC-DOC102: HTML image conversion — every placement should produce a visible image ⚠️ requires-oauth ⚠️ destructive
 
@@ -4711,7 +4548,7 @@ Run 2 (ash).
 ---
 
 ### TC-DOC179: `include_comments=True` includes only open comments
-**Setup:** `write_doc_content(doc_id={DOC_ID}, content_format='markdown', content="Some anchor text here.\n")`, then `add_doc_comment(doc_id={DOC_ID}, content="please revise", quoted_text="anchor text")` to get `comment_id_1`, and a second `add_doc_comment(doc_id={DOC_ID}, content="resolved note")` to get `comment_id_2`, then `resolve_doc_comment(doc_id={DOC_ID}, comment_id=comment_id_2)`
+**Setup:** `write_doc_content(doc_id={DOC_ID}, content_format='markdown', content="Some anchor text here.\n")`, then `add_file_comment(file_id={DOC_ID}, content="please revise", quoted_text="anchor text")` to get `comment_id_1`, and a second `add_file_comment(file_id={DOC_ID}, content="resolved note")` to get `comment_id_2`, then `reply_to_comment(file_id={DOC_ID}, comment_id=comment_id_2, action='resolve')`
 
 **Prompt**
 > "Export doc {DOC_ID} as Markdown including comments"
@@ -5993,16 +5830,16 @@ Run 2 (ash).
 
 ## Comment quoted text is plain text, not HTML-escaped (#984)
 
-Drive returns a comment's `quotedFileContent.value` HTML-escaped (`Caf&#233;`, `&amp;`, `&lt;`, `&quot;`, `&#39;`), and a literal `&amp;` in the anchor as `&amp;amp;`. `add_doc_comment`, `list_doc_comments`, and `get_doc_as_markdown(include_comments=True)` unescape it once. The Markdown export then escapes the quote only as Markdown needs, with `"> "` on every line, and escapes comment authors, text, and replies the same way.
+Drive returns a comment's `quotedFileContent.value` HTML-escaped (`Caf&#233;`, `&amp;`, `&lt;`, `&quot;`, `&#39;`), and a literal `&amp;` in the anchor as `&amp;amp;`. `add_file_comment`, `list_file_comments`, and `get_doc_as_markdown(include_comments=True)` unescape it once (`add_doc_comment` and `list_doc_comments` before #663). The Markdown export then escapes the quote only as Markdown needs, with `"> "` on every line, and escapes comment authors, text, and replies the same way.
 
 ### TC-DOC215: Non-ASCII, `&`/`<`/`"`, literal-entity, and multi-line anchors round-trip as plain text ⚠️ destructive ⚠️ requires-oauth
 **Setup:** `create_doc(title="QA TC-DOC215", folder_id={FOLDER_ID}, content="<p>Café and Tom &amp; Jerry, a &lt; b, say \"hi\" it's &amp;amp; literal</p><p>line one</p><p>line *two* &lt;x&gt;</p>")`, note the returned `docId` as `{SCRATCH_DOC_ID}`
 
 **Steps**
-1. `add_doc_comment(doc_id={SCRATCH_DOC_ID}, content="QA TC-DOC215 a <b> *x*", quoted_text="Café and Tom & Jerry, a < b, say \"hi\" it's")`
-2. `add_doc_comment(doc_id={SCRATCH_DOC_ID}, content="QA TC-DOC215 b", quoted_text="&amp; literal")`
-3. `add_doc_comment(doc_id={SCRATCH_DOC_ID}, content="QA TC-DOC215 c", quoted_text="line one\nline *two* <x>")`
-4. `list_doc_comments(doc_id={SCRATCH_DOC_ID})`
+1. `add_file_comment(file_id={SCRATCH_DOC_ID}, content="QA TC-DOC215 a <b> *x*", quoted_text="Café and Tom & Jerry, a < b, say \"hi\" it's")`
+2. `add_file_comment(file_id={SCRATCH_DOC_ID}, content="QA TC-DOC215 b", quoted_text="&amp; literal")`
+3. `add_file_comment(file_id={SCRATCH_DOC_ID}, content="QA TC-DOC215 c", quoted_text="line one\nline *two* <x>")`
+4. `list_file_comments(file_id={SCRATCH_DOC_ID})`
 5. `get_doc_as_markdown(doc_id={SCRATCH_DOC_ID}, include_comments=True)`
 
 **Checks**
@@ -6028,15 +5865,15 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard C on `mcp-gee-sweet-jay`** — Steps 1–3 returned quoted_text identical to input (`Café …`, `&amp; literal`, `line one\nline *two* <x>`); list_doc_comments matches. Export quotes: `> Café and Tom & Jerry, a < b, say "hi" it's`, `> \&amp; literal`, `> line one\` / `> line \*two\* \<x>`, each followed by a blank line; comment text `QA TC-DOC215 a \<b> \*x\*`; no `&#233;`/`&quot;`/`&#39;`/`&lt;`. Doc trashed.
 
 ### TC-DOC217: Multi-line comment text and indented/rule body paragraphs stay plain text in the Markdown export ⚠️ destructive ⚠️ requires-oauth
-Comment text is plain text, so no line of it may render as Markdown structure, and each line keeps its own line (a hard break, not a soft wrap). Body paragraphs that start with spaces or a tab before a marker, or that are a `---` rule line, stay plain paragraphs too (#993). Replies are covered by unit tests only: the one tool that posts a reply, `resolve_doc_comment`, also resolves the comment, and `include_comments` exports only open ones.
+Comment text is plain text, so no line of it may render as Markdown structure, and each line keeps its own line (a hard break, not a soft wrap). Body paragraphs that start with spaces or a tab before a marker, or that are a `---` rule line, stay plain paragraphs too (#993). Replies are covered by unit tests only: until #663 the one tool that posted a reply, `resolve_doc_comment`, also resolved the comment, and `include_comments` exports only open ones. `reply_to_comment` now posts a plain reply, so a live case for an exported reply is possible.
 
 **Setup:**
 - `create_doc(title="QA TC-DOC217", folder_id={FOLDER_ID}, content="<p>anchor</p>")`, note the returned `docId` as `{SCRATCH_DOC_ID}`
 - `insert_doc_text(doc_id={SCRATCH_DOC_ID}, insertions=[{"index": 1, "text": " - a\n  # h\n---\n\ttab indent\n## Notes\n"}])`
 
 **Steps**
-1. `add_doc_comment(doc_id={SCRATCH_DOC_ID}, quoted_text="anchor", content="Summary\n---\nPoints:\n - a\n   - b\na | b\n-|-\nc | d\n## Notes\n\n    indented *x*")`
-1a. `add_doc_comment(doc_id={SCRATCH_DOC_ID}, quoted_text="Summary\n===  ", content="QA TC-DOC217 setext")` (the trailing spaces after `===` are part of the anchor; Drive keeps them in `quoted_text`)
+1. `add_file_comment(file_id={SCRATCH_DOC_ID}, quoted_text="anchor", content="Summary\n---\nPoints:\n - a\n   - b\na | b\n-|-\nc | d\n## Notes\n\n    indented *x*")`
+1a. `add_file_comment(file_id={SCRATCH_DOC_ID}, quoted_text="Summary\n===  ", content="QA TC-DOC217 setext")` (the trailing spaces after `===` are part of the anchor; Drive keeps them in `quoted_text`)
 2. `get_doc_as_markdown(doc_id={SCRATCH_DOC_ID}, include_comments=True, local_path="/tmp/tc-doc217.md")`
 3. `uv run python -c "from markdown_it import MarkdownIt; print(MarkdownIt('commonmark').enable('table').render(open('/tmp/tc-doc217.md').read()))"`
 
@@ -6322,7 +6159,7 @@ The scratch script needs a usable OAuth token (see DOC80).
 **Checks**
 - Step 2's second listing includes `qa-oversized-909.png (resized)` with ID `resized_file_id`. Before the fix it showed only the original until `refresh_cache`
 - Step 4's second listing includes `{PIXEL_FILE_ID}` (`qa-fixture-pixel.png`). Before the fix it was missing until `refresh_cache`
-- Step 5 returns `{"error": ...}` with the Docs `batchUpdate`'s 403 "The caller does not have permission", plus a `resized_file_id` different from step 2's. That copy exists and is link-shared even though nothing was embedded; before the fix the error result didn't name it
+- Step 5 returns `{"error": ...}` with the Docs `batchUpdate`'s 403 "The caller does not have permission", plus a `resized_file_id` different from step 2's and `shared: false`. That copy exists even though nothing was embedded; before the fix the error result didn't name it. Since #1183 its share is temporary and revoked on every exit, so `list_permissions(file_id=<that resized_file_id>)` shows no `anyone` permission
 
 **Cleanup:** unlock `{DOC_ID}` with the same script, using `body={'contentRestrictions': [{'readOnly': False}]}`. Trash both steps' `resized_file_id`, `{OVERSIZED_FILE_ID}`, `{ORIG_FOLDER_ID}`, `{PIXEL_FILE_ID}`, and `{DOC_ID}`. `rm /tmp/qa-oversized-909.png`
 
@@ -6335,6 +6172,8 @@ Steps 3–4 pass; steps 1–2 and 5 need an anyone share or the lock script.
 `jay`: Steps 1–2: after caching the originals listing, `insert_inline_image(auto_downscale)` made `qa-oversized-909.png (resized)`, and it showed in the second listing with no `refresh_cache`. Steps 3–4: the default folder is the Shared Drive root (found from a probe upload's parents, which I then trashed). The cached png listing was empty; after `write_doc_content` with the pixel, the second listing showed its `fileId`, with no `refresh_cache`. Step 5 needs the lock script; not run. Artifacts trashed.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard C2 on `jay`** — Oversized PNG made in the C2 scratch dir (not /tmp). Step 1 cached the originals listing (only `qa-oversized-909.png`); after `insert_inline_image(auto_downscale=True)` (resized_file_id 1WRU…) the second listing included `qa-oversized-909.png (resized)` with that ID. Default folder found by a probe upload's parent (Shared Drive root; probe file and doc trashed before caching). The cached png listing was empty; after `write_doc_content` with the pixel, it showed `{PIXEL_FILE_ID}` 1qqC…. No `refresh_cache` anywhere. Step 5 (doc locked read-only with the lock script) returned the 403 "The caller does not have permission" error plus a new `resized_file_id` 1UMT… (≠ step 2's), which existed with an `anyone` reader share. Unlocked; copies trashed.
+
+**Result (2026-11-29) ✅ PASS — Sky, PR #1679 round 2 (`9a4e69f`).** OAuth user, run folder on the QA Shared Drive; the oversized PNG went under this job's scratch dir instead of `/tmp`, and `{DEFAULT_FOLDER_ID}` is the Shared Drive root. Step 1's listing showed only `qa-oversized-909.png`; step 2 returned `shared: false` and a `resized_file_id`, and the second listing added `qa-oversized-909.png (resized)` with that ID. Step 4's second listing showed `{PIXEL_FILE_ID}` (`images[0]` `shared: false`). No `refresh_cache` anywhere. Step 5 (doc locked with the lock script) returned the 403 "The caller does not have permission" error with `shared: false` and a new `resized_file_id`, different from step 2's. `list_permissions` on both resized copies: no `anyone` permission, so the copy's share is now temporary as #1183 intends. Unlocked; run folder and `{PIXEL_FILE_ID}` trashed.
 
 ### TC-DOC225: A writer whose sharing settings block copying is refused by default, and replaces without a backup with `allow_no_backup=True` (#1035) ⚠️ destructive ⚠️ requires-oauth
 When `downloadRestrictions.itemDownloadRestriction.restrictedForWriters` is set on a doc, a writer's backup copy gets 403 `cannotCopyFile` (measured live, 2026-10-14). Unlike #1018's reasons (TC-DOC224), this one refuses by default and replaces without a backup only when the caller passes `allow_no_backup=True` (`docs/design/doc-replace-backup.md`, "The copy fails"). The same writer also gets 403 `cannotExportFile` on an export, so no other kind of backup is possible either. Same two-identity setup as TC-DOC224: the OAuth account owns the fixture, and the service account is the caller. The script runs from the checkout under test with no MCP server involved, so it needs both `token.json` and service-account credentials in `src/mcp_gee_sweet/.env`. Here the service account is a writer on both the folder and the doc, so the folder permission isn't what stops the copy.
@@ -6888,13 +6727,14 @@ Run against PR #1138's merge in an isolated service-account sandbox on a Shared 
 
 **Checks** (raw `documents().get()`)
 - `./guide.md`, `/guide.md` and the table cell's `cell rel` are plain text with their link text kept and no `link`, through all three entry points.
-- Each of the three calls returns `dropped_links` of exactly `[{"url": "./guide.md", "reason": "no_scheme"}, {"url": "/guide.md", "reason": "no_scheme"}]`. The list holds distinct targets, so `cell rel`'s `./guide.md` shares the body link's entry.
+- The HTML and write calls return `dropped_links` of exactly `[{"url": "./guide.md", "reason": "no_scheme"}, {"url": "/guide.md", "reason": "no_scheme"}]`. The Markdown call returns those two, then `{"url": "javascript:alert(1)", "reason": "unsafe_scheme"}`, `{"url": "data:text/plain,hi", "reason": "unsafe_scheme"}` and `{"url": "vbscript:msgbox", "reason": "unsafe_scheme"}`, in that order (since #1238). The list holds distinct targets, so `cell rel`'s `./guide.md` shares the body link's entry.
+- Since #1238 (#1290), the `script`, `data` and `vbscript` paragraphs read exactly `script`, `data` and `vbscript`, with no `link` and no `[`/`](` source, and `file` is linked to `file:///tmp/qa.txt`.
 - `//example.com/x` is linked as `https://example.com/x` through all three entry points, and isn't in `dropped_links`.
 - `HTTPS://Example.com`, `Mailto:qa@example.com`, `tel:+15555550100`, `ftps://example.com/f`, `vscode://file/tmp/qa.txt`, `https://example.com/ok` and the image link `https://example.com/imglink` are stored exactly as written, and no call fails.
 - The padded HTML target is stored as `https://example.com/x`.
 - Both `#target-heading` anchors (body and table cell) resolve to the heading's `headingId`.
 - The linked image keeps its link.
-- Observation only, not a PASS/FAIL check: record what `file:///tmp/qa.txt`, `javascript:alert(1)`, `data:text/plain,hi` and `vbscript:msgbox` become. Whether the script schemes should be stored is #1189's question (now bundled in #1238), so this case doesn't judge it.
+- TC-DOC291 covers the script schemes at the other entry points.
 
 **Cleanup:** `delete_file` each doc.
 
@@ -6908,6 +6748,10 @@ Run against PR #1149's merge in an isolated service-account sandbox on a Shared 
 `mcp-gee-sweet-rio` (OAuth) at PR head 68f2dc91, whose `src/` matches `develop` b2f868f2. The Docs went into the Shared Drive default folder, and the raw `documents().get()` came from a fresh interpreter. All three calls returned no error and `dropped_links` exactly `[{"url": "./guide.md", "reason": "no_scheme"}, {"url": "/guide.md", "reason": "no_scheme"}]`. `relative`, `root relative` and `cell rel` are plain text with no `link`. `protocol relative` is linked to `https://example.com/x` in all three Docs, and the padded HTML target is stored as `https://example.com/x`. Stored as written: `HTTPS://Example.com`, `Mailto:qa@example.com`, `tel:+15555550100`, `ftps://example.com/f`, `vscode://file/tmp/qa.txt`, `https://example.com/ok`, and the image link `https://example.com/imglink`. The Markdown body anchor, the cell anchor and the HTML anchor each became `…/edit?tab=t.0#heading=<the heading's headingId>`, the Doc's own `HEADING_2`. Observation: same as the run above. `file:`, `javascript:`, `data:` and `vbscript:` paragraphs hold their literal Markdown source, now tracked as #1290. Docs trashed.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard C2 on `jay`** — All three calls returned exactly `dropped_links: [{"url": "./guide.md", "reason": "no_scheme"}, {"url": "/guide.md", "reason": "no_scheme"}]` and no error. Raw read: `relative`, `root relative` and `cell rel` plain text, no link, in every Doc; `//example.com/x` linked `https://example.com/x` everywhere; HTTPS://Example.com, Mailto:qa@example.com, tel:+15555550100, ftps://example.com/f, vscode://file/tmp/qa.txt, https://example.com/ok and the image's https://example.com/imglink stored as written; the padded HTML target stored `https://example.com/x`. Both `#target-heading` anchors (body and cell) point at `…#heading=h.t5bb9q3m2iy0`, the heading's own headingId (HTML Doc: h.gpfi0zp3fk6z, matches). Observation (#1238's question): `file:`, `javascript:`, `data:` and `vbscript:` links land as their literal Markdown source text, e.g. `[file](file:///tmp/qa.txt)`, unlinked.
+
+**Result (2026-11-30) ✅ PASS — Kit, PR #1692 round 1 (`2926f78`).** `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, raw `documents().get()` from a fresh interpreter. The HTML and write calls returned `dropped_links` exactly `[{"url": "./guide.md", "reason": "no_scheme"}, {"url": "/guide.md", "reason": "no_scheme"}]`. The Markdown call returned those two, then `javascript:alert(1)`, `data:text/plain,hi` and `vbscript:msgbox` as `unsafe_scheme`, in that order. `relative`, `root relative` and `cell rel` are plain text with no `link`. The `script`, `data` and `vbscript` paragraphs read exactly `script`, `data`, `vbscript`, with no `link` and no `[`/`](` source, and `file` is linked to `file:///tmp/qa.txt`. `protocol relative` is linked to `https://example.com/x` in all three Docs, and the padded HTML target is stored as `https://example.com/x`. Stored as written: `HTTPS://Example.com`, `Mailto:qa@example.com`, `tel:+15555550100`, `ftps://example.com/f`, `vscode://file/tmp/qa.txt`, `https://example.com/ok`, and the image link `https://example.com/imglink`. The Markdown body anchor, the cell anchor and the HTML anchor each resolved to `…/edit?tab=t.0#heading=<that Doc's heading's headingId>`. Run folder trashed.
+
+**Result (2026-11-30) ✅ PASS — Kit, PR #1692 round 2 (`b11b7fd`).** Re-run after round 1's fixes changed `links._judge`, on `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, raw `documents().get()` from a fresh interpreter. Every check gave the same results as round 1: the same `dropped_links` from each call (the Markdown call with the three `unsafe_scheme` entries after the two `no_scheme` ones); `relative`, `root relative`, `cell rel`, `script`, `data` and `vbscript` plain with no `link`; `file` linked to `file:///tmp/qa.txt`; `//example.com/x` and the padded HTML target stored as `https://example.com/x`; every schemed target and the image link stored as written; and all three anchors resolved to their Doc's own `headingId`. Run folder trashed.
 
 ---
 
@@ -7692,7 +7536,7 @@ Step 2 matches every listed line (`   1. Nested`, `      - deep bullet`, `  - b`
 2. `get_doc_as_markdown(doc_id={DOC})` twice
 3. `get_doc_structure(doc_id={DOC})`, then `insert_doc_text(doc_id={DOC}, insertions=[{"index": <the endIndex of "First paragraph"> - 1, "text": " edited"}])`, then `get_doc_as_markdown(doc_id={DOC})`
 4. In Playwright, type ` typed` at the end of the paragraph in the Docs editor, wait 10 seconds, then `get_doc_as_markdown(doc_id={DOC})`
-5. `add_doc_comment(doc_id={DOC}, content="cached?")`, then `get_doc_as_markdown(doc_id={DOC}, include_comments=True)`
+5. `add_file_comment(file_id={DOC}, content="cached?")`, then `get_doc_as_markdown(doc_id={DOC}, include_comments=True)`
 6. `get_doc_content(file_id={DOC})`, and read its description in the client's tool list
 
 **Checks**
@@ -7800,3 +7644,311 @@ Steps 1 and 3 returned no `dropped_links`. Step 2: the raw text is `Price\xa0Lis
 
 **Result (2026-11-20) ✅ PASS (steps 1–3 and 5) — Rio's re-run for PR #1556's review, on `mcp-gee-sweet-rio` (OAuth, Shared Drive default folder) at `342f0ec0` (`develop` `0762485`, which changes no docs code since `d10215a`)**
 Steps 1 and 3: no `error`, no `dropped_links`. Step 2: `a` → the first heading's `headingId`, `b` → the second's. Step 3: `a` and `b` → the break heading (`Heading one\vheading two`), `c` → `A - Approved`, `d`/`e` → the first and second `Intro`. Step 5: an `export_revision` before the relink returned the same-document URLs unchanged, as TC-DOC252 records. After relinking by `headingId` through a scratch script, `export_revision` returned exactly `Links: [a](#pricelist) and [b](#price-list).` and `Links: [a](#heading-oneheading-two) and [b](#heading-oneheading-two), [c](#a---approved), [d](#intro), [e](#intro-1).`, with `## Heading one<br>heading two` intact. Step 4 wasn't re-run; it rests on the 2026-11-18 run. Docs trashed.
+
+---
+
+## Live coverage for merged PRs #1530 and #1531
+
+Run on 2026-11-21 in an isolated service-account sandbox on a Shared Drive, against `develop` with both PRs merged (`ef402e5`). Raw reads are a `documents().get()` from a read-only script, since `get_doc_structure` reports neither a run's font nor an inline image's style. This session had no browser. Neither case has an on-screen check.
+
+### TC-DOC270: A `font_family` line keeps the bold its insert inherits, from the neighbour Docs actually styles it from (#1499) ⚠️ destructive
+
+**Purpose:** a `weightedFontFamily` request clears bold, so an inserted `font_family` line that sends no `bold` of its own lost the bold the insert inherited (#1273's behaviour, in `insert_softbreak_paragraph`). The bold is now restored after the font request. Without `named_style_type` nothing else changes. With one, the paragraph-style request has already cleared the inherited bold, so nothing is restored.
+
+**Steps** (one doc per step; `{P}` = `<p>aaa <b>bold</b> bbb</p>`, where `bold` is 5–9)
+1. `create_doc(title="TC-DOC270 a", folder_id={FOLDER_ID}, content={P})`, then `insert_softbreak_paragraph(index=9, lines=[{"text": "code", "font_family": "Courier New"}])`
+2. As step 1 at `index=5` (after the plain `aaa `)
+3. As step 1 with `{"text": "code", "font_family": "Courier New", "bold": false}`
+4. As step 1 with `named_style_type="NORMAL_TEXT"`
+5. `content="<p><b>Header</b></p><p>tail</p>"`: insert the step 1 line at the start of `tail` (8). A control doc gets `[{"text": "code"}]` (no font, so no restore) at the same index
+6. `content="<p>plain</p><p><b>Bold</b></p>"`: insert the step 1 line at the start of `Bold` (7), with the same control
+7. Regression (#1489): `content="<p><s>struck</s> mid <i>it</i></p>"`, then `insert_softbreak_paragraph(index=12, lines=[{"text": "new"}])`
+
+**Checks** (raw `documents().get()`)
+- Step 1: `code` bold and Courier New
+- Step 2: `code` Courier New, not bold
+- Step 3: `code` Courier New, not bold
+- Step 4: `code` not bold
+- Steps 5 and 6: the control shows which neighbour Docs styles a paragraph-start insert from. `code` is bold exactly when that neighbour is
+- Step 7: `struck` still struck and `it` still italic
+
+**Cleanup:** `delete_file` every doc
+
+**Result (2026-11-21) ❌ FAIL — steps 5 and 6: a paragraph-start insert takes its style from the text after `index`, but the restore reads the character before it (#1584)**
+Step 1: `code` `{bold, Courier New}`. Step 2: `code` Courier New only. Step 3: `code` Courier New only. Step 4: `code` Courier New only (the `NORMAL_TEXT` request also cleared `bold`'s own bold, as the docstring says). Step 7: `struck` struck, ` mid new` plain, `it` italic. Step 5: the control's `code` is plain, so Docs follows `tail`, but the font line's `code` is bold: the restore read `Header`'s bold newline. Step 6: the control's `code` is bold, following `Bold`, but the font line's `code` is plain: the font request cleared the inherited bold and nothing restored it. Docs trashed.
+
+**Result (2026-11-21) ❌ FAIL (steps 5 and 6) — Rio's re-run for PR #1585's review, on `mcp-gee-sweet-rio` (OAuth, Shared Drive default folder) at `32d7e98b` (on `develop` `ef402e5`)**
+Raw reads from a read-only `documents().get()` script. Step 5: the control's `code` is plain and the font line's `code` is bold + Courier New. Step 6: the control's `code` is bold (one run with `Bold`) and the font line's `code` is Courier New, not bold. The same failure as above (#1584). Steps 1–4 and 7 weren't re-run; they rest on the run above. Docs trashed.
+
+**Result (2026-11-23) ✅ PASS — re-run after PR #1594 (#1584), in an isolated service-account sandbox on a Shared Drive, against `develop` with it merged (`faab6cc`)**
+Raw reads from a read-only `documents().get()` script. Step 1: `code` `{bold, Courier New}`. Step 2: `code` Courier New only. Step 3: `code` Courier New only. Step 4: `code` Courier New only. Step 5: the control's `code` is plain and the font line's `code` is Courier New, not bold. Step 6: the control's `code` is bold and the font line's `code` is bold + Courier New. Step 7: `struck` struck, ` mid new` plain, `it` italic. Docs trashed.
+
+### TC-DOC271: `get_doc_as_markdown` keeps one emphasis span across an inline image that shares it (#1509) ⚠️ requires-network ⚠️ destructive
+
+**Purpose:** an inline image inside a styled span exported bare, splitting the span in two (`**bold** ![](…) **image**`). The export now reads the image's own character style and renders one span across a run–image–run sequence that shares it, and a span around a lone styled image. It falls back to the split rendering, the image bare, when a marker would sit next to a letter, a digit or a neighbouring run's own `*` at the image's edge.
+
+**Steps** (each a `.md` or `.html` file beside a local `logo.png`, through `create_doc_from_file(folder_id={FOLDER_ID})`, then `get_doc_as_markdown`)
+1. `**bold ![logo](logo.png) image**`; then `update_doc_from_file` the same doc from step 1's export
+2. `**![logo](logo.png)**`
+3. `*a ![logo](logo.png) b*` and `~~a ![logo](logo.png) b~~`
+4. `[**a ![logo](logo.png) b**](https://example.com)`
+5. HTML `<p><b>bold <img src="logo.png" alt="logo"></b><i>(it)</i></p>` and `<p><i>it</i><b><img src="logo.png" alt="logo"> bold</b></p>`
+6. A one-column table whose body cell is `**a ![logo](logo.png) b**`
+7. `plain ![logo](logo.png) text`
+
+**Checks**
+- Step 1: `**bold ![](…) image**`. After the update, a raw read has the image bold
+- Step 2: `**![](…)**`
+- Step 3: `*a ![](…) b*` and `~~a ![](…) b~~`
+- Step 4: `[**a ![](…) b**](https://example.com)`, one link, the image not wrapped twice
+- Step 5: the image bare between the two runs, both still styled, with no `***`
+- Step 6: the cell reads `**a ![](…) b**`
+- Step 7: `plain ![](…) text`
+
+**Cleanup:** `delete_file` every doc and uploaded image
+
+**Result (2026-11-21) ✅ PASS**
+Step 1: `**bold ![](…) image**`. Raw read after `update_doc_from_file` from that export: `bold `, the image and ` image` all `bold: true`. Step 2: `**![](…)**`. Step 3: `*a ![](…) b*` and `~~a ![](…) b~~`. Step 4: `[**a ![](…) b**](https://example.com)`. Raw read: the image carries the link, bold and the link colour. Step 5: `**bold** ![](…)*(it)*` and `*it*![](…) **bold**`. Raw read: each image is `bold: true`, so the fallback, not a missing style, left it bare. Step 6: `| **a ![](…) b** |`. Step 7: `plain ![](…) text`. Every export drops the alt `logo` (`![]`), as earlier image cases record. Docs and images trashed.
+
+## Live coverage for merged PRs #1594 and #1595
+
+Run on 2026-11-23 in an isolated service-account sandbox on a Shared Drive, against `develop` with both PRs merged (`faab6cc`). Raw reads are a `documents().get()` from a read-only script, since `get_doc_structure` reports neither a run's font nor an inline image's style. This session had no browser. Neither case has an on-screen check.
+
+### TC-DOC272: A `font_family` line at a paragraph start matches what Docs inherits there: empty paragraph, table cell, non-text first element (#1584) ⚠️ destructive
+
+**Purpose:** #1594 made `insert_softbreak_paragraph`'s bold restore read the character at `index` when `index` is a paragraph's first index. These are the paragraph-start shapes TC-DOC270 doesn't reach, plus the same non-text neighbour mid-paragraph. Each step gets a control doc with the same insert as `[{"text": "code"}]` (no font, so no restore): the control shows what Docs itself inherits, and the font line must match its bold.
+
+**Steps** (one doc per step, plus its control; the font line is `[{"text": "code", "font_family": "Courier New"}]`)
+1. Empty paragraph: `content="<p><b>Header</b></p>"` (the doc's trailing empty paragraph is at 8). Insert at 8
+2. Table cell: `content="<table><tr><td><b>Bold</b></td><td>plain</td></tr></table>"`. Insert at the second cell's paragraph start (11)
+3. As step 2 with the bold reversed: `<td>plain</td><td><b>Bold</b></td>`, insert at 12
+4. Bold image first: `content="<p>Header</p><p>tail</p>"`, `insert_inline_image(index=8, uri=<a public PNG>)`, `style_doc_range` bold on [8, 9). Insert at 8
+5. Bold image mid-paragraph: `content="<p>aaa bbb</p>"`, the image at 5, bold on [5, 6). Insert at 6
+6. A paragraph led by a directly bold person chip, followed by plain text. Insert at its start
+
+**Checks** (raw `documents().get()`)
+- Each step: `code` is Courier New, and bold exactly when the control's `code` is
+
+**Cleanup:** `delete_file` every doc
+
+**Result (2026-11-23) ❌ FAIL — steps 4 and 5: Docs inherits bold from a bold inline image, but the restore reads text runs only (#1606 item 1)**
+Step 1: the control's `code` is plain (it follows the empty paragraph's own newline, not `Header`); the font line's `code` is Courier New, not bold. Step 2: control plain; font line Courier New, not bold. Step 3: control bold (one run with `Bold`); font line bold + Courier New. Step 4: control `code` bold, ahead of the bold image; font line Courier New, not bold. Step 5: control `code` bold, after the bold image; font line Courier New, not bold. Step 6 pending: no tool inserts a person chip. Docs trashed.
+
+**Result (2026-11-25) ❌ FAIL (step 4) — Rio's re-run for PR #1613's review, on `mcp-gee-sweet-rio` (OAuth, Shared Drive default folder) at `35c98df9` (on `develop` `7f87481`)**
+Steps 1 and 4 only, raw reads from a read-only `documents().get()` script. Step 1: control `code` plain; font line `code` Courier New, not bold. Step 4: the image is `bold: true`; control `code` bold; font line `code` Courier New, not bold. The same failure as above (#1606 item 1). Steps 2, 3 and 5 weren't re-run; they rest on the run above. Docs trashed.
+
+**Result (2026-11-28) ✅ PASS (steps 4–6) — Kit, QA round 1 of PR #1655 (#1635), on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `d07df3b0`**
+Steps 4, 5 and 6 only, raw reads from a fresh interpreter. Step 4: image [8, 9) `bold: true`; control `code` [8, 12) bold; font line `code` bold + Courier New. Step 5: image [5, 6) `bold: true`; control `code` [6, 10) bold; font line `code` bold + Courier New. Step 6 (no tool inserts a person chip; it went in through a raw `insertPerson` at 8 in `<p>Header</p><p> tail</p>`, then bold on [8, 9)): control `code` [8, 12) bold, ahead of the chip; font line `code` bold + Courier New. Steps 1–3 weren't re-run: their neighbours are text runs, which the change reads as before. Docs trashed.
+
+### TC-DOC273: A leading UTF-8 byte-order mark in a doc source file is dropped (#1581) ⚠️ destructive ⚠️ local-filesystem
+
+**Purpose:** `create_doc_from_file` and `update_doc_from_file` read the source file as `utf-8-sig`, so a leading byte-order mark (`EF BB BF`) no longer reaches the parser.
+
+**Steps** (each file starts with the bytes `EF BB BF`)
+1. `bom.md` = `# Title\n\nbody\n`: `create_doc_from_file(local_path=<bom.md>, folder_id={FOLDER_ID})`
+2. `update_doc_from_file` on an existing doc (`<p>old content</p>`) with `bom.md`
+3. `bom.html` = `<h1>Title</h1>\n`: `create_doc_from_file`
+4. `bomfm.md` = `---\ntitle: x\n---\n# H\n`: `create_doc_from_file`
+5. Comparison, Drive's own import: `upload_local_file(local_path=<bom.md>, parent_folder_id={FOLDER_ID}, convert=True, skip_if_exists=False)`
+
+**Checks** (raw `documents().get()`)
+- Steps 1, 2 and 5: the first paragraph is `HEADING_1` reading `Title`, then `body`
+- Step 3: the first paragraph is `HEADING_1` reading `Title`
+- Step 4: the first paragraph is `HEADING_1` reading `H`; no front matter in the doc
+- No U+FEFF anywhere in any doc's text
+
+**Cleanup:** `delete_file` every doc
+
+**Result (2026-11-23) ✅ PASS**
+Steps 1 and 2: `HEADING_1` `Title` at index 1, then `NORMAL_TEXT` `body`. Step 3: `HEADING_1` `Title`. Step 4: `HEADING_1` `H`, then only the trailing empty paragraph. Step 5: Drive's import also gives `HEADING_1` `Title`, then `body`, so that path needs no change. No U+FEFF in any doc. Docs trashed.
+
+**Result (2026-11-25) ✅ PASS — Rio's re-run for PR #1613's review, on `mcp-gee-sweet-rio` (OAuth, Shared Drive default folder) at `35c98df9` (on `develop` `7f87481`)**
+Steps 1–4, read with `get_doc_structure`. Steps 1 and 2: `HEADING_1` `Title` spanning [1, 7), then `NORMAL_TEXT` `body`. Step 3: `HEADING_1` `Title` [1, 7). Step 4: `HEADING_1` `H` [1, 3), then only the trailing empty paragraph. Every span is exactly its text's length, so no U+FEFF survived. Step 5 (Drive's import, no code path this fix changes) wasn't re-run; it rests on the run above. Docs trashed.
+
+### TC-DOC286: A nested table's cells and the text after it don't take the style of the text before it (#1321) ⚠️ destructive
+
+**Purpose:** in a cell holding a nested table, the text right before the nested table passed its style on to the nested table's cells, empty or filled, and to the text after the table, though the content has them plain: `<b>a</b>` before the table made `x` and `b` bold. Each nested table is now cleared of character styles right after it's inserted, along with the line after it, and every cell's text is cleared before its own runs are styled.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC286", folder_id={FOLDER_ID}, content="<table><tr><td><b>a</b><table><tr><td>x</td><td></td></tr></table>b</td></tr></table><p>sep1</p><table><tr><td><i>c</i><table><tr><td></td></tr></table></td></tr></table><p>sep2</p><table><tr><td><mark>h</mark><table><tr><td>y</td><td><b>w</b></td></tr></table><a href=\"https://example.com\">link</a> tail</td></tr></table><p>sep3</p><table><tr><td><code>cd</code><table><tr><td><s>s</s><table><tr><td>deep</td></tr></table>after</td></tr></table></td></tr></table>")` → `{DOC}`
+2. `get_doc_as_markdown(doc_id={DOC})`
+3. `create_doc(title="TC-DOC286 write", folder_id={FOLDER_ID}, content="<p>old</p>")` → `{DOC2}`
+4. `write_doc_content(doc_id={DOC2}, content="<table><tr><td><b>a</b><table><tr><td>x</td><td></td></tr></table>b</td></tr></table>")`
+
+**Checks** (raw `documents().get()`: each text run's `textStyle`, its paragraph's closing newline included, at every table depth)
+- Table 1: `a` is bold. `x`, the nested table's empty second cell, and `b` have an empty `textStyle`
+- Table 2: `c` is italic. The nested table's empty cell and the empty line after the table have an empty `textStyle`
+- Table 3: `h` has the yellow `backgroundColor` and `w` is bold. `y` and ` tail` have an empty `textStyle`. `link` carries its link with Docs' link color and underline
+- Table 4: `cd` is Courier New and `s` is struck through. `deep`, `after` and the empty line after the outer nested table have an empty `textStyle`
+- Step 2: table 1's cell reads `**a**`, then the nested-table note, then a plain `b`, not `**b**`
+- Step 4: `{DOC2}` reads the same as table 1
+- 🔍 On screen: only `a`, `c`, `h`, `w`, `link`, `cd` and `s` are styled. `x`, `b`, `y`, `tail`, `deep` and `after` are plain
+
+**Cleanup:** `delete_file` both docs
+
+**Result (2026-11-29) ✅ PASS — Sky, QA round 1 on PR #1664, `mcp-gee-sweet-sky` (OAuth, Shared Drive default folder) at `f86ffad1`**
+Steps 1–4, each doc read with a raw `documents().get()`, every text run at every table depth. Table 1: `a` bold; `x`, the empty second cell and `b` `{}`. Table 2: `c` italic; the nested empty cell and the line after the table `{}`. Table 3: `h` yellow `backgroundColor`, `w` bold, `link` with its URL, link color and underline; `y` and ` tail` `{}`. Table 4: `cd` Courier New, `s` struck through; `deep`, `after` and the empty line after the outer nested table `{}`. Each `a`/`c`/`h`/`cd` paragraph's closing newline is `{}` too. Step 2: the cell reads `**a**`, the nested-table note, then `<br>b` with `b` plain. (The note itself, written straight after `**a**` as `**a***(…)*`, renders with literal asterisks: a pre-existing export issue outside this case, raised in the round 1 comment.) Step 3's doc, after step 4's replace, reads exactly as table 1. 🔍 Playwright, URL-verified: only `a`, `c`, `h`, `w`, `link`, `cd` and `s` styled; `x`, `b`, `y`, `tail`, `deep`, `after` plain. Steps 3–4 were run as now written (this pass made them exact calls). Docs trashed.
+
+**Result (2026-11-29) ✅ PASS — Sky, QA round 2 on PR #1664, `mcp-gee-sweet-sky` at `e759cda5`**
+Step 1 re-run after the paragraph-lookup fix, since every nested table here is placed through it. Raw `documents().get()` matches round 1 run for run: the same styles, indices and order at every depth. Steps 2–4 and the on-screen check weren't re-run: they rest on round 1, and the fix changes only where text after a table goes, which step 1's read covers. Doc trashed.
+
+### TC-DOC287: Text after a nested table lands after it when multi-line text comes before the table (PR #1664 QA round 1) ⚠️ destructive
+
+**Purpose:** a cell `<pre>`'s `\n` splits its text into several paragraphs, and the fill took the paragraph after the Nth nested table to be the cell's Nth paragraph counted from the top. So the text after the table went in front of the `<pre>`'s last line. It now goes in the paragraph right after the table.
+
+**Steps**
+1. `create_doc(title="TC-DOC287", folder_id={FOLDER_ID}, content="<table><tr><td><pre>l1\nl2</pre><table><tr><td>n</td></tr></table>b</td></tr></table><p>sep</p><table><tr><td><b>a</b><pre>p1\np2\np3</pre><table><tr><td>x</td></tr></table><pre>m1\nm2</pre><table><tr><td>y</td></tr></table>c</td></tr></table>")` (each `\n` a real newline) → `{DOC}`
+
+**Checks** (raw `documents().get()`, each cell's `content` in order)
+- Table 1's cell: `l1`, `l2`, the nested table (`n`), then `b`
+- Table 2's cell: the `a`/`p1` paragraph, `p2`, `p3`, the nested table (`x`), `m1`, `m2`, the nested table (`y`), then `c`
+- No text is written into a paragraph in front of a nested table that the source has after it
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-11-29) ✅ PASS — Sky, QA round 2 on PR #1664, `mcp-gee-sweet-sky` (OAuth, Shared Drive default folder) at `e759cda5`**
+Raw `documents().get()`. Table 1's cell: `l1`, `l2`, the nested table (`n`), then `b`. Table 2's cell: `a` (bold) + `p1`, `p2`, `p3`, the nested table (`x`), `m1`, `m2`, the nested table (`y`), then `c`. Nothing lands in front of a table it follows in the source; `b` and `c` keep an empty `textStyle`. At round 1's head the same `<pre>` + table + `b` cell read `l1` / `bl2` / table. Doc trashed.
+
+### TC-DOC288: Caption shapes #1402 didn't cover: two captions, a reopened caption, a table or `<p>`/`<br>`/`<pre>` in a caption, a no-rows nested caption in a cell, an unclosed table (#1550) ⚠️ destructive
+
+**Purpose:** TC-DOC267 covers one caption per table. A second caption (or one reopened after a row) now reads as its own paragraph above the table. Caption text on both sides of a table nested in it stays apart. A `<p>` inside a caption is the caption's line break, and a caption holding only a `<br>` is one empty line. A `<pre>` in a caption keeps its line breaks and code font with no empty line at either edge. A no-rows nested table's caption in a cell ends its own line when text follows it, and an unclosed `<table>` at the end of input keeps its caption and rows.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC288", folder_id={FOLDER_ID}, content=...)` with these groups, each after a `<p>C1</p>`…`<p>C8</p>` label: C1 `<table><caption>A</caption><caption>B</caption><tr><td>c</td></tr></table>`; C2 `<table><caption>Title<table><tr><td>x</td></tr></table>Sub</caption><tr><td>y</td></tr></table>`; C3 `<table><caption>One<p>Two</p></caption><tr><td>c</td></tr></table>`; C4 `<table><caption><br></caption><tr><td>c</td></tr></table>`; C5 `<table><caption><pre><code>x = 1\ny = 2\n</code></pre></caption><tr><td>c</td></tr></table>` (real newlines); C6 `<table><tr><td>a<table><caption>inner</caption></table>b</td></tr></table>`; C7 `<table><tr><td>a<table><caption>inner</caption></table> </td></tr></table>`; C8 `<table><caption>cap</caption><tr><td>c</td></tr>` (last, with no `</table>`) → `{DOC}`
+2. `write_doc_content` (HTML) into a blank second doc with C1's input
+3. Regression (#1547): re-run TC-DOC267 step 1 into a third doc
+
+**Checks** (raw `documents().get()`, and on screen)
+- C1: `A` and `B` are separate paragraphs above the table, not one run `AB`
+- C2: `Title` and `Sub` are separate paragraphs, never `TitleSub`; the outer table keeps its row `y`
+- C3: one caption paragraph, `One\vTwo`
+- C4: one full-size empty paragraph, then the 1pt spacer every inserted table gets, then the table
+- C5: one Courier New paragraph `x = 1\vy = 2`, then the spacer: no empty paragraph above or below the code
+- C6: the cell reads `a\vinner\vb`; `inner` never joins `b`
+- C7: the cell reads `a\vinner`, with no trailing empty line
+- C8: `cap` above the table, which keeps its row `c`
+- Step 2: the same as C1
+- Step 3: TC-DOC267's checks, as recorded there
+- 🔍 On screen: each caption sits directly above its table; C5's lines are monospace
+
+**Cleanup:** `delete_file` the three docs
+
+**Result (2026-11-28) ✅ PASS (API); on-screen check not run — no browser in this session**
+Run in an isolated service-account sandbox on a Shared Drive, against `develop` at `1f2d703` (PR #1586 merged as `de97c10`). Raw read, as the checks list: C1 `A\n`, `B\n`, the 1pt spacer, the table (`c`). C2 `Title\n`, `Sub\n`, the spacer, the table with `y` (the table inside the caption doesn't render, as in TC-DOC267 G7). C3 `One\vTwo\n`. C4 an empty paragraph with no font size of its own, then the 1pt spacer, then the table. C5 `x = 1\vy = 2\n` in Courier New, then the spacer. C6's cell `a\vinner\vb\n`. C7's cell `a\vinner\n`. C8 `cap\n`, the spacer, the table with `c`. Step 2: `A\n`, `B\n`, the spacer, the table, identical to C1. Step 3: G1 to G9 read exactly as TC-DOC267's 2026-11-18 Result records them. Docs trashed.
+
+## `insert_inline_image` shares a `drive_file_id` itself (#1183)
+
+### TC-DOC290: An unshared `drive_file_id` embeds with a temporary share that's revoked after, kept with `revoke_sharing=False`, and an already-public file keeps its link ⚠️ requires-oauth ⚠️ destructive
+
+**Background:** `insert_inline_image(drive_file_id=)` used to need the file shared `anyone`/`reader` first, through a separate `share_file` call; without it the Docs fetch failed with "There was a problem retrieving the image". The tool now grants that share itself and revokes it once the edit is over, the same lifecycle as a `drive:` image in `create_doc`/`update_doc_from_file` (`images.ImageShareLifecycle`).
+
+**Setup:**
+1. `create_doc(title="QA-TC-DOC290", content="Start", folder_id={FOLDER_ID})`. Record `docId` as `{DOC_ID}`.
+2. Three times: `upload_local_file(local_path="<repo-root>/docs/qa/fixtures/qa-fixture-pixel.png", parent_folder_id={FOLDER_ID}, name="qa-tc-doc290-<n>.png", skip_if_exists=False)` with `<n>` = `a`, `b`, `c`. Record the `fileId`s as `{FILE_A}`, `{FILE_B}`, `{FILE_C}`. Don't share any of them yet.
+3. `list_permissions(file_id={FILE_A})`. If it already shows an `anyone` permission, `{FOLDER_ID}` hands out link sharing: use a folder that doesn't, since the case needs an unshared file.
+
+**Playwright: required**
+
+**Steps**
+1. `insert_inline_image(doc_id={DOC_ID}, index=1, drive_file_id={FILE_A})`, then `list_permissions(file_id={FILE_A})`.
+2. `insert_inline_image(doc_id={DOC_ID}, index=1, drive_file_id={FILE_B}, revoke_sharing=False)`, then `list_permissions(file_id={FILE_B})`.
+3. `share_file(file_id={FILE_C}, permissions=[{"type": "anyone", "role": "reader"}])`. Then `insert_inline_image(doc_id={DOC_ID}, index=1, drive_file_id={FILE_C})`, then `list_permissions(file_id={FILE_C})`.
+4. `get_doc_structure(doc_id={DOC_ID})`.
+
+**Checks**
+- Step 1 returns `{docId, index: 1, shared: false}` with no `share_error` or `revoke_error`, and its listing shows no `anyone` permission
+- Step 2 returns `shared: true`, and its listing shows the `anyone`/`reader` permission
+- Step 3 returns `shared: true, already_shared: true`, and its listing still shows the `anyone` permission the setup step gave it: the call never removes a link it didn't create
+- Step 4 shows three inline-image elements at the start of the body
+- 🔍 Visual check in Google Docs: three (tiny) images at the start of the document, in order C, B, A
+
+**Cleanup:** `delete_file` `{DOC_ID}`, `{FILE_A}`, `{FILE_B}`, `{FILE_C}`
+
+**Result (2026-11-29) ✅ PASS** Run against PR #1679's head `9f766b7` on `mcp-gee-sweet-sky` (OAuth user, folder in the Shared Drive). Setup step 3: `{FILE_A}` had no `anyone` permission. Step 1: `{docId, index: 1, shared: false}`, no `share_error`/`revoke_error`; listing shows no `anyone` permission. Step 2: `shared: true`; listing shows `anyoneWithLink`/`reader`. Step 3: `shared: true, already_shared: true`; listing still shows `anyoneWithLink`. Step 4: three `inlineObject` runs at indices 1–3, before `Start`. Visual (URL-verified, Playwright signed into the fixture account): the images render before `Start`, revoked ones included; the fixture is a 1×1 pixel, so the C, B, A order can't be told apart on screen and rests on step 4. Extra probe: a file shared `anyone`/`writer` beforehand returned `already_shared: true` and kept `writer` (Drive didn't downgrade it). A discoverable `anyone` grant couldn't be set up: this Workspace domain saves an `allowFileDiscovery: true` create as link-only. Cleanup: run folder trashed with everything in it.
+
+**Result (2026-11-29) ✅ PASS — Sky, PR #1679 round 2 (`9a4e69f`).** Steps 1–4 re-run after the round 1 fixes, fresh files and doc: step 1 `shared: false`, no `anyone` permission after; step 2 `shared: true`, `anyoneWithLink`/`reader` kept; step 3 `shared: true, already_shared: true`, `anyoneWithLink` kept; step 4 three `inlineObject` runs before `Start`. Extra probe for the per-file hold (round 1's concurrency finding): two subagents released together at a `mkdir` barrier each called `insert_inline_image(drive_file_id=<one unshared file>)` into the same doc, three iterations (`docs/qa/run.md` "Running true-concurrency test cases" mechanism, both on `mcp-gee-sweet-sky`). Iteration 1's calls finished 27 ms apart. All six returned `{docId, index: 1, shared: false}`, no `share_error` or `revoke_error`; the doc gained six images; the file has no `anyone` permission after. Run folder trashed.
+
+---
+
+## One link rule at every entry point (#1238)
+
+### TC-DOC291: Script-scheme, drive-letter and host:port links: the converter writes them as text, the editing tools refuse them, and get_doc_as_markdown renders a stored one as text ⚠️ destructive
+**Purpose:** One helper (`tools/docs/links.py`) decides which link targets a Doc may hold (#1238). `javascript:`, `vbscript:` and `data:` targets are refused, with the scheme read the way a browser reads it: case-insensitive, padded, or with a tab or newline inside the scheme (#1189). A drive path (`C:\x`) or host:port (`localhost:3000/x`) isn't a scheme (#1191). The converter writes a refused target as plain text and reports it in `dropped_links`. `style_doc_range` and `insert_softbreak_paragraph` return `{"error"}` and change nothing (#1189, #1179). `get_doc_as_markdown` renders a script link that's already stored as its text (#1237). TC-DOC241 covers the Markdown fixture's script links (#1290).
+
+**Setup:** none.
+
+**Playwright: required**
+
+**Steps (part A, the converter)**
+1. `create_doc(title="QA-TC-DOC291-convert", folder_id={FOLDER_ID}, content='<p><a href=" javascript:alert(1)">padded</a></p><p><a href="&nbsp;javascript:alert(1)">nbsp</a></p><p><a href="java&#9;script:alert(1)">tabbed</a></p><p><a href="JavaScript:alert(1)">mixed</a></p><p><a href="data:text/html,hi">data</a></p><p><a href="vbscript:msgbox"><img src="https://www.gstatic.com/images/branding/product/2x/docs_48dp.png" alt="pixel"></a></p><p><a href="C:\docs\guide.md">drive</a></p><p><a href="localhost:3000/x">local</a></p><p><a href="example.com:8080">port</a></p><p><a href="tel:911">phone</a></p><p><a href="https://example.com/ok">ok</a></p>')`
+
+**Checks (part A)** (raw `documents().get()`)
+- No error. `dropped_links` is exactly `[{"url": "javascript:alert(1)", "reason": "unsafe_scheme"}, {"url": "java\tscript:alert(1)", "reason": "unsafe_scheme"}, {"url": "JavaScript:alert(1)", "reason": "unsafe_scheme"}, {"url": "data:text/html,hi", "reason": "unsafe_scheme"}, {"url": "vbscript:msgbox", "reason": "unsafe_scheme"}, {"url": "C:\\docs\\guide.md", "reason": "no_scheme"}, {"url": "localhost:3000/x", "reason": "no_scheme"}, {"url": "example.com:8080", "reason": "no_scheme"}]`.
+- `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` are plain text with no `link`. (`nbsp`'s target strips to `padded`'s, so it shares that `dropped_links` entry.) The image is embedded with no `link`.
+- `phone` is linked to `tel:911` and `ok` to `https://example.com/ok`.
+
+**Steps (part B, the editing tools)** — on the part A doc, `{DOC}`. Note its `revisionId` from `documents().get()` first.
+2. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "bold": true}, {"start_index": 1, "end_index": 3, "link_url": "javascript:alert(1)"}])`
+3. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "link_url": "./guide.md"}])`, then the same with `"link_url": "localhost:3000"`, then with `"link_url": " VBScript:x"`. Then the same once each with `"link_url"` set to `"\u00a0javascript:alert(1)"` (a no-break space in front, written as that JSON escape), `"#intro"`, `"localhost:"`, `"example.com:123456"` and `"localhost:3000abc"` (PR #1692 QA round 1).
+4. `insert_softbreak_paragraph(doc_id={DOC}, index=1, lines=[{"text": "TC-DOC291 one"}, {"text": "two", "link_url": "data:text/plain,hi"}])`
+5. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "link_url": "www.example.com/x"}])`
+
+**Checks (part B)**
+- Step 2 returns `{"error"}` starting `ranges[1]: link_url 'javascript:alert(1)' uses a javascript:, vbscript: or data: scheme`. Step 3's three calls return `{"error"}` starting `ranges[0]: link_url `, the first two saying it has no URL scheme and the third naming the javascript:, vbscript: or data: scheme. Step 4 returns `{"error"}` starting `lines[1]: link_url `.
+- Step 3's five later calls also return `{"error"}` starting `ranges[0]: link_url `: the no-break-space one names the javascript:, vbscript: or data: scheme, `#intro` says it's a #heading anchor this tool doesn't resolve, and the three host targets say there's no URL scheme.
+- After steps 2 to 4, `revisionId` is unchanged and the first paragraph is still the plain, unbolded `padded`.
+- Step 5 succeeds, and the raw read shows characters 1–3 linked to `https://www.example.com/x`, not `http://`.
+
+**Steps (part C, a script link already stored)** — the tools no longer write one, so plant it with a scratch script from the checkout under test, using the same OAuth token as the server under test.
+6. `create_doc(title="QA-TC-DOC291-read", folder_id={FOLDER_ID}, content="<h2>Target</h2><p>js</p><p>data</p><p>padded</p><p>pic</p><p>ok</p><p>phone</p><p>jump</p>")`. Call its ID `{READ_DOC}`.
+7. `insert_inline_image(doc_id={READ_DOC}, index=<the start of the "pic" paragraph>, uri="https://www.gstatic.com/images/branding/product/2x/docs_48dp.png")`, then `refresh_cache(doc_id={READ_DOC})`.
+8. Run, with `{READ_DOC}` filled in. It links each paragraph's text (the image, in `pic`'s paragraph) to its target, and `jump` to the heading:
+```
+uv run python3 -c "
+from googleapiclient.discovery import build
+from mcp_gee_sweet import auth
+docs = build('docs', 'v1', credentials=auth._oauth_creds())
+doc = docs.documents().get(documentId='{READ_DOC}').execute()
+paras = [e for e in doc['body']['content'] if 'paragraph' in e]
+heading_id = paras[0]['paragraph']['paragraphStyle']['headingId']
+targets = {'js': {'url': 'JavaScript:alert(1)'}, 'data': {'url': 'data:text/html,hi'},
+    'padded': {'url': ' javascript:alert(1)'}, 'ok': {'url': 'https://example.com/ok'},
+    'phone': {'url': 'tel:+15555550100'}, 'jump': {'headingId': heading_id}}
+reqs = []
+for p in paras[1:]:
+    el = p['paragraph']['elements'][0]
+    text = el.get('textRun', {}).get('content', '').strip()
+    link = {'url': 'vbscript:msgbox'} if 'inlineObjectElement' in el else targets.get(text)
+    if link:
+        reqs.append({'updateTextStyle': {'range': {'startIndex': p['startIndex'], 'endIndex': p['endIndex'] - 1},
+            'textStyle': {'link': link}, 'fields': 'link'}})
+docs.documents().batchUpdate(documentId='{READ_DOC}', body={'requests': reqs}).execute()
+print(len(reqs), 'links set')
+"
+```
+9. `refresh_cache(doc_id={READ_DOC})`, then `get_doc_as_markdown(doc_id={READ_DOC})`.
+
+**Checks (part C)**
+- Step 8 prints `7 links set`.
+- The Markdown holds `js`, `data` and `padded` as plain lines, with no `javascript`, `data:` or `[` on them. The image renders as `![…](…)` with no surrounding `[…](vbscript:msgbox)`, and the output contains neither `javascript` nor `vbscript`.
+- `[ok](https://example.com/ok)`, `[phone](tel:+15555550100)` and `[jump](https://docs.google.com/document/d/{READ_DOC}/edit?tab=t.0#heading=<the heading's headingId>)` are unchanged.
+
+**Steps (part D, an HTML upload of raw Markdown)**
+10. `upload_file(name="QA-TC-DOC291-upload.html", folder_id={FOLDER_ID}, source_format="markdown", content="[click](javascript:alert(1)) <vbscript:msgbox> [ok](https://example.com/ok)")`, then `download_file(file_id=<its id>, local_path=<a scratch directory>)` and read the downloaded file.
+
+**Checks (part D)**
+- The file's body has `click` and `vbscript:msgbox` as plain text, with no `<a href="javascript:` or `<a href="vbscript:`, and `<a href="https://example.com/ok">ok</a>`.
+
+**Checks (Playwright)**
+- In `{DOC}`, `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` render as plain text with no link styling, and `phone`, `ok` and characters 1–3 (step 5) render as links.
+- Observation only, not a PASS/FAIL check: in `{READ_DOC}`, click `js` and record what Docs does (opens nothing, warns, or runs it). #1189's live check couldn't cover the UI.
+
+**Cleanup:** `delete_file` `{DOC}`, `{READ_DOC}` and part D's upload, and remove the downloaded copy.
+
+**Result (2026-11-30) ❌ FAIL — Kit, PR #1692 round 1 (`2926f78`).** Every scripted check passes, but an extra probe of part B's purpose finds a script link stored. `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, raw `documents().get()` from a fresh interpreter. Part A: no error, `dropped_links` exactly as listed (five `unsafe_scheme`, then `C:\docs\guide.md`, `localhost:3000/x` and `example.com:8080` as `no_scheme`). `padded`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` have no `link`, the image is embedded with no `link`, `phone` is linked to `tel:911` and `ok` to `https://example.com/ok`. Part B: steps 2–4 each returned the expected `{"error"}` (`ranges[1]: … uses a javascript:, vbscript: or data: scheme`; `ranges[0]: … has no URL scheme` twice; `ranges[0]: link_url ' VBScript:x' uses …`; `lines[1]: link_url 'data:text/plain,hi' uses …`), and `padded` was still plain and unbolded afterwards. Step 5 stored `https://www.example.com/x` on characters 1–3. **Defect (extra probe):** `style_doc_range(ranges=[{"start_index": 8, "end_index": 14, "link_url": "\u00a0javascript:alert(1)"}])` returned `{"requests": 1}`, and the raw read shows `tabbed` linked to `javascript:alert(1)`: `links._judge` checks the unstripped value for a script scheme, then stores `str.strip()`'s value, which also strips U+00A0. Extra probe: `link_url: "#intro"` is also accepted and stored unresolved as `#intro`. Part C: step 8 printed `7 links set`. The Markdown holds `js`, `data` and `padded` as plain lines, and the image renders as `![](…)pic` with no `vbscript` wrapper; the output contains neither `javascript` nor `vbscript`. `[ok](https://example.com/ok)`, `[phone](tel:+15555550100)` and `[jump](…/edit?tab=t.0#heading=h.k6w84ex6492i)` are as written. Playwright (account check passed on `{DOC}`'s title; URL-verified captures): in `{DOC}`, `data`, `drive`, `local` and `port` render as plain text, and `phone`, `ok` and characters 1–3 render as links (`tabbed` and `mixed` were links only because of the extra probes). Observation: clicking `js` in `{READ_DOC}` opens nothing (the page URL is unchanged), and Docs' link chip says "Invalid link". Run folder trashed.
+
+**Result (2026-11-30) ✅ PASS — Kit, PR #1692 round 2 (`b11b7fd`).** The case as updated by round 1's fixes (the `nbsp` paragraph, five more step 3 calls, part D), on `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, raw `documents().get()` from a fresh interpreter. Part A: no error, `dropped_links` exactly as listed (`nbsp` shares `padded`'s entry). `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` have no `link`, the image is embedded with no `link`, `phone` is linked to `tel:911` and `ok` to `https://example.com/ok`. Part B: steps 2–4 and step 3's five later calls each returned the expected `{"error"}`. `'\xa0javascript:alert(1)'` names the javascript:, vbscript: or data: scheme, `#intro` is "a #heading anchor, which this tool doesn't resolve", and `localhost:`, `example.com:123456` and `localhost:3000abc` have no URL scheme. `revisionId` was unchanged across all of them, and `padded` was still plain and unbolded. Step 5 stored `https://www.example.com/x` on characters 1–3. Part C: step 8 printed `7 links set`. The Markdown holds `js`, `data` and `padded` as plain lines, and the image renders as `![](…)pic`; the output contains neither `javascript` nor `vbscript`. `[ok](https://example.com/ok)`, `[phone](tel:+15555550100)` and `[jump](…/edit?tab=t.0#heading=h.b6duritt5ya4)` are as written. Part D: the downloaded file's body is `<p>click vbscript:msgbox <a href="https://example.com/ok">ok</a></p>`, with no script href. Playwright (URL-verified captures, signed in as the fixture account): in `{DOC}`, `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` render as plain text, and `phone`, `ok` and characters 1–3 render as links. Run folder trashed and the downloaded copy removed.

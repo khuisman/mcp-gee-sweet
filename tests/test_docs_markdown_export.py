@@ -25,7 +25,7 @@ from mcp_gee_sweet.tools.docs.ast import (
     Run,
     Table,
 )
-from mcp_gee_sweet.tools.docs.ast_to_markdown import ast_to_markdown
+from mcp_gee_sweet.tools.docs.ast_to_markdown import _markers_flank_image_edge, ast_to_markdown
 from mcp_gee_sweet.tools.docs.doc_to_ast import document_to_ast
 from mcp_gee_sweet.tools.docs.html_parser import html_to_ast
 
@@ -560,6 +560,1020 @@ class TestDocToAstImages:
         assert node.runs == []
 
 
+class TestImageSpanStyle:
+    """#1509: the read side records an inline image's own character style, and
+    the export keeps an emphasis span open across an image that shares it, so
+    a Doc written from `**bold ![logo](x) image**` reads back as the same
+    Markdown instead of three spans with a plain image in the middle."""
+
+    _URI = "https://example.com/img.png"
+
+    @staticmethod
+    def _embedded(title="logo"):
+        return {
+            "inlineObjectProperties": {
+                "embeddedObject": {
+                    "title": title,
+                    "imageProperties": {"contentUri": "https://example.com/img.png"},
+                }
+            }
+        }
+
+    def _doc(self, before, image_style, after, extra_elements=()):
+        elements = [
+            {"textRun": {"content": before, "textStyle": {"bold": True}}},
+            {
+                "inlineObjectElement": {
+                    "inlineObjectId": "img1",
+                    "textStyle": {"bold": True, **image_style},
+                }
+            },
+            *extra_elements,
+            {"textRun": {"content": after, "textStyle": {"bold": True}}},
+        ]
+        return {
+            "body": {"content": [{"paragraph": {"elements": elements}}]},
+            "inlineObjects": {"img1": self._embedded()},
+        }
+
+    def test_reads_the_images_own_character_style(self):
+        # The live shape #1509 confirmed: the image's inlineObjectElement carries
+        # the span's bold on its own textStyle, next to the link (#951).
+        doc = self._doc("bold ", {}, " image\n")
+        image = document_to_ast(doc)[0].runs[1]
+        assert isinstance(image, Image)
+        assert image.bold is True
+        assert image.alt == "logo"
+
+    def test_bold_span_stays_open_across_the_image(self):
+        doc = self._doc("bold ", {}, " image\n")
+        assert ast_to_markdown(document_to_ast(doc)) == f"**bold ![logo]({self._URI}) image**\n"
+        tokens = _COMMONMARK.parse(ast_to_markdown(document_to_ast(doc)))
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        # One strong span, opened before the text and closed after it, with
+        # the image inside it — not three separate spans around a plain image.
+        assert "strong_open" in types and "strong_close" in types
+        assert types.index("strong_open") < types.index("image") < types.index("strong_close")
+
+    def test_image_style_field_list_mirrors_the_write_side(self):
+        # The same fields emitter._character_text_style writes on an image
+        # (#1475), including the ones Markdown has no syntax for: they ride on
+        # the AST, as a run's do, and are lost in Markdown the same way.
+        doc = self._doc(
+            "bold ",
+            {
+                "italic": True,
+                "underline": True,
+                "strikethrough": True,
+                "baselineOffset": "SUPERSCRIPT",
+                "smallCaps": True,
+                "backgroundColor": {"color": {"rgbColor": {"red": 1.0}}},
+                "weightedFontFamily": {"fontFamily": "Courier New"},
+            },
+            " image\n",
+        )
+        image = document_to_ast(doc)[0].runs[1]
+        assert isinstance(image, Image)
+        assert image.italic is True
+        assert image.underline is True
+        assert image.strikethrough is True
+        assert image.baseline_offset == "SUPERSCRIPT"
+        assert image.small_caps is True
+        assert image.background_color == RGBColor(1.0, 0.0, 0.0)
+        assert image.font_family == "Courier New"
+
+    def test_size_and_color_stay_the_paragraphs(self):
+        # The write side never styles fontSize or foregroundColor on an image
+        # (_IMAGE_TEXT_STYLE_FIELDS), so the read side doesn't invent fields
+        # an Image doesn't even have. Asserted on the paragraph's runs, which
+        # DO read them — the previous form asserted only hasattr() on the
+        # Image, which can't fail while the dataclass has no such field
+        # (#1583).
+        size = {"fontSize": {"magnitude": 12.0, "unit": "PT"}}
+        color = {"foregroundColor": {"color": {"rgbColor": {"red": 1.0}}}}
+        run_ts = {"bold": True, **size, **color}
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "bold ", "textStyle": run_ts}},
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": run_ts,
+                                    }
+                                },
+                                {"textRun": {"content": " image\n", "textStyle": run_ts}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        before, image, after = document_to_ast(doc)[0].runs
+        assert isinstance(image, Image)
+        # The size and color stay the paragraph's: the runs keep reading
+        # them...
+        assert before.font_size == 12.0
+        assert before.foreground_color == RGBColor(1.0, 0.0, 0.0)
+        assert after.font_size == 12.0
+        assert after.foreground_color == RGBColor(1.0, 0.0, 0.0)
+        # ...and the image carries only the style it shares with them — the
+        # fields its own textStyle also carries size and color in are
+        # ignored for it, because _character_style has no such fields to
+        # read into an Image at all (#1583). Asserted on the image itself,
+        # so a future Image that grows the fields and starts reading them
+        # turns this red (#1667), where the old hasattr()/key asserts
+        # passed no matter what (#1644).
+        assert image.bold is True
+        assert image.italic is None
+        assert getattr(image, "font_size", None) is None
+        assert getattr(image, "foreground_color", None) is None
+
+    def test_italic_and_strike_wrap_the_same_span(self):
+        style = {"italic": True, "strikethrough": True}
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "a ", "textStyle": style}},
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": style,
+                                    }
+                                },
+                                {"textRun": {"content": " b\n", "textStyle": style}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        # The image shares the italic and the strike, so both stay open across
+        # it, the strike inside the italic — the order _render_plain_run writes.
+        assert ast_to_markdown(document_to_ast(doc)) == f"*~~a ![logo]({self._URI}) b~~*\n"
+
+    def test_lone_styled_image_keeps_its_own_markers(self):
+        # No run shares the span; the image's own markers are the only way the
+        # style survives export at all.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {"bold": True},
+                                    }
+                                },
+                                {"textRun": {"content": "\n", "textStyle": {}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        assert ast_to_markdown(document_to_ast(doc)) == f"**![logo]({self._URI})**\n"
+
+    def test_style_with_no_markdown_syntax_renders_plain(self):
+        # Underline, highlight, superscript, small caps and a code font have no
+        # Markdown marker — the same limitation a run's style has.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {
+                                            "underline": True,
+                                            "baselineOffset": "SUPERSCRIPT",
+                                        },
+                                    }
+                                },
+                                {"textRun": {"content": "\n", "textStyle": {}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        assert ast_to_markdown(document_to_ast(doc)) == f"![logo]({self._URI})\n"
+
+    def test_unstyled_image_between_bold_runs_still_splits(self):
+        # Only an image that shares the span keeps it open; a plain one doesn't
+        # join, exactly as before.
+        doc = self._doc("bold ", {"bold": False}, " image\n")
+        doc["body"]["content"][0]["paragraph"]["elements"][1]["inlineObjectElement"][
+            "textStyle"
+        ] = {}
+        assert ast_to_markdown(document_to_ast(doc)) == (
+            f"**bold** ![logo]({self._URI}) **image**\n"
+        )
+
+    def test_edge_break_keeps_the_span_closed(self):
+        # A break at the boundary would land inside the markers; the runs stay
+        # apart, as _coalesce_plain_runs keeps runs apart. The image still
+        # joins the run before it — the break is between it and the next run.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "a", "textStyle": {"bold": True}}},
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {"bold": True},
+                                    }
+                                },
+                                {"textRun": {"content": "\nb\n", "textStyle": {"bold": True}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        assert ast_to_markdown(document_to_ast(doc)) == f"**a![logo]({self._URI})**<br>**b**\n"
+
+    def test_linked_span_wraps_the_images_bare(self):
+        # The span's one link wraps the whole body; the image's link is that
+        # same link, so it renders bare instead of nesting a link in a link.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {
+                                    "textRun": {
+                                        "content": "a ",
+                                        "textStyle": {"bold": True, "link": {"url": "https://u"}},
+                                    }
+                                },
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {
+                                            "bold": True,
+                                            "link": {"url": "https://u"},
+                                        },
+                                    }
+                                },
+                                {
+                                    "textRun": {
+                                        "content": " b\n",
+                                        "textStyle": {"bold": True, "link": {"url": "https://u"}},
+                                    }
+                                },
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        assert (
+            ast_to_markdown(document_to_ast(doc)) == f"[**a ![logo]({self._URI}) b**](https://u)\n"
+        )
+
+    def test_cell_keeps_the_span_open_across_the_image(self):
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "table": {
+                            "tableRows": [
+                                {
+                                    "tableCells": [
+                                        {
+                                            "content": [
+                                                {
+                                                    "paragraph": {
+                                                        "elements": [
+                                                            {
+                                                                "textRun": {
+                                                                    "content": "a ",
+                                                                    "textStyle": {"bold": True},
+                                                                }
+                                                            },
+                                                            {
+                                                                "inlineObjectElement": {
+                                                                    "inlineObjectId": "img1",
+                                                                    "textStyle": {"bold": True},
+                                                                }
+                                                            },
+                                                            {
+                                                                "textRun": {
+                                                                    "content": " b",
+                                                                    "textStyle": {"bold": True},
+                                                                }
+                                                            },
+                                                        ]
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        assert ast_to_markdown(document_to_ast(doc)) == (
+            f"| **a ![logo]({self._URI}) b** |\n| --- |\n"
+        )
+
+    def test_code_run_breaks_the_span(self):
+        # A code run is not emphasis: a group never forms across it, and the
+        # parts join without a separator, as they always have.
+        doc = self._doc(
+            "a",
+            {},
+            "b\n",
+            extra_elements=[
+                {
+                    "textRun": {
+                        "content": "`c`",
+                        "textStyle": {"weightedFontFamily": {"fontFamily": "Courier New"}},
+                    }
+                }
+            ],
+        )
+        elements = doc["body"]["content"][0]["paragraph"]["elements"]
+        elements[1], elements[2] = elements[2], elements[1]
+        assert ast_to_markdown(document_to_ast(doc)) == (
+            f"**a**`` `c` ``**![logo]({self._URI})b**\n"
+        )
+
+    def test_ast_level_round_trip_keeps_one_span(self):
+        # The write side reads `**bold ![logo](x) image**` into the same AST
+        # (#1475); the export of that AST writes the same Markdown back.
+        source = f"**bold ![logo]({self._URI}) image**"
+        ast = html_to_ast(md_to_html._md_to_html(source))
+        assert ast_to_markdown(ast) == source + "\n"
+
+    def test_a_styled_image_touching_a_word_falls_back_to_split(self):
+        # #1509 review: `see**![logo](u)**` — the opening ** sits between "e"
+        # and "!", is not left-flanking, and CommonMark reads literal asterisks.
+        # A digit before it breaks the same way. The span falls back to the
+        # split rendering, the image bare, as before.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "see", "textStyle": {}}},
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {"bold": True},
+                                    }
+                                },
+                                {"textRun": {"content": "\n", "textStyle": {}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md == f"see![logo]({self._URI})\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        assert "strong_open" not in [c.type for c in inline.children]
+
+    def test_a_span_ending_in_an_image_falls_back_before_a_word(self):
+        # The closing marker's mirror case: `**a ![logo](u)**b` — a closing **
+        # before an alphanumeric, preceded by ")", is not right-flanking, and
+        # the bold is lost. Split rendering keeps the run bold and the image
+        # bare, as before.
+        doc = self._doc("a ", {}, "b\n")
+        doc["body"]["content"][0]["paragraph"]["elements"][2]["textRun"]["textStyle"] = {}
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md == f"**a** ![logo]({self._URI})b\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert types.index("strong_close") < types.index("image")
+
+    def test_a_span_ending_in_an_image_falls_back_before_a_styled_run(self):
+        # #1530 review: a next run with its own emphasis writes its `*`
+        # directly after the span's closing `**` when it starts with no
+        # whitespace, and the two merge into one `***` run the parser reads
+        # as neither span — `**bold ![logo](u)***it*` would lose the bold.
+        # A letter or digit next door already falls back; this pins the run
+        # that starts with punctuation, which the alphanumeric test misses.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "bold ", "textStyle": {"bold": True}}},
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {"bold": True},
+                                    }
+                                },
+                                {
+                                    "textRun": {
+                                        "content": "(it)",
+                                        "textStyle": {"italic": True},
+                                    }
+                                },
+                                {"textRun": {"content": "\n", "textStyle": {}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md == f"**bold** ![logo]({self._URI})*(it)*\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert types.index("strong_close") < types.index("image")
+        assert types.index("image") < types.index("em_open")
+
+    def test_a_span_starting_with_an_image_falls_back_after_a_styled_run(self):
+        # The opening marker's mirror of the same review: `*it***![logo](u)
+        # bold**` — the italic run's closing `*` merges with the span's
+        # opening `**` into one `***` run, and the bold is lost. The
+        # previous rendered part ending in `*` now falls back too, keeping
+        # the image bare and the runs styled, as before.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "it", "textStyle": {"italic": True}}},
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {"bold": True},
+                                    }
+                                },
+                                {
+                                    "textRun": {
+                                        "content": " bold",
+                                        "textStyle": {"bold": True},
+                                    }
+                                },
+                                {"textRun": {"content": "\n", "textStyle": {}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md == f"*it*![logo]({self._URI}) **bold**\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert types.index("em_close") < types.index("image")
+        assert types.index("image") < types.index("strong_open")
+
+    def test_a_styled_image_falls_back_beside_an_emoji(self):
+        # #1583: isalnum() didn't see a break beside an emoji or a symbol,
+        # but GitHub's cmark-gfm breaks the emphasis there too — a marker
+        # isn't flanking beside a character that is neither whitespace nor
+        # punctuation. The span falls back to the split rendering.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "\U0001f44d", "textStyle": {}}},
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {"bold": True},
+                                    }
+                                },
+                                {"textRun": {"content": "\n", "textStyle": {}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md == f"\U0001f44d![logo]({self._URI})\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        assert "strong_open" not in [c.type for c in inline.children]
+
+    def test_the_grouped_form_beside_an_emoji_still_reimports_styled(self):
+        # #1644: the fallback beside an emoji matches GitHub's cmark-gfm,
+        # which breaks the flanking there — but markdown-it-py 4.3
+        # (CommonMark 0.31.2, the re-import side) counts an emoji as
+        # punctuation and keeps the grouped span, so `\U0001F44D**![logo](u)
+        # b**` would still re-import with a bold image. The trade-off is
+        # deliberate — GitHub's rendering wins, the round trip loses the
+        # image's style — and documented in known-limitations.
+        tokens = _COMMONMARK.parse(f"\U0001f44d**![logo]({self._URI}) b**\n")
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert types.index("strong_open") < types.index("image") < types.index("strong_close")
+
+    def test_an_empty_part_hides_no_letter_from_the_flank_check(self):
+        # #1644: the opening-side check read only the last rendered part,
+        # where an empty part — an empty styled run renders as one — hid
+        # the letter before it, and `see`, an empty run, then the span
+        # exported its literal asterisks. The check reads past empty parts
+        # now, and an empty run inside the span is skipped to the first
+        # member that renders.
+        runs = [
+            Run("see"),
+            Run("", italic=True),
+            Image(src=self._URI, alt="logo", bold=True),
+            Run(" b", bold=True),
+        ]
+        assert ast_to_markdown([Paragraph(runs=runs)]) == f"see![logo]({self._URI}) **b**\n"
+        runs = [
+            Run("see"),
+            Run("", bold=True),
+            Image(src=self._URI, alt="logo", bold=True),
+            Run(" b", bold=True),
+        ]
+        assert ast_to_markdown([Paragraph(runs=runs)]) == f"see![logo]({self._URI}) **b**\n"
+
+    def test_a_live_strike_marker_beside_a_struck_span_falls_back(self):
+        # #1644: a struck neighbour's own `~~` and a struck span's opening
+        # marker merge into one delimiter run — `~~a~~` beside
+        # `~~![logo](u)` read as `~~a~~~~~~...` — where the marker-merge
+        # guard checked only `*`, and only for bold or italic. Both sides
+        # of the guard read the span's own marker kind now.
+        runs = [
+            Run("a", strikethrough=True),
+            Run("", italic=True),
+            Image(src=self._URI, alt="logo", strikethrough=True),
+            Run(" b", strikethrough=True),
+        ]
+        assert ast_to_markdown([Paragraph(runs=runs)]) == f"~~a~~![logo]({self._URI}) ~~b~~\n"
+        # The closing side's mirror: a next run carrying strike writes its
+        # `~~` directly after the span's closing one.
+        group = [
+            Run("b", strikethrough=True),
+            Image(src=self._URI, alt="logo", strikethrough=True),
+        ]
+        nxt = Run("c", strikethrough=True)
+        assert _markers_flank_image_edge(
+            group, ["x"], [group[0], group[1], nxt], 2, (False, False, True, None)
+        )
+        # A live `*` before a strike span still reads as punctuation: the
+        # kinds don't merge, and the span keeps its markers.
+        assert not _markers_flank_image_edge(
+            [Image(src=self._URI, alt="logo", strikethrough=True), Run(" b", strikethrough=True)],
+            ["*a*"],
+            [],
+            2,
+            (False, False, True, None),
+        )
+
+    def test_a_linked_or_code_run_after_the_span_no_longer_falls_back(self):
+        # #1644: the next-side check read the run's raw text, where a linked
+        # run renders starting "[" and a code run with a backtick — both
+        # punctuation — so the span fell back for nothing and the image lost
+        # its style on the re-import. Their own markers sit inside the
+        # brackets and between backticks, so they can't merge with the
+        # span's either.
+        runs = [
+            Run("a ", bold=True),
+            Image(src=self._URI, alt="logo", bold=True),
+            Run("b", bold=True, link_url="https://x.y"),
+        ]
+        md = ast_to_markdown([Paragraph(runs=runs)])
+        assert md == f"**a ![logo]({self._URI})**[**b**](https://x.y)\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert types.index("strong_open") < types.index("image") < types.index("strong_close")
+        runs = [
+            Run("a ", bold=True),
+            Image(src=self._URI, alt="logo", bold=True),
+            Run("b", bold=True, font_family="Courier New"),
+        ]
+        assert ast_to_markdown([Paragraph(runs=runs)]) == f"**a ![logo]({self._URI})**`b`\n"
+
+    def test_only_commonmark_whitespace_leaves_the_flanking_rule_met(self):
+        # #1644: `str.isspace()` also counted \x85, \x1c-\x1f and the
+        # U+2028/U+2029 separators, which no parser reads as whitespace, and
+        # an ASCII control character counted as punctuation — CommonMark
+        # reads both as neither, like a letter beside the marker.
+        for ch in ("\x85", "\x1c", "\x01", "\u2028"):
+            runs = [
+                Run(f"a{ch}"),
+                Image(src=self._URI, alt="logo", bold=True),
+                Run(" b", bold=True),
+            ]
+            assert ast_to_markdown([Paragraph(runs=runs)]) == f"a{ch}![logo]({self._URI}) **b**\n"
+        # A real space still satisfies the flanking rule, and the span keeps
+        # its markers.
+        runs = [Run("a "), Image(src=self._URI, alt="logo", bold=True), Run(" b", bold=True)]
+        assert ast_to_markdown([Paragraph(runs=runs)]) == f"a **![logo]({self._URI}) b**\n"
+
+    def test_markers_of_different_kinds_beside_the_span_stay_grouped(self):
+        # #1667: the merge guard compared presence, not kind. A struck image
+        # span before a bold run writes `~~` beside `**`, and a `~~x~~`
+        # before a bold+struck span's `**~~`, neither of which can merge —
+        # both stayed grouped before #1654 and split on it. The guard reads
+        # the marker kind that actually sits at the edge now: `*` for a
+        # bold or italic span, `~` for a strike-only one, and falls back
+        # only when the neighbour carries the same kind.
+        runs = [
+            Image(src=self._URI, alt="l", strikethrough=True),
+            Run("(b)", bold=True),
+        ]
+        assert ast_to_markdown([Paragraph(runs=runs)]) == f"~~![l]({self._URI})~~**(b)**\n"
+        runs = [
+            Run("x ", strikethrough=True),
+            Image(src=self._URI, alt="l", bold=True, strikethrough=True),
+            Run(" b", bold=True, strikethrough=True),
+        ]
+        assert ast_to_markdown([Paragraph(runs=runs)]) == f"~~x~~ **~~![l]({self._URI}) b~~**\n"
+        # The matching-kind cases still fall back, as #1654 pinned: a
+        # struck neighbour's live `~~` merges with a struck span's marker.
+        assert _markers_flank_image_edge(
+            [Image(src=self._URI, alt="l", strikethrough=True), Run(" b", strikethrough=True)],
+            ["~~x~~"],
+            [],
+            2,
+            (False, False, True, None),
+        )
+        assert _markers_flank_image_edge(
+            [Run(" b", bold=True), Image(src=self._URI, alt="l", bold=True)],
+            [],
+            [Run(" b", bold=True), Image(src=self._URI, alt="l", bold=True), Run("(c)", bold=True)],
+            2,
+            (True, False, False, None),
+        )
+
+    def test_an_empty_run_beside_the_span_hides_no_breaking_char(self):
+        # #1667 (folded from #1654's review): the closing side read
+        # items[next_i] raw, so an empty run there hid the next character
+        # and the grouped form exported `**a ![logo](u)**b`, whose closing
+        # `**` isn't right-flanking — the image's bold was lost on the
+        # re-import. The guard reads past empty runs to the member that
+        # renders, the mirror of the parts skip on the previous side.
+        runs = [
+            Run("a ", bold=True),
+            Image(src=self._URI, alt="logo", bold=True),
+            Run("", italic=True),
+            Run("b"),
+        ]
+        assert ast_to_markdown([Paragraph(runs=runs)]) == f"**a** ![logo]({self._URI})b\n"
+
+    def test_a_span_edge_run_of_parser_whitespace_stays_inside_the_markers(self):
+        # #1667 (folded): _render_span's edge split read str.isspace(), so a
+        # run made only of \x85 — not whitespace to any parser — moved
+        # outside the markers, and the closing `**` beside it wasn't
+        # right-flanking: the bold was lost. The split reads CommonMark's
+        # whitespace set now, and such a run stays inside the span.
+        runs = [
+            Image(src=self._URI, alt="l", bold=True),
+            Run("\x85", bold=True),
+            Run("b"),
+        ]
+        md = ast_to_markdown([Paragraph(runs=runs)])
+        assert md == f"**![l]({self._URI})\x85**b\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert types.index("strong_open") < types.index("image") < types.index("strong_close")
+
+    def test_a_span_ending_in_an_image_falls_back_before_an_emoji(self):
+        # The closing marker's mirror: `**a ![logo](u)**\U0001F44D` — the
+        # emoji after the span's closing marker breaks its flanking on
+        # GitHub's cmark-gfm, where a word always did (#1583).
+        doc = self._doc("a ", {}, "\U0001f44d\n")
+        doc["body"]["content"][0]["paragraph"]["elements"][2]["textRun"]["textStyle"] = {}
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md == f"**a** ![logo]({self._URI})\U0001f44d\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert types.index("strong_close") < types.index("image")
+
+    def test_a_linked_span_keeps_its_wrap_after_an_emoji(self):
+        # #1610 review: a span that takes its own link wrap puts its markers
+        # inside the brackets — `\U0001F44D[**![logo](u) b**](L)` — so the
+        # character outside never touches them and the flanking break beside
+        # an emoji or a symbol doesn't apply; the span keeps its wrap, where
+        # a bare-marker span still falls back beside one.
+        link = {"url": "https://example.com/target"}
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "\U0001f44d", "textStyle": {}}},
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {"bold": True, "link": link},
+                                    }
+                                },
+                                {
+                                    "textRun": {
+                                        "content": " b",
+                                        "textStyle": {"bold": True, "link": link},
+                                    }
+                                },
+                                {"textRun": {"content": "\n", "textStyle": {}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md == (f"\U0001f44d[**![logo]({self._URI}) b**](https://example.com/target)\n")
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        # One link around one strong span around the image — not the split
+        # rendering with the image bare and the link in two.
+        assert (
+            types.index("link_open")
+            < types.index("strong_open")
+            < types.index("image")
+            < types.index("strong_close")
+            < types.index("link_close")
+        )
+
+    def test_a_linked_span_keeps_its_wrap_before_an_emoji(self):
+        # The closing-marker mirror of the test above: the emoji sits after
+        # the wrap's `)`, never beside a marker.
+        link = {"url": "https://example.com/target"}
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {
+                                    "textRun": {
+                                        "content": "a ",
+                                        "textStyle": {"bold": True, "link": link},
+                                    }
+                                },
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {"bold": True, "link": link},
+                                    }
+                                },
+                                {"textRun": {"content": "\U0001f44d", "textStyle": {}}},
+                                {"textRun": {"content": "\n", "textStyle": {}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md == (f"[**a ![logo]({self._URI})**](https://example.com/target)\U0001f44d\n")
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert (
+            types.index("link_open")
+            < types.index("strong_open")
+            < types.index("image")
+            < types.index("strong_close")
+            < types.index("link_close")
+        )
+
+    def test_a_letter_beside_a_linked_span_keeps_it_too(self):
+        # #1610 review: the same wrap keeps the span beside a letter — the
+        # wrap's bracket is between the letter and the marker, so the
+        # flanking rule can't see the letter at all, where a bare-marker
+        # span beside a letter has always fallen back.
+        link = {"url": "https://example.com/target"}
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "x", "textStyle": {}}},
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {"bold": True, "link": link},
+                                    }
+                                },
+                                {
+                                    "textRun": {
+                                        "content": " b",
+                                        "textStyle": {"bold": True, "link": link},
+                                    }
+                                },
+                                {"textRun": {"content": "\n", "textStyle": {}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md == f"x[**![logo]({self._URI}) b**](https://example.com/target)\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert "strong_open" in types and "strong_close" in types
+
+    def test_a_styled_image_keeps_its_span_beside_punctuation(self):
+        # The other side of #1583's character class: whitespace and Unicode
+        # punctuation leave the flanking rule satisfied, so a span beside an
+        # opening parenthesis still forms, unlike beside a letter or an
+        # emoji.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "(", "textStyle": {}}},
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {"bold": True},
+                                    }
+                                },
+                                {
+                                    "textRun": {
+                                        "content": " b",
+                                        "textStyle": {"bold": True},
+                                    }
+                                },
+                                {"textRun": {"content": ")", "textStyle": {}}},
+                                {"textRun": {"content": "\n", "textStyle": {}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md == f"(**![logo]({self._URI}) b**)\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert types.index("strong_open") < types.index("image")
+        assert types.index("image") < types.index("strong_close")
+
+    def test_a_styled_image_falls_back_after_a_backslash_ending_styled_run(self):
+        # #1583: an italic run "a\" renders `*a\\*` — an escaped
+        # backslash followed by a live closing marker. The old
+        # endswith("\\\\*") guard misread that as an escaped marker and
+        # let the span form, so the run's `*` and the span's `**` merged
+        # into one `***` run the parser reads as neither span. Backslash
+        # parity now decides: the marker is live, so the span falls back.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {
+                                    "textRun": {
+                                        "content": "a\\",
+                                        "textStyle": {"italic": True},
+                                    }
+                                },
+                                {
+                                    "inlineObjectElement": {
+                                        "inlineObjectId": "img1",
+                                        "textStyle": {"bold": True},
+                                    }
+                                },
+                                {
+                                    "textRun": {
+                                        "content": " b",
+                                        "textStyle": {"bold": True},
+                                    }
+                                },
+                                {"textRun": {"content": "\n", "textStyle": {}}},
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md == f"*a\\\\*![logo]({self._URI}) **b**\n"
+        tokens = _COMMONMARK.parse(md)
+        [inline] = [t for t in tokens if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert types.index("em_close") < types.index("image")
+        assert types.index("image") < types.index("strong_open")
+
+    def test_an_edge_break_stays_outside_the_spans_link(self):
+        # #1509 review: a span starting with a line break (a table cell's
+        # second paragraph) put its <br> inside the link. The span's outer
+        # edges now keep the breaks outside, as _render_run does for a run.
+        link = {"url": "https://u"}
+        style = {"bold": True, "link": link}
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "table": {
+                            "tableRows": [
+                                {
+                                    "tableCells": [
+                                        {
+                                            "content": [
+                                                {
+                                                    "paragraph": {
+                                                        "elements": [
+                                                            {
+                                                                "textRun": {
+                                                                    "content": "x\n",
+                                                                    "textStyle": {},
+                                                                }
+                                                            }
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "paragraph": {
+                                                        "elements": [
+                                                            {
+                                                                "textRun": {
+                                                                    "content": "a ",
+                                                                    "textStyle": style,
+                                                                }
+                                                            },
+                                                            {
+                                                                "inlineObjectElement": {
+                                                                    "inlineObjectId": "img1",
+                                                                    "textStyle": style,
+                                                                }
+                                                            },
+                                                            {
+                                                                "textRun": {
+                                                                    "content": " b\n",
+                                                                    "textStyle": style,
+                                                                }
+                                                            },
+                                                        ]
+                                                    }
+                                                },
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            "inlineObjects": {"img1": self._embedded()},
+        }
+        assert ast_to_markdown(document_to_ast(doc)) == (
+            f"| x<br>[**a ![logo]({self._URI}) b**](https://u) |\n| --- |\n"
+        )
+
+
 class TestDocToAstTables:
     def test_simple_table_round_trips_rows_and_cells(self):
         doc = {
@@ -938,6 +1952,42 @@ class TestAstToMarkdownInline:
         md = ast_to_markdown(nodes)
         assert md == "**Bold** and [link](https://example.com)\n"
 
+    def test_a_styled_run_ending_in_non_commonmark_whitespace_keeps_its_emphasis(self):
+        # #1698: `_render_plain_run` (and `_split_edge_breaks`) trimmed run
+        # edges with `str.strip()`, which strips characters no parser reads as
+        # whitespace — a bold run "(a)\x85" before a plain "b" exported
+        # "**(a)**\x85b", whose closing marker no longer flanked, and
+        # markdown-it read no strong. The edges read CommonMark's whitespace
+        # set now, so \x85, \x1c-\x1f and the U+2028/U+2029 separators stay
+        # inside the markers and the emphasis survives the re-import
+        # (`doc_to_ast` maps \v to "\n", so no run reaches the export holding
+        # one — markdown-it's own isWhiteSpace counts 0x0B).
+        for ch in ["\x85", "\x1c", "\x1d", "\x1e", "\x1f", "\u2028", "\u2029"]:
+            nodes = [Paragraph(runs=[Run(text=f"(a){ch}", bold=True), Run(text="b")])]
+            md = ast_to_markdown(nodes)
+            assert md == f"**(a){ch}**b\n"
+            [inline] = [t for t in _COMMONMARK.parse(md) if t.type == "inline"]
+            types = [c.type for c in inline.children]
+            assert "strong_open" in types and "strong_close" in types
+        # Italic reads the same way.
+        nodes = [Paragraph(runs=[Run(text="(a)\x85", italic=True), Run(text="b")])]
+        md = ast_to_markdown(nodes)
+        assert md == "*(a)\x85*b\n"
+        [inline] = [t for t in _COMMONMARK.parse(md) if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert "em_open" in types and "em_close" in types
+
+    def test_ordinary_whitespace_edges_still_move_outside_the_markers(self):
+        # The other half of #1698's acceptance: space, tab and newline edges
+        # keep exporting exactly as they did — the whitespace a parser does
+        # read still lands outside the style markers.
+        nodes = [Paragraph(runs=[Run(text="Bold ", bold=True), Run(text="and")])]
+        assert ast_to_markdown(nodes) == "**Bold** and\n"
+        nodes = [Paragraph(runs=[Run(text="a\t", bold=True), Run(text="b")])]
+        assert ast_to_markdown(nodes) == "**a**\tb\n"
+        nodes = [Paragraph(runs=[Run(text="a\n", bold=True), Run(text="b")])]
+        assert ast_to_markdown(nodes) == "**a**<br>b\n"
+
     def test_paragraph_entirely_code_styled_renders_as_fenced_block(self):
         nodes = [Paragraph(runs=[Run(text="x = 1", font_family="Courier New")])]
         assert ast_to_markdown(nodes) == "```\nx = 1\n```\n"
@@ -1171,6 +2221,19 @@ class TestAstToMarkdownBlocks:
         nodes = [Paragraph(runs=[Run(text="> not a quote")])]
         assert ast_to_markdown(nodes) == "\\> not a quote\n"
 
+    def test_paragraph_starting_with_blockquote_marker_without_space_is_escaped(self):
+        # CommonMark's blockquote marker needs no whitespace after it, so
+        # ">word" opens a quote under any CommonMark renderer (GitHub
+        # included) while "#word" and "-word" stay paragraphs. The marker
+        # escape must never look past the ">" (#1627).
+        nodes = [Paragraph(runs=[Run(text=">not a quote")])]
+        assert ast_to_markdown(nodes) == "\\>not a quote\n"
+
+    def test_list_item_starting_with_blockquote_marker_without_space_is_escaped(self):
+        # "- >word" would read back as an item holding a nested blockquote.
+        nodes = [BulletItem(runs=[Run(text=">word")], depth=0)]
+        assert ast_to_markdown(nodes) == "- \\>word\n"
+
     def test_paragraph_starting_with_bullet_marker_is_escaped(self):
         nodes = [Paragraph(runs=[Run(text="- not a bullet")])]
         assert ast_to_markdown(nodes) == "\\- not a bullet\n"
@@ -1186,6 +2249,9 @@ class TestAstToMarkdownBlocks:
             "###### h",
             "  ### h",
             "   > q",
+            "  >q",
+            ">q",
+            ">>q",
             " 1. x",
             "---",
             "- - -",
@@ -1262,6 +2328,22 @@ class TestAstToMarkdownTables:
     def test_pipe_character_in_cell_is_escaped(self):
         table = self._table([["a|b"]])
         assert "a\\|b" in ast_to_markdown([table])
+
+    def test_a_spans_link_destination_escapes_a_pipe_once_in_a_cell(self):
+        # #1583's single-escape fix had no pin (#1644): a linked span in a
+        # table cell renders its destination through _table_safe once, where
+        # a pre-escaped destination came out double-escaped — an escaped
+        # backslash and a live pipe that split the row. Removing the fix
+        # would fail here.
+        table = Table(
+            rows=[
+                Row(
+                    cells=[Cell(children=[Run(text="link", bold=True, link_url="https://x.y/a|b")])]
+                )
+            ]
+        )
+        md = ast_to_markdown([table])
+        assert md == "| [**link**](https://x.y/a\\|b) |\n| --- |\n", md
 
     def test_multiline_cell_with_blank_spacer_renders_as_double_br(self):
         # Mirrors test_blank_spacer_paragraph_in_a_cell_is_preserved_not_dropped
@@ -1515,6 +2597,37 @@ class TestAstToMarkdownComments:
             "  - **C**: ok \\*y\\*\\\n"
             "    \\- not an item\n"
         )
+
+    def test_a_blockquote_marker_line_in_comment_text_is_escaped(self):
+        # #1634: the leading-">" escape (#1627) covers comment text too —
+        # `include_comments` runs every line that can start a block through
+        # _escape_leading_block_marker; a reply's first line is the one that
+        # can't, after "**author**: " on its own line (#1644) — where a
+        # comment whose second line reads ">word" used to export unescaped
+        # and re-import as a blockquote.
+        comments = [{"author": {"display_name": "A"}, "content": "see below\n>word"}]
+        md = ast_to_markdown([Paragraph(runs=[Run(text="body")])], comments=comments)
+        section = md.split("## Comments\n\n", 1)[1]
+        assert section == "**A**\\\nsee below\\\n\\>word\n"
+
+    def test_a_blockquote_marker_line_in_a_quote_and_a_reply_is_escaped(self):
+        # #1644: the #1634 escape covers the quote's own lines and a reply's
+        # continuation lines too, where only the comment's own lines and the
+        # reply's first line were pinned — the reply's first line follows
+        # "**B**: " on its own line, so it can't start a block, but its
+        # continuation lines are lines of their own.
+        section = self._quote_md("intro\n>word")
+        assert section == "**A**\n> intro\\\n> \\>word\n\nfix\n"
+        comments = [
+            {
+                "author": {"display_name": "A"},
+                "content": "see the reply",
+                "replies": [{"author": {"display_name": "B"}, "content": "r\n>word"}],
+            }
+        ]
+        md = ast_to_markdown([Paragraph(runs=[Run(text="body")])], comments=comments)
+        section = md.split("## Comments\n\n", 1)[1]
+        assert section == "**A**\\\nsee the reply\n  - **B**: r\\\n    \\>word\n"
 
     def _render(self, content=None, quoted_text=None, reply=None):
         comment = {"author": {"display_name": "A"}, "content": content or "c", "replies": []}
@@ -2384,8 +3497,8 @@ class TestOrderedListNumbering:
     def test_sublist_starting_past_one_stays_a_list_in_commonmark(self, parent_ordered, quoted):
         """PR #1234 QA round 1: CommonMark doesn't let a list starting at N != 1
         interrupt a paragraph, so "- a\\n  5. a1" read "5. a1" as the parent's
-        text. The sublist's first item writes "1."; its later items keep their
-        numbers, which CommonMark ignores after the first."""
+        text. An HTML comment line can interrupt it, so the sublist after it keeps
+        its start number (#1370), and the parent list stays tight."""
         nodes = [
             BulletItem(
                 runs=[Run(text="a")],
@@ -2401,10 +3514,11 @@ class TestOrderedListNumbering:
             ),
         ]
         md = ast_to_markdown(nodes)
-        assert "1. a1\n" in md
+        assert "<!-- -->\n" in md
+        assert "5. a1\n" in md
         assert "6. a2\n" in md
         html = "".join(_COMMONMARK.render(md).split())
-        assert "<li>a<ol><li>a1</li><li>a2</li></ol></li>" in html
+        assert '<li>a<!----><olstart="5"><li>a1</li><li>a2</li></ol></li>' in html
 
     def test_item_at_same_or_shallower_depth_keeps_its_number(self):
         """Only an item deeper than the one before it starts a sublist mid-item.
@@ -3526,5 +4640,681 @@ class TestTaskItemContentColumn:
         assert md == "- [ ] a\n  - [x] b\n    1. c\n"
         assert "<li>[]a<ul><li>[x]b<ol><li>c</li></ol></li></ul></li>" in _tight_html(md)
 
-    def test_ordered_task_item_keeps_a_dash_marker(self):
-        assert ast_to_markdown([_bullet("a", ordered=True, checked=False)]) == "- [ ] a\n"
+    def test_ordered_task_item_keeps_its_number(self):
+        """#1370: "- [ ]" lost the item's number and the list's type."""
+        assert ast_to_markdown([_bullet("a", ordered=True, checked=False)]) == "1. [ ] a\n"
+
+    def test_block_inside_an_ordered_task_item_is_at_the_number_s_column(self):
+        nodes = [
+            _bullet("a", ordered=True, number=10, checked=True),
+            Paragraph(runs=[Run(text="more")], list_depth=0),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md == "10. [x] a\n\n    more\n"
+        html = _tight_html(md)
+        assert "<pre>" not in html
+        assert '<olstart="10"><li><p>[x]a</p><p>more</p></li></ol>' in html
+
+
+def _empty_bullet(depth=0, ordered=False, number=None, **kwargs):
+    if ordered and number is None:
+        number = 1
+    return BulletItem(runs=[], depth=depth, ordered=ordered, number=number, **kwargs)
+
+
+def _code_block(text, list_depth):
+    return Paragraph(runs=[_code(text)], list_depth=list_depth)
+
+
+def _shape(nodes):
+    """What a round trip has to keep: each node's type, text, item depth, the
+    item it's inside, its quote depth, its checkbox and its heading level."""
+    return [
+        (
+            type(n).__name__,
+            "".join(getattr(r, "text", "") for r in getattr(n, "runs", None) or []),
+            getattr(n, "depth", None),
+            getattr(n, "list_depth", None),
+            n.blockquote_depth,
+            getattr(n, "checked", None),
+            getattr(n, "heading_level", None),
+        )
+        for n in nodes
+    ]
+
+
+def _reimported(markdown_text):
+    return html_to_ast(md_to_html._md_to_html(markdown_text))
+
+
+class TestEmptyFirstSubItem:
+    """#1323: an empty item opening a sublist sat right under its parent's text as
+    a bare marker, and CommonMark lets only an item with content interrupt a
+    paragraph. "- a\\n  - " read the "-" as a setext underline, turning the parent
+    into a heading and dropping the item; "1. a\\n   1. " read as more of the
+    parent's text. The item's text is now an HTML comment, which html_parser
+    ignores. Every case is checked under plain CommonMark and as a round trip
+    through our own import."""
+
+    @pytest.mark.parametrize(
+        "nodes, expected",
+        [
+            pytest.param(
+                [_bullet("a"), _empty_bullet(1), _bullet("c", 1)],
+                "- a\n  - <!-- -->\n  - c\n",
+                id="bullet",
+            ),
+            pytest.param(
+                [
+                    _bullet("a", ordered=True),
+                    _empty_bullet(1, ordered=True),
+                    _bullet("b", 1, ordered=True, number=2),
+                ],
+                "1. a\n   1. <!-- -->\n   2. b\n",
+                id="ordered",
+            ),
+            pytest.param(
+                [_bullet("a", ordered=True, number=10), _empty_bullet(1, ordered=True)],
+                "10. a\n    1. <!-- -->\n",
+                id="under-a-wide-number",
+            ),
+            pytest.param(
+                [_bullet("a"), _empty_bullet(1), _bullet("b")],
+                "- a\n  - <!-- -->\n- b\n",
+                id="only-child",
+            ),
+            pytest.param(
+                [_bullet("a"), _empty_bullet(1), _bullet("g", 2), _bullet("b")],
+                "- a\n  - <!-- -->\n\n    - g\n- b\n",
+                id="with-a-child-of-its-own",
+            ),
+            pytest.param(
+                [_bullet("a"), _empty_bullet(1), _empty_bullet(2), _bullet("c", 2)],
+                "- a\n  - <!-- -->\n\n    - <!-- -->\n    - c\n",
+                id="empty-under-empty",
+            ),
+            pytest.param(
+                [
+                    _bullet("a", blockquote_depth=1),
+                    _empty_bullet(1, blockquote_depth=1),
+                    _bullet("c", 1, blockquote_depth=1),
+                ],
+                "> - a\n>   - <!-- -->\n>   - c\n",
+                id="quoted",
+            ),
+            pytest.param(
+                [_bullet("a", checked=False), _empty_bullet(1), _bullet("c", 1)],
+                "- [ ] a\n  - <!-- -->\n  - c\n",
+                id="under-a-task-item",
+            ),
+            pytest.param(
+                [_bullet("a"), _empty_bullet(1), _code_block("x", 1), _bullet("b")],
+                "- a\n  - <!-- -->\n\n    ```\n    x\n    ```\n\n- b\n",
+                id="holding-a-code-block",
+            ),
+            pytest.param(
+                [
+                    _bullet("a"),
+                    _empty_bullet(1),
+                    Paragraph(runs=[Run(text="q")], list_depth=1, blockquote_depth=1),
+                    _bullet("b"),
+                ],
+                "- a\n  - <!-- -->\n\n    > q\n\n- b\n",
+                id="holding-a-quote",
+            ),
+            pytest.param(
+                [_bullet("a"), _empty_bullet(1), Paragraph(runs=[], rule=True, list_depth=1)],
+                "- a\n  - <!-- -->\n\n    ---\n",
+                id="holding-a-rule",
+            ),
+        ],
+    )
+    def test_reads_back_as_an_empty_item(self, nodes, expected):
+        md = ast_to_markdown(nodes)
+        assert md == expected
+        html = _tight_html(md)
+        assert "<h2>" not in html
+        assert html.count("<li>") == sum(isinstance(n, BulletItem) for n in nodes)
+        assert _shape(_reimported(md)) == _shape(nodes)
+
+    def test_whitespace_only_text_counts_as_empty(self):
+        nodes = [_bullet("a"), BulletItem(runs=[Run(text="  ")], depth=1), _bullet("c", 1)]
+        md = ast_to_markdown(nodes)
+        assert md == "- a\n  - <!-- -->\n  - c\n"
+        assert "<h2>" not in _tight_html(md)
+
+    @pytest.mark.parametrize("heading", [False, True])
+    def test_paragraph_or_heading_under_it_comes_back_no_worse_than_1658(self, heading):
+        """A paragraph or heading as the empty item's first block can't round-trip:
+        Markdown can't tell it from the item's own text (#1658). It comes back as
+        that text, at the item's depth, with nothing else. A newline after the
+        comment made it the item's text with the comment's line breaks kept, which
+        the import wrote as an extra empty top-level item (PR #1656 QA round 1)."""
+        block = (
+            Heading(level=2, runs=[Run(text="h")], list_depth=1)
+            if heading
+            else Paragraph(runs=[Run(text="p")], list_depth=1)
+        )
+        md = ast_to_markdown([_bullet("a"), _empty_bullet(1), block, _bullet("b")])
+        text = "## h" if heading else "p"
+        assert md == f"- a\n  - <!-- -->\n\n    {text}\n\n- b\n"
+        expected = [
+            _bullet("a"),
+            _bullet(text[-1], 1, heading_level=2 if heading else None),
+            _bullet("b"),
+        ]
+        assert _shape(_reimported(md)) == _shape(expected)
+
+    @pytest.mark.parametrize(
+        "nodes, expected",
+        [
+            pytest.param(
+                [_bullet("a"), _empty_bullet(), _bullet("c")], "- a\n- \n- c\n", id="sibling"
+            ),
+            pytest.param([_empty_bullet()], "- \n", id="alone"),
+        ],
+    )
+    def test_an_empty_item_that_interrupts_nothing_stays_bare(self, nodes, expected):
+        """A sibling item doesn't interrupt the paragraph before it, so it needs no
+        comment."""
+        md = ast_to_markdown(nodes)
+        assert md == expected
+        assert _shape(_reimported(md)) == _shape(nodes)
+
+
+class TestEmptyTaskItem:
+    """GFM reads "[ ]" as a checkbox only with text after it, so an empty task item
+    exported as "- [ ] " came back as a plain item with the text "[ ]" (PR #1656 QA
+    round 1). It gets the same comment as an empty first sub-item."""
+
+    @pytest.mark.parametrize("checked", [False, True])
+    @pytest.mark.parametrize(
+        "make_nodes, expected",
+        [
+            pytest.param(lambda c: [_empty_bullet(checked=c)], "- {box} <!-- -->\n", id="alone"),
+            pytest.param(
+                lambda c: [_bullet("a"), _empty_bullet(checked=c), _bullet("b")],
+                "- a\n- {box} <!-- -->\n- b\n",
+                id="sibling",
+            ),
+            pytest.param(
+                lambda c: [_bullet("a"), _empty_bullet(1, checked=c), _bullet("c", 1)],
+                "- a\n  - {box} <!-- -->\n  - c\n",
+                id="first-sub-item",
+            ),
+            pytest.param(
+                lambda c: [_empty_bullet(checked=c), _code_block("x", 0)],
+                "- {box} <!-- -->\n\n  ```\n  x\n  ```\n",
+                id="holding-a-code-block",
+            ),
+            # A tight item lost the box: html_parser trims the line break before
+            # the nested list together with the space after "[ ]" (QA round 2).
+            pytest.param(
+                lambda c: [_empty_bullet(checked=c), _bullet("x", 1), _bullet("b", checked=c)],
+                "- {box} <!-- -->\n\n  - x\n- {box} b\n",
+                id="with-a-sub-item",
+            ),
+            pytest.param(
+                lambda c: [
+                    _bullet("a"),
+                    _empty_bullet(1, checked=c),
+                    _bullet("x", 2),
+                    _bullet("c", 1),
+                ],
+                "- a\n  - {box} <!-- -->\n\n    - x\n  - c\n",
+                id="first-sub-item-with-a-sub-item",
+            ),
+            pytest.param(
+                lambda c: [
+                    _empty_bullet(checked=c, blockquote_depth=1),
+                    _bullet("x", 1, blockquote_depth=1),
+                ],
+                "> - {box} <!-- -->\n>\n>   - x\n",
+                id="quoted-with-a-sub-item",
+            ),
+        ],
+    )
+    def test_keeps_its_checkbox(self, make_nodes, expected, checked):
+        nodes = make_nodes(checked)
+        md = ast_to_markdown(nodes)
+        assert md == expected.format(box="[x]" if checked else "[ ]")
+        assert _shape(_reimported(md)) == _shape(nodes)
+
+
+class TestEmptyItemHoldingOnlyABlock:
+    """#1324: an empty item whose only content is a block exported a blank line
+    after its marker, and CommonMark ends an item that starts blank at that line,
+    so the block fell out of the list and the next item restarted it. PR #1326's
+    separator fix (a newline after an empty item, `_starts_empty_item`) covered
+    this, with only a rule tested (`test_docs_rule.py`); these pin the shapes the
+    issue reported."""
+
+    @pytest.mark.parametrize(
+        "block, expected",
+        [
+            pytest.param(
+                _code_block("x", 0),
+                "1. \n   ```\n   x\n   ```\n\n2. b\n",
+                id="code-block",
+            ),
+            pytest.param(
+                Paragraph(runs=[Run(text="q")], list_depth=0, blockquote_depth=1),
+                "1. \n   > q\n\n2. b\n",
+                id="quote",
+            ),
+        ],
+    )
+    def test_block_stays_in_the_empty_item(self, block, expected):
+        nodes = [_empty_bullet(ordered=True), block, _bullet("b", ordered=True, number=2)]
+        md = ast_to_markdown(nodes)
+        assert md == expected
+        tokens = [t.type for t in _COMMONMARK.parse(md)]
+        assert tokens.count("ordered_list_open") == 1
+        assert tokens.count("list_item_open") == 2
+        assert _shape(_reimported(md)) == _shape(nodes)
+
+    def test_table_stays_in_the_empty_item(self):
+        table = Table(rows=[Row(cells=[Cell(children=[Run(text="c")])])], list_depth=0)
+        nodes = [_empty_bullet(), table, _bullet("b")]
+        md = ast_to_markdown(nodes)
+        assert md == "- \n  | c |\n  | --- |\n\n- b\n"
+        tokens = [t.type for t in _COMMONMARK.parse(md)]
+        assert tokens.count("bullet_list_open") == 1
+        assert tokens.count("table_open") == 1
+        assert _shape(_reimported(md)) == _shape(nodes)
+
+
+class TestNestedListParsesTheSameEverywhere:
+    """#1314's done-when: an exported list with bullet and numbered children
+    under numbered parents, one numbered 10 or higher, nests the same under plain
+    CommonMark as under our own import. #1128 fixed the indent
+    (`TestNestedListIndentsToParentContentColumn`); this compares the parsers."""
+
+    def test_issue_examples(self):
+        nodes = [
+            _bullet("Top", ordered=True),
+            _bullet("Nested", 1),
+            _bullet("Sub", 1, ordered=True),
+            _bullet("Next", ordered=True, number=2),
+            _bullet("Ten", ordered=True, number=10),
+            _bullet("Deep", 1, ordered=True),
+            _bullet("Deeper", 2),
+            _bullet("Eleven", ordered=True, number=11),
+        ]
+        md = ast_to_markdown(nodes)
+        plain = "".join(MarkdownIt("commonmark").render(md).split())
+        ours = "".join(md_to_html._md_to_html(md).split())
+        assert plain == ours
+        assert _shape(_reimported(md)) == _shape(nodes)
+
+
+def _rendered_numbers(markdown_text):
+    """The number CommonMark renders each ordered item with, in order, from the
+    token stream: a list's `start` counting up, item by item."""
+    numbers, counters = [], []
+    for token in MarkdownIt("commonmark").parse(markdown_text):
+        if token.type == "ordered_list_open":
+            start = token.attrGet("start")
+            counters.append(1 if start is None else int(start))
+        elif token.type == "bullet_list_open":
+            counters.append(None)
+        elif token.type in ("ordered_list_close", "bullet_list_close"):
+            counters.pop()
+        elif token.type == "list_item_open" and counters[-1] is not None:
+            numbers.append(counters[-1])
+            counters[-1] += 1
+    return numbers
+
+
+class TestOrderedNumbersRenderAsWritten:
+    """#1370: an exported ordered list renders with the numbers the Doc shows,
+    under plain CommonMark and through our own import."""
+
+    def test_sublist_starting_past_one_keeps_its_numbers(self):
+        """The issue's first case: literal "c.", "d." under a parent exported "1.",
+        "4.", which rendered 1, 2."""
+        nodes = [
+            _bullet("Parent"),
+            _bullet("Child three", 1, ordered=True, number=3),
+            _bullet("Child four", 1, ordered=True, number=4),
+            _bullet("Next"),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md == "- Parent\n  <!-- -->\n  3. Child three\n  4. Child four\n- Next\n"
+        assert _rendered_numbers(md) == [3, 4]
+        # Still tight: no item's text is wrapped in <p>.
+        assert "<p>" not in _COMMONMARK.render(md)
+        reimported = _reimported(md)
+        assert _shape(reimported) == _shape(nodes)
+        assert [n.number for n in reimported] == [None, 3, 4, None]
+
+    @pytest.mark.parametrize("parent_ordered", [False, True])
+    @pytest.mark.parametrize("quote", [0, 1, 2])
+    def test_sublist_break_line_sits_in_the_parent_and_its_quote(self, parent_ordered, quote):
+        nodes = [
+            _bullet("p", ordered=parent_ordered, blockquote_depth=quote),
+            _bullet("c", 1, ordered=True, number=7, blockquote_depth=quote),
+        ]
+        md = ast_to_markdown(nodes)
+        assert _rendered_numbers(md) == ([1, 7] if parent_ordered else [7])
+        assert _shape(_reimported(md)) == _shape(nodes)
+        assert "".join(MarkdownIt("commonmark").render(md).split()) == "".join(
+            md_to_html._md_to_html(md).split()
+        )
+
+    @pytest.mark.parametrize("number", [0, 2, 10])
+    def test_any_start_past_one_gets_the_break_line(self, number):
+        nodes = [_bullet("p"), _bullet("c", 1, ordered=True, number=number)]
+        assert _rendered_numbers(ast_to_markdown(nodes)) == [number]
+
+    def test_sublist_starting_at_one_needs_no_break_line(self):
+        nodes = [_bullet("p"), _bullet("c", 1, ordered=True, number=1)]
+        assert ast_to_markdown(nodes) == "- p\n  1. c\n"
+
+    def test_empty_parent_needs_no_break_line(self):
+        """An empty parent has no paragraph to interrupt, so the sublist after it
+        can start past 1, under a bare marker or the empty-item comment."""
+        nodes = [_empty_bullet(), _bullet("c", 1, ordered=True, number=3)]
+        md = ast_to_markdown(nodes)
+        assert md == "- \n  3. c\n"
+        assert _rendered_numbers(md) == [3]
+        assert _shape(_reimported(md)) == _shape(nodes)
+
+        nodes = [
+            _bullet("p"),
+            _empty_bullet(1),
+            _bullet("c", 2, ordered=True, number=3),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md == "- p\n  - <!-- -->\n\n    3. c\n"
+        assert _rendered_numbers(md) == [3]
+        assert _shape(_reimported(md)) == _shape(nodes)
+
+    @pytest.mark.parametrize("checked", [False, True])
+    def test_ordered_task_items_keep_their_numbers(self, checked):
+        """The issue's second case: "3. [x] Done" exported "- [x] Done"."""
+        nodes = [
+            _bullet("Done", ordered=True, number=3, checked=checked),
+            _bullet("Next", ordered=True, number=4, checked=not checked),
+        ]
+        md = ast_to_markdown(nodes)
+        box, other = ("[x]", "[ ]") if checked else ("[ ]", "[x]")
+        assert md == f"3. {box} Done\n4. {other} Next\n"
+        assert _rendered_numbers(md) == [3, 4]
+        reimported = _reimported(md)
+        assert _shape(reimported) == _shape(nodes)
+        assert all(n.ordered for n in reimported)
+
+    def test_adjacent_lists_stay_apart(self):
+        """The issue's third case: "3. a" right above "7. b" rendered 3, 4."""
+        nodes = [_bullet("a", ordered=True, number=3), _bullet("b", ordered=True, number=7)]
+        md = ast_to_markdown(nodes)
+        assert md == "3. a\n7) b\n"
+        assert _rendered_numbers(md) == [3, 7]
+        assert [n.number for n in _reimported(md)] == [3, 7]
+
+    def test_delimiter_alternates_across_several_lists(self):
+        """A reversed list: every item starts a list of its own."""
+        nodes = [_bullet(t, ordered=True, number=n) for t, n in (("a", 3), ("b", 2), ("c", 1))]
+        md = ast_to_markdown(nodes)
+        assert md == "3. a\n2) b\n1. c\n"
+        assert _rendered_numbers(md) == [3, 2, 1]
+
+    def test_a_list_counting_up_keeps_one_delimiter(self):
+        nodes = [_bullet(t, ordered=True, number=n) for t, n in (("a", 5), ("b", 6), ("c", 9))]
+        md = ast_to_markdown(nodes)
+        assert md == "5. a\n6. b\n9) c\n"
+        assert _rendered_numbers(md) == [5, 6, 9]
+
+    def test_adjacent_sublists_stay_apart(self):
+        nodes = [
+            _bullet("p"),
+            _bullet("x", 1, ordered=True, number=1),
+            _bullet("y", 1, ordered=True, number=5),
+            _bullet("z", 1, ordered=True, number=6),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md == "- p\n  1. x\n  5) y\n  6) z\n"
+        assert _rendered_numbers(md) == [1, 5, 6]
+        assert _shape(_reimported(md)) == _shape(nodes)
+
+    def test_list_continues_across_a_sublist_and_a_block_in_its_item(self):
+        """The open list at a depth outlives a deeper list and a block inside its
+        item, so the item after them continues it with the same delimiter."""
+        nodes = [
+            _bullet("a", ordered=True, number=1),
+            _bullet("a1", 1),
+            Paragraph(runs=[Run(text="more")], list_depth=0),
+            _bullet("b", ordered=True, number=2),
+            _bullet("d", ordered=True, number=4),
+        ]
+        md = ast_to_markdown(nodes)
+        assert "\n2. b\n4) d\n" in md
+        assert _rendered_numbers(md) == [1, 2, 4]
+
+    def test_list_after_a_margin_block_starts_fresh(self):
+        """A block at the margin ends the Markdown list, so the next one needs no
+        delimiter switch."""
+        nodes = [
+            _bullet("a", ordered=True, number=1),
+            Paragraph(runs=[Run(text="between")]),
+            _bullet("b", ordered=True, number=7),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md.endswith("\n\n7. b\n")
+        assert _rendered_numbers(md) == [1, 7]
+
+    def test_unknown_numbers_continue_the_open_list(self):
+        nodes = [
+            _bullet("a", ordered=True, number=4),
+            BulletItem(runs=[Run(text="b")], ordered=True),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md == "4. a\n1. b\n"
+        assert _rendered_numbers(md) == [4, 5]
+
+    def test_quoted_list_after_an_unquoted_one_starts_fresh(self):
+        nodes = [
+            _bullet("a", ordered=True, number=1),
+            _bullet("b", ordered=True, number=5, blockquote_depth=1),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md == "1. a\n\n> 5. b\n"
+        assert _rendered_numbers(md) == [1, 5]
+
+    @pytest.mark.parametrize("number", [-1, -20, 1_000_000_000, 1234567890])
+    def test_number_no_marker_holds_is_a_paragraph(self, number):
+        """The issue's comment: "-1. c" and "1234567890. x" aren't CommonMark
+        markers, so as items they joined the item before them."""
+        nodes = [_bullet("a", ordered=True, number=1), _bullet("c", ordered=True, number=number)]
+        md = ast_to_markdown(nodes)
+        assert md == f"1. a\n\n{number}. c\n"
+        assert _rendered_numbers(md) == [1]
+        assert _shape(_reimported(md))[-1] == (
+            "Paragraph",
+            f"{number}. c",
+            None,
+            None,
+            0,
+            None,
+            None,
+        )
+
+    def test_largest_marker_number_is_still_an_item(self):
+        md = ast_to_markdown([_bullet("x", ordered=True, number=999_999_999)])
+        assert md == "999999999. x\n"
+        assert _rendered_numbers(md) == [999_999_999]
+
+    def test_nested_number_no_marker_holds_is_a_block_in_its_parent(self):
+        """A reversed sublist under "1. p" that counts past zero: its negative
+        item is a paragraph inside "p", and "2. q" still continues p's list."""
+        nodes = [
+            _bullet("p", ordered=True, number=1),
+            _bullet("c", 1, ordered=True, number=0),
+            _bullet("d", 1, ordered=True, number=-1, checked=True),
+            _bullet("q", ordered=True, number=2),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md == "1. p\n   <!-- -->\n   0. c\n   <!-- -->\n   -1. \\[x\\] d\n2. q\n"
+        assert _rendered_numbers(md) == [1, 0, 2]
+        assert "<p>" not in _COMMONMARK.render(md)
+        assert _shape(_reimported(md)) == [
+            ("BulletItem", "p", 0, None, 0, None, None),
+            ("BulletItem", "c", 1, None, 0, None, None),
+            ("Paragraph", "-1. [x] d", None, 0, 0, None, None),
+            ("BulletItem", "q", 0, None, 0, None, None),
+        ]
+
+    def test_item_paragraph_between_sublists_keeps_the_list_tight(self):
+        """PR #1661 QA round 1: an item written as a paragraph after a list in its
+        parent item follows it with a comment line, not a blank line, and the sublist
+        after it starts past 1 under another one."""
+        nodes = [
+            _bullet("a"),
+            _bullet("x", 1, ordered=True, number=3),
+            _bullet("y", 1, ordered=True, number=-1),
+            _bullet("z", 1, ordered=True, number=7),
+            _bullet("b"),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md == "- a\n  <!-- -->\n  3. x\n  <!-- -->\n  -1. y\n  <!-- -->\n  7. z\n- b\n"
+        assert _rendered_numbers(md) == [3, 7]
+        assert "<p>" not in _COMMONMARK.render(md)
+        assert _shape(_reimported(md)) == [
+            ("BulletItem", "a", 0, None, 0, None, None),
+            ("BulletItem", "x", 1, None, 0, None, None),
+            ("Paragraph", "-1. y", None, 0, 0, None, None),
+            ("BulletItem", "z", 1, None, 0, None, None),
+            ("BulletItem", "b", 0, None, 0, None, None),
+        ]
+
+    def test_item_paragraph_after_its_parent_s_text_takes_a_blank_line(self):
+        """A tight item draws no break between its text and a paragraph after it, so
+        "a" and "-1. y" would show as one line: the list goes loose there."""
+        nodes = [_bullet("a"), _bullet("y", 1, ordered=True, number=-1), _bullet("b")]
+        md = ast_to_markdown(nodes)
+        assert md == "- a\n\n  -1. y\n- b\n"
+        assert "<li><p>a</p><p>-1.y</p></li>" in _tight_html(md)
+
+    def test_consecutive_item_paragraphs_take_a_blank_line(self):
+        nodes = [
+            _bullet("a"),
+            _bullet("x", 1, ordered=True, number=1),
+            _bullet("y", 1, ordered=True, number=-1),
+            _bullet("w", 1, ordered=True, number=-2),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md == "- a\n  1. x\n  <!-- -->\n  -1. y\n\n  -2. w\n"
+        assert "<p>-1.y</p><p>-2.w</p>" in _tight_html(md)
+
+    @pytest.mark.parametrize("number", [1, 4])
+    def test_item_after_an_item_paragraph_needs_a_comment_unless_it_can_interrupt(self, number):
+        nodes = [
+            _bullet("a"),
+            _bullet("x", 1, ordered=True, number=1),
+            _bullet("y", 1, ordered=True, number=-1),
+            _bullet("z", 1, ordered=True, number=number),
+        ]
+        md = ast_to_markdown(nodes)
+        lead = "" if number == 1 else "  <!-- -->\n"
+        assert md.endswith(f"  -1. y\n{lead}  {number}. z\n")
+        assert _rendered_numbers(md) == [1, number]
+        assert _shape(_reimported(md))[-1] == ("BulletItem", "z", 1, None, 0, None, None)
+
+    def test_empty_item_after_an_item_paragraph_gets_a_comment(self):
+        """A bare "- " can't interrupt a paragraph: it would read as a setext
+        underline under "-1. y"."""
+        nodes = [
+            _bullet("a"),
+            _bullet("x", 1, ordered=True, number=1),
+            _bullet("y", 1, ordered=True, number=-1),
+            _empty_bullet(1),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md.endswith("  -1. y\n  <!-- -->\n  - \n")
+        assert "<h2>" not in _COMMONMARK.render(md)
+        assert _shape(_reimported(md))[-1] == ("BulletItem", "", 1, None, 0, None, None)
+
+    def test_children_of_an_item_paragraph_lose_a_level(self):
+        """PR #1661 QA round 1, a documented loss: Markdown has no item to nest
+        "5. y" under, and indenting it further makes an indented code block."""
+        nodes = [
+            _bullet("a"),
+            _bullet("x0", 1),
+            _bullet("x", 1, ordered=True, number=-3),
+            _bullet("y", 2, ordered=True, number=5),
+        ]
+        md = ast_to_markdown(nodes)
+        assert md == "- a\n  - x0\n  <!-- -->\n  -3. x\n  <!-- -->\n  5. y\n"
+        assert "<pre>" not in _COMMONMARK.render(md)
+        assert _rendered_numbers(md) == [5]
+        assert _shape(_reimported(md))[-1] == ("BulletItem", "y", 1, None, 0, None, None)
+
+    @pytest.mark.parametrize(
+        ("nodes", "numbers"),
+        [
+            # PR #1661 QA round 1's live case: "x" at level 1 with no parent, then
+            # "y" and "z" at level 0, all written at the margin.
+            (
+                [
+                    _bullet("x", 1, ordered=True, number=1),
+                    _bullet("y", ordered=True, number=1),
+                    _bullet("z", ordered=True, number=2),
+                ],
+                [1, 1, 2],
+            ),
+            # A skipped level: "x" at level 2 is written at "y"'s column.
+            (
+                [
+                    _bullet("a", ordered=True, number=1),
+                    _bullet("x", 2, ordered=True, number=1),
+                    _bullet("y", 1, ordered=True, number=7),
+                ],
+                [1, 1, 7],
+            ),
+            # A quote change writes the nested item at the margin.
+            (
+                [
+                    _bullet("a", ordered=True, number=1),
+                    _bullet("x", 1, ordered=True, number=4, blockquote_depth=1),
+                    _bullet("y", 1, ordered=True, number=9, blockquote_depth=1),
+                ],
+                [1, 4, 9],
+            ),
+        ],
+    )
+    def test_lists_at_one_column_stay_apart_whatever_their_depths(self, nodes, numbers):
+        """PR #1661 QA round 1: the open list was read by AST depth, so an item at a
+        placeholder depth joined a list written at the same column."""
+        md = ast_to_markdown(nodes)
+        assert _rendered_numbers(md) == numbers
+        assert "".join(MarkdownIt("commonmark").render(md).split()) == "".join(
+            md_to_html._md_to_html(md).split()
+        )
+
+    def test_heading_item_needs_no_comment_before_its_sublist(self):
+        """An item whose text is a heading leaves no paragraph to interrupt."""
+        nodes = [_bullet("T", heading_level=2), _bullet("c", 1, ordered=True, number=3)]
+        md = ast_to_markdown(nodes)
+        assert md == "- ## T\n  3. c\n"
+        assert _rendered_numbers(md) == [3]
+
+    def test_heading_item_no_marker_holds_stays_a_heading(self):
+        nodes = [_bullet("T", ordered=True, number=-1, heading_level=2)]
+        md = ast_to_markdown(nodes)
+        assert md == "## -1. T\n"
+        assert _shape(_reimported(md)) == [("Heading", "-1. T", None, None, 0, None, None)]
+
+    def test_issue_examples_parse_the_same_everywhere(self):
+        nodes = [
+            _bullet("Parent"),
+            _bullet("Child three", 1, ordered=True, number=3),
+            _bullet("Child four", 1, ordered=True, number=4),
+            _bullet("Done", ordered=True, number=3, checked=True),
+            _bullet("b", ordered=True, number=7),
+        ]
+        md = ast_to_markdown(nodes)
+        plain = "".join(MarkdownIt("commonmark").render(md).split())
+        ours = "".join(md_to_html._md_to_html(md).split())
+        assert plain == ours
+        assert _rendered_numbers(md) == [3, 4, 3, 7]

@@ -1925,7 +1925,9 @@ class TestRowspanFill:
 
 
 class TestFillRequestsFontSizeClear:
-    """Table cell text must not inherit font size from a preceding heading (issue #189)."""
+    """Table cell text is cleared of every inherited character style before its runs set
+    their own: a heading's font size (#189), or the style of the text before a nested
+    table (#1321)."""
 
     def _doc_cell(self, start_index):
         return {"startIndex": start_index, "content": [{"startIndex": start_index + 1}]}
@@ -1945,7 +1947,7 @@ class TestFillRequestsFontSizeClear:
             i
             for i, r in enumerate(reqs)
             if "updateTextStyle" in r
-            and r["updateTextStyle"].get("fields") == "fontSize"
+            and r["updateTextStyle"].get("fields") == "*"
             and r["updateTextStyle"].get("textStyle") == {}
         )
         # Clear must come after insertText in the request list
@@ -1960,7 +1962,7 @@ class TestFillRequestsFontSizeClear:
             r
             for r in reqs
             if "updateTextStyle" in r
-            and r["updateTextStyle"].get("fields") == "fontSize"
+            and r["updateTextStyle"].get("fields") == "*"
             and r["updateTextStyle"].get("textStyle") == {}
         )
         rng = clear["updateTextStyle"]["range"]
@@ -1980,7 +1982,7 @@ class TestFillRequestsFontSizeClear:
             i
             for i, r in enumerate(reqs)
             if "updateTextStyle" in r
-            and r["updateTextStyle"].get("fields") == "fontSize"
+            and r["updateTextStyle"].get("fields") == "*"
             and r["updateTextStyle"].get("textStyle") == {}
         )
         explicit_idx = next(

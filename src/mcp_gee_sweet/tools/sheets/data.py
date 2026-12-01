@@ -956,8 +956,14 @@ def register(tool):
                    e.g., {'A1:B2': [[1, 2], [3, 4]], 'D1:E2': [['a', 'b'], ['c', 'd']]}
 
         Returns:
-            Result of the batch update operation
+            Result of the batch update operation, or {"error": ...} if `ranges`
+            holds no cells to write (an empty dict, or only empty value arrays)
         """
+        # Sheets answers a batchUpdate with no cells as a success that wrote
+        # nothing (checked live), so an empty call would read as a write (#32).
+        if not any(row for values in ranges.values() for row in values):
+            return {"error": "ranges holds no cells to write"}
+
         lc = ctx.request_context.lifespan_context
         sheets_service = lc.sheets_service
 

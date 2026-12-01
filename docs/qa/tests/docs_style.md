@@ -875,6 +875,170 @@ Cleanup: run folder QA-orn-D-2026-11-08 trashed (not permanent), along with ever
 
 ---
 
+## `create_paragraph_bullets`/`delete_paragraph_bullets`: what sits inside an item, adjacent lists, quotes (#1339)
+
+Each case runs on a throwaway doc made with `create_doc(content_format="markdown")` and trashed afterward. Read `nestingLevel`, `listId` and the indents through a raw `documents().get()` (`get_doc_structure` has no indents), or through `get_doc_structure` where only levels and `listId`s are checked.
+
+### TC-DOC280: Re-bulleting an item after a nested list of the other type keeps the numbering (#1288) ⚠️ destructive ⚠️ requires-oauth
+
+**Background:** #1288. The converter writes `1. A` / `- a1` / `2. B` / `3. C` as one numbered list (A, B, C share a `listId`) with a bullet list (a1) inside A. The tool's same-list expansion stopped at a1, so re-bulleting B made B and C a new list showing 1., 2. It now takes in everything inside the item (a1), bullets A..C in one call, and takes a1 back out as its own bullet list.
+
+**Prompt**
+**Playwright: required**
+> "Make a doc with this Markdown: '1. A\n    - a1\n2. B\n3. C\n'. Then re-bullet B without changing anything."
+
+Tool calls: `create_doc(title="TC-DOC280", content="1. A\n    - a1\n2. B\n3. C\n", content_format="markdown")`, `get_doc_structure(doc_id=<id>)` (note B's indices and every `listId`), `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <B start>, "end_index": <B end>}])`, `get_doc_structure(doc_id=<id>)`, `get_doc_as_markdown(doc_id=<id>)`.
+
+**Checks**
+- Before and after: A, B and C share one `listId` at level 0; a1 has a different `listId` at level 1.
+- `get_doc_as_markdown` reads `1. A`, `   - a1`, `2. B`, `3. C`.
+- On screen: the doc shows 1. A, ○ a1, 2. B, 3. C.
+- Repeat the call on C, then on A: the same structure after each.
+
+**Cleanup:** trash the doc.
+
+**Result (2026-11-28) 🟡 PARTIAL — Kit, QA round 1 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `9201ff8c`, reconnected after the reset**
+Before: A, B, C on one `listId` at level 0 and a1 on its own at level 1, at (18, 36) / (54, 72). After re-bulleting B, then C, then A (a raw `documents().get()` after each): the same grouping, levels and indents each time. `get_doc_as_markdown`: `1. A` / `   - a1` / `2. B` / `3. C`. Not run: the on-screen check (Playwright not connected). Doc trashed.
+Extra probes: (1) a native checklist (`BULLET_CHECKBOX`, made with this tool) nested under A comes back a decimal numbered list when B is re-bulleted; before this PR a nested list wasn't touched. (2) A list item whose `borderLeft` was set to width 0 (Docs keeps the key, `width: {unit: PT}`) moves from (18, 36) to (54, 72) when a neighbour is re-bulleted. (3) `1. A1` / `- B1` / `- B2` / `- B3` / `2. A2`, requesting A1 and B2 (level 1) in one call: B2 moves into A's numbered list (export `1. B2`) and B1 and B3 become two lists. All three sent back.
+
+**Result (2026-11-28) 🟡 PARTIAL — Kit, QA round 2 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `32e4d53e`, reconnected after the reset**
+Re-bulleting B, then C, then A: A, B, C on one `listId` at level 0 after each, and a1 on its own at level 1 (the converter's bullet list passes `_exact_preset`). `get_doc_as_markdown`: `1. A` / `   - a1` / `2. B` / `3. C`. Not run: the on-screen check (Playwright not connected). Round 1's probes are TC-DOC284 now. Doc trashed.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset; Playwright account check passed on this doc's title**
+Re-bulleting B, then C, then A. On screen (URL-verified, title "TC-DOC280"): 1. A, ○ a1, 2. B, 3. C. Doc trashed.
+
+### TC-DOC281: Re-bulleting an item after a paragraph inside the item above keeps the numbering (#1339) ⚠️ destructive ⚠️ requires-oauth
+
+**Background:** found while fixing #1288 (live, 2026-11-28): the expansion also stopped at an unlisted paragraph inside an item (#1094's block in an item, indented to the item's text), with the same restart. It now takes the block in and gives it back: bullet removed, its own indents restored.
+
+**Prompt**
+**Playwright: required**
+> "Make a doc with this Markdown: '1. A\n\n   inside A\n\n2. B\n    - b1\n\n    inside b1\n\n    - b2\n3. C\n'. Then re-bullet C without changing anything."
+
+Tool calls: `create_doc(title="TC-DOC281", content=<above>, content_format="markdown")`, raw `documents().get()` (note every paragraph's `listId`, level and indents), `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <C start>, "end_index": <C end>}])`, raw `documents().get()`, `get_doc_as_markdown(doc_id=<id>)`.
+
+**Checks**
+- After: A, B and C share one `listId`; b1 and b2 each keep a list of their own at level 1; "inside A" and "inside b1" have no bullet and keep the indents they had before (36/36).
+- `get_doc_as_markdown` matches its output before the call.
+- On screen: C shows 3.
+
+**Cleanup:** trash the doc.
+
+**Result (2026-11-28) 🟡 PARTIAL — Kit, QA round 1 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `9201ff8c`, reconnected after the reset**
+After re-bulleting C: A, B, C share one `listId`; b1 and b2 keep their own lists at level 1; "inside A" and "inside b1" are unlisted at (36, 36), as before. `get_doc_as_markdown` reads the input back. Not run: the on-screen check (Playwright not connected). Doc trashed.
+Extra probe, a block inside a *nested* item: `1. A` / `    - b1` / `      inside b1` (72, 72) / `2. B`. Re-bulleting A gave A a new `listId` and left B on the old one, so B restarts at 1: the walk stops at a block inside the sublist's item. Sent back.
+
+**Result (2026-11-28) 🟡 PARTIAL — Kit, QA round 2 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `32e4d53e`, reconnected after the reset**
+After re-bulleting C: A, B, C on one `listId`; b1 and b2 on lists of their own at level 1; "inside A" and "inside b1" unlisted at (36, 36). Not run: the on-screen check (Playwright not connected). The nested-item block probe from round 1 is TC-DOC284 step 4 now, which passed. Doc trashed.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset; Playwright signed in**
+After re-bulleting C: A, B, C on one `listId`; b1 and b2 on their own lists at level 1; "inside A" and "inside b1" unlisted at (36, 36). On screen (URL-verified, title "TC-DOC281"): 1. A / inside A / 2. B / ○ b1 / inside b1 / ○ b2 / 3. C. Doc trashed.
+
+### TC-DOC282: A paragraph bulleted right after a same-style list starts its own list, at the requested level (#1297) ⚠️ destructive ⚠️ requires-oauth
+
+**Background:** #1297, option B (maintainer, 2026-11-01). `createParagraphBullets` joins a range to the list of the paragraph just before it when the presets match, counting levels from that paragraph's. So a level-1 numbered Z after `1. P` / `1. a` landed in P's list at level 2, and re-bulleting "Paren one" (its own numbered list, right after another) moved it into the list above as 3. Every span after a listed paragraph now goes through the anchor wrap with a barrier.
+
+**Prompt**
+**Playwright: required**
+> "Make a doc with this Markdown: '1. P\n    1. a\n\nZ\n\n1. Dot one\n2. Dot two\n\n1) Paren one\n'. Re-bullet 'Paren one' without changing anything, then make Z a numbered item at level 1."
+
+Tool calls: `create_doc(title="TC-DOC282", content=<above>, content_format="markdown")`, `get_doc_structure(doc_id=<id>)`, `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <Paren one start>, "end_index": <Paren one end>}])`, `get_doc_structure(doc_id=<id>)`, `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <Z start>, "end_index": <Z end>, "nesting_level": 1, "bullet_preset": "NUMBERED_DECIMAL_ALPHA_ROMAN"}])`, `get_doc_structure(doc_id=<id>)`.
+
+**Checks**
+- After the first call: "Paren one" has a `listId` of its own, not Dot one's, at level 0.
+- After the second: Z has a `listId` of its own, not P's, at `nestingLevel` 1. Dot one's list is unchanged.
+- No leaked tab or extra empty paragraph anywhere.
+- On screen: "Paren one" shows 1.; Z shows a. indented one level.
+
+**Cleanup:** trash the doc.
+
+**Result (2026-11-28) 🟡 PARTIAL — Kit, QA round 1 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `9201ff8c`, reconnected after the reset**
+After the first call: "Paren one" on a `listId` of its own at level 0, Dot one's list unchanged. After the second: Z on a `listId` of its own at level 1, (54, 72); P's and Dot one's lists unchanged. No leaked tab or extra paragraph. Not run: the on-screen check (Playwright didn't connect in this session: `npx` not on PATH). Doc trashed.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset; Playwright signed in**
+After the first call: "Paren one" on a `listId` of its own at level 0. After the second: Z on a `listId` of its own at level 1, (54, 72); P's and Dot one's lists unchanged, with no leaked tab or extra paragraph. On screen (URL-verified, title "TC-DOC282"): 1. P / a. a / a. Z / 1. Dot one / 2. Dot two / 1. Paren one. "Paren one" shows 1., and Z shows a., indented one level. Doc trashed.
+
+### TC-DOC283: Quoted paragraphs keep their quote's indent through both bullet tools (#1090) ⚠️ destructive ⚠️ requires-oauth
+
+**Background:** #1090. `createParagraphBullets` sets a list level's own indents and `deleteParagraphBullets` sets 36pt per level (both confirmed live), so a quoted paragraph lost its quote's 36pt: it kept the gray bar but sat where an unquoted one would, and after a delete the export dropped the `>`. Both tools now read each paragraph's quote depth before their requests and put the quote's indent back on top.
+
+**Prompt**
+> "Make a doc with this Markdown: '> - Quoted item one\n>     - Quoted nested\n> - Quoted item two\n\nPlain\n\n> Quoted plain\n\n> 1. QA\n>     - qa1\n> 2. QB\n'. Re-bullet 'Quoted item one', bullet 'Quoted plain', re-bullet QB, then remove the bullets from 'Quoted item one' and 'Quoted nested'."
+
+Tool calls: `create_doc(title="TC-DOC283", content=<above>, content_format="markdown")`, raw `documents().get()`, then `create_paragraph_bullets` on each of "Quoted item one", "Quoted plain" and QB in turn (no level or preset), raw `documents().get()` after each, then `delete_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <Quoted item one start>, "end_index": <Quoted nested end>}])`, raw `documents().get()`, `get_doc_as_markdown(doc_id=<id>)`.
+
+**Checks**
+- After each `create_paragraph_bullets`: every quoted item reads (`indentFirstLine`, `indentStart`) = (54, 72) at level 0 and (90, 108) at level 1, with its `borderLeft`; "Quoted plain" is a level-0 item at (54, 72). qa1 keeps a bullet list of its own between QA and QB.
+- After the delete: "Quoted item one" and "Quoted nested" are both at (36, 36), their quote's indent alone, unlisted, with their `borderLeft`. `get_doc_as_markdown` writes both as `> ` one quote deep, not `> > Quoted nested` (PR #1662 QA round 1).
+- Then re-bullet both in one call (`create_paragraph_bullets` with "Quoted item one" at `nesting_level` 0 and "Quoted nested" at 1): (54, 72) and (90, 108) again, not (126, 144).
+
+**Cleanup:** trash the doc.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 1 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `9201ff8c`, reconnected after the reset**
+Before: quoted items at (54, 72) / (90, 108), "Quoted plain" unlisted at (36, 36), all with a 3pt `borderLeft`. After each `create_paragraph_bullets`: "Quoted item one" (54, 72), "Quoted nested" (90, 108), "Quoted plain" a level-0 item at (54, 72), QB (54, 72) with qa1 still on its own bullet list at (90, 108), every border kept. After the delete: (36, 36) and (72, 72), unlisted, borders kept; the export writes `> Quoted item one` and `> > Quoted nested`. Doc trashed.
+Extra probe, re-bulleting the two deleted items in one call (item one at level 0, nested at level 1): "Quoted nested" lands at (126, 144), not (90, 108). Its leftover 36pt level indent reads as a second quote level. Sent back.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 2 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `32e4d53e`, reconnected after the reset**
+After each `create_paragraph_bullets`: "Quoted item one" (54, 72), "Quoted nested" (90, 108), "Quoted plain" a level-0 item at (54, 72), QB (54, 72) with qa1 on its own bullet list at (90, 108), every border kept. After the delete: both items unlisted at (36, 36) with their borders; the export writes `> Quoted item one` / `>` / `> Quoted nested`, one quote deep. The re-bullet round trip gives (54, 72) and (90, 108). Doc trashed.
+Extra probes, a quoted paragraph beside a list: (1) `- A` / `> x` (x at (36, 36), touching A) and `1. N1` / `    1. n2` / `> y`: `create_paragraph_bullets` on x, then on y, leaves each at (18, 36) with its border, the #1090 symptom (expected (54, 72), which round 1's head gave). `_item_holding` reads each as a block inside the item above it and takes that item's quote depth of 0. (2) `- A` / `  > q` (72, 72) / `- B`, bulleting q: (90, 108), a quote two deep, not (54, 72). (3) `1. A` / `   > q` / `2. B`, re-bulleting B: B on a new `listId`, and the export reads `1. B`; the walk doesn't take in a quoted block inside an unquoted item. All three sent back.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 3 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `313de8e5`, reconnected after the reset**
+The same calls as round 2, with the same results: every quoted item at (54, 72) / (90, 108) with its border, "Quoted plain" a level-0 item at (54, 72), qa1 on its own list, both deleted items at (36, 36), and the round trip back at (54, 72) / (90, 108). Round 2's probes are TC-DOC285 now, which passed. Doc trashed.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset**
+The same calls, with the same results as round 3: quoted items at (54, 72) / (90, 108) with their borders, "Quoted plain" a level-0 item at (54, 72), qa1 on its own list, and the delete-then-re-bullet round trip back at (54, 72) / (90, 108). Doc trashed.
+
+### TC-DOC284: What the walk keeps out, and what it keeps in its own list (PR #1662 QA round 1) ⚠️ destructive ⚠️ requires-oauth
+
+**Background:** PR #1662's QA round 1. The walk past what sits inside an item re-created a nested list with one of the two presets, so a nested checklist came back numbered; it stopped at a block inside a nested item; it moved a requested paragraph of a nested list into the outer list, splitting its own; and a zero-width left border read as a quote. Now a nested list goes back out only when a preset remakes it exactly (else the walk stops, as before #1288's fix), a block is checked against the listed paragraph just before it, a requested paragraph kept deeper than its item stays in its own list, and a quote needs a border with a width.
+
+**Prompt**
+> "Make a doc with this Markdown: '1. A\n    - a1\n2. B\n\nX\n\n1. A1\n    - B1\n    - B2\n    - B3\n2. A2\n\nY\n\n1. P\n    - p1\n\n      inside p1\n\n2. Q\n\nZ\n\n- edge\n'. Make a1 a checklist item, then work on each list."
+
+Tool calls: `create_doc(title="TC-DOC284", content=<above>, content_format="markdown")`, raw `documents().get()`. Make a1 a checklist with a raw `batchUpdate`: `deleteParagraphBullets` over a1, zero its `indentStart`/`indentFirstLine`, insert `"\t"` then `"\n\n"` at its start, `createParagraphBullets` with `BULLET_CHECKBOX` from its start + 1 to its end + 3, `deleteContentRange` the two inserted newlines. Set "edge"'s `borderLeft` to width 0 with a raw `updateParagraphStyle` (`fields: "borderLeft"`). Then, each followed by a raw `documents().get()`:
+1. `create_paragraph_bullets` on B.
+2. `create_paragraph_bullets` on A1 and on B2 with `nesting_level` 1, in one call.
+3. The same call with B2's range also given `"bullet_preset": "NUMBERED_DECIMAL_ALPHA_ROMAN"`.
+4. `create_paragraph_bullets` on Q.
+5. `create_paragraph_bullets` on "edge".
+
+**Checks**
+- 1: a1 is still a checklist item (its level's `glyphType` `GLYPH_TYPE_UNSPECIFIED`) on its own `listId`. B is on a new `listId`, apart from A's: the walk stopped at the checklist, as before #1288's fix.
+- 2: A1 and A2 share one `listId`; B1, B2 and B3 share another, all at level 1 with the ○ glyph.
+- 3: returns `{"error"}` and changes nothing.
+- 4: P and Q share one `listId`; p1 keeps a list of its own; "inside p1" has no bullet and keeps (72, 72).
+- 5: "edge" stays at (18, 36).
+
+**Cleanup:** trash the doc.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 2 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `32e4d53e`, reconnected after the reset**
+Setup as written: a1 became a checklist item (`GLYPH_TYPE_UNSPECIFIED` at every level) on its own `listId`, and "edge" kept a `borderLeft` with `width: {unit: PT}`. 1: a1 kept its checklist and its `listId`; B moved to a new `listId`, apart from A's. 2: A1 and A2 on one new `listId`; B1, B2 and B3 on another at level 1, ● / ○ bullet list. 3: `{"error": "the paragraph at index 16 is in a list nested in another list's item; …"}`, with the `listId`s from step 2 unchanged. 4: P and Q on one `listId`, p1 on its own, "inside p1" unlisted at (72, 72). 5: "edge" at (18, 36). Doc trashed.
+
+### TC-DOC285: A quote beside a list reads its depth as `get_doc_as_markdown` does (PR #1662 QA round 2) ⚠️ destructive ⚠️ requires-oauth
+
+**Background:** PR #1662's QA round 2. A quote right after a list, at an item's text indent, was read as a block inside the item and lost its quote indent when bulleted (a regression from round 1's fix). A quoted block inside an unquoted item was read one quote too deep, and stopped the walk, so re-bulleting the next item restarted the list. Now a block's own quote levels count on top of its item's text indent, and a quote counts as inside the item only when the list goes on after it, as `doc_to_ast` reads it.
+
+**Prompt**
+> "Make a doc with this Markdown: '- A\n> x\n\nGap\n\n1. N1\n    1. n2\n> y\n\nGap\n\n- QA\n  > q\n- QB\n\nGap\n\n1. RA\n   > r\n2. RB\n'. Re-bullet RB, then bullet q, y and x, in that order."
+
+Tool calls: `create_doc(title="TC-DOC285", content=<above>, content_format="markdown")`, raw `documents().get()` (x and y at (36, 36), q and r at (72, 72), all with a `borderLeft`). Then `create_paragraph_bullets` on RB, then on q, then on y, then on x, each alone with no level or preset, and a raw `documents().get()` after each.
+
+**Checks**
+- After RB: RA and RB share one `listId`; r has no bullet and keeps (72, 72). `get_doc_as_markdown` writes RB as `2.`.
+- q, y and x each become a level-0 item at (54, 72), one quote deep, with their `borderLeft`.
+- Round 3 probe: make a doc with `- A\n    - b\n      > q\n- C\n` (q at (108, 108)). Bulleting q gives a level-0 item at (54, 72), one quote deep, not (90, 108). Re-bulleting C first keeps A, b and C on one `listId` and q unlisted at (108, 108) (PR #1662 QA round 3).
+
+**Cleanup:** trash the doc.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 3 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `313de8e5`, reconnected after the reset**
+Before: x and y at (36, 36), q and r at (72, 72), all bordered. After RB: RA and RB on one `listId`, r unlisted at (72, 72), and the export writes `2. RB`. q, y and x each became a level-0 item at (54, 72) with their border, each on a `listId` of its own. Doc trashed.
+Extra probe, a quoted block inside a *nested* item: `- A` / `    - b` / `      > q` (q at (108, 108)) / `- C`. `get_doc_as_markdown` reads q as one quote deep inside b. `create_paragraph_bullets` on q gives (90, 108), two deep: `_block_quote_depth` tries the level text indents shallowest first and matches level 0 at two quote levels, where `doc_to_ast._ListItemContext` tries the deepest first. Sent back.
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset**
+The same calls, with the same results as round 3: RA and RB on one `listId`, with the export writing `2. RB`; r unlisted at (72, 72); q, y and x each a level-0 item at (54, 72) with their borders. Round 3's probe (`- A` / `    - b` / `      > q` / `- C`): re-bulleting C keeps A, b and C on one `listId`, and bulleting q gives (54, 72), one quote deep, as the export reads it. Docs trashed.
+
+---
+
 ## `get_doc_theme(source=)` (#1527)
 
 ### TC-DOC264: `get_doc_theme` reads the body, the named styles, or both ⚠️ destructive
@@ -899,3 +1063,319 @@ Cleanup: run folder QA-orn-D-2026-11-08 trashed (not permanent), along with ever
 `mcp-gee-sweet-kit`, reconnected after the reset. Step 2: `{requests: 1}`. Step 3: the default call returned `{}` (the Markdown write sets no explicit body styles), and `source="both"` returned `{"body": {}, "named_styles": …}`; `source="named_styles"` and `get_doc_named_styles` returned identical dicts with `HEADING_1.font_family` `Georgia`. Step 4: refused with `Input should be 'body', 'named_styles' or 'both'` from the argument check (check corrected this round: it expected the tool's own `{"error"}`, which a `Literal` parameter never reaches). Step 5: `readOnlyHint=True` on `get_doc_theme`'s decorator; `get_doc_named_styles`' description starts `Deprecated: use \`get_doc_theme\` with \`source='named_styles'\``. Doc trashed.
 
 ---
+
+## Paragraph spacing after a doc's final table (#1439)
+
+### TC-DOC274: `insert_doc_text` after a final table doesn't overprint it, and `style_doc_range` sets and clears paragraph spacing ⚠️ destructive
+
+**Purpose:** a doc written from content that ends in a table has its last, empty paragraph collapsed to 1% line spacing (#1100). Text `insert_doc_text` writes there gets the doc's normal spacing back, so it no longer overprints the table, while the collapsed blank paragraph before the table stays collapsed. `style_doc_range` takes `line_spacing`, `space_above` and `space_below`, and `null` clears each one.
+
+`get_doc_structure` doesn't report paragraph spacing. Read each paragraph's `paragraphStyle` (`lineSpacing`, `spaceAbove`, `spaceBelow`) from a fresh-interpreter `documents().get()`, as `CLAUDE.md`'s "MCP restart" section describes. The API omits a zero `magnitude`, so `{"unit": "PT"}` is 0pt.
+
+**Playwright: required** (step 4: the inserted lines sit clear of the table's last row in the editor, as well as in the PDF)
+
+**Steps**
+1. `create_doc(title="TC-DOC274", folder_id={FOLDER_ID}, content_format="markdown", content="Intro **bold** text\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")` → `{DOC}`
+2. `get_doc_structure(doc_id={DOC})`: note the last paragraph's `startIndex` as `{END}` (the empty paragraph after the table)
+3. `insert_doc_text(doc_id={DOC}, insertions=[{"index": {END}, "text": "After 🙂 one\nAfter two"}, {"index": 1, "text": "Lead "}])`
+4. Read the paragraph styles; `download_file(file_id={DOC}, local_path=<scratch dir>, export_format="pdf")` and open the PDF
+5. `insert_doc_text(doc_id={DOC}, insertions=[{"index": <last paragraph's endIndex − 1>, "text": " more"}])`
+6. `get_doc_structure`, then `style_doc_range(doc_id={DOC}, ranges=[{"start_index": <Intro paragraph's start>, "end_index": <its end − 1>, "line_spacing": 150, "space_above": 0, "space_below": 12}])`; read the paragraph styles and the Intro paragraph's text runs
+7. Same range: `style_doc_range(..., ranges=[{..., "named_style_type": "HEADING_2", "line_spacing": 200, "space_below": 3}])`; read the paragraph styles
+8. Same range: `style_doc_range(..., ranges=[{..., "line_spacing": null, "space_above": null, "space_below": null}])`; read the paragraph styles
+9. Same range: `style_doc_range(..., ranges=[{..., "line_spacing": 0}])`, then `style_doc_range(..., ranges=[{..., "space_above": -1}])`
+
+**Checks**
+- Step 2: the paragraph after the table, and the empty one before it, have `lineSpacing` 1 and 0pt above and below
+- Step 3: the result is `{"docId": {DOC}, "insertions": 2, "trailingParagraphReset": true}`
+- Step 4: "After 🙂 one" and "After two" are two paragraphs after the table with no `lineSpacing`, `spaceAbove` or `spaceBelow` of their own. The empty paragraph before the table still has `lineSpacing` 1. "Lead " starts the first paragraph. In the PDF, both lines sit below the table on their own lines, overlapping neither the table nor each other
+- Step 5: the result has no `trailingParagraphReset` key (that paragraph is no longer collapsed)
+- Step 6: the result is `{"requests": 1}`; the Intro paragraph has `lineSpacing` 150, 0pt above and `spaceBelow` 12, and "bold" is still bold
+- Step 7: the result is `{"requests": 1}`; the paragraph is `HEADING_2` with `lineSpacing` 200 and `spaceBelow` 3
+- Step 8: the paragraph has no `lineSpacing`, `spaceAbove` or `spaceBelow` of its own and is still `HEADING_2`
+- Step 9: both are refused with `{"error"}` before any write: `ranges[0]: line_spacing must be greater than zero, got 0` and `ranges[0]: space_above must be zero or more, got -1`
+
+**Cleanup:** `delete_file` the doc and the scratch PDF
+
+**Result (2026-11-26) ✅ PASS — Sky, PR #1631 round 1 @ 7e85ab8e**
+`mcp-gee-sweet-sky`, reconnected after the reset; doc created in the server's default Shared Drive folder. Step 2: `{END}` = 34; the paragraph after the table (34–35) and the empty one before it (17–18) both had `lineSpacing` 1 and `{"unit": "PT"}` above and below. Step 3: `{"docId", "insertions": 2, "trailingParagraphReset": true}`. Step 4: "After 🙂 one" (39–52) and "After two" (52–62) had an empty `paragraphStyle` spacing; 22–23 kept `lineSpacing` 1; "Lead Intro bold text" was the first paragraph. The PDF and the editor (Playwright, URL-verified, title "TC-DOC274") both show the two lines below the table on their own lines, with no overlap. Step 5: `{"insertions": 1}` with no `trailingParagraphReset`. Step 6: `{requests: 1}`; `lineSpacing` 150, `spaceAbove` 0pt, `spaceBelow` 12pt, "bold" still bold. Step 7: `HEADING_2`, `lineSpacing` 200, `spaceBelow` 3pt (step 6's `spaceAbove` was cleared, as the docstring says). Step 8: `HEADING_2` with no spacing of its own. Step 9: both refused with the exact messages. Extra probes, both failed and sent back: (a) two lines raw-inserted after the table (as Enter in the editor makes them), then `insert_doc_text` into the second, got no reset; the text kept `lineSpacing` 1. (b) `insert_doc_text` at the collapsed paragraph with `segment_id: ""` landed in the body with no reset and `lineSpacing` 1.
+
+### TC-DOC275: The reset covers several collapsed paragraphs after the table, an empty `segment_id`, and refuses NaN (PR #1631 QA round 1) ⚠️ destructive
+
+**Purpose:** text added after a final table with a `"\n"` before #1439 (or by Enter in the editor) leaves several paragraphs, each with the collapse, and an insert into any of them resets them all. An empty or null `segment_id` is the body, as Docs reads it. A non-finite spacing value gets the tool's own error, not Google's 400.
+
+Read paragraph styles as in TC-DOC274.
+
+**Steps**
+1. `create_doc(title="TC-DOC275", folder_id={FOLDER_ID}, content_format="markdown", content="Intro text\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")` → `{DOC}`; `get_doc_structure`: the last paragraph's `startIndex` is `{END}`
+2. From a fresh interpreter, one raw `batchUpdate` with `insertText` of `"old one\nold two"` at `{END}` (this reproduces a pre-#1439 insert); read the paragraph styles
+3. `get_doc_structure`; `insert_doc_text(doc_id={DOC}, insertions=[{"index": <"old two" paragraph's endIndex − 1>, "text": " more"}])`; read the paragraph styles
+4. `create_doc` a second doc `{DOC2}` from the same content; `insert_doc_text(doc_id={DOC2}, insertions=[{"index": <its {END}>, "text": "tail", "segment_id": ""}])`; read the paragraph styles
+5. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "font_family": "Georgia"}, {"start_index": 1, "end_index": 3, "line_spacing": NaN}])`, sending NaN as the JSON token if the client allows it, else as `float("nan")` from a fresh interpreter calling the tool function
+
+**Checks**
+- Step 2: "old one" and "old two" both have `lineSpacing` 1
+- Step 3: the result has `trailingParagraphReset: true`; "old one" and "old two more" have no `lineSpacing`, `spaceAbove` or `spaceBelow` of their own; the empty paragraph before the table still has `lineSpacing` 1. In the editor neither line overlaps the table or the other
+- Step 4: the result has `trailingParagraphReset: true`; "tail" is in the body after the table with no `lineSpacing` of its own
+- Step 5: `{"error": "ranges[1]: line_spacing must be a number or null, got nan"}`, and no write landed
+
+**Playwright: required** (step 3: the lines sit clear of the table and of each other)
+
+**Cleanup:** `delete_file` both docs
+
+**Result (2026-11-26) ✅ PASS — Sky, PR #1631 round 2 @ 6701d30f**
+`mcp-gee-sweet-sky`, reconnected after the reset. Step 1: `{END}` = 29. Step 2: "old one" (29–37) and "old two" (37–45) both `lineSpacing` 1 with 0pt above and below. Step 3: `{"insertions": 1, "trailingParagraphReset": true}`; "old one" and "old two more" have no spacing of their own, and the empty paragraph before the table (12–13) kept `lineSpacing` 1. Editor (Playwright, URL-verified, title "TC-DOC275"): both lines sit below the table on their own lines, no overlap. Step 4: `{"insertions": 1, "trailingParagraphReset": true}`; "tail" (29–34) in the body with no spacing of its own. Step 5: run from a fresh interpreter calling the registered `style_doc_range` with a docs service that raises on any attribute access: NaN gave `{"error": "ranges[1]: line_spacing must be a number or null, got nan"}` and inf `... got inf`, with no API touched, so the check now runs before the `font_family` bold-restore read. Also re-ran TC-DOC274 step 3 on a fresh doc against the `targetRevisionId` change: same result as round 1 (`trailingParagraphReset: true`, both lines with no spacing of their own, "Lead " in the first paragraph).
+
+---
+
+## `get_doc_theme` after a doc's final table (#1440)
+
+### TC-DOC276: `get_doc_theme` doesn't read collapsed text after a final table as the body style ⚠️ destructive
+
+**Purpose:** text added after a final table in the Docs editor keeps the collapse #1100 leaves there (`lineSpacing` 1, 0pt above and below). In a doc whose only body text before the table is a heading, `get_doc_theme` read that text as NORMAL_TEXT and reported `line_spacing: 1`, which `apply_theme` would set on every body paragraph, so their lines overprint. It's now a block: its font is still read, but not its line spacing or spacing.
+
+`insert_doc_text` resets the collapse on what it writes (#1439), so step 2 adds the text with a raw `insertText` from a fresh interpreter, as typing in the editor does. Read paragraph styles as in TC-DOC274.
+
+**Steps**
+1. `create_doc(title="TC-DOC276", folder_id={FOLDER_ID}, content_format="markdown", content="# Title\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")` → `{DOC}`; `get_doc_structure`: the last paragraph's `startIndex` is `{END}`
+2. From a fresh interpreter, one raw `batchUpdate` with `insertText` of `"added later"` at `{END}`; read the last paragraph's style
+3. `get_doc_theme(doc_id={DOC})`
+4. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": {END}, "end_index": <{END} + 11>, "font_family": "Georgia"}])`, then `get_doc_theme(doc_id={DOC})`
+
+**Checks**
+- Step 2: "added later" has `lineSpacing` 1 and 0pt above and below
+- Step 3: the result has no `NORMAL_TEXT` key and no `line_spacing` of 1 anywhere (before #1440: `{"NORMAL_TEXT": {"line_spacing": 1}}`)
+- Step 4: `NORMAL_TEXT` is exactly `{"font_family": "Georgia"}`: the font of the doc's only body text, with no `line_spacing`, `space_above` or `space_below`
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-11-27) ✅ PASS — Kit, PR #1647 round 1 @ 73fad873**
+`mcp-gee-sweet-kit`, reconnected after the reset. Step 1: `{END}` = 24; the empty paragraph before the table (7–8) is collapsed (`lineSpacing` 1, 0pt above and below). Step 2: "added later" (24–36) has `lineSpacing` 1 with 0pt above and below. Step 3: `{}`, no `NORMAL_TEXT` and no `line_spacing` anywhere. Step 4: `{"NORMAL_TEXT": {"font_family": "Georgia"}}`. Extra probe, not part of the case: `apply_theme(theme={"NORMAL_TEXT": {"line_spacing": 115, "space_below": 6}}, overwrite=True)` then gave the collapsed empty paragraph before the table `lineSpacing` 115 and 6pt below (send-back on the PR).
+
+---
+
+### TC-DOC277: `apply_theme(overwrite=True)` keeps empty collapsed lines collapsed, and a collapsed heading doesn't hide a real one (PR #1647 QA round 1) ⚠️ destructive
+
+**Purpose:** the overwrite pass wrote the theme's spacing onto the emitter's empty collapsed paragraphs too, giving the 1pt line before a table its full height and the line after a final table back the height #1100 took away. It now leaves an empty collapsed paragraph's spacing alone, and a 1pt font where the collapse set one. On the read side, collapsed text set to a heading was the first paragraph of that heading's style, so a later real heading's spacing never reached the theme.
+
+Read paragraph and text styles as in TC-DOC274.
+
+**Steps**
+1. `create_doc(title="TC-DOC277", folder_id={FOLDER_ID}, content_format="markdown", content="Intro\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")` → `{DOC}`; `get_doc_structure`: the empty paragraph before the table is `{BEFORE}`, the last paragraph's `startIndex` is `{END}`
+2. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"line_spacing": 115, "space_below": 6, "font_size": 11}}, overwrite=True)`; read the paragraph styles and each paragraph's `fontSize`
+3. From a fresh interpreter, one raw `batchUpdate` with `insertText` of `"added\nReal"` at `{END}`; read the paragraph styles
+4. `get_doc_structure`; `style_doc_range(doc_id={DOC}, ranges=[{"start_index": <"added" start>, "end_index": <its end − 1>, "named_style_type": "HEADING_2"}, {"start_index": <"Real" start>, "end_index": <its end − 1>, "named_style_type": "HEADING_2", "line_spacing": null, "space_above": 18, "space_below": null}])`; read the paragraph styles
+5. `get_doc_theme(doc_id={DOC})`
+
+**Checks**
+- Step 2: "Intro" has `lineSpacing` 115 and 6pt below. `{BEFORE}` still has `lineSpacing` 1, 0pt above and below, and a 1pt font. The paragraph at `{END}` still has `lineSpacing` 1 and 0pt above and below. (The 11pt font matches the NORMAL_TEXT style the same call sets, so the API may report no `fontSize` on "Intro" or at `{END}`.)
+- Step 3: "added" and "Real" both have `lineSpacing` 1 and 0pt above and below
+- Step 4: both are `HEADING_2`; "added" still has `lineSpacing` 1 and no space above or below of its own (the style change may drop `spaceAbove`, which still reads as 0; if `lineSpacing` 1 is gone, the case no longer reaches the read-side check: note it in the Result); "Real" has no `lineSpacing` of its own and 18pt above
+- Step 5: `HEADING_2` is exactly `{"space_above": 18}` (before the fix: `{}` or no `HEADING_2` key, from "added")
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-11-27) ✅ PASS — Kit, PR #1647 round 2 @ 78611d13**
+`mcp-gee-sweet-kit`, reconnected after the reset. Step 1: `{BEFORE}` = 7 (`lineSpacing` 1, 0pt above and below, 1pt font), `{END}` = 24 (`lineSpacing` 1, 0pt above and below, no font size). Step 2: `requests: 5`; "Intro" `lineSpacing` 115, 6pt below; 7–8 unchanged with its 1pt font; 24–25 unchanged. Step 3: "added" (24–30) and "Real" (30–35) both `lineSpacing` 1, 0pt above and below. Step 4: both `HEADING_2`; "added" kept `lineSpacing` 1 and 0pt below, `spaceAbove` dropped (reads as 0); "Real" no `lineSpacing`, 18pt above. Step 5: `{"NORMAL_TEXT": {"line_spacing": 115, "space_below": 6}, "HEADING_2": {"space_above": 18}}`. Extra probe, not part of the case: on a second doc of the same content, a raw `insertInlineImage` at `{END}` left a paragraph holding only the image at `lineSpacing` 1, 0pt above and below; the same `apply_theme(overwrite=True)` left it there (`_is_kept_collapse` reads a paragraph with no text runs as empty), and the PDF export shows the image overlapping the table's bottom border (send-back on the PR).
+
+---
+
+### TC-DOC278: `apply_theme(overwrite=True)` gives an image after a final table the theme's spacing (PR #1647 QA round 2) ⚠️ destructive
+
+**Purpose:** an image put after a doc's final table (the editor's Insert > Image) lands in the collapsed paragraph there and keeps its 1% line spacing, so it overlaps the table. The overwrite pass leaves only a collapsed paragraph whose only content is its newline alone; one holding an image, or any text, whitespace included, gets the theme's spacing.
+
+Read paragraph styles as in TC-DOC274.
+
+**Playwright: required** (step 4: the image sits below the table, not over its bottom border)
+
+**Steps**
+1. `create_doc(title="TC-DOC278", folder_id={FOLDER_ID}, content_format="markdown", content="Intro\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")` → `{DOC}`; `get_doc_structure`: the empty paragraph before the table is `{BEFORE}`, the last paragraph's `startIndex` is `{END}`
+2. From a fresh interpreter, one raw `batchUpdate` with `insertInlineImage` of a public PNG (e.g. `https://www.google.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png`) at `{END}`; read the paragraph styles
+3. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"line_spacing": 115, "space_below": 6}}, overwrite=True)`; read the paragraph styles
+4. `download_file(file_id={DOC}, local_path=<scratch dir>, export_format="pdf")` and open the PDF; open the doc in the editor
+
+**Checks**
+- Step 2: the image's paragraph has `lineSpacing` 1 and 0pt above and below
+- Step 3: the image's paragraph has `lineSpacing` 115 and 6pt below; `{BEFORE}` still has `lineSpacing` 1 and 0pt above and below
+- Step 4: in the PDF and the editor, the image sits below the table, clear of its bottom border
+
+**Cleanup:** `delete_file` the doc and the scratch PDF
+
+**Result (2026-11-27) ✅ PASS — Kit, PR #1647 round 3 @ 66eda21a**
+`mcp-gee-sweet-kit`, reconnected after the reset. Step 1: `{BEFORE}` = 7 (`lineSpacing` 1, 0pt above and below, 1pt font), `{END}` = 24. Step 2: the image's paragraph (24–26, `inlineObjectElement` then the newline) has `lineSpacing` 1, 0pt above and below. Step 3: `requests: 4`; the image's paragraph has `lineSpacing` 115 and 6pt below; 7–8 still `lineSpacing` 1, 0pt above and below, 1pt font; "Intro" `lineSpacing` 115, 6pt below. Step 4: the PDF shows the image below the table, clear of its bottom border. Editor (Playwright, account check passed on the fixture doc, URL-verified, title "TC-DOC278"): the image sits below the table's bottom row, not over its border.
+
+---
+
+### TC-DOC279: A `font_family` range keeps the bold of a directly bold inline image inside it (#1635) ⚠️ destructive
+
+**Purpose:** a `weightedFontFamily` update with no `bold` clears the direct bold of every element in its range, an inline image included (checked live while fixing #1635). `style_doc_range` restores the bold it read first, and that read now counts every element that carries a text style, not only text. `insert_softbreak_paragraph`'s restore uses the same read: TC-DOC272 steps 4 and 5 cover it.
+
+Read element styles from a fresh interpreter with a raw `documents().get()`: `get_doc_structure` reports `bold: null` for every inline image.
+
+**Steps**
+1. `create_doc(title="TC-DOC279", folder_id={FOLDER_ID}, content="<p>aa bb</p>")` → `{DOC}`
+2. `insert_inline_image(doc_id={DOC}, index=3, uri="https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png", width=40)`
+3. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 3, "end_index": 4, "bold": true}])`; raw read
+4. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 6, "font_family": "Georgia"}])`; raw read
+5. `insert_softbreak_paragraph(doc_id={DOC}, index=4, lines=[{"text": "x"}])`; raw read
+
+**Checks**
+- Step 3: the `inlineObjectElement` at [3, 4) has `textStyle.bold: true`
+- Step 4: `requests: 2`. The image still has `bold: true`, now with `weightedFontFamily` Georgia; `aa` and ` b` are Georgia and not bold
+- Step 5: the inserted `x` (no font, so no restore) is bold, inherited from the image, which shows the image's bold survived where text typed after it would read it
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-11-28) ✅ PASS — Kit, QA round 1 of PR #1655, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `d07df3b0`, reconnected after the reset**
+Step 3: `inlineObjectElement` [3, 4) `bold: true`. Step 4: `requests: 2`; the image `bold: true` with Georgia 400; `aa` [1, 3) and ` b` [4, 6) Georgia, not bold. Step 5: `x` [4, 5) bold (and Georgia, from the image). Doc trashed.
+Extra probe, the other element kinds (raw `batchUpdate` from a fresh interpreter, one doc per kind holding `aaa bbb` / `ccc ddd`): for each of `footnoteReference` (`createFootnote`), `pageBreak` (`insertPageBreak`), `person` (`insertPerson`), `dateElement` (`insertDate`), `richLink` (`insertRichLink`, the doc's own URL) and `dropdown` (`createDropdownDefinition` + `insertDropdown`; IDs need the `kix.` and `dropdownItem.` prefixes and two or more options), the element bolded on its own. A control `insertText` right after it comes out bold, so Docs inherits from every one. A `weightedFontFamily` update with no `bold` over the second paragraph's element clears its bold. Then through the tools: `insert_softbreak_paragraph` with a Courier New line right after the element comes out bold and Courier New, and `style_doc_range(font_family="Georgia")` over [1, 5) returns `requests: 2` and leaves the element `bold: true`. No request inserts `autoText`, `columnBreak` or `horizontalRule`, so those three weren't checked. Docs trashed.
+
+---
+
+## `create_paragraph_bullets` keeps each list marker's look (#1405)
+
+### TC-DOC289: Re-bulleting one item leaves every neighbour's marker as it was ⚠️ destructive ⚠️ requires-oauth
+
+**Background:** #1405. `createParagraphBullets` gives a marker every style its paragraph's whole text shares (`docs/design/markdown-support.md`, #1383), and `create_paragraph_bullets` deletes and remakes the bullets of the requested item's whole list. So after a call on one plain item of a converted list, the neighbours whose whole text was bold, italic, code or strikethrough got markers in that style. The tool now puts each remade marker back to its own `bullet.textStyle` (plain for a paragraph that wasn't listed) and each element's own style back over the same fields. An element that is the paragraph's whole text is guarded with a throwaway zero-width space, as the converter does.
+
+**Prompt**
+**Playwright: required**
+> "Make a doc from the list marker styles fixture, then re-bullet its 'plain' item without changing anything."
+
+Tool calls: `create_doc_from_file(local_path="docs/qa/fixtures/md/syntax/md-list-marker-styles.md", title="TC-DOC289")`, `get_doc_structure(doc_id=<id>)` (note the indices of item 4 (`plain`) in the first list, of `plain child`, and of `quoted plain`). Then, from a fresh interpreter, read every list paragraph's `paragraph.bullet.textStyle` and each `textRun.textStyle` through a raw `documents().get()`, and save `get_doc_as_markdown(doc_id=<id>)`'s output. Then `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <plain start>, "end_index": <plain end>}])`, and read the same fields again. Then `get_doc_structure(doc_id=<id>)` for fresh indices, `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <plain child start>, "end_index": <plain child end>, "nesting_level": 1}, {"start_index": <quoted plain start>, "end_index": <quoted plain end>}])`, and read them a third time.
+
+**Checks**
+- After each call, every list paragraph's `bullet.textStyle` holds no `bold`, `italic`, `strikethrough` or `weightedFontFamily`, as before the calls. A plain marker reads `{"underline": false}` before and after: a plain item whose text sets no style gets no restore, so its marker isn't rewritten (round 1 saw `{}` after one, from a restore it didn't need).
+- After each call, every `textRun.textStyle` is the same as before the calls (bold stays bold, the code item stays Courier New, the link item keeps its link, color and underline), and no item's text holds a `​`.
+- Every `nestingLevel` and `listId` is the same as before the calls.
+- On screen: every marker in the doc is regular weight, roman and black, and the heading item's marker is heading-sized.
+- `get_doc_as_markdown(doc_id=<id>)` after the last call matches the output saved before the calls.
+
+Then, for a neighbour whose text opens with a literal tab: `create_doc(title="TC-DOC289b", content="- alpha\n- beta\n- gamma\n", content_format="markdown")`, `get_doc_structure(doc_id=<id>)`, `insert_doc_text(doc_id=<id>, insertions=[{"index": <beta start>, "text": "\t"}])`, `get_doc_structure(doc_id=<id>)` (fresh indices), `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <alpha start>, "end_index": <alpha end>}])`, `get_doc_structure(doc_id=<id>)`.
+
+- Beta stays at `nestingLevel` 0 in the same list as alpha and gamma. Before this PR it went to 1, since `createParagraphBullets` counted its tab as a level (checked live).
+- Beta's text reads `beta`, its tab gone, as the converter drops one.
+
+Then, for a tab after an image: `insert_inline_image(doc_id=<id>, index=<gamma start>, uri="https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png")`, `insert_doc_text(doc_id=<id>, insertions=[{"index": <gamma start + 1>, "text": "\t"}])`, `get_doc_structure(doc_id=<id>)`, `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <alpha start>, "end_index": <alpha end>}])`, then read gamma through a raw `documents().get()`.
+
+- Gamma still opens with its inline image, then `\tgamma`: the image is kept and so is the tab, which isn't leading (Docs neither counts it as depth nor consumes it, checked live).
+- Gamma stays at `nestingLevel` 0 in alpha's list.
+
+Then, for a `false` that overrides a named style (PR #1665 QA round 2): `create_doc(title="TC-DOC289c", content="1. one\n2. two\n3. three\n", content_format="markdown")`. From a fresh interpreter, make `two` a `HEADING_6` item with an upright marker and no italic of its own, in one raw `batchUpdate`: `updateParagraphStyle` `namedStyleType: HEADING_6` over `two`, `updateTextStyle` `{"italic": false}` (fields `italic`) over `two`'s text, `insertText` `"​"` at its end, `updateTextStyle` `{}` (fields `italic`) over its text, then `deleteContentRange` over the `​`. Read `two`'s `bullet.textStyle` (`{"italic": false}`). Then `create_paragraph_bullets(doc_id=<id>, ranges=[{"start_index": <one start>, "end_index": <one end>}])`, and read it again.
+
+- `two`'s marker still reads `{"italic": false}`, and its text still sets no italic of its own.
+- On screen: `2.` is upright before and after the call.
+
+**Cleanup:** trash all three docs.
+
+**Result (2026-11-29) ⚠️ PARTIAL — Kit, QA round 1 of PR #1665, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `91ff1b66`, reconnected after the reset**
+First call (`plain`, 171–177): `requests: 45`. Second call (`plain child` level 1 + `quoted plain`): `requests: 51`. After each, a raw `documents().get()` compared paragraph by paragraph with the read before the calls: every marker holds no `bold`, `italic`, `strikethrough` or `weightedFontFamily`; every `textRun.textStyle` is unchanged (the link item keeps its link and underline, the code item Courier New); no text changed, so no zero-width space was left; every `nestingLevel` and the paragraph-to-list grouping are unchanged. 7 markers after the first call and 15 after the second read `{}` where they read `{"underline": false}`. `get_doc_as_markdown` after the second call is byte-identical to the output saved before. TC-DOC289b: beta stays at `nestingLevel` 0 in alpha's list, text `beta`. On-screen check not run: the account check on the fixture doc redirected to `accounts.google.com` (this slot's Playwright profile isn't signed in). Extra probe on TC-DOC289b: an inline image inserted at gamma's start, before a literal tab (`[image]["\tgamma\n"]`), then `create_paragraph_bullets` on alpha: the image was deleted and gamma went to `nestingLevel` 1 (sent back, finding 1). The first TC-DOC289b call, with three plain items whose markers read `{"underline": false}`, sent 16 requests; the probe's call, with the same items' markers reading `{}`, sent 4. Both docs trashed.
+
+**Result (2026-11-29) ❌ FAIL — Kit, QA round 2 of PR #1665, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `25bc0856`, reconnected after the reset**
+First call (`plain`, 171–177): `requests: 38`. Second call (`plain child` level 1 + `quoted plain`): `requests: 35`. After each, the raw `documents().get()` comparison with the read before the calls shows no change at all: every marker still reads `{"underline": false}`, every `textRun.textStyle`, `nestingLevel` and list grouping is unchanged, and no text changed. `get_doc_as_markdown` after the second call is byte-identical to the output saved before. On screen (Playwright, account check passed on the fixture doc, URL-verified, title "TC-DOC289"): every marker is regular weight, roman and black, and the heading item's marker is heading-sized. TC-DOC289b: beta stays at `nestingLevel` 0 in alpha's list, text `beta` (`requests: 4`). The image step: gamma still opens with its inline image, then `\tgamma`, at `nestingLevel` 0 in alpha's list (`requests: 3`). Extra probe (fails): a three-item list whose middle item is `HEADING_6` (italic in the default named style) with a marker reading `{"italic": false}` and text that sets no italic, built through a raw `batchUpdate`. `create_paragraph_bullets` on the first item left that marker reading `{"underline": false}`, so it took Heading 6's italic: on a numbered list the editor showed `2.` upright before the call and italic after (sent back). All four docs trashed.
+
+**Result (2026-11-29) ✅ PASS — Kit, QA round 3 of PR #1665, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `dfa7e021`, reconnected after the reset**
+First call (`plain`, 171–177): `requests: 38`. Second call (`plain child` level 1 + `quoted plain`): `requests: 35`. After each, the raw `documents().get()` comparison with the read before the calls shows no change: every marker still reads `{"underline": false}`, and every `textRun.textStyle`, `nestingLevel`, list grouping and text is unchanged. `get_doc_as_markdown` after the second call is byte-identical to the output saved before. On screen (Playwright, URL-verified, title "TC-DOC289"): every marker is regular weight, roman and black, and the heading item's marker is heading-sized. TC-DOC289b: beta stays at `nestingLevel` 0 in alpha's list, text `beta` (`requests: 4`). The image step: gamma still opens with its inline image, then `\tgamma`, at `nestingLevel` 0 in alpha's list (`requests: 3`). TC-DOC289c: before the call, `two`'s marker reads `{"italic": false}` and its text run `{}`; `create_paragraph_bullets` on `one` sent 7 requests, and the marker still reads `{"italic": false}` with the run still `{}`. On screen (URL-verified, title "TC-DOC289c"): `2.` is upright both before and after the call. All three docs trashed.
+
+---
+
+
+## A font change keeps each run's own bold and weight (#1338)
+
+### TC-DOC291: `font_family` keeps inherited bold, explicit unbold, a light weight and a cell's bold, and refuses an empty font ⚠️ destructive
+
+**Background:** #1338 (#1038, #1300, #1289). A `weightedFontFamily` update sends weight 400 unless it names one, takes away a run's own `bold: true`, and writes `bold: false` over bold the run takes from its named style (all checked live). `style_doc_range`, `insert_softbreak_paragraph` and `apply_theme(overwrite=True)` now read each run's own bold and weight first (a masked read), send the font with `bold` cleared, and then give each run its own bold or weight back, in a batch sent with the read's revision as `requiredRevisionId`.
+
+**Playwright: required** (step 3: inherited bold and a light weight on screen)
+
+Read text styles from a fresh interpreter with a raw `documents().get()`: no tool reports a run's font or weight. Set the light weights and the bold named style with raw `batchUpdate` requests, since no tool sets a font weight or a named style's bold alone.
+
+**Steps**
+1. `create_doc(title="TC-DOC291", folder_id={FOLDER_ID}, content="<h1>Alpha Beta Gamma</h1><p>One Two Three Four</p><table><tr><td>Cell Strong</td></tr></table>")` → `{DOC}`
+2. Raw `batchUpdate`: `updateNamedStyle` HEADING_1 `textStyle.bold: true` (fields `named_style_type,text_style.bold`); `updateTextStyle` "Gamma" `bold: false`; "One" `bold: true`; "Two" `weightedFontFamily {Roboto, 300}`; "Three" `weightedFontFamily {Roboto, 600}`; "Strong" `bold: true`. Raw read: record each word's `textStyle`.
+3. `get_doc_structure(doc_id={DOC})` for the heading's, the paragraph's and the cell paragraph's ranges. `style_doc_range(doc_id={DOC}, ranges=[{heading's [start, end - 1)}, "font_family": "Georgia"}, {paragraph's [start, end - 1), "font_family": " Georgia "}, {cell paragraph's [start, end - 1), "font_family": "Georgia"}])`; raw read
+4. `insert_softbreak_paragraph(doc_id={DOC}, index=<end of "One">, lines=[{"text": "XB", "font_family": "Courier New"}])`, then the same at the end of "Two" with text `XL`, and at the end of "Beta" with text `XH`; raw read
+5. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": "Merriweather"}}, overwrite=True)`; raw read
+6. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "font_family": ""}])`, then with `"font_family": "  "`, then `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": null}})`
+7. `style_doc_range(doc_id={DOC}, ranges=[{<"One">, "font_family": null}])`; raw read
+
+**Checks**
+- Step 3: no `error`. "Alpha" and "Beta" have no `bold` field (they render bold from Heading 1, not `bold: false`); "Gamma" keeps `bold: false`; "One" keeps `bold: true`; "Two" is Georgia at weight 300 and "Three" Georgia at 600; "Four" is Georgia with no `bold`; "Strong" in the cell keeps `bold: true`. Every changed word's family is `Georgia`, with no surrounding spaces.
+- Step 3, on screen (Playwright, URL-verified): the heading words other than "Gamma" are bold; "Two" is visibly lighter than "Four".
+- Step 4: `XB` is Courier New and `bold: true`; `XL` is Courier New at weight 300; `XH` is Courier New with no `bold` field.
+- Step 5: no `error`. "One" keeps `bold: true`, "Two" weight 300 and "Three" weight 600, all now Merriweather.
+- Step 6: each call returns an `error` naming `font_family` (`must be a non-empty string or null` for the first two, `must be a non-empty string` for the theme) and changes nothing; the doc's revision is the same before and after.
+- Step 7: no `error`. "One" has no `weightedFontFamily` and keeps `bold: true`.
+
+**Cleanup:** `delete_file` the doc.
+
+**Result (2026-11-29) ⚠️ PARTIAL — Kit, QA round 1 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `e054b48f`, reconnected after the reset**
+
+Raw reads from a fresh interpreter. Step 3 (`requests: 8`): "Alpha Beta " has `weightedFontFamily {Georgia, 400}` and no `bold` field; "Gamma" keeps `bold: false`; "One" keeps `bold: true`; "Two" is Georgia 300 and "Three" Georgia 600; " Four" is Georgia with no `bold`; "Strong" in the cell keeps `bold: true`. Every family reads `Georgia`, with no spaces. Step 4: `XB` is Courier New with `bold: true`; `XL` is Courier New at 300; `XH` is Courier New with no `bold`. Step 5 (`requests: 7`): "OneXB" keeps `bold: true`, "TwoXL" 300, "Three" 600, all Merriweather; the cell's runs stay Georgia, the `apply_theme(overwrite=True)` cell gap the PR files as #1682. Step 6: the three errors read `ranges[0]: font_family must be a non-empty string or null, got ''`, the same with `'  '`, and `theme['NORMAL_TEXT']: font_family must be a non-empty string, got None`; `revisionId` is the same before and after. Step 7 (`requests: 1`): "One" has no `weightedFontFamily` and keeps `bold: true`. On screen (Playwright, account check passed, URL-verified, title "TC-DOC291"): "Alpha" and "Beta" render bold, "Gamma" doesn't, "Strong" is bold, and "TwoXL" (Merriweather 300) is visibly lighter than "Three" (600). Not run as written: "Two is visibly lighter than Four" at step 3, since the one capture was taken after step 7 and the probe below, when "Four" no longer matched step 3. Probe beyond the checks: with NORMAL_TEXT's named style set to `{Roboto, 300}` and "Four"'s own font cleared, `style_doc_range` with `font_family: "Georgia"` over "Four" (`requests: 1`) stored `{Georgia, 400}`, so the Light weight inherited from the named style was lost. That's sent back on PR #1681 (QA round 1). Doc trashed.
+
+**Result (2026-11-29) ⚠️ PARTIAL — Kit, QA round 2 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `5942aca8`, reconnected after the reset**
+
+A regression re-run after the round 1 fix reworked `_RunLooks`. Same setup and indices as round 1. Every raw read matched round 1 run for run. Step 3 (`requests: 8`): "Alpha Beta" Georgia 400 with no `bold`, "Gamma" `bold: false`, "One" `bold: true`, "Two" Georgia 300, "Three" Georgia 600, " Four" Georgia with no `bold`, "Strong" `bold: true`. Step 4: `XB` Courier New `bold: true`, `XL` Courier New 300, `XH` Courier New with no `bold`. Step 5 (`requests: 7`): "OneXB" `bold: true`, "TwoXL" 300, "Three" 600, all Merriweather. Step 6: the same three errors; `revisionId` the same before and after a repeated refusal. Step 7 (`requests: 1`): "One" has no `weightedFontFamily` and keeps `bold: true`. Not run: step 3's on-screen check, since no capture was taken this round. Doc trashed.
+
+
+### TC-DOC292: A font change keeps a weight from the named style, and bold in a table nested five deep (PR #1681 QA round 1) ⚠️ destructive
+
+**Background:** PR #1681's QA round 1. A font request with no weight stores 400 even when the run's weight came from its named style, and a font-only `updateNamedStyle` resets the style's own weight the same way (both checked live). The font tools now keep that inherited weight, and `apply_theme` keeps each named style's weight. The masked read stopped at four nested tables, so a deeper table's bold was lost; a table the mask cut off now triggers an unmasked re-read. The emitter keeps weight 400 for its code runs, a documented exception this case doesn't test.
+
+**Playwright: required** (step 7: bold in the innermost cell on screen)
+
+Read text and named styles from a fresh interpreter with a raw `documents().get()`, and set the Light named style and build the nested tables with raw `batchUpdate` requests: no tool sets a named style's weight or nests a table in a cell.
+
+**Steps**
+1. `create_doc(title="TC-DOC292", folder_id={FOLDER_ID}, content="<p>One Two Four</p>")` → `{DOC}`
+2. Raw `updateNamedStyle` NORMAL_TEXT `textStyle.weightedFontFamily {Roboto, 300}` (fields `named_style_type,text_style.weighted_font_family`). Raw read: "Four" has no `weightedFontFamily` of its own.
+3. `style_doc_range(doc_id={DOC}, ranges=[{<"Four">, "font_family": "Georgia"}])`; raw read
+4. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": "Merriweather"}, "HEADING_2": {"font_family": "Lora"}})`; raw read of `namedStyles`
+5. `insert_softbreak_paragraph(doc_id={DOC}, index=<end of "One">, lines=[{"text": "XH2", "font_family": "Courier New"}], named_style_type="HEADING_2")`; raw read
+6. Raw requests: an `insertTable` 1×1 at the body's end, then four more, each in the deepest cell, then `insertText` "Deep Strong" in the deepest cell and `updateTextStyle` `bold: true` over "Strong". From the fresh interpreter, `documents().get(fields=style._RUN_LOOK_FIELDS)` and `style._has_unread_table` on it.
+7. `style_doc_range(doc_id={DOC}, ranges=[{<"Deep Strong">, "font_family": "Georgia"}])`; raw read
+
+**Checks**
+- Step 3: no `error`. "Four" is Georgia at weight 300.
+- Step 4: no `error`. NORMAL_TEXT is Merriweather at weight 300; HEADING_2, which had no weight of its own, is Lora at 300.
+- Step 5: no `error`. `XH2` is Courier New at weight 300 with no `bold` field.
+- Step 6: `_has_unread_table` is true: the mask leaves out the fifth table's rows.
+- Step 7: no `error`. "Strong" keeps `bold: true` and is Georgia; "Deep " is Georgia at weight 300.
+- Step 7, on screen (Playwright, URL-verified): "Strong" in the innermost cell is bold.
+
+**Cleanup:** `delete_file` the doc.
+
+**Result (2026-11-29) ✅ PASS — Kit, QA round 2 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `5942aca8`, reconnected after the reset**
+
+Raw reads from a fresh interpreter. Step 2: "Four" has no `weightedFontFamily`. Step 3 (`requests: 2`): "Four" is `{Georgia, 300}`. Step 4 (`requests: 2`): NORMAL_TEXT is `{Merriweather, 300}` and HEADING_2 `{Lora, 300}`. Step 5: `XH2` is `{Courier New, 300}` with no `bold`. Step 6: five nested 1×1 tables built by raw `insertTable` (at 51, 55, 59, 63, 67), "Deep Strong" at 71–82; `_has_unread_table` on the masked read is `True`. Step 7 (`requests: 3`): "Deep " is `{Georgia, 300}`, "Strong" `{Georgia, 400}` with `bold: true`. On screen (Playwright, account check passed, URL-verified, title "TC-DOC292"): "Strong" in the innermost cell is bold. Probes beyond the checks, all raw: `updateParagraphStyle` to a different named style (HEADING_2→HEADING_3, NORMAL_TEXT→HEADING_1, and `style_doc_range(named_style_type="HEADING_2")` on a HEADING_1 paragraph) kept the runs' own `bold: true` and `{Georgia, 600}`; re-applying HEADING_2 to a HEADING_2 paragraph (raw, and `insert_softbreak_paragraph(named_style_type="HEADING_2")`) dropped them. So `style_doc_range` with `named_style_type` changing the style and `font_family` in one range dict lost a run's own `bold: true` and its 600 weight, both becoming `{Lora, 300}`, because `_RunLooks.reset_paragraphs` assumes every named style drops them. That's sent back on PR #1681 (QA round 2). Doc trashed.
+
+**Result (2026-11-29) ⚠️ PARTIAL — Kit, QA round 3 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `220d9b72`, reconnected after the reset**
+
+A regression run of steps 1–5, since round 3's fix changed `insert_softbreak_paragraph`'s `named_style_type` branch, which step 5 uses. Step 3 (`requests: 2`): "Four" is `{Georgia, 300}`. Step 4 (`requests: 2`): NORMAL_TEXT is `{Merriweather, 300}` and HEADING_2 `{Lora, 300}`. Step 5: `XH2` is `{Courier New, 300}` with no `bold`. Not run: steps 6–7 and the on-screen check, whose code the round 3 fix doesn't touch. Doc trashed.
+
+
+### TC-DOC293: A `named_style_type` change keeps the runs' own bold and weight through a font change; re-applying the same style doesn't (PR #1681 QA round 2) ⚠️ destructive
+
+**Background:** PR #1681's QA round 2. An `updateParagraphStyle` that changes a paragraph to a different named style keeps every run's own text style. One that re-applies the style the paragraph already has clears them (both checked live). The font tools used to treat every `named_style_type` as the clearing case. So a range with `named_style_type` and `font_family`, on a paragraph changing style, cleared its runs' bold and reset their weight.
+
+Read text styles from a fresh interpreter with a raw `documents().get()`. Set the starting styles with raw `batchUpdate` requests, since no tool sets a font weight alone.
+
+**Playwright: required** (step 3: "Bold" is bold and "Semi" semibold on screen)
+
+**Steps**
+1. `create_doc(title="TC-DOC293", folder_id={FOLDER_ID}, content="<p>Bold Semi end</p><p>Bold Semi end</p><p>Bold Semi end</p>")` → `{DOC}`
+2. Raw `batchUpdate`, for each of the three paragraphs: `updateParagraphStyle` HEADING_3, `updateTextStyle` "Bold" `bold: true`, "Semi" `weightedFontFamily {Georgia, 600}`. Raw read.
+3. `style_doc_range(doc_id={DOC}, ranges=[{<first paragraph [start, end - 1)>, "named_style_type": "HEADING_4", "font_family": "Lora"}])`; raw read
+4. `insert_softbreak_paragraph(doc_id={DOC}, index=<end of the second paragraph's "Bold">, lines=[{"text": "XO", "font_family": "Courier New"}], named_style_type="HEADING_5")`; raw read
+5. `insert_softbreak_paragraph(doc_id={DOC}, index=<end of the third paragraph's "Bold">, lines=[{"text": "XS", "font_family": "Courier New"}], named_style_type="HEADING_3")`; raw read
+
+**Checks**
+- Step 3: no `error`. The paragraph is HEADING_4; "Bold" is Lora with `bold: true`; "Semi" is Lora at weight 600.
+- Step 4: no `error`. The paragraph is HEADING_5; `XO` is Courier New with `bold: true` (inherited from "Bold"); "Bold" keeps `bold: true` and "Semi" keeps `{Georgia, 600}`.
+- Step 5: no `error`. The paragraph stays HEADING_3. Re-applying it cleared every run's own style: "Bold" has no `bold`, the rest of the paragraph has no `weightedFontFamily`, and `XS` is Courier New with no `bold` field.
+
+**Cleanup:** `delete_file` the doc.
+
+**Result (2026-11-29) ✅ PASS — Kit, QA round 3 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `220d9b72`, reconnected after the reset**
+
+Raw reads from a fresh interpreter, each paragraph's `namedStyleType` included. Step 2: each "Bold" has `bold: true` and each "Semi" `{Georgia, 600}`, all three paragraphs HEADING_3. Step 3 (`requests: 4`): the paragraph is HEADING_4; "Bold" is `{Lora, 400}` with `bold: true`; "Semi" is `{Lora, 600}`. Step 4: the paragraph is HEADING_5; `XO` is `{Courier New, 400}` with `bold: true`; "Bold" keeps `bold: true` and "Semi" `{Georgia, 600}`. Step 5: the paragraph stays HEADING_3; "Bold" and " Semi end" have no text style of their own, and `XS` is `{Courier New, 400}` with no `bold`. On screen (Playwright, account check passed, URL-verified, title "TC-DOC293"): in the HEADING_4 line "Bold" is bold and "Semi" visibly heavier than "end". A first run against the server before its reconnect (still round 2's code) was discarded and its doc trashed. Doc trashed.

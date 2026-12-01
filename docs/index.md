@@ -52,4 +52,5 @@ docker run --rm -p 127.0.0.1:8000:8000 \
 - [Configuration](configuration.md) — env vars, tool filtering, caching
 - [Client Setup](client-setup.md) — Claude Desktop and Claude Code config examples
 - [Known Limitations](known-limitations.md) — API constraints and workarounds
+- [`sync_folder` reference](sync-folder.md) — the full matching, conflict and `resolve` rules behind `sync_folder`
 - [Style Guide](style-guide.md) — module size, test structure, linting conventions
