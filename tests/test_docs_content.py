@@ -1076,9 +1076,7 @@ class TestContainerText:
         # buffer before the <ul> interrupt could trim its "\n", leaving an extra
         # empty paragraph. The <b> must change no paragraph.
         def paragraphs(html):
-            return [
-                (type(n).__name__, "".join(r.text for r in n.runs)) for n in html_to_ast(html)
-            ]
+            return [(type(n).__name__, "".join(r.text for r in n.runs)) for n in html_to_ast(html)]
 
         body = "<div>Title\n<span hidden></span>\n<ul><li>x</li></ul></div>"
         assert paragraphs(f"<b>{body}</b>") == paragraphs(body)
