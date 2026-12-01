@@ -2350,7 +2350,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 2. On the slot's own MCP server: `get_doc_theme` and `get_doc_named_styles` from the client's tool list (no call needed).
 
 **Checks**
-- 1: no tool's `description` is longer than 4,096 characters. `sync_folder`'s description ends its first section with `Full rules: docs/sync-folder.md.`, and that file exists in the branch. Every tool whose name starts with `get_`, `list_`, `search_` or `find_` has `readOnlyHint: true`
+- 1: no tool's `description` is longer than 4,096 characters. `sync_folder`'s description ends its first section with `Full rules: https://khuisman.github.io/mcp-gee-sweet/latest/sync-folder/`, and `mkdocs.yml`'s `nav` lists `sync-folder.md`. Under a `dry_run`, the description says a refused name is an `unsafe_name` action, and `write_doc_content`/`update_doc_from_file` name `allow_no_backup` only for copy-blocking sharing settings and the item-creation limit. Every tool whose name starts with `get_`, `list_`, `search_` or `find_` has `readOnlyHint: true`
 - 2: both show `readOnlyHint: true`
 
 **Cleanup:** none.

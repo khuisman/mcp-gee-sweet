@@ -4068,8 +4068,9 @@ def register(tool):
         sizes (or, with use_checksum, different md5s) are a conflict for every
         direction, since which side is newer is unknown. An upload stamps the Drive
         file's modifiedTime with the local mtime. A name that isn't a plain file
-        name ('a/b', '..') is never synced and is listed under 'failed'. Full
-        rules: docs/sync-folder.md.
+        name ('a/b', '..') is never synced: it's listed under 'failed' (an
+        'unsafe_name' action under dry_run). Full rules:
+        https://khuisman.github.io/mcp-gee-sweet/latest/sync-folder/
 
         Args:
             folder_id: Google Drive folder ID to sync against.

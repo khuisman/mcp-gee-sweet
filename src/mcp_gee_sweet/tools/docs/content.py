@@ -2034,9 +2034,10 @@ def register(tool):
             Drive and deleted once the new content is in. If the copy fails, nothing
             changes and an error is returned, except for storage quota, no permission
             to add a file to the doc's folder, or a folder or Shared Drive item limit,
-            where the replace goes ahead without a backup (and, for the cases under
-            allow_no_backup, only with it). If writing the new content fails, returns
-            {"error", "docId", "backupId", "images", "dropped_links"}, with any
+            where the replace goes ahead without a backup. When sharing settings don't
+            allow copying or the account is at its item-creation limit, it goes ahead
+            without a backup only with allow_no_backup=True. If writing the new content
+            fails, returns {"error", "docId", "backupId", "images", "dropped_links"}, with any
             temporary image share revoked: the doc may be empty or partly written, and
             backupId is the kept copy of its previous content (absent when there was
             no backup, so it can't be recovered). Content that can't be converted
@@ -2126,9 +2127,10 @@ def register(tool):
             Drive and deleted once the new content is in. If the copy fails, nothing
             changes and an error is returned, except for storage quota, no permission
             to add a file to the doc's folder, or a folder or Shared Drive item limit,
-            where the replace goes ahead without a backup (and, for the cases under
-            allow_no_backup, only with it). If writing the new content fails, returns
-            {"error", "docId", "backupId", "images", "dropped_links"}, with any
+            where the replace goes ahead without a backup. When sharing settings don't
+            allow copying or the account is at its item-creation limit, it goes ahead
+            without a backup only with allow_no_backup=True. If writing the new content
+            fails, returns {"error", "docId", "backupId", "images", "dropped_links"}, with any
             temporary image share revoked: the doc may be empty or partly written, and
             backupId is the kept copy of its previous content (absent when there was
             no backup, so it can't be recovered). Content that can't be converted
