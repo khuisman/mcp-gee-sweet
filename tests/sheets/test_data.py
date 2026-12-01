@@ -842,6 +842,36 @@ class TestBatchUpdateCells:
         assert "error" in result
         assert "Unable to parse range" in result["error"]
 
+    @pytest.mark.parametrize(
+        "ranges",
+        [{}, {"A1": []}, {"A1": [[]]}, {"A1": [], "B2": [[], []]}],
+        ids=["empty-dict", "empty-values", "empty-row", "several-empty-ranges"],
+    )
+    async def test_no_cells_returns_error_without_a_call(self, ranges):
+        # Sheets answers a batchUpdate with no cells as a success that wrote
+        # nothing (checked live), so an empty call must not read as a write (#32).
+        svc = self._service()
+        cache = MagicMock()
+        ctx = _make_ctx(sheets_service=svc, sheet_data_cache=cache)
+        result = await _data_tools["batch_update_cells"](
+            spreadsheet_id="ss1", sheet="Sheet1", ranges=ranges, ctx=ctx
+        )
+        assert result == {"error": "ranges cannot be empty"}
+        svc.spreadsheets.return_value.values.return_value.batchUpdate.assert_not_called()
+        cache.mark_dirty.assert_not_called()
+
+    async def test_empty_range_beside_a_written_one_still_writes(self):
+        svc = self._service()
+        ctx = _make_ctx(sheets_service=svc, sheet_data_cache=MagicMock())
+        result = await _data_tools["batch_update_cells"](
+            spreadsheet_id="ss1",
+            sheet="Sheet1",
+            ranges={"A1": [], "B1": [["x"]]},
+            ctx=ctx,
+        )
+        assert result == {"totalUpdatedCells": 2}
+        svc.spreadsheets.return_value.values.return_value.batchUpdate.assert_called_once()
+
 
 class TestUpdateCells:
     """Rich-text cells (issue #89): a cell value that's a list of

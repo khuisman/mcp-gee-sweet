@@ -400,14 +400,20 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ---
 
-### TC-W08: Empty ranges dict
+### TC-W08: Empty ranges dict returns an error (issue #32)
 
-**Prompt**
-> "Do a batch cell update on {SPREADSHEET_ID} with an empty set of ranges — no ranges to update"
+**Background:** Sheets answers a `values().batchUpdate()` with no cells as a success that wrote nothing, so an empty call used to read as a write. Decided 2026-10-18 (#32): return `{"error": ...}`. The results below dated before that fix checked the old no-op behavior.
+
+**Tool calls**
+1. `batch_update_cells(spreadsheet_id={SPREADSHEET_ID}, sheet="Sales", ranges={})`
+2. `batch_update_cells(spreadsheet_id={SPREADSHEET_ID}, sheet="Sales", ranges={"A20": [], "B20": [[]]})`
+3. `get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet="Sales", range="A20:B20")`
 
 **Checks**
-- Returns success or a clear no-op response — not a server error
-- 🔍 **Product decision:** should an empty ranges dict be an error or a no-op?
+- Calls 1 and 2 each return exactly `{"error": "ranges cannot be empty"}`, not a bare `{"spreadsheetId": ...}`
+- Call 3 shows A20:B20 unchanged from before the test
+
+**Cleanup:** none (no write occurred).
 
 **Result (2026-09-04) ✅ PASS**
 Empty ranges {} → {"spreadsheetId":"..."} bare, no error, no values write (no-op)
