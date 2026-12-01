@@ -856,7 +856,7 @@ class TestBatchUpdateCells:
         result = await _data_tools["batch_update_cells"](
             spreadsheet_id="ss1", sheet="Sheet1", ranges=ranges, ctx=ctx
         )
-        assert result == {"error": "ranges cannot be empty"}
+        assert result == {"error": "ranges holds no cells to write"}
         svc.spreadsheets.return_value.values.return_value.batchUpdate.assert_not_called()
         cache.mark_dirty.assert_not_called()
 

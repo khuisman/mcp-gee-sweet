@@ -962,7 +962,7 @@ def register(tool):
         # Sheets answers a batchUpdate with no cells as a success that wrote
         # nothing (checked live), so an empty call would read as a write (#32).
         if not any(row for values in ranges.values() for row in values):
-            return {"error": "ranges cannot be empty"}
+            return {"error": "ranges holds no cells to write"}
 
         lc = ctx.request_context.lifespan_context
         sheets_service = lc.sheets_service
