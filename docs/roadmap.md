@@ -656,6 +656,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 - [x] Hidden-block trim regressions from community PR #1625: a loose list item's last styled run loses its trailing space, an empty HTML checkbox becomes a `[ ]` bullet, a whitespace-only first `<p>` merges the next paragraph into the item — `wrong/common, regression since v0.9.6` ([#1703](https://github.com/khuisman/mcp-gee-sweet/issues/1703)) (PR #1705)
 - [ ] Hidden-block trim residuals after community PR #1705: text right after a comment and a loose item opening with a comment lose a styled run's trailing space, a second comment moves the edge run, the checkbox rule fires outside a list item, CHANGELOG apostrophes — `wrong/narrow, regression since v0.9.6` ([#1710](https://github.com/khuisman/mcp-gee-sweet/issues/1710))
 - [x] `get_doc_as_markdown`: a plain run's bold or italic is lost when it ends in non-CommonMark whitespace (`\x85`, `\x1c`–`\x1f`, U+2028/U+2029), the span bug #1694 fixed, still in `_render_plain_run` — `wrong/rare, observed`; review follow-up of community PR #1694; moved here from velociraptor when its community PR merged (maintainer, 2026-12-01) ([#1698](https://github.com/khuisman/mcp-gee-sweet/issues/1698)) (PR #1706)
+- [x] HTML: a block container inside `<a>` or `<b>` loses the link or bold — `wrong/narrow`; #1391 follow-up moved here from velociraptor when its community PR merged (maintainer, 2026-12-01) ([#1404](https://github.com/khuisman/mcp-gee-sweet/issues/1404)) (PR #1456)
 
 **Bundled 2026-11-01** _(maintainer's ankylosaurus scoping)_
 
@@ -713,7 +714,6 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): the first parity release. 
 - [ ] pre-commit's ruff-format hook skips Markdown, but CI's ruff format --check . formats it ([#1087](https://github.com/khuisman/mcp-gee-sweet/issues/1087))
 - [ ] Windows: permission and symlink tests fail now that their modules collect (#1162 follow-up). `loud/narrow`, test-only ([#1194](https://github.com/khuisman/mcp-gee-sweet/issues/1194))
 - [ ] Reauth offer (#873) on MCP 2026-07-28 connections: capability-only check and a retired `-32042`. `loud/rare`; found in #1081's design pass ([#1236](https://github.com/khuisman/mcp-gee-sweet/issues/1236))
-- [ ] HTML: a block container inside `<a>` or `<b>` loses the link or bold — `wrong/narrow`; #1391 follow-up ([#1404](https://github.com/khuisman/mcp-gee-sweet/issues/1404))
 - [ ] Docs: `upload_local_file` should say how to get a converted Doc's title without `.md`; after community PR #1361 ([#1411](https://github.com/khuisman/mcp-gee-sweet/issues/1411))
 - [ ] `upload_local_file(convert=True)`: a dotted title is read as a file extension — `loud/narrow`; after community PR #1361 ([#1412](https://github.com/khuisman/mcp-gee-sweet/issues/1412))
 - [ ] An inline image whose one-off fetch fails isn't retried, so the same Markdown renders differently between runs ([#1428](https://github.com/khuisman/mcp-gee-sweet/issues/1428))
