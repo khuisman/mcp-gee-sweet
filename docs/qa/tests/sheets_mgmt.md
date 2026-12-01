@@ -2864,6 +2864,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard S1 on `kai-oauth`** — Calls 1–5, 7 and 8 matched exactly: 1 `column is beyond ZZZ: 'ZZZZZZZZ1'`, 2 `row is beyond 10,000,000: 'A99999999999'`, 3 `column is beyond ZZZ: 'A1:AAAA2'`, 4 `Invalid A1 notation: 'A:5'`, 5 `Invalid A1 notation: 'A:B5'`, 7 `row is beyond 10,000,000: 'A10000001'`, 8 (control `ZZZ10000000`) → HttpError 404 on the fake ID, so it reached the sheet lookup; none of 1–5/7 returned a 404. **Not run live: call 6 (Kelvin sign U+212A).** My tool calls sent an ASCII `K` both times (the result was the 404 an ASCII `K1` correctly gets), so the Kelvin-sign input never reached the server. Unit-level evidence: a fresh interpreter's `_parse_a1_notation('K1')` raises `Invalid A1 notation: 'K1'` (Kelvin sign shown), and `TestGridRangeToolsRejectMalformedRange` includes `"K1"` against all seven tools. Deferred to Aziz: re-run call 6 from a client that can send U+212A unchanged.
 
+**Result (2026-12-01, PR #1717 round 1, `98f8e58`) ✅ PASS (partial re-run).** The PR documents the `A:B5` refusal in each GridRange tool's range parameter, so `A:B5` was re-run live via `mcp-gee-sweet-sky` after `/mcp reconnect` on three tools call 5 doesn't cover. Each used this case's nonexistent IDs. `add_chart(chart_type="COLUMN", data_range="A:B5")`, `merge_cells(range="A:B5")` and `sort_range(range="A:B5")` each returned `{"error":"Invalid A1 notation: 'A:B5'"}`, with no 404 and no `Sheet ... not found` error.
+
 ---
 
 ### TC-S134: add_data_validation rejects condition types data validation doesn't support, before any API call (PR #986 QA round 2)
