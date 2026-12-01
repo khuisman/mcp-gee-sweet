@@ -11,10 +11,10 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Get Cache TTL", readOnlyHint=True))
     async def get_cache_ttl(ctx: Context = None) -> dict[str, Any]:
         """
-        Read the cache TTL currently in effect for this connection.
+        Read the cache TTL currently in effect for the calling client.
 
-        Under stdio there is one connection, so this is the whole process's TTL.
-        Under SSE each connection keeps its own, starting at CACHE_TTL.
+        Under stdio and streamable-http it is one TTL for the whole server
+        process. Under SSE each connection keeps its own, starting at CACHE_TTL.
 
         Returns:
             {"ttl_seconds": <int>}. All five cache namespaces are always kept in
@@ -28,11 +28,16 @@ def register(tool):
         """
         Change the cache time-to-live at runtime, without restarting the server.
 
-        The change applies to this connection's caches. Under stdio there is one
-        connection, so it lasts for the whole process. Under SSE other connections
-        keep their own TTL, and a reconnect starts again at CACHE_TTL. A
-        re-authorization within the connection keeps the change. Use
-        get_cache_ttl first if you need to restore the previous value afterward.
+        Under stdio and streamable-http every client shares one set of caches, so
+        the change applies to all of them until the process exits. Under SSE it
+        applies to this connection only, and a reconnect starts again at
+        CACHE_TTL; a re-authorization within the connection keeps it.
+
+        The TTL decides when this connection treats a cached entry as expired.
+        Connections of the same Google account share the entries, so one this
+        connection expires is refetched by the others too: a TTL of 0 here
+        makes them refetch as well. Use get_cache_ttl first if you need to
+        restore the previous value afterward.
 
         Args:
             ttl_seconds: New TTL in seconds, applied to all five cache namespaces
@@ -41,9 +46,8 @@ def register(tool):
                 entry is immediately eligible for expiry).
 
         Returns:
-            Confirmation with the new TTL. Applies only to this connection; set
-            CACHE_TTL in the environment/.env for the default every connection
-            starts with.
+            Confirmation with the new TTL. Set CACHE_TTL in the environment/.env
+            for the TTL the server (or, under SSE, each connection) starts with.
         """
         if ttl_seconds < 0:
             raise ValueError("ttl_seconds must be >= 0")
@@ -60,8 +64,8 @@ def register(tool):
             cache.set_ttl(ttl_seconds)
 
         logger.warning(
-            "Cache TTL changed for this connection %ds -> %ds "
-            "(other connections keep their own; a reconnect starts at CACHE_TTL)",
+            "Cache TTL changed %ds -> %ds (for every client under stdio and "
+            "streamable-http; for this connection only under SSE)",
             previous,
             ttl_seconds,
         )

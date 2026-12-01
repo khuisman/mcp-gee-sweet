@@ -1036,9 +1036,10 @@ def register(tool):
                 size — before ever calling the Docs API. Set True to instead resize
                 it and embed the resized copy: the original Drive file is left
                 untouched, a new file named "<original name> (resized)" is created
-                alongside it, shared the same temporary way, and its own fileId is
-                returned as resized_file_id. A service identity has no My Drive
-                storage, so it can make that copy only when the original is on a
+                alongside it (in the default folder when the original's folder
+                isn't visible), shared the same temporary way, and its own fileId
+                is returned as resized_file_id. A service identity has no My Drive
+                storage, so for one the folder the copy lands in must be on a
                 Shared Drive. Ignored when uri is used instead of
                 drive_file_id — there's no local copy of a bare uri to resize; an
                 oversized uri source instead fails with a rewritten error explaining

@@ -129,13 +129,31 @@ class TestToolDocstringsCarryNoInternalRefs:
         )
         assert offenders == [], f"tool docstring(s) cite internal refs: {offenders}"
 
-    def test_guard_sees_tools_this_process_did_not_register(self, monkeypatch):
-        # Under LOCAL_FILE_ACCESS=off the local-only tools aren't registered, but
-        # register_all still defines them, so the guard still reads them.
-        use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="off")
-        assert {"upload_local_file", "sync_folder", "import_csv_to_sheet"} <= set(
-            all_tool_functions()
-        )
+    def test_guard_reads_tools_the_server_left_unregistered(self):
+        # The registry holds only what this process registered; the guard reads
+        # every tool register_all defines. A tool the selection leaves out (here, a
+        # fake one the server declines) is still captured.
+        declined = "_test_unselected_tool"
+
+        def define(tool):
+            @tool()
+            async def _test_unselected_tool() -> dict:
+                """A tool the selection leaves out."""
+                return {}
+
+        from mcp_gee_sweet import tools as tools_pkg
+
+        real_register_all = tools_pkg.register_all
+
+        def register_all(tool):
+            real_register_all(tool)
+            define(tool)
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(tools_pkg, "register_all", register_all)
+            captured = all_tool_functions()
+        assert declined in captured
+        assert mcp._tool_manager.get_tool(declined) is None
 
     def test_detector_flags_the_patterns_it_guards(self):
         # Non-vacuous: without this, a broken pattern would silently pass the suite.

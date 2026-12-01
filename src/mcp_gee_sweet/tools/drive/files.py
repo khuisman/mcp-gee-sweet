@@ -1566,9 +1566,10 @@ def register(tool):
             My Drive or a Shared Drive. server://auth-status shows the current
             auth method.
 
-            With no folder_id the copy goes in the original's folder, so a
-            service identity copying a file out of a My Drive folder must pass
-            a Shared Drive folder as folder_id.
+            With no folder_id the copy goes in the original's folder when this
+            account can see it, else in its My Drive root, so a service identity
+            must pass a Shared Drive folder as folder_id unless the original is
+            in a Shared Drive folder it can see.
         """
         lc = ctx.request_context.lifespan_context
         drive_service = lc.drive_service

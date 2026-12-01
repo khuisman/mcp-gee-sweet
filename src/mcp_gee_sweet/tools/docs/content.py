@@ -1743,9 +1743,9 @@ def register(tool):
                 before the call keeps its link and is reported already_shared: true.
             auto_downscale: Resize an oversized local-path/drive: image instead of
                 failing it (default False). A drive: source gets a new " (resized)"
-                copy next to the original (on a Shared Drive, for a service
-                identity), which is left untouched; a local-path source uploads
-                resized bytes. No effect on a public http(s) image.
+                copy next to the untouched original, or where local images go
+                when its folder isn't visible (a Shared Drive folder, for a
+                service identity). A local-path source uploads resized bytes. No effect on a public http(s) image.
 
         Returns:
             Information about the newly created document including its ID and web link.

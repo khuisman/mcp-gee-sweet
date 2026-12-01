@@ -236,7 +236,7 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 
 | Tool | Description | Key parameters | Groups |
 |---|---|---|---|
-| `get_cache_ttl` | Read the cache TTL currently in effect for this connection. | — | `cache` |
+| `get_cache_ttl` | Read the cache TTL currently in effect for the calling client. | — | `cache` |
 | `set_cache_ttl` | Change the cache time-to-live at runtime, without restarting the server. | `ttl_seconds` | `cache` |
 | `refresh_cache` | Invalidate caches, forcing a fresh fetch on next use. | `spreadsheet_id?`, `doc_id?`, `folder_id?`, `calendar_id?` | `cache` |
 

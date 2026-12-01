@@ -538,12 +538,23 @@ Related: docs/design/doc-revision-export.md.
 ### A service identity can create files only in a Shared Drive
 
 **What:** A service identity (a service account, or ADC that resolves to one) can't create a
-file in My Drive, including a My Drive folder someone has shared with it. Every tool that creates
-a Drive file returns a storage-quota error there: `create_doc`, `create_doc_from_file`,
-`create_spreadsheet`, `import_csv_to_sheet`, `copy_file` (whose copy lands in the original's
-folder unless `folder_id` says otherwise), `upload_file`, `upload_local_file`,
-`upload_local_folder`, `sync_folder` when it uploads, the images `insert_local_images` uploads,
-and the `(resized)` copy `auto_downscale` makes next to a Drive image.
+file in My Drive, including a My Drive folder someone has shared with it. A tool that creates a
+Drive file there gets a storage-quota error:
+
+- `create_doc`, `create_doc_from_file`, `create_spreadsheet`, `import_csv_to_sheet`,
+  `upload_file`, `upload_local_file`, `upload_local_folder`, and `sync_folder` when it uploads.
+- `copy_file`: with no `folder_id`, the copy goes in the original's folder when this account can
+  see it, else in its My Drive root.
+- The local images a Docs edit uploads (`create_doc`, `create_doc_from_file`,
+  `write_doc_content`, `update_doc_from_file`, `insert_local_images`): to `folder_id`, else the
+  default folder, else the doc's own folder.
+- The `(resized)` copy `auto_downscale` makes of a Drive image: next to the original, or, when
+  the original's folder isn't visible, where the edit's local images go (`insert_inline_image`:
+  the default folder).
+- The backup copy `write_doc_content` and `update_doc_from_file` make next to the doc. A quota
+  failure there doesn't stop the edit: the content is replaced without a backup, and the result
+  says why.
+- The temporary Doc `export_revision` creates to read a Doc's revision, in the default folder.
 
 **Why:** A file belongs to the identity that creates it and counts against that identity's
 storage, and a service account has no My Drive storage. Sharing a My Drive folder with it gives

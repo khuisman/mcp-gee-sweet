@@ -2459,7 +2459,8 @@ def register(tool):
                        an error. PIE needs exactly 2 columns, HISTOGRAM at
                        least 1 (no domain; every column is a series), and
                        every other type at least 2. Refuses "A:B5", which Sheets
-                would read as A5:B (row 5 onward); write "A1:B5" for rows 1-5.
+                       would read as A5:B (row 5 onward); write "A1:B5" for
+                       rows 1-5.
             title: Optional title for the chart
             x_axis_label: Optional label for the X axis (bottom axis)
             y_axis_label: Optional label for the Y axis (left axis)
