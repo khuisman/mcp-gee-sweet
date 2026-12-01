@@ -2333,3 +2333,24 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-11-15) ✅ PASS — PR #1523 round 1 (Sky), steps 1–4, fresh stdio servers from `a972191` through an `mcp` SDK `ClientSession`, OAuth (waterfall), `DEBUG_LEVEL`/`LOG_FILE` set empty, QA folder on the Shared Drive** — 1: 41 tools, all five spreadsheet tools plus `get_sheet_data` and `update_cells` listed, no `list_files`, `share_file`, `upload_local_file`, Docs, Gmail or Calendar tool; `instructions` `Tools: this server loads 41 of 143 tools (the sheets tool group). ...`; stderr `Registered 41 of 143 tools from ENABLED_TOOLS=sheets. ...`, no `ignoring` line. 2: the create returned a spreadsheet ID, the search and the folder listing both included `zz-1511-sheets-group`, the import returned an ID with `rows_written: 2`, the share returned `{"successes": [], "failures": []}`, and `get_sheet_data(sheet="Sheet1")` returned `[["a","b"],["1","2"]]`; no call errored. 3: 38 tools, all five plus `list_files`. 4: 40 tools, `import_csv_to_sheet` not listed, no `not registering local-only tools` line. Step 2 first said `sheet=<its sheet name>`, which the import result does not carry; made prescriptive (`sheet_name="Sheet1"` / `sheet="Sheet1"`) this round. Cleanup: every `zz-1511` spreadsheet trashed (a script re-run left three extra copies, all trashed), scratch deleted.
 
 **Result (2026-11-16) ✅ PASS — PR #1523 round 2 (Sky), steps 1, 3 and 4 (the fix changed the `groups=` error text, docstrings, the generator and tests, not registration), fresh stdio servers from `d0a194b` through an `mcp` SDK `ClientSession`, `DEBUG_LEVEL`/`LOG_FILE` set empty** — 1: 41 tools, `Registered 41 of 143 tools from ENABLED_TOOLS=sheets. ...`. 3: 38 tools. 4: 40 tools, no `not registering local-only tools` line. Step 2 not re-run: no tool body changed since round 1.
+
+
+---
+
+### TC-I73: every tool description fits Claude Code's 4,096-character cut, and every read-prefixed tool is read-only (issue #1358)
+
+**Background:** Claude Code truncates a tool description past 4,096 characters when it loads it up front, so the tail never reached the model. `sync_folder`'s was about 16,000, and `create_doc`, `create_paragraph_bullets`, `update_doc_from_file`, `insert_local_images` and `write_doc_content` were also over. The full `sync_folder` rules moved to `docs/sync-folder.md`. ChatGPT treats a tool without `readOnlyHint: true` as a write.
+
+**Setup**
+- `DEBUG_LEVEL` and `LOG_FILE` set empty, since a slot's `.env` may set them. `LOCAL_FILE_ACCESS` unset (stdio defaults to `full`).
+- The TC-I71 `mcp` SDK `stdio_client` + `ClientSession` script, extended to print each tool's name, `len(description)` and `annotations.readOnlyHint`.
+
+**Action**
+1. Start `uv run mcp-gee-sweet` through the SDK client with `ENABLED_TOOLS=all`. List the tools.
+2. On the slot's own MCP server: `get_doc_theme` and `get_doc_named_styles` from the client's tool list (no call needed).
+
+**Checks**
+- 1: no tool's `description` is longer than 4,096 characters. `sync_folder`'s description ends its first section with `Full rules: docs/sync-folder.md.`, and that file exists in the branch. Every tool whose name starts with `get_`, `list_`, `search_` or `find_` has `readOnlyHint: true`
+- 2: both show `readOnlyHint: true`
+
+**Cleanup:** none.

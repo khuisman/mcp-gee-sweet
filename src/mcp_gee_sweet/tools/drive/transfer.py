@@ -4059,257 +4059,65 @@ def register(tool):
         Sync files between a Google Drive folder and a local directory.
         Not available when the server runs with LOCAL_FILE_ACCESS=off.
 
-        ## Sync logic
-
-        Files are matched by name. For Google Workspace files (Docs, Sheets, Slides),
-        the export extension is appended to form the local name — e.g. a Doc called
-        'Notes' with export_format='docx' matches the local file 'Notes.docx'.
-        Workspace files with no export_format are skipped entirely — except a Doc
-        produced by convert_markdown, which keeps its '.md' name and matches its
-        local .md file directly regardless of export_format (see convert_markdown
-        below).
-
-        For each matched name the action is decided as follows:
-
-          Drive only  + direction includes download  → download
-          Drive only  + direction is 'upload'        → skip
-          Local only  + direction includes upload    → upload
-          Local only  + direction is 'download'      → skip
-          Both sides, mtimes within 5 s tolerance    → skip (already in sync)
-          Both sides, mtimes match but byte sizes differ → conflict (content
-                                                      diverged; recency unknown — any direction)
-          Both sides, mtimes and sizes match but md5 differs → conflict (use_checksum=True
-                                                      only; recency unknown — any direction)
-          Both sides, local newer by > 5 s           → upload  (if direction includes upload)
-          Both sides, Drive newer by > 5 s           → download (if direction includes download)
-          Both sides, conflict (direction mismatch)  → skip, listed under 'conflicts'
-
-        A name that isn't a single ordinary filename (it contains '/' or '\\', is
-        '.' or '..', etc.), for a file or a subfolder on either side, is never
-        synced: it's listed under 'failed' (action 'unsafe_name' in a dry_run),
-        unless it exists only on the side this direction wouldn't act on, where
-        it's skipped as usual.
-
-        Modified times are compared in UTC. When a file is uploaded, its Drive
-        modifiedTime is set to the local file's mtime so future syncs stay accurate.
-        A convert_markdown Doc is the exception: its changes are tracked through
-        properties and revision history instead (see convert_markdown below).
-
-        The "mtimes match but byte sizes differ" row exists because equal
-        mtimes don't guarantee equal content: a rename-in-place (`mv` keeps the
-        mtime) leaves a name pointing at different bytes with an unchanged
-        timestamp, which the plain equal-mtime skip would hide permanently.
-        Drive's `size` is already in the folder listing, so this check is nearly
-        free (one stat) and runs during dry_run too. It is always a 'conflict',
-        never an auto-transfer: the mtimes agree, so which side is newer is
-        unknown, and a directional sync already reports 'conflict' rather than
-        overwrite a target it *can* tell is newer. It only applies to non-Workspace
-        files (Workspace and convert_markdown files report no `size`). A same-size
-        content edit that also preserves mtime is still reported as "in sync"
-        unless use_checksum=True (below) — hashing every within-tolerance pair by
-        default would make every sync read every file.
-
-        When use_checksum=True, every name present on both sides is checked for a
-        content match (local md5 vs. Drive's md5Checksum) before the direction
-        decision above runs — a match is always treated as in sync regardless of
-        how far apart the modifiedTimes are. This includes a pair whose mtimes
-        are within tolerance and whose sizes match: a checksum mismatch there
-        means a same-size, mtime-preserving content change, reported as a
-        'conflict' for every direction (recency unknown, same as the byte-size
-        row above). A within-tolerance pair whose sizes already differ is
-        reported by the byte-size row without being read. Every such file is
-        read, so this costs a full read of the folder's matched content on
-        every sync (run concurrently, a few files at a time). Skipped during
-        dry_run, so this never turns a cheap preview into a full read of every
-        file — an affected step's reason then ends in "(checksum not verified in
-        dry_run)", since the real run may decide differently. This catches the
-        cases mtime alone gets wrong. A local overwrite that preserves mtime
-        hides a real change. A local regeneration that rewrites the same bytes
-        reads as "local newer." A file created by upload_file (inline content, no
-        local mtime to stamp) carries its upload time as modifiedTime, so a
-        same-content local copy reads as changed. A local
-        read failure for one file (deleted, permission-denied, etc.) reports that
-        name under 'failed' rather than aborting the whole call. Only
-        applies to files with a real md5Checksum — Google Workspace files (Docs,
-        Sheets, Slides) and convert_markdown Docs have none and always fall back
-        to the mtime comparison. A checksum mismatch doesn't change anything by
-        itself when the mtimes disagree; it just falls through to the same
-        mtime-based direction decision used when use_checksum=False.
-
-        ## direction values
-
-          'bidirectional' (default) — newer side wins; Drive-only files are downloaded,
-                                      local-only files are uploaded.
-          'upload'                  — only push local changes to Drive; Drive-only files
-                                      and Drive-newer files are left alone.
-          'download'                — only pull Drive changes locally; local-only files
-                                      and local-newer files are left alone.
-
-        ## recursive
-
-        By default (recursive=False) only files directly inside `folder_id` /
-        `local_path` are considered — subfolders are ignored entirely, on either side.
-
-        When recursive=True, subfolders matched by name (same rules as files) are
-        walked to any depth. A subfolder present on only one side is only descended
-        into — and created on the missing side — when `direction` would actually
-        create it there:
-          - a Drive-only subfolder is downloaded (local dir created) when direction
-            includes download; left alone under 'upload' direction.
-          - a local-only subfolder is uploaded (Drive folder created) when direction
-            includes upload; left alone under 'download' direction.
-        Subfolders left alone this way are listed under 'folders_skipped' (relative
-        path, trailing '/') instead of being silently ignored.
-
-        ## dry_run
-
-        When dry_run=True no files or folders are created/transferred, local_path
-        included: a local_path that doesn't exist yet is planned as empty. 'uploaded',
-        'downloaded', 'skipped', 'conflicts', and 'failed' are always empty in this
-        mode (nothing was materialized to report there) — the response instead
-        includes an 'actions' list with {name, action, reason} for every file
-        considered at every level visited; this is the complete, non-redundant
-        picture of what a real run would do and why, without duplicating each name
-        into a second, action-labelless list alongside it.
-
-        ## Progress
-
-        File transfers within each level run concurrently rather than one at a time.
-        If the caller supplied a progressToken, a `notifications/progress` update is
-        sent as each individual upload/download completes (skips and conflicts don't
-        emit updates — they're free, not transfers). No update is sent during dry_run,
-        since nothing is transferred. `progress` stays a running file-transfer count
-        with no `total` (recursive descent means the overall file count isn't known
-        upfront) — the message text adds a running total of bytes transferred so far
-        as supplementary context, e.g. "notes.txt: upload_ok, 40231 bytes
-        so far".
+        Files are matched by name. A Workspace file (Doc, Sheet, Slides) takes part
+        only when export_format is set, matching '<name>.<export_format>' locally; a
+        convert_markdown Doc keeps its '.md' name and always matches its local .md.
+        For a name on both sides, modified times within 5 s are in sync; otherwise
+        the newer side is copied over the other when direction allows it, and is
+        listed under 'conflicts' when it doesn't. Equal times with different byte
+        sizes (or, with use_checksum, different md5s) are a conflict for every
+        direction, since which side is newer is unknown. An upload stamps the Drive
+        file's modifiedTime with the local mtime. A name that isn't a plain file
+        name ('a/b', '..') is never synced and is listed under 'failed'. Full
+        rules: docs/sync-folder.md.
 
         Args:
             folder_id: Google Drive folder ID to sync against.
-            local_path: Local directory path to sync against. A missing one plans
-                        as empty, and is created only at the first local write (a
-                        download, or a Drive-only subfolder), so a dry_run or an
-                        upload-only sync never creates it.
-            direction: 'bidirectional', 'upload', or 'download'.
-            export_format: Required to include Workspace files in the sync. They are
-                           exported/compared using this format (e.g. 'pdf', 'docx', 'csv').
-            convert_markdown: If True, local .md files are uploaded via Drive's native
-                           import conversion, landing as Google Docs (still named
-                           '<name>.md') instead of raw text files — same mechanism as
-                           upload_local_file's convert param, and a Doc created
-                           either way is recognized by this matching. Drive's importer
-                           renders the Markdown, not this server's converter: '-'
-                           bullets at every level, fenced code in a gray monospace
-                           box with a language label ('None' when it has no
-                           recognized language), at the page margin even inside a
-                           list item, quotes without a border, nested numbering
-                           '1.' rather than 'a.' (full list:
-                           docs/known-limitations.md). Leading YAML
-                           front matter is left out of the Doc. The converted Doc
-                           is matched back to its local .md file directly on later
-                           syncs (independent of export_format, and independent of
-                           whether a later sync passes convert_markdown=True again),
-                           so edits round-trip normally instead of re-uploading a
-                           duplicate every run. Matching is scoped to Docs carrying an
-                           internal Drive property this tool sets on conversion — a
-                           pre-existing Doc a human happened to name '<name>.md' is
-                           never mistaken for one and never has its content
-                           overwritten. There is no reverse conversion: if the Doc is
-                           edited in Drive, or has no local counterpart at all, that
-                           entry is reported under 'conflicts' instead of downloaded.
-                           A converted Doc's changes aren't judged from modifiedTime,
-                           which Drive updates minutes behind a Docs edit: the local
-                           .md is compared with the mtime recorded at its last upload,
-                           and a Drive edit is detected from the Doc's revision history
-                           (one extra metadata call per converted Doc per sync). A Doc
-                           edited in Drive is a conflict even when the local .md changed
-                           too, rather than being overwritten by the upload; clear it
-                           with `resolve` (below). A local
-                           change made within seconds of the previous upload waits for
-                           a later sync. A Doc converted by an older version of this
-                           tool keeps the modifiedTime comparison until it's next
-                           re-uploaded.
-                           A .md previously synced with convert_markdown=False can't be
-                           promoted to a Doc in place — that entry is reported under
-                           'failed' with an explanatory message; delete it in Drive and
-                           re-sync to convert it.
-            use_checksum: If True, treat a name present on both sides as in sync
-                           whenever its local md5 hash matches Drive's md5Checksum,
-                           regardless of modifiedTime drift, and report a
-                           within-tolerance pair whose hashes differ as a conflict
-                           (see above). Reads every both-sides file with a Drive
-                           md5Checksum. Default False (mtime + size comparison).
+            local_path: Local directory to sync against. A missing one plans as
+                empty and is created only at the first local write.
+            direction: 'bidirectional' (default: the newer side wins, and a file
+                on one side only is copied across), 'upload', or 'download' (one
+                way only; a file that exists only on, or is newer on, the other
+                side is left alone).
+            export_format: Required to include Workspace files, exported and
+                compared in this format (e.g. 'pdf', 'docx', 'csv').
+            convert_markdown: Upload local .md files as Google Docs through
+                Drive's own Markdown import (its rendering, not this server's),
+                still named '<name>.md'. Later syncs recognize the Doc by a
+                property this tool sets, with or without this flag. There's no
+                reverse conversion: a Doc edited in Drive, or with no local .md,
+                is listed under 'conflicts' (see resolve). A .md already synced as
+                a plain file can't be converted in place ('failed').
+            use_checksum: Compare md5 for every file on both sides that has one: a
+                match is in sync whatever the times say. Reads every such file;
+                skipped under dry_run. Default False.
             skip_system_files: Skip .DS_Store and similar OS metadata files (default True).
-            dry_run: If True, plan the sync but transfer nothing.
-            recursive: If True, also sync matching subfolders at any depth (see above).
-                       Defaults to False — a single call only covers the top-level folder.
-            result_local_path: If set, write the result to this file/directory path
-                       instead of returning it inline, unconditionally bypassing the
-                       response-size safety cap below — useful for a large recursive
-                       sync (dry_run or real) whose result would otherwise exceed it.
-                       Returns a manifest ({local_path, bytes_written, folder_id,
-                       dry_run}) instead of the sync result itself. Must not be
-                       `local_path` or a path inside it — `local_path` is scanned as
-                       sync input on every call, so a result manifest written there
-                       would show up as a new local-only file on the next sync (and
-                       get uploaded to Drive on a real run); raises ValueError if it
-                       resolves inside `local_path`. A path ending in '/' is a
-                       directory, created if missing. A file in place of a parent
-                       directory, or at a path ending in '/', raises ValueError; an
-                       existing file at a plain file path is replaced. Both checks
-                       run before any transfer or local write.
+            dry_run: Plan the sync but create or transfer nothing. The result
+                lists stay empty; 'actions' holds {name, action, reason} for every
+                file considered.
+            recursive: Also sync subfolders matched by name, at any depth (default
+                False). A subfolder on one side only is created on the other only
+                when direction allows; otherwise it's listed under
+                'folders_skipped'.
+            result_local_path: Write the result to this file (or directory, with a
+                trailing '/') instead of returning it, bypassing the response-size
+                cap; returns a manifest {local_path, bytes_written, folder_id,
+                dry_run}. Must not be inside local_path.
             resolve: Clears convert_markdown conflicts one Doc at a time, keeping
-                       its file ID (and so its sharing, comments, and links). Maps a
-                       name exactly as 'conflicts' reports it ('sub/notes.md' under
-                       recursive) to one of:
-                         'keep_drive' — accept the Doc's current Drive version as
-                                        the new baseline. Nothing in Drive changes,
-                                        and the local .md is recorded as matching
-                                        it, so use this only once the local file
-                                        holds exactly the Doc's content (carry the
-                                        Drive edits in first). If the local file
-                                        has edits of its own, merge and use
-                                        'keep_local' instead, or those edits never
-                                        reach Drive. From then on, a local change
-                                        uploads as usual. Also moves a Doc
-                                        converted by an older version of this tool
-                                        onto the revision-history check.
-                         'keep_local' — re-upload the local .md over the Drive
-                                        version, in place. The Drive edits are
-                                        overwritten (they stay in the Doc's version
-                                        history). Not allowed with
-                                        direction='download'.
-                       Every name must be a convert_markdown Doc with a matching
-                       local .md that this sync would report under 'conflicts';
-                       otherwise the call returns an error listing each bad name
-                       and changes nothing (there's no folder-wide form). With
-                       dry_run=True, 'actions' previews each one as a 'keep_drive'
-                       or 'keep_local' action. If the Doc is edited in Drive again
-                       between the plan and the write, it stays under 'conflicts'
-                       instead. Checking the names costs one read-only planning
-                       pass before a real run.
+                its file ID. Maps a name as 'conflicts' reports it ('sub/notes.md'
+                under recursive) to 'keep_drive' (accept the Doc as it is and
+                record the local .md as matching it: only once the local file
+                holds the Doc's content) or 'keep_local' (re-upload the .md over
+                the Doc; not with direction='download'). If any name isn't such a
+                conflict, the call returns an error and changes nothing.
 
         Returns:
-            uploaded, downloaded, skipped, conflicts, failed lists (relative paths —
-            just the filename at the top level, 'subdir/name' for nested matches when
-            recursive descends; always empty when dry_run=True, see the dry_run
-            section above), 'folders_skipped' (relative subfolder paths not entered —
-            always empty when recursive=False), 'resolved' (names `resolve` was
-            applied to; a 'keep_local' name is also under 'uploaded'), size_bytes transferred (uploaded plus
-            downloaded), dry_run flag,
-            and — when dry_run=True — an 'actions' list with {name, action, reason}
-            for every file considered at every level visited. A '.gee-sweet-partial-*'
-            temp file an interrupted download left locally is never synced; it's
-            listed under 'skipped' (a 'skip' action under dry_run). Each 'failed' entry is
-            {name, error} plus a 'fileId' in the narrow convert_markdown case where
-            create() actually succeeded in Drive but a follow-up metadata call then
-            failed — that fileId names a real, already-created Drive file, not
-            something the next sync will retry creating from scratch. Raises
-            ValueError if the response exceeds a safety cap (see
-            MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured
-            default, or pass result_local_path to bypass it and write to disk
-            instead) — a recursive sync/preview over many files is the most likely
-            way to hit this.
+            uploaded, downloaded, skipped, conflicts, failed (relative paths,
+            'sub/name' under recursive; empty under dry_run), folders_skipped,
+            resolved, size_bytes transferred, dry_run, and, under dry_run, actions.
+            A 'failed' entry is {name, error}, plus 'fileId' when a converted
+            upload created the Drive file but a follow-up call failed. Raises
+            ValueError over the response-size cap; see result_local_path.
         """
         if direction not in ("bidirectional", "upload", "download"):
             return {

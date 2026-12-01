@@ -1760,6 +1760,22 @@ def register(tool):
         logger.debug("style_doc_table_cells: %d requests in doc %s", len(requests), doc_id)
         return {"docId": doc_id, "requests": len(requests)}
 
+    # The Docs API quirks this tool works around (full detail: CLAUDE.md's
+    # docs/style.py entry):
+    # - createParagraphBullets is a no-op on a paragraph already in a list, leaving
+    #   its leading tabs as literal text, so every paragraph is deleteParagraphBullets'd
+    #   first. That keeps a removed item's indent, which createParagraphBullets would
+    #   read as extra depth, so the indent is zeroed between the two.
+    # - createParagraphBullets has no nestingLevel field: it infers depth from leading
+    #   tabs, relative only to the other paragraphs in the same call. So a target in a
+    #   list is expanded to its contiguous same-list run (_list_reach), each run goes
+    #   in one call, runs are applied in descending position order so tab inserts
+    #   don't move a later run's indices, and a run with no level-0 member is wrapped
+    #   with a throwaway 0-tab anchor paragraph, the same fix emitter.py carries.
+    # - createParagraphBullets joins a range to a same-preset list just before it, so a
+    #   run right after a listed paragraph goes through the anchor wrap with a barrier.
+    # - It gives a marker every style its paragraph's whole text shares, so each
+    #   remade marker's own style is put back afterwards (_marker_restore_requests).
     @tool(annotations=ToolAnnotations(title="Create Paragraph Bullets", destructiveHint=True))
     async def create_paragraph_bullets(
         doc_id: str,
@@ -1770,71 +1786,28 @@ def register(tool):
         Turn one or more paragraph ranges into a bulleted or numbered list, with
         explicit nesting depth.
 
-        Wraps the Docs API's createParagraphBullets/deleteParagraphBullets
-        requests:
+        nesting_level is absolute: a paragraph already in a list is re-bulleted at
+        the level asked for, with no need to clear it first, and repeating the same
+        call changes nothing. The other items of a target paragraph's list keep
+        their own levels and numbering. The list continues past what sits inside one
+        of its items (a list nested deeper than the item, or an unlisted paragraph
+        indented to the item's text), which keeps its own list or none. A nested
+        list that doesn't use one of the two presets below unchanged (a checklist,
+        custom glyphs or start numbers) ends the list there. A target paragraph
+        inside a nested list, kept deeper than its item, stays in that list.
 
-        - createParagraphBullets is a no-op on a paragraph that's already
-          part of a list — it neither changes the existing nesting level nor
-          consumes any leading tab characters meant to signal a new one
-          (they're left behind as literal text). Every paragraph this tool
-          touches is deleteParagraphBullets'd first (harmless even if it
-          wasn't previously a list item) so createParagraphBullets always
-          applies to a clean, non-list paragraph. deleteParagraphBullets
-          keeps a removed item's indent, which createParagraphBullets would
-          read as extra depth, so the tool also zeroes each paragraph's
-          indentation before bulleting it. nesting_level is therefore
-          absolute: repeating the same call changes nothing.
-        - createParagraphBullets has no nestingLevel field of its own — the
-          API infers each paragraph's depth from its own leading tab
-          characters, but only relative to whatever ELSE is included in that
-          *same* call. A paragraph immediately adjacent to an existing list
-          item that call doesn't also cover gets pulled back to that
-          neighbor's level regardless of its own tabs (the same class of bug
-          that this project's own markdown-to-Doc converter already fixed).
-          To keep every requested paragraph's relative depth correct, this
-          tool fetches the document, resolves each requested range to the
-          paragraph(s) it covers, and — for any that are already part of a
-          list — expands the affected span to include their full contiguous
-          run of same-list neighbors (preserving each neighbor's own current
-          nesting level unchanged). The run continues past what sits inside
-          one of its items: a list nested deeper than the item, or an
-          unlisted paragraph indented to the item's text. Those keep their
-          own list or no list, and the items after them keep counting. A
-          nested list is passed only when it uses one of the two presets
-          below unchanged; any other (a checklist, custom glyphs or start
-          numbers) ends the run there. A target paragraph inside such a
-          nested list, kept deeper than its item, stays in that list; a
-          bullet_preset other than that list's own returns an error.
-          Contiguous spans sharing one bullet
-          preset are then submitted as a single createParagraphBullets call
-          each, applied in descending document-position order so no
-          not-yet-processed span's indices are invalidated by an earlier
-          span's tab insertions. A span in which every paragraph sits at
-          nesting_level > 0 (no level-0 member to anchor the API's relative
-          depth inference) is wrapped with a throwaway 0-tab anchor paragraph
-          that is bulleted alongside the real items and then deleted, so the
-          items land at their true nesting level instead of collapsing to 0
-          (the same fix emitter.py carries).
-        - createParagraphBullets joins its range to the list of the paragraph
-          just before it when the presets match. A span right after a list
-          item therefore always starts a list of its own, at the requested
-          levels; to add a paragraph to an existing list, include that list's
-          items in the call.
-        - A quoted paragraph keeps its quote's indent on top of its list
-          level's.
-        - Every marker the call remakes keeps the look it had (a paragraph
-          that wasn't listed gets a plain one), and every paragraph's text
-          keeps its own styles: the API would otherwise give a marker the
-          style its item's whole text shares, so one bold item's marker
-          turned bold.
-        - A paragraph whose text opens with a literal tab loses it, since
-          the API would read it as one more nesting level.
+        A range right after a list item always starts a list of its own; to add a
+        paragraph to an existing list, include that list's items in the call. A
+        quoted paragraph keeps its quote's indent on top of its list level's. Every
+        marker the call remakes keeps the look it had (a paragraph that wasn't
+        listed gets a plain one), and each paragraph's text keeps its own styles. A
+        paragraph whose text opens with a literal tab loses it, since the API would
+        read the tab as one more nesting level.
 
         Use get_doc_structure to obtain start_index/end_index for each target
-        range — typically one paragraph's own startIndex/endIndex, or a
-        contiguous span covering several (all promoted to the same
-        nesting_level/bullet_preset). For independent depths per paragraph,
-        pass one range per paragraph.
+        range: typically one paragraph's own startIndex/endIndex, or a contiguous
+        span covering several (all given the same nesting_level and bullet_preset).
+        For independent depths per paragraph, pass one range per paragraph.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -1842,16 +1815,11 @@ def register(tool):
                 start_index (int), end_index (int): from get_doc_structure —
                     must overlap at least one existing paragraph.
                 bullet_preset (str, optional): "BULLET_DISC_CIRCLE_SQUARE"
-                    (unordered) or "NUMBERED_DECIMAL_ALPHA_ROMAN" (ordered) —
-                    the only two presets this codebase has verified live
-                    (see emitter.py). The Docs API defines additional
-                    glyph/numbering presets not exercised here; pass the
-                    literal API enum string to use one anyway. If omitted,
-                    an already-listed target paragraph keeps its existing
-                    list's own style (read from the document's own `lists`
-                    map) rather than silently being converted to a
-                    different one; a paragraph with no existing list falls
-                    back to "BULLET_DISC_CIRCLE_SQUARE".
+                    (unordered) or "NUMBERED_DECIMAL_ALPHA_ROMAN" (ordered), the
+                    two presets this tool is tested with; any other Docs API
+                    preset name is passed through as given. If omitted, an
+                    already-listed paragraph keeps its own list's style, and a
+                    paragraph with no list gets "BULLET_DISC_CIRCLE_SQUARE".
                 nesting_level (int, optional): 0 = top-level (default), 1 =
                     one level indented, etc. Must be >= 0.
 

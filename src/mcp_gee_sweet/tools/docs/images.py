@@ -1112,26 +1112,16 @@ def register(tool):
         otherwise need into a single call.
 
         For each image: uploads the local file to Drive, shares it as
-        anyone-with-link/reader (required — the Docs backend fetches inline images
-        as an anonymous HTTP request, so a private file fails with "There was a
-        problem retrieving the image"), locates its
-        marker's current position, inserts the image immediately before the marker
-        text, then deletes the marker text. Once the image is actually embedded,
-        that temporary share is revoked again by default (revoke_sharing=True) —
-        revoking any earlier would break the embed, since Docs fetches the image at
-        insertion time, not upload time. The revoke also runs if the document edit
+        anyone-with-link/reader (required: the Docs backend fetches inline images
+        anonymously, so a private file fails with "There was a problem retrieving
+        the image"), inserts the image where its marker is and deletes the marker
+        text. Once the image is embedded, that temporary share is revoked again by
+        default (revoke_sharing=True). The revoke also runs if the document edit
         fails or the call is cancelled; a cancelled call returns nothing, so the
         uploaded file IDs are logged as a warning instead.
 
-        All markers are located in a single pass over the document's current text
-        before any edits are applied — markers are matched longest-first at each
-        position, so one marker that's a substring of another (e.g. "IMG1" vs
-        "IMG10") can't produce a false match or a false "occurs twice" collision.
-        Uploads and shares run in parallel; the document edit is one batchUpdate
-        applied highest-index-first so replacing one marker never invalidates
-        another marker's already-computed position — same convention as
-        insert_doc_text/delete_doc_range. Uploading and sharing happen before any
-        document edit, so a failed upload never leaves the doc partially edited.
+        Every upload and share happens before the one document edit, so a failed
+        upload never leaves the doc partly edited.
 
         Args:
             doc_id: The Google Doc file ID.

@@ -131,6 +131,82 @@ class TestToolDocstringsCarryNoInternalRefs:
         assert _internal_refs("format as #,##0.00 or #,###") == []
 
 
+_MAX_DESCRIPTION_CHARS = 4096
+"""Claude Code truncates a tool description past this many characters when it loads
+it up front, so anything after it never reaches the model. The count is the
+description as sent in tools/list: the raw docstring, indentation included."""
+
+_READ_PREFIXES = ("get_", "list_", "search_", "find_")
+
+_READ_PREFIXED_WRITERS: dict[str, str] = {}
+"""Read-prefixed tools that intentionally don't set readOnlyHint, each with its reason.
+Empty today: every get_/list_/search_/find_ tool only reads."""
+
+
+def _overlong_descriptions(tools) -> list[str]:
+    return sorted(
+        f"{t.name}: {len(t.description or '')}"
+        for t in tools
+        if len(t.description or "") > _MAX_DESCRIPTION_CHARS
+    )
+
+
+def _read_tools_without_hint(tools) -> list[str]:
+    return sorted(
+        t.name
+        for t in tools
+        if t.name.startswith(_READ_PREFIXES)
+        and t.name not in _READ_PREFIXED_WRITERS
+        and getattr(t.annotations, "read_only_hint", None) is not True
+    )
+
+
+class TestToolMetadataFitsClients:
+    """#1358: a description past Claude Code's 4,096-character cut loses its tail, and a
+    read tool without readOnlyHint reads as a write to ChatGPT and Copilot code review."""
+
+    def test_every_description_fits_the_client_cut(self):
+        tools = mcp._tool_manager.list_tools()
+        assert tools, "no tools registered — registration may be broken"
+        assert _overlong_descriptions(tools) == [], (
+            f"tool description(s) over {_MAX_DESCRIPTION_CHARS} characters: "
+            f"{_overlong_descriptions(tools)}. Move detail to docs/ and link to it."
+        )
+
+    def test_every_read_prefixed_tool_is_read_only(self):
+        tools = mcp._tool_manager.list_tools()
+        assert tools, "no tools registered — registration may be broken"
+        assert _read_tools_without_hint(tools) == [], (
+            f"read-prefixed tool(s) without readOnlyHint=True: {_read_tools_without_hint(tools)}"
+        )
+
+    def test_every_allowlisted_writer_is_registered(self):
+        # A stale entry would silently exempt a later tool reusing the name.
+        registered = {t.name for t in mcp._tool_manager.list_tools()}
+        assert set(_READ_PREFIXED_WRITERS) <= registered
+
+    def test_detectors_flag_what_they_guard(self):
+        # Non-vacuous: a broken detector would otherwise pass the suite silently.
+        def fake(name, description="d", read_only=None):
+            return SimpleNamespace(
+                name=name,
+                description=description,
+                annotations=SimpleNamespace(read_only_hint=read_only),
+            )
+
+        assert _overlong_descriptions([fake("t", "x" * _MAX_DESCRIPTION_CHARS)]) == []
+        assert _overlong_descriptions([fake("t", "x" * (_MAX_DESCRIPTION_CHARS + 1))]) == [
+            "t: 4097"
+        ]
+        assert _read_tools_without_hint(
+            [fake("get_a"), fake("list_b", read_only=False), fake("search_c"), fake("find_d")]
+        ) == ["find_d", "get_a", "list_b", "search_c"]
+        assert _read_tools_without_hint([fake("get_a", read_only=True), fake("create_x")]) == []
+        assert _read_tools_without_hint(
+            [SimpleNamespace(name="get_a", description="", annotations=None)]
+        ) == ["get_a"]
+
+
 class TestGmailScopeGate:
     """#790: auth requests Gmail's mailbox scope only when a Gmail tool is registered."""
 
