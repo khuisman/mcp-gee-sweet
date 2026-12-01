@@ -7601,7 +7601,7 @@ Raw read, as the checks list: G1 `Quarterly ` + `sales\n` (bold), the 1pt spacer
 4. K7 and K8 "as before": run `html_parser.html_to_ast` on their inputs from clean exports of the merge commit and of its first parent, and compare
 
 **Checks** (raw `documents().get()`, and on screen)
-- K1: one paragraph, `x\vy\vz`
+- K1: one paragraph, `x\vy\vz` (superseded by #1551: since PR #1587 a `<p>` with text before the container closes at it, so K1 is three paragraphs, see TC-DOC296)
 - K2: one bullet, `a\vb\vc`
 - K3: one bullet `x` and one `HEADING_1` `x`, with no empty paragraph
 - K4: one bullet, `a\vc`. K5: one bullet with no empty line (record its text)
@@ -7979,3 +7979,85 @@ print(len(reqs), 'links set')
 **Result (2026-12-01) ❌ FAIL — Kit, PR #1715 round 1 (`1988297`).** `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, checked with `get_doc_structure`. K1: one paragraph `a\vb\vc`. K2: one `HEADING_2` `Title\vSub\vmore`. K3: bullets `a` and `b` in one list, then unbulleted `c`. K4: bullets `a\vdesc` and `b` in one list. K5: seven paragraphs `a`–`g`, `g` present (`c`–`g` aren't bold while `a` and `b` are; `develop` gives the same, a browser-recovery styling difference tracked in #1329). K6: bullet `x`, then unbulleted `a`, `b`, `y`. K7: six paragraphs `a`–`f`, `f` italic. **K8 fails:** the list is three bullets in one list: `[x]`, then an **empty bullet** (`\n` only), then `☐ task`. `html_to_ast` keeps the `[x]` item's text as `"[x]\n"`, with its source line break, and that `\n` becomes a second, empty bulleted paragraph. `end` is the last text paragraph. Indents weren't read: `get_doc_structure` doesn't report them. Doc and run folder trashed.
 
 **Result (2026-12-01) ✅ PASS — Kit, PR #1715 round 2 (`e570c4e`).** `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, checked with `get_doc_structure`. K1: one paragraph `a\vb\vc`. K2: one `HEADING_2` `Title\vSub\vmore`. K3: bullets `a` and `b` in one list, then unbulleted `c`. K4: bullets `a\vdesc` and `b` in one list. K5: seven paragraphs `a`–`g` (`c`–`g` not bold, as on `develop`; #1329). K6: bullet `x`, then unbulleted `a`, `b`, `y`. K7: six paragraphs `a`–`f`, `f` italic. K8: in one list, `[x]` as text, an empty bullet (recorded as #1229's trailing source line break, per the check), then `☐ task`. K9: numbered list, `a\vb` and `cd`. K10: one paragraph `a\vb\vc\vd\ve`, then `x`, then `HEADING_2` `h`, with no `yy` or `zz`. `end` is the last text paragraph. Indents weren't read: `get_doc_structure` doesn't report them. Doc and run folder trashed.
+
+---
+
+## Live coverage for merged PRs #1456, #1587 and #1625
+
+Run on 2026-11-30 in an isolated service-account sandbox on a Shared Drive, against `develop` with all three PRs merged (`bf929a9`). Raw reads are a `documents().get()` from a read-only script. This session had no browser, so on-screen checks were not run.
+
+### TC-DOC295: An inline tag opened before a block container keeps its style and link on every block inside it (#1404) ⚠️ destructive
+
+**Purpose:** an inline formatting or link tag wrapping block containers lost its effect at the first block boundary inside it, so only the first line was bold or linked. The tag now records its formatting on its own open element, so it lasts until the tag closes. A formatting tag whose own `style` turns its effect off (Google Docs' clipboard wrapper, `<b style="font-weight:normal">`) records nothing.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC295 groups", folder_id={FOLDER_ID}, content=...)` with these groups, each after a `<p>A1</p>`… label, then `<p>end</p>`: A1 `<b><div>l1</div><div>l2</div></b>`; A2 `<a href="https://example.com"><div>Title</div><div>Sub</div></a>`; A3 `<div><a href="https://example.com"><div>Title</div></a></div>`; A4 `<i><ul><li>a<ul><li>b</li></ul></li></ul></i>`; A7 `<b><div>Title\n<span hidden></span>\n<ul><li>x</li></ul></div></b>` (real newlines); R1 `<table><caption><b>Cap</b></caption><tr><td>c</td></tr></table>`; R2 `<table><tr><b><td>x</td></b></tr></table>` → `{DOC}`
+2. Each as its own doc, since it depends on what starts the input: A5 `Intro <b><div>x</div></b>`; A6 `<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-abc"><p><span>Hello</span></p><p>World</p></b>`; R3 `<b>bold</b> <div>after</div>`
+
+**Checks** (raw `documents().get()`, and on screen)
+- A1: `l1` and `l2` are separate paragraphs, both bold
+- A2: `Title` and `Sub` both link to `https://example.com`. A3: `Title` links to it
+- A4: `a` and `b` both italic, `b` one nesting level deeper
+- A5: `Intro` plain, `x` bold, separate paragraphs
+- A6: neither `Hello` nor `World` is bold
+- A7: `Title` bold, then the bullet `x` bold, with no empty paragraph between them
+- R1: `Cap` bold above the table. R2: the cell's `x` plain. R3: `after` plain
+- 🔍 On screen: the same styles and links show in the Docs UI
+
+**Cleanup:** `delete_file` all four docs
+
+**Result (2026-11-30) ✅ PASS (API); on-screen check not run — no browser in this session**
+Raw read: A1 `l1\n` and `l2\n`, both bold. A2 `Title` and `Sub` each linked to `https://example.com` (underlined), as separate paragraphs; A3 `Title` linked. A4 bullet `a` at level 0 and `b` at level 1, both italic. A5 `Intro \n` plain, then `x\n` bold. A6 `Hello\n` and `World\n`, neither bold. A7 `Title\n` bold, then a bullet `x` bold, nothing between. R1 `Cap\n` bold, the spacer, then the table with `c`. R2 the spacer, then the table with `x` plain. R3 is `after\n` only, plain: `bold` is dropped because an inline tag with no block ancestor writes nothing (TC-DOC132), and `html_to_ast` at the PR's first parent gives the same single `after` paragraph, so that's unchanged. Docs trashed.
+
+### TC-DOC296: A `<p>` with text before a block container closes at it (#1551) ⚠️ destructive
+
+**Purpose:** a `<p>` holding a block container now ends at the container, as a browser's parser does: the container's text, and whatever follows it, become paragraphs of their own instead of soft-broken lines in one paragraph. A `<p>` with no text of its own before the container stays one paragraph and keeps its named style. A list item is unchanged (TC-DOC268 K2), a task-list marker on its own line still makes a checkbox item, and a caption `<pre>` keeps its indentation.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC296 groups", folder_id={FOLDER_ID}, content=...)` with these groups, each after a label paragraph, then `<p>end</p>`: B1 `<p>a<div>b</div>c</p>`; B2 `<p data-style="title">pre<div>T</div>after</p>`; B3 `<p data-style="title"><div>My Title</div></p>`; B4 `<p><b>a<div>b</div></b>c</p>`; B5 `<ul><li>a<div>b</div>c</li></ul>`; B7 `<table><caption><pre>def f():\n    return 1</pre></caption><tr><td>x</td></tr></table>` (a real newline); R1 `<pre>a<div>b</div>c</pre>`; R2 `<table><tr><td>a<div>b</div>c</td></tr></table>` → `{DOC}`
+2. `create_doc(title="TC-DOC296 B6", folder_id={FOLDER_ID})`, then `write_doc_content(content_format="markdown", content="- [ ]\n  next line\n")`; and `create_doc(content_format="markdown")` a control with `- [ ] next line\n`
+
+**Checks** (raw `documents().get()`, and on screen)
+- B1: three paragraphs, `a`, `b` and `c`, not one paragraph with soft breaks
+- B2: `pre` is `TITLE`; `T` and `after` are `NORMAL_TEXT`
+- B3: one `TITLE` paragraph, `My Title`
+- B4: `a` and `b` bold, `c` not bold, each its own paragraph
+- B5: one bullet, `a\vb\vc`
+- B7: the caption is `def f():\v    return 1`, its second line keeping four leading spaces
+- R1 and R2: as TC-DOC268 K7 and K8 recorded (`abc` in Courier New; the cell's `abc`)
+- Step 2: one unchecked checkbox item reading `next line`, the same as the control
+- 🔍 On screen: B1 and B4 read as separate paragraphs
+
+**Cleanup:** `delete_file` all three docs
+
+**Result (2026-11-30) ✅ PASS (API); on-screen check not run — no browser in this session**
+Raw read: B1 `a\n`, `b\n`, `c\n`. B2 `pre\n` `TITLE`, then `T\n` and `after\n` `NORMAL_TEXT`. B3 one `TITLE` `My Title\n`. B4 `a\n` bold, `b\n` bold, `c\n` plain. B5 one bullet, `a\vb\vc\n`. B7 `def f():\v    return 1\n` in Courier New, the spacer, then the table. R1 `abc\n` in Courier New and R2's cell `abc\n`, as on 2026-11-18. Step 2: one bulleted `☐ next line\n`, and the control is `☐ next line\n` too. Docs trashed.
+
+**Result (2026-12-01) ✅ PASS — Rio, PR #1718 round 1 (`cb0e1a2`).** Re-run on `mcp-gee-sweet-rio` (OAuth, so the user-identity side of the service-account run above), run folder in the Shared Drive, raw `documents().get()` from a fresh interpreter. B1 `a\n`, `b\n`, `c\n`. B2 `pre\n` `TITLE`, then `T\n` and `after\n` `NORMAL_TEXT`. B3 one `TITLE` `My Title\n`. B4 `a\n` and `b\n` bold, `c\n` plain. B5 one bullet `a\vb\vc\n`. B7 `def f():\v    return 1\n` in Courier New, the spacer, then the table with `x`. R1 `abc\n` in Courier New; R2 the spacer, then the table with `abc\n`. Step 2: B6 and the control are each one bulleted `☐ next line\n`. Playwright (account check passed on the fixture doc's title; URL-verified full-page capture of the groups doc): B1's `a`, `b`, `c` and B4's `a`, `b`, `c` show as separate paragraphs with paragraph spacing, B4's `a` and `b` bold, while B5 shows one bullet with three soft-broken lines. Run folder trashed.
+
+### TC-DOC297: A hidden element at the end of a list item adds no empty bullet (#1619) ⚠️ destructive
+
+**Purpose:** the source line break after a hidden element (an HTML comment, `<script>`, `<style>`, or a `hidden`/`display:none` element) at the end of a block was kept, so a Markdown list item followed by a comment got an extra empty bullet. That break is now trimmed. A paragraph whose only content is a comment between spaces still draws a blank spacer paragraph.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC297 markdown", folder_id={FOLDER_ID})`, then `write_doc_content(content_format="markdown")` with these groups, each after a plain label paragraph, then `end`: C1 `- c <!-- note -->\n- d`; C2 `- c\n  <!-- markdownlint-disable-line -->\n- d`; C3 `- <!-- x -->\n\n  text`; C4 `- [ ] <!-- todo -->\n- [x] <!-- done -->`; R1 `- a\n- b`; R2 `- a\n\n- b`
+2. `create_doc(title="TC-DOC297 C5", folder_id={FOLDER_ID}, content="<p>before</p><p> <!-- spacer --> </p><p>after</p>")`
+
+**Checks** (raw `documents().get()`, and on screen)
+- C1 and C2: two bullets, `c` and `d`, with no empty bullet between them
+- C3: one bullet, `text`
+- C4: an empty unchecked checkbox item and an empty checked one
+- C5: a blank paragraph stays between `before` and `after`
+- R1 and R2: two bullets, `a` and `b`, with no empty bullet
+- 🔍 On screen: no empty bullet in any group
+
+**Cleanup:** `delete_file` both docs
+
+**Result (2026-11-30) ✅ PASS (API); on-screen check not run — no browser in this session**
+Raw read: C1 bullets `c\n`, `d\n`. C2 bullets `c\n`, `d\n`. C3 one bullet `text\n`. C4 bullets `☐ \n` and `☑ \n`. R1 and R2 each bullets `a\n`, `b\n`. Step 2: `before\n`, a whitespace-only `  \n` paragraph, `after\n`. Docs trashed.
