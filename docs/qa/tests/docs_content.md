@@ -7601,7 +7601,7 @@ Raw read, as the checks list: G1 `Quarterly ` + `sales\n` (bold), the 1pt spacer
 4. K7 and K8 "as before": run `html_parser.html_to_ast` on their inputs from clean exports of the merge commit and of its first parent, and compare
 
 **Checks** (raw `documents().get()`, and on screen)
-- K1: one paragraph, `x\vy\vz`
+- K1: one paragraph, `x\vy\vz` (superseded by #1551: since PR #1587 a `<p>` with text before the container closes at it, so K1 is three paragraphs, see TC-DOC296)
 - K2: one bullet, `a\vb\vc`
 - K3: one bullet `x` and one `HEADING_1` `x`, with no empty paragraph
 - K4: one bullet, `a\vc`. K5: one bullet with no empty line (record its text)
@@ -7952,3 +7952,83 @@ print(len(reqs), 'links set')
 **Result (2026-11-30) ❌ FAIL — Kit, PR #1692 round 1 (`2926f78`).** Every scripted check passes, but an extra probe of part B's purpose finds a script link stored. `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, raw `documents().get()` from a fresh interpreter. Part A: no error, `dropped_links` exactly as listed (five `unsafe_scheme`, then `C:\docs\guide.md`, `localhost:3000/x` and `example.com:8080` as `no_scheme`). `padded`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` have no `link`, the image is embedded with no `link`, `phone` is linked to `tel:911` and `ok` to `https://example.com/ok`. Part B: steps 2–4 each returned the expected `{"error"}` (`ranges[1]: … uses a javascript:, vbscript: or data: scheme`; `ranges[0]: … has no URL scheme` twice; `ranges[0]: link_url ' VBScript:x' uses …`; `lines[1]: link_url 'data:text/plain,hi' uses …`), and `padded` was still plain and unbolded afterwards. Step 5 stored `https://www.example.com/x` on characters 1–3. **Defect (extra probe):** `style_doc_range(ranges=[{"start_index": 8, "end_index": 14, "link_url": "\u00a0javascript:alert(1)"}])` returned `{"requests": 1}`, and the raw read shows `tabbed` linked to `javascript:alert(1)`: `links._judge` checks the unstripped value for a script scheme, then stores `str.strip()`'s value, which also strips U+00A0. Extra probe: `link_url: "#intro"` is also accepted and stored unresolved as `#intro`. Part C: step 8 printed `7 links set`. The Markdown holds `js`, `data` and `padded` as plain lines, and the image renders as `![](…)pic` with no `vbscript` wrapper; the output contains neither `javascript` nor `vbscript`. `[ok](https://example.com/ok)`, `[phone](tel:+15555550100)` and `[jump](…/edit?tab=t.0#heading=h.k6w84ex6492i)` are as written. Playwright (account check passed on `{DOC}`'s title; URL-verified captures): in `{DOC}`, `data`, `drive`, `local` and `port` render as plain text, and `phone`, `ok` and characters 1–3 render as links (`tabbed` and `mixed` were links only because of the extra probes). Observation: clicking `js` in `{READ_DOC}` opens nothing (the page URL is unchanged), and Docs' link chip says "Invalid link". Run folder trashed.
 
 **Result (2026-11-30) ✅ PASS — Kit, PR #1692 round 2 (`b11b7fd`).** The case as updated by round 1's fixes (the `nbsp` paragraph, five more step 3 calls, part D), on `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, raw `documents().get()` from a fresh interpreter. Part A: no error, `dropped_links` exactly as listed (`nbsp` shares `padded`'s entry). `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` have no `link`, the image is embedded with no `link`, `phone` is linked to `tel:911` and `ok` to `https://example.com/ok`. Part B: steps 2–4 and step 3's five later calls each returned the expected `{"error"}`. `'\xa0javascript:alert(1)'` names the javascript:, vbscript: or data: scheme, `#intro` is "a #heading anchor, which this tool doesn't resolve", and `localhost:`, `example.com:123456` and `localhost:3000abc` have no URL scheme. `revisionId` was unchanged across all of them, and `padded` was still plain and unbolded. Step 5 stored `https://www.example.com/x` on characters 1–3. Part C: step 8 printed `7 links set`. The Markdown holds `js`, `data` and `padded` as plain lines, and the image renders as `![](…)pic`; the output contains neither `javascript` nor `vbscript`. `[ok](https://example.com/ok)`, `[phone](tel:+15555550100)` and `[jump](…/edit?tab=t.0#heading=h.b6duritt5ya4)` are as written. Part D: the downloaded file's body is `<p>click vbscript:msgbox <a href="https://example.com/ok">ok</a></p>`, with no script href. Playwright (URL-verified captures, signed in as the fixture account): in `{DOC}`, `padded`, `nbsp`, `tabbed`, `mixed`, `data`, `drive`, `local` and `port` render as plain text, and `phone`, `ok` and characters 1–3 render as links. Run folder trashed and the downloaded copy removed.
+
+---
+
+## Live coverage for merged PRs #1456, #1587 and #1625
+
+Run on 2026-11-30 in an isolated service-account sandbox on a Shared Drive, against `develop` with all three PRs merged (`bf929a9`). Raw reads are a `documents().get()` from a read-only script. This session had no browser, so on-screen checks were not run.
+
+### TC-DOC295: An inline tag opened before a block container keeps its style and link on every block inside it (#1404) ⚠️ destructive
+
+**Purpose:** an inline formatting or link tag wrapping block containers lost its effect at the first block boundary inside it, so only the first line was bold or linked. The tag now records its formatting on its own open element, so it lasts until the tag closes. A formatting tag whose own `style` turns its effect off (Google Docs' clipboard wrapper, `<b style="font-weight:normal">`) records nothing.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC295 groups", folder_id={FOLDER_ID}, content=...)` with these groups, each after a `<p>A1</p>`… label, then `<p>end</p>`: A1 `<b><div>l1</div><div>l2</div></b>`; A2 `<a href="https://example.com"><div>Title</div><div>Sub</div></a>`; A3 `<div><a href="https://example.com"><div>Title</div></a></div>`; A4 `<i><ul><li>a<ul><li>b</li></ul></li></ul></i>`; A7 `<b><div>Title\n<span hidden></span>\n<ul><li>x</li></ul></div></b>` (real newlines); R1 `<table><caption><b>Cap</b></caption><tr><td>c</td></tr></table>`; R2 `<table><tr><b><td>x</td></b></tr></table>` → `{DOC}`
+2. Each as its own doc, since it depends on what starts the input: A5 `Intro <b><div>x</div></b>`; A6 `<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-abc"><p><span>Hello</span></p><p>World</p></b>`; R3 `<b>bold</b> <div>after</div>`
+
+**Checks** (raw `documents().get()`, and on screen)
+- A1: `l1` and `l2` are separate paragraphs, both bold
+- A2: `Title` and `Sub` both link to `https://example.com`. A3: `Title` links to it
+- A4: `a` and `b` both italic, `b` one nesting level deeper
+- A5: `Intro` plain, `x` bold, separate paragraphs
+- A6: neither `Hello` nor `World` is bold
+- A7: `Title` bold, then the bullet `x` bold, with no empty paragraph between them
+- R1: `Cap` bold above the table. R2: the cell's `x` plain. R3: `after` plain
+- 🔍 On screen: the same styles and links show in the Docs UI
+
+**Cleanup:** `delete_file` all four docs
+
+**Result (2026-11-30) ✅ PASS (API); on-screen check not run — no browser in this session**
+Raw read: A1 `l1\n` and `l2\n`, both bold. A2 `Title` and `Sub` each linked to `https://example.com` (underlined), as separate paragraphs; A3 `Title` linked. A4 bullet `a` at level 0 and `b` at level 1, both italic. A5 `Intro \n` plain, then `x\n` bold. A6 `Hello\n` and `World\n`, neither bold. A7 `Title\n` bold, then a bullet `x` bold, nothing between. R1 `Cap\n` bold, the spacer, then the table with `c`. R2 the spacer, then the table with `x` plain. R3 is `after\n` only, plain: `bold` is dropped because an inline tag with no block ancestor writes nothing (TC-DOC132), and `html_to_ast` at the PR's first parent gives the same single `after` paragraph, so that's unchanged. Docs trashed.
+
+### TC-DOC296: A `<p>` with text before a block container closes at it (#1551) ⚠️ destructive
+
+**Purpose:** a `<p>` holding a block container now ends at the container, as a browser's parser does: the container's text, and whatever follows it, become paragraphs of their own instead of soft-broken lines in one paragraph. A `<p>` with no text of its own before the container stays one paragraph and keeps its named style. A list item is unchanged (TC-DOC268 K2), a task-list marker on its own line still makes a checkbox item, and a caption `<pre>` keeps its indentation.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC296 groups", folder_id={FOLDER_ID}, content=...)` with these groups, each after a label paragraph, then `<p>end</p>`: B1 `<p>a<div>b</div>c</p>`; B2 `<p data-style="title">pre<div>T</div>after</p>`; B3 `<p data-style="title"><div>My Title</div></p>`; B4 `<p><b>a<div>b</div></b>c</p>`; B5 `<ul><li>a<div>b</div>c</li></ul>`; B7 `<table><caption><pre>def f():\n    return 1</pre></caption><tr><td>x</td></tr></table>` (a real newline); R1 `<pre>a<div>b</div>c</pre>`; R2 `<table><tr><td>a<div>b</div>c</td></tr></table>` → `{DOC}`
+2. `create_doc(title="TC-DOC296 B6", folder_id={FOLDER_ID})`, then `write_doc_content(content_format="markdown", content="- [ ]\n  next line\n")`; and `create_doc(content_format="markdown")` a control with `- [ ] next line\n`
+
+**Checks** (raw `documents().get()`, and on screen)
+- B1: three paragraphs, `a`, `b` and `c`, not one paragraph with soft breaks
+- B2: `pre` is `TITLE`; `T` and `after` are `NORMAL_TEXT`
+- B3: one `TITLE` paragraph, `My Title`
+- B4: `a` and `b` bold, `c` not bold, each its own paragraph
+- B5: one bullet, `a\vb\vc`
+- B7: the caption is `def f():\v    return 1`, its second line keeping four leading spaces
+- R1 and R2: as TC-DOC268 K7 and K8 recorded (`abc` in Courier New; the cell's `abc`)
+- Step 2: one unchecked checkbox item reading `next line`, the same as the control
+- 🔍 On screen: B1 and B4 read as separate paragraphs
+
+**Cleanup:** `delete_file` all three docs
+
+**Result (2026-11-30) ✅ PASS (API); on-screen check not run — no browser in this session**
+Raw read: B1 `a\n`, `b\n`, `c\n`. B2 `pre\n` `TITLE`, then `T\n` and `after\n` `NORMAL_TEXT`. B3 one `TITLE` `My Title\n`. B4 `a\n` bold, `b\n` bold, `c\n` plain. B5 one bullet, `a\vb\vc\n`. B7 `def f():\v    return 1\n` in Courier New, the spacer, then the table. R1 `abc\n` in Courier New and R2's cell `abc\n`, as on 2026-11-18. Step 2: one bulleted `☐ next line\n`, and the control is `☐ next line\n` too. Docs trashed.
+
+### TC-DOC297: A hidden element at the end of a list item adds no empty bullet (#1619) ⚠️ destructive
+
+**Purpose:** the source line break after a hidden element (an HTML comment, `<script>`, `<style>`, or a `hidden`/`display:none` element) at the end of a block was kept, so a Markdown list item followed by a comment got an extra empty bullet. That break is now trimmed. A paragraph whose only content is a comment between spaces still draws a blank spacer paragraph.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC297 markdown", folder_id={FOLDER_ID})`, then `write_doc_content(content_format="markdown")` with these groups, each after a plain label paragraph, then `end`: C1 `- c <!-- note -->\n- d`; C2 `- c\n  <!-- markdownlint-disable-line -->\n- d`; C3 `- <!-- x -->\n\n  text`; C4 `- [ ] <!-- todo -->\n- [x] <!-- done -->`; R1 `- a\n- b`; R2 `- a\n\n- b`
+2. `create_doc(title="TC-DOC297 C5", folder_id={FOLDER_ID}, content="<p>before</p><p> <!-- spacer --> </p><p>after</p>")`
+
+**Checks** (raw `documents().get()`, and on screen)
+- C1 and C2: two bullets, `c` and `d`, with no empty bullet between them
+- C3: one bullet, `text`
+- C4: an empty unchecked checkbox item and an empty checked one
+- C5: a blank paragraph stays between `before` and `after`
+- R1 and R2: two bullets, `a` and `b`, with no empty bullet
+- 🔍 On screen: no empty bullet in any group
+
+**Cleanup:** `delete_file` both docs
+
+**Result (2026-11-30) ✅ PASS (API); on-screen check not run — no browser in this session**
+Raw read: C1 bullets `c\n`, `d\n`. C2 bullets `c\n`, `d\n`. C3 one bullet `text\n`. C4 bullets `☐ \n` and `☑ \n`. R1 and R2 each bullets `a\n`, `b\n`. Step 2: `before\n`, a whitespace-only `  \n` paragraph, `after\n`. Docs trashed.
