@@ -48,3 +48,23 @@ def use_local_file_policy(monkeypatch, **env):
     policy = local_files.resolve_policy(env, ["mcp-gee-sweet"])
     monkeypatch.setattr(local_files, "POLICY", policy)
     return policy
+
+
+def all_tool_functions() -> dict:
+    """Every tool function `register_all` defines, by name, whatever
+    ENABLED_TOOLS and LOCAL_FILE_ACCESS select: unlike `mcp._tool_manager`, which
+    holds only the tools this process registered. Each is the function `@tool()`
+    receives, the same one `scripts/gen_tool_docs.py` documents."""
+    from mcp_gee_sweet.tools import register_all
+
+    captured = {}
+
+    def tool(**_):
+        def decorator(func):
+            captured[func.__name__] = func
+            return func
+
+        return decorator
+
+    register_all(tool)
+    return captured

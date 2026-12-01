@@ -136,7 +136,8 @@ def create_doc_from_file(
     Format is inferred from the file extension (.md → markdown, .html/.htm → HTML).
     Title defaults to the filename without extension.
 
-    Note: same auth constraints as create_doc — requires OAuth or ADC for personal Drive.
+    Note: same auth constraints as create_doc — a service identity can create it only in a
+    Shared Drive.
     """
     from pathlib import Path
 

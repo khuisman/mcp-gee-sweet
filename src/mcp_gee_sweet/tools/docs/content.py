@@ -1743,8 +1743,9 @@ def register(tool):
                 before the call keeps its link and is reported already_shared: true.
             auto_downscale: Resize an oversized local-path/drive: image instead of
                 failing it (default False). A drive: source gets a new " (resized)"
-                copy next to the original, which is left untouched; a local-path
-                source uploads resized bytes. No effect on a public http(s) image.
+                copy next to the original (on a Shared Drive, for a service
+                identity), which is left untouched; a local-path source uploads
+                resized bytes. No effect on a public http(s) image.
 
         Returns:
             Information about the newly created document including its ID and web link.
@@ -1760,9 +1761,14 @@ def register(tool):
             already revoked.
 
         Note:
-            A service account (or ADC resolving to a service identity) has no My Drive
-            storage, so it can only create files in a Shared Drive. Workaround: create
-            the file manually in Drive, then use write_doc_content to fill it.
+            A service identity (a service account, or ADC that resolves to one)
+            has no My Drive storage, so a file it creates must go in a Shared
+            Drive. A user identity (OAuth, or ADC with user credentials) can use
+            My Drive or a Shared Drive. server://auth-status shows the current
+            auth method.
+
+            For one, pass a Shared Drive folder_id, or create the doc in Drive
+            and fill it with write_doc_content.
         """
         lc = ctx.request_context.lifespan_context
         return await _create_doc_with_content(
@@ -1837,9 +1843,11 @@ def register(tool):
             already revoked.
 
         Note:
-            A service account has no My Drive storage, so it can only create files in a
-            Shared Drive; a user identity (OAuth, or ADC with user credentials) can
-            use either. ADC can also resolve to a service identity, which has the same Shared Drive-only limit. Check server://auth-status for your current auth method.
+            A service identity (a service account, or ADC that resolves to one)
+            has no My Drive storage, so a file it creates must go in a Shared
+            Drive. A user identity (OAuth, or ADC with user credentials) can use
+            My Drive or a Shared Drive. server://auth-status shows the current
+            auth method.
         """
         source = await asyncio.to_thread(
             _read_doc_source_file, local_path, None, format_overridable=False

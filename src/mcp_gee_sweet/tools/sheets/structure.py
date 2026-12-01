@@ -190,7 +190,9 @@ _ADD_DATA_VALIDATION_DOCSTRING = f"""Set a data validation rule on a cell range 
         Args:
             spreadsheet_id: The ID of the spreadsheet
             sheet: The name of the sheet
-            range: A1 notation range to validate (e.g. "A2:A100")
+            range: A1 notation range to validate (e.g. "A2:A100").
+                Refuses "A:B5", which Sheets would read as A5:B (row 5 onward);
+                write "A1:B5" for rows 1-5.
             condition_type: One of the Sheets API's condition types:
 {_condition_type_doc_block()}
             values: Condition values as plain strings — see condition_type above for
@@ -1763,7 +1765,9 @@ def register(tool):
         Args:
             spreadsheet_id: The ID of the spreadsheet
             sheet: The name of the sheet
-            range: A1 notation range to format (e.g. "A1:D5")
+            range: A1 notation range to format (e.g. "A1:D5").
+                Refuses "A:B5", which Sheets would read as A5:B (row 5 onward);
+                write "A1:B5" for rows 1-5.
             bold: Set bold text
             italic: Set italic text
             strikethrough: Set strikethrough
@@ -1877,7 +1881,9 @@ def register(tool):
         Args:
             spreadsheet_id: The ID of the spreadsheet
             sheet: The name of the sheet
-            range: A1 notation range to border (e.g. "A1:D5")
+            range: A1 notation range to border (e.g. "A1:D5").
+                Refuses "A:B5", which Sheets would read as A5:B (row 5 onward);
+                write "A1:B5" for rows 1-5.
             top: Border spec for the top edge of the range, e.g.
                  {"style": "SOLID", "color": {"red": 0.0, "green": 0.0, "blue": 0.0}}.
                  "style" is required and must be one of "DOTTED", "DASHED", "SOLID",
@@ -2083,7 +2089,9 @@ def register(tool):
         Args:
             spreadsheet_id: The ID of the spreadsheet
             sheet: The name of the sheet
-            range: A1 notation range to clear (e.g. "A2:A100")
+            range: A1 notation range to clear (e.g. "A2:A100").
+                Refuses "A:B5", which Sheets would read as A5:B (row 5 onward);
+                write "A1:B5" for rows 1-5.
 
         Returns:
             Result of the batchUpdate operation.
@@ -2109,7 +2117,9 @@ def register(tool):
         Args:
             spreadsheet_id: The ID of the spreadsheet
             sheet: The name of the sheet
-            range: A1 notation range to merge (e.g. "A1:C3")
+            range: A1 notation range to merge (e.g. "A1:C3").
+                Refuses "A:B5", which Sheets would read as A5:B (row 5 onward);
+                write "A1:B5" for rows 1-5.
             merge_type: "MERGE_ALL" (default), "MERGE_COLUMNS" (merge each column
                         independently), or "MERGE_ROWS" (merge each row independently)
 
@@ -2159,7 +2169,9 @@ def register(tool):
         Args:
             spreadsheet_id: The ID of the spreadsheet
             sheet: The name of the sheet
-            range: A1 notation range to unmerge (e.g. "A1:C3")
+            range: A1 notation range to unmerge (e.g. "A1:C3").
+                Refuses "A:B5", which Sheets would read as A5:B (row 5 onward);
+                write "A1:B5" for rows 1-5.
 
         Returns:
             Result of the batchUpdate operation
@@ -2333,7 +2345,9 @@ def register(tool):
         Args:
             spreadsheet_id: The ID of the spreadsheet
             sheet: The name of the sheet
-            range: A1 notation range to sort (e.g. "A1:D100")
+            range: A1 notation range to sort (e.g. "A1:D100").
+                Refuses "A:B5", which Sheets would read as A5:B (row 5 onward);
+                write "A1:B5" for rows 1-5.
             sort_order: List of sort specs, each with:
                         - "column_index": 0-based column index within the range
                         - "order": "ASCENDING" (default) or "DESCENDING"
@@ -2444,7 +2458,8 @@ def register(tool):
                        a cell-to-row ('B2:5') or row-only ('1:5') range returns
                        an error. PIE needs exactly 2 columns, HISTOGRAM at
                        least 1 (no domain; every column is a series), and
-                       every other type at least 2.
+                       every other type at least 2. Refuses "A:B5", which Sheets
+                would read as A5:B (row 5 onward); write "A1:B5" for rows 1-5.
             title: Optional title for the chart
             x_axis_label: Optional label for the X axis (bottom axis)
             y_axis_label: Optional label for the Y axis (left axis)

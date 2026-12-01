@@ -67,7 +67,7 @@
 | `list_spreadsheets` | Deprecated: use `search_files` (add `folder_id` for one folder) with `mime_type='application/vnd.google-apps.spreadsheet'` and this tool's default `max_results=100` instead. Removed in the next feature release. | `folder_id?`, `max_results?` | `drive`, `sheets` |
 | `search_spreadsheets` | Deprecated: use `search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` instead. Removed in the next feature release. | `query`, `max_results?` | `drive`, `sheets` |
 
-`create_spreadsheet` cannot create files in a personal Drive when using service account auth — use OAuth or a Shared Drive.
+A service identity (a service account, or ADC that resolves to one) has no My Drive storage, so `create_spreadsheet` and `import_csv_to_sheet` can create a spreadsheet for it only in a Shared Drive. A user identity can use My Drive or a Shared Drive.
 
 ## Drive — files
 
@@ -178,7 +178,7 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 | `create_header_or_footer` | Add a page header or footer to a Google Doc, shown on every page. | `doc_id`, `kind`, `content?` | `docs` |
 | `create_header` | Deprecated: use `create_header_or_footer` with `kind='header'` instead. Removed in the next feature release. | `doc_id`, `header_type?`, `content?` | `docs` |
 | `create_footer` | Deprecated: use `create_header_or_footer` with `kind='footer'` instead. Removed in the next feature release. | `doc_id`, `footer_type?`, `content?` | `docs` |
-| `create_named_range` | Create a named range over a span of content in a Google Doc, or over the single character at start_index as a named anchor point (a bookmark). | `doc_id`, `name`, `start_index`, `end_index?` | `docs` |
+| `create_named_range` | Create a named range over a span of content in a Google Doc, or over the single character at start_index as a named anchor point. | `doc_id`, `name`, `start_index`, `end_index?` | `docs` |
 | `create_bookmark` | Deprecated: use `create_named_range` with `start_index` set to `index` and `end_index` omitted instead. Removed in the next feature release. | `doc_id`, `name`, `index` | `docs` |
 | `get_doc_as_markdown` | Export a Google Doc's content as GitHub-flavored Markdown. | `doc_id`, `include_comments?`, `local_path?` | `docs`, `default` |
 
@@ -236,7 +236,7 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 
 | Tool | Description | Key parameters | Groups |
 |---|---|---|---|
-| `get_cache_ttl` | Read the cache TTL currently in effect for this running process. | — | `cache` |
+| `get_cache_ttl` | Read the cache TTL currently in effect for this connection. | — | `cache` |
 | `set_cache_ttl` | Change the cache time-to-live at runtime, without restarting the server. | `ttl_seconds` | `cache` |
 | `refresh_cache` | Invalidate caches, forcing a fresh fetch on next use. | `spreadsheet_id?`, `doc_id?`, `folder_id?`, `calendar_id?` | `cache` |
 

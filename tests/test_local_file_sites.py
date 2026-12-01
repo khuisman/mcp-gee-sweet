@@ -19,7 +19,7 @@ from mcp_gee_sweet.tools.drive import files as files_module
 from mcp_gee_sweet.tools.drive.transfer import _upload_local_file
 
 from .drive.test_transfer import _drive_file, _drive_folder, _FakeDriveFS, _transfer_tools
-from .fakes import use_local_file_policy
+from .fakes import all_tool_functions, use_local_file_policy
 
 _OFF = "local file access is disabled on this server (LOCAL_FILE_ACCESS=off)"
 # The policy the process resolved at import (conftest pins LOCAL_FILE_ACCESS=full),
@@ -570,22 +570,6 @@ def test_policy_fixture_is_scoped_to_the_test():
     assert local_files.POLICY is _PROCESS_POLICY
 
 
-def _all_tools():
-    from mcp_gee_sweet.tools import register_all
-
-    captured = {}
-
-    def tool(annotations=None, local_only=False, **_):
-        def decorator(func):
-            captured[func.__name__] = func
-            return func
-
-        return decorator
-
-    register_all(tool)
-    return captured
-
-
 _OPTIONAL_LOCAL_PATH_TOOLS = [
     "export_revision",
     "find_in_doc",
@@ -604,7 +588,7 @@ _OPTIONAL_LOCAL_PATH_TOOLS = [
 async def test_optional_local_path_refused_before_any_api_call(off, tmp_path, name):
     """A refused local_path costs no fetch: it's checked at the tool's entry, not
     only when the capped result is written."""
-    func = _all_tools()[name]
+    func = all_tool_functions()[name]
     kwargs = {}
     for param in inspect.signature(func).parameters.values():
         if param.default is not inspect.Parameter.empty or param.name == "ctx":
@@ -635,7 +619,7 @@ class TestMalformedPathFailsOneItem:
 
     async def test_import_csv(self, monkeypatch):
         use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
-        tools = _all_tools()
+        tools = all_tool_functions()
         result = await tools["import_csv_to_sheet"](
             local_path=self._NUL + ".csv", title="t", ctx=_ctx(MagicMock())
         )

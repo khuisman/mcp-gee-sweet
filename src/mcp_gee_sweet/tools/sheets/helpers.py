@@ -120,6 +120,11 @@ def _parse_a1_notation(range_str: str) -> dict[str, int]:
     Each of these would otherwise reach the Sheets API as a raw HttpError
     instead of the local {"error": ...} every call site returns on a
     ValueError from this function (issue #747 QA round 1).
+
+    "A:B5" is deliberately stricter than the Sheets values API, which accepts
+    it as "A5:B" (row 5 onward). A caller writing it most likely means rows
+    1-5, and a destructive GridRange tool (sort_range, merge_cells) acting on
+    rows 5 onward is worse than an error (#987).
     """
     if not range_str:
         raise ValueError("Invalid A1 notation: empty string")

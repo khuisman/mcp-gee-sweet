@@ -367,8 +367,8 @@ def register(tool):
         Export a Google Doc's content as GitHub-flavored Markdown.
 
         The inverse of create_doc/write_doc_content's content_format='markdown'
-        path — walks the Docs API structure into this project's own AST and
-        serializes it to Markdown, rather than converting Docs' own HTML export.
+        path — writes Markdown from the document's own structure, rather than
+        converting Docs' own HTML export.
         Supports headings, bold/italic/strikethrough/links, nested bullet and
         numbered lists, task-list checkboxes, blockquotes, inline code and code
         blocks, images, and tables (including nested tables, best-effort — see

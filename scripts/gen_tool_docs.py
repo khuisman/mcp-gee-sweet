@@ -114,8 +114,10 @@ SECTIONS = [
                 "import_csv_to_sheet",
             }
         ),
-        "`create_spreadsheet` cannot create files in a personal Drive when using "
-        "service account auth — use OAuth or a Shared Drive.",
+        "A service identity (a service account, or ADC that resolves to one) has no "
+        "My Drive storage, so `create_spreadsheet` and `import_csv_to_sheet` can "
+        "create a spreadsheet for it only in a Shared Drive. A user identity can use "
+        "My Drive or a Shared Drive.",
     ),
     (
         "Drive — files",

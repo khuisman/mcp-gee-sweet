@@ -71,12 +71,17 @@ def register(tool):
     ) -> dict[str, Any]:
         """
         Create a named range over a span of content in a Google Doc, or over the
-        single character at start_index as a named anchor point (a bookmark).
+        single character at start_index as a named anchor point.
 
-        A named range lets you reference a section of the document by name later
-        (e.g. with ReplaceNamedRangeContentRequest via batch_update) without
-        tracking raw indices yourself — the Docs API automatically shifts the
-        range's bounds as content is inserted or deleted elsewhere in the doc.
+        Not a Docs bookmark: nothing can link to a named range, and it doesn't
+        appear in the Docs UI. To link to a spot, link to a heading: its URL is
+        …/edit?tab=t.0#heading=<headingId>, with the headingId from
+        get_doc_structure.
+
+        A named range lets code that edits the doc through the Docs API reference
+        a section by name later (e.g. with a replaceNamedRangeContent request)
+        without tracking raw indices: the Docs API shifts the range's bounds as
+        content is inserted or deleted elsewhere in the doc.
 
         Use get_doc_structure to find start/end indices for the target span.
 
@@ -91,11 +96,9 @@ def register(tool):
             Confirmation with docId, namedRangeId, name, startIndex, endIndex.
 
         Note:
-            Named ranges are not visible in the Docs UI and cannot be used as
-            internal hyperlink targets (the Link object only supports UI-created
-            bookmarks and headings, not named ranges) — they exist purely for
-            programmatic reference via the API. A single-character range is
-            likewise not a Docs UI bookmark: it won't appear in Insert > Bookmark.
+            A link can target only a heading or a bookmark made in the Docs UI;
+            the Docs API has no request that creates a bookmark. A
+            single-character range won't appear in Insert > Bookmark either.
         """
         if end_index is None:
             end_index = start_index + 1

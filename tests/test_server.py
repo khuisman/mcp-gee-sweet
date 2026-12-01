@@ -41,7 +41,15 @@ from mcp_gee_sweet.server import (
 )
 from mcp_gee_sweet.sse_shutdown import SingleResponseGuard
 
-from .fakes import use_local_file_policy
+from .fakes import all_tool_functions, use_local_file_policy
+
+
+@pytest.fixture(autouse=True)
+def _own_known_tools(monkeypatch):
+    """Tests here call server.tool() again (a dummy tool, sync_folder under other
+    flags), which records into server._known_tools. Give each test its own copy, so
+    a later test that reads the import-time record (test_gen_tool_docs) still sees it."""
+    monkeypatch.setattr(server, "_known_tools", dict(server._known_tools))
 
 
 def _http_error(status: int, message: str) -> HttpError:
@@ -69,23 +77,35 @@ class TestAllToolsAreAsync:
         assert sync_tools == [], f"non-async tool(s) found: {sync_tools}"
 
 
-_INTERNAL_REF_PATTERNS = (
-    re.compile(r"(?<![0-9a-fA-F])#\d{2,5}(?![0-9a-fA-F])"),
+_ISSUE_REF = re.compile(r"(?<![&#])#[1-9]\d{0,4}(?![0-9a-fA-F])")
+"""A bare `#<n>` citation. Not after `&` (an HTML numeric entity, `&#160;`) or `#`
+(a number format's `##0`), not starting with 0 (no issue is numbered from 0, and
+`#0.00` or `#000` is a format or a colour), and not running into a hex letter or a
+sixth digit (`#12ab34` and `#123456` are colours)."""
+
+_OTHER_REF_PATTERNS = (
     re.compile(r"PR #"),
     re.compile(r"confirmed[- ]live", re.IGNORECASE),
 )
+
+
+def _is_grey_shorthand(ref: str) -> bool:
+    """`#333` or `#9999`: a grey written as 3 or 4 of one digit, read as a colour.
+    The cost is missing a citation of an issue such as #111."""
+    digits = ref[1:]
+    return len(digits) in (3, 4) and len(set(digits)) == 1
 
 
 def _internal_refs(text: str) -> list[str]:
     """Citations to this project's own issues and release notes that a calling model
     has no way to act on.
 
-    The bare-number pattern is hex- and number-format-safe: a colour like `#000000`
-    and a spreadsheet format like `#,##0.00` both put digits after a `#` but are
-    caller-facing content, so they must not trip the guard.
+    The bare-number pattern leaves alone what a caller can be shown with a `#` and
+    digits: a colour (`#000000`, `#333`), a spreadsheet number format (`#,##0.00`),
+    and an HTML entity (`&#160;`).
     """
-    found: list[str] = []
-    for pattern in _INTERNAL_REF_PATTERNS:
+    found = [m.group() for m in _ISSUE_REF.finditer(text) if not _is_grey_shorthand(m.group())]
+    for pattern in _OTHER_REF_PATTERNS:
         found += pattern.findall(text)
     return found
 
@@ -93,30 +113,29 @@ def _internal_refs(text: str) -> list[str]:
 class TestToolDocstringsCarryNoInternalRefs:
     """#1045: a tool's docstring is the description the caller reads, and this is the
     third strip of the same class of references (#566, #571, #683). A one-off cleanup
-    demonstrably doesn't hold, so the registry itself is now the check.
+    demonstrably doesn't hold, so every tool's docstring is now the check: every tool
+    `register_all` defines, not only the ones ENABLED_TOOLS and LOCAL_FILE_ACCESS let
+    this process register (#1197). `server.tool()` never overrides a description, so
+    the docstring is the description.
     """
 
-    def test_no_registered_tool_description_cites_internal_refs(self):
-        tools = mcp._tool_manager.list_tools()
-        assert tools, "no tools registered — registration may be broken"
+    def test_no_tool_docstring_cites_internal_refs(self):
+        tools = all_tool_functions()
+        assert len(tools) > 100, "too few tools captured — registration may be broken"
         offenders = sorted(
-            f"{t.name}: {sorted(set(_internal_refs(t.description)))}"
-            for t in tools
-            if _internal_refs(t.description)
-        )
-        assert offenders == [], f"tool description(s) cite internal refs: {offenders}"
-
-    def test_no_registered_tool_docstring_cites_internal_refs(self):
-        # The description is derived from the docstring at registration; check the
-        # source too so a docstring-only reference cannot hide behind a
-        # caller-supplied description override.
-        tools = mcp._tool_manager.list_tools()
-        offenders = sorted(
-            f"{t.name}: {sorted(set(_internal_refs(doc)))}"
-            for t in tools
-            if (doc := inspect.getdoc(inspect.unwrap(t.fn)) or "") and _internal_refs(doc)
+            f"{name}: {sorted(set(_internal_refs(doc)))}"
+            for name, fn in tools.items()
+            if (doc := inspect.getdoc(fn) or "") and _internal_refs(doc)
         )
         assert offenders == [], f"tool docstring(s) cite internal refs: {offenders}"
+
+    def test_guard_sees_tools_this_process_did_not_register(self, monkeypatch):
+        # Under LOCAL_FILE_ACCESS=off the local-only tools aren't registered, but
+        # register_all still defines them, so the guard still reads them.
+        use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="off")
+        assert {"upload_local_file", "sync_folder", "import_csv_to_sheet"} <= set(
+            all_tool_functions()
+        )
 
     def test_detector_flags_the_patterns_it_guards(self):
         # Non-vacuous: without this, a broken pattern would silently pass the suite.
@@ -124,11 +143,58 @@ class TestToolDocstringsCarryNoInternalRefs:
         assert _internal_refs("the same class of bug PR #432 fixed") == ["#432", "PR #"]
         assert _internal_refs("Confirmed live 2026-07-18.") == ["Confirmed live"]
         assert _internal_refs("two confirmed-live API quirks") == ["confirmed-live"]
-        assert _internal_refs("see _DownloadCandidate's docstring") == []
+        assert _internal_refs("see issue#757") == ["#757"]
+        assert _internal_refs("added in #7.") == ["#7"]
+        assert _internal_refs("closes #1341") == ["#1341"]
+        assert _internal_refs("(#99999)") == ["#99999"]
 
     def test_detector_ignores_hex_colours_and_number_formats(self):
         assert _internal_refs("background #000000, foreground #ffffff") == []
+        assert _internal_refs("short greys #000, #333, #0000 and #9999") == []
+        assert _internal_refs("a colour like #123456 or #12ab34") == []
         assert _internal_refs("format as #,##0.00 or #,###") == []
+        assert _internal_refs("format as #0.00 or 0.0#") == []
+
+    def test_detector_ignores_html_entities(self):
+        assert _internal_refs("a no-break space, &#160;") == []
+
+
+_SERVICE_IDENTITY_NOTE = (
+    # As inspect.getdoc returns it: the Note section's body, 4 spaces in.
+    "    A service identity (a service account, or ADC that resolves to one)\n"
+    "    has no My Drive storage, so a file it creates must go in a Shared\n"
+    "    Drive. A user identity (OAuth, or ADC with user credentials) can use\n"
+    "    My Drive or a Shared Drive. server://auth-status shows the current\n"
+    "    auth method."
+)
+
+_TOOLS_WITH_SERVICE_IDENTITY_NOTE = {
+    "copy_file",
+    "create_doc",
+    "create_doc_from_file",
+    "create_spreadsheet",
+    "import_csv_to_sheet",
+    "upload_file",
+    "upload_local_file",
+    "upload_local_folder",
+}
+
+
+class TestServiceIdentityStorageNote:
+    """#1188: the note on a tool that creates Drive files was copied into each
+    docstring and drifted. Every copy is now this one text, word for word and
+    wrapped the same, so a change to one shows up here until all of them match."""
+
+    def test_every_copy_is_the_shared_text(self):
+        tools = all_tool_functions()
+        carrying = {
+            name
+            for name, fn in tools.items()
+            if "A service identity (a service account" in (inspect.getdoc(fn) or "")
+        }
+        assert carrying == _TOOLS_WITH_SERVICE_IDENTITY_NOTE
+        for name in sorted(carrying):
+            assert _SERVICE_IDENTITY_NOTE in (inspect.getdoc(tools[name]) or ""), name
 
 
 _MAX_DESCRIPTION_CHARS = 4096

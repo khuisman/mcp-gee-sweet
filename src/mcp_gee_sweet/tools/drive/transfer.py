@@ -3013,7 +3013,7 @@ def register(tool):
             For a Doc, a user identity (OAuth, or ADC with user credentials)
             creates the temporary Doc in My Drive root, not shared with anyone.
             That needs room in My Drive and permission to create files there,
-            even when the default folder is a Shared Drive. A service account
+            even when the default folder is a Shared Drive. A service identity
             has no My Drive storage, so it uses the default folder, which must
             be a Shared Drive: that drive's members can open the copy while the
             export runs.
@@ -3162,10 +3162,11 @@ def register(tool):
             {"error", "fileId"} plus those fields instead.
 
         Note:
-            A service account has no My Drive storage, so it can only upload files to a
-            Shared Drive; a user identity (OAuth, or ADC with user credentials) can
-            use either. ADC can also resolve to a service identity, which has the same Shared Drive-only limit.
-            Check server://auth-status for your current auth method.
+            A service identity (a service account, or ADC that resolves to one)
+            has no My Drive storage, so a file it creates must go in a Shared
+            Drive. A user identity (OAuth, or ADC with user credentials) can use
+            My Drive or a Shared Drive. server://auth-status shows the current
+            auth method.
         """
         lc = ctx.request_context.lifespan_context
         drive_service = lc.drive_service
@@ -3333,10 +3334,11 @@ def register(tool):
             already-created Drive file, not something to retry creating again.
 
         Note:
-            A service account has no My Drive storage, so it can only upload files to a
-            Shared Drive; a user identity (OAuth, or ADC with user credentials) can
-            use either. ADC can also resolve to a service identity, which has the same Shared Drive-only limit.
-            Check server://auth-status for your current auth method.
+            A service identity (a service account, or ADC that resolves to one)
+            has no My Drive storage, so a file it creates must go in a Shared
+            Drive. A user identity (OAuth, or ADC with user credentials) can use
+            My Drive or a Shared Drive. server://auth-status shows the current
+            auth method.
         """
         try:
             lc = ctx.request_context.lifespan_context
@@ -3418,10 +3420,11 @@ def register(tool):
             call then failed — see upload_local_file's own Returns docs.
 
         Note:
-            A service account has no My Drive storage, so it can only upload files to a
-            Shared Drive; a user identity (OAuth, or ADC with user credentials) can
-            use either. ADC can also resolve to a service identity, which has the same Shared Drive-only limit.
-            Check server://auth-status for your current auth method.
+            A service identity (a service account, or ADC that resolves to one)
+            has no My Drive storage, so a file it creates must go in a Shared
+            Drive. A user identity (OAuth, or ADC with user credentials) can use
+            My Drive or a Shared Drive. server://auth-status shows the current
+            auth method.
         """
         try:
             lc = ctx.request_context.lifespan_context
@@ -4119,6 +4122,10 @@ def register(tool):
             A 'failed' entry is {name, error}, plus 'fileId' when a converted
             upload created the Drive file but a follow-up call failed. Raises
             ValueError over the response-size cap; see result_local_path.
+
+        Note:
+            A service identity has no My Drive storage, so for one an upload
+            needs folder_id on a Shared Drive (see upload_local_file).
         """
         if direction not in ("bidirectional", "upload", "download"):
             return {

@@ -406,10 +406,11 @@ def register(tool):
             Information about the newly created spreadsheet including its ID
 
         Note:
-            A service account has no My Drive storage, so it can only create files in a
-            Shared Drive; a user identity (OAuth, or ADC with user credentials) can
-            use either. ADC can also resolve to a service identity, which has the same Shared Drive-only limit.
-            Check server://auth-status for your current auth method.
+            A service identity (a service account, or ADC that resolves to one)
+            has no My Drive storage, so a file it creates must go in a Shared
+            Drive. A user identity (OAuth, or ADC with user credentials) can use
+            My Drive or a Shared Drive. server://auth-status shows the current
+            auth method.
         """
         lc = ctx.request_context.lifespan_context
         drive_service = lc.drive_service
@@ -516,10 +517,11 @@ def register(tool):
             per chunk that succeeded), so the missing rows can be retried precisely.
 
         Note:
-            A service account has no My Drive storage, so it can only create files in a
-            Shared Drive; a user identity (OAuth, or ADC with user credentials) can
-            use either. ADC can also resolve to a service identity, which has the same Shared Drive-only limit.
-            Check server://auth-status for your current auth method.
+            A service identity (a service account, or ADC that resolves to one)
+            has no My Drive storage, so a file it creates must go in a Shared
+            Drive. A user identity (OAuth, or ADC with user credentials) can use
+            My Drive or a Shared Drive. server://auth-status shows the current
+            auth method.
         """
         try:
             # Before any stat, so a refused path reads the same whether or not it exists.
@@ -1558,10 +1560,15 @@ def register(tool):
             fileId, name, mimeType, parent, and webViewLink of the new copy.
 
         Note:
-            A service account has no My Drive storage, so it can only copy files into a
-            Shared Drive; a user identity (OAuth, or ADC with user credentials) can
-            use either. ADC can also resolve to a service identity, which has the same Shared Drive-only limit.
-            Check server://auth-status for your current auth method.
+            A service identity (a service account, or ADC that resolves to one)
+            has no My Drive storage, so a file it creates must go in a Shared
+            Drive. A user identity (OAuth, or ADC with user credentials) can use
+            My Drive or a Shared Drive. server://auth-status shows the current
+            auth method.
+
+            With no folder_id the copy goes in the original's folder, so a
+            service identity copying a file out of a My Drive folder must pass
+            a Shared Drive folder as folder_id.
         """
         lc = ctx.request_context.lifespan_context
         drive_service = lc.drive_service

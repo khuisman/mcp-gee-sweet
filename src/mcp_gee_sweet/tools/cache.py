@@ -11,7 +11,10 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Get Cache TTL", readOnlyHint=True))
     async def get_cache_ttl(ctx: Context = None) -> dict[str, Any]:
         """
-        Read the cache TTL currently in effect for this running process.
+        Read the cache TTL currently in effect for this connection.
+
+        Under stdio there is one connection, so this is the whole process's TTL.
+        Under SSE each connection keeps its own, starting at CACHE_TTL.
 
         Returns:
             {"ttl_seconds": <int>}. All five cache namespaces are always kept in
@@ -25,8 +28,11 @@ def register(tool):
         """
         Change the cache time-to-live at runtime, without restarting the server.
 
-        The change takes effect in the running server process, without a restart.
-        Use get_cache_ttl first if you need to restore the previous value afterward.
+        The change applies to this connection's caches. Under stdio there is one
+        connection, so it lasts for the whole process. Under SSE other connections
+        keep their own TTL, and a reconnect starts again at CACHE_TTL. A
+        re-authorization within the connection keeps the change. Use
+        get_cache_ttl first if you need to restore the previous value afterward.
 
         Args:
             ttl_seconds: New TTL in seconds, applied to all five cache namespaces
@@ -35,8 +41,9 @@ def register(tool):
                 entry is immediately eligible for expiry).
 
         Returns:
-            Confirmation with the new TTL. Applies only to this running process —
-            set CACHE_TTL in the environment/.env for the startup default.
+            Confirmation with the new TTL. Applies only to this connection; set
+            CACHE_TTL in the environment/.env for the default every connection
+            starts with.
         """
         if ttl_seconds < 0:
             raise ValueError("ttl_seconds must be >= 0")
@@ -53,7 +60,8 @@ def register(tool):
             cache.set_ttl(ttl_seconds)
 
         logger.warning(
-            "Cache TTL changed process-wide %ds -> %ds (affects all concurrent sessions)",
+            "Cache TTL changed for this connection %ds -> %ds "
+            "(other connections keep their own; a reconnect starts at CACHE_TTL)",
             previous,
             ttl_seconds,
         )
