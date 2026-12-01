@@ -306,6 +306,28 @@ def _formatting_of(tag: str) -> _ElementFormatting:
     return _ElementFormatting(**{_BARE_FORMATTING_FIELDS[field_name]: True})
 
 
+# The style attribute declaration that resets the style a formatting tag records,
+# by the field it sets, and the values that reset it (#1404 review): Google Docs
+# wraps its whole clipboard in <b style="font-weight:normal;" id="docs-internal-guid-…">.
+_RESETTING_DECLARATIONS = {
+    "bold": ("font-weight", frozenset({"normal", "400"})),
+    "italic": ("font-style", frozenset({"normal"})),
+    "underline": ("text-decoration", frozenset({"none"})),
+    "strikethrough": ("text-decoration", frozenset({"none"})),
+}
+
+
+def _resets_own_style(tag: str, attr_dict: dict) -> bool:
+    """Whether `tag`'s own style attribute resets the style the tag records, so its
+    open element records nothing (#1404 review). Only called for tags in
+    _INLINE_FORMATTING_TAGS."""
+    reset = _RESETTING_DECLARATIONS.get(_INLINE_CHARACTER_STYLES[tag][0])
+    if reset is None:
+        return False
+    prop, values = reset
+    return _css_value(attr_dict, prop, lambda value: value or None) in values
+
+
 # HTML void elements: never get a matching close tag from Python's stdlib
 # HTMLParser unless the source text itself self-closes them ("<img ... />"),
 # since HTMLParser has no built-in HTML5 void-element awareness. Excluded from
@@ -1123,10 +1145,9 @@ class _AstParser(HTMLParser):
         if element.hidden:
             self._hidden_depth += 1
 
-    def _pop_elements(self, tag: str) -> list[_OpenElement] | None:
-        """Pop the innermost open element an end tag for `tag` closes, and every element
-        opened inside it, innermost first; None, popping nothing, when nothing that tag
-        could close is open."""
+    def _close_target(self, tag: str) -> int | None:
+        """The stack position of the innermost open element an end tag for `tag`
+        closes, or None when nothing that tag could close is open."""
         positions = self._open_index.get(_end_key(tag))
         if not positions:
             return None
@@ -1136,6 +1157,15 @@ class _AstParser(HTMLParser):
             and self._scope_boundaries
             and self._scope_boundaries[-1] > target
         ):
+            return None
+        return target
+
+    def _pop_elements(self, tag: str) -> list[_OpenElement] | None:
+        """Pop the innermost open element an end tag for `tag` closes, and every element
+        opened inside it, innermost first; None, popping nothing, when nothing that tag
+        could close is open."""
+        target = self._close_target(tag)
+        if target is None:
             return None
         popped = []
         while len(self._open_elements) > target:
@@ -2107,7 +2137,8 @@ class _AstParser(HTMLParser):
             self._release_cell_whitespace()
             self._flush_run()
             if bare_side and tag in _INLINE_FORMATTING_TAGS:
-                self._record_bare_formatting(_formatting_of(tag))
+                if not _resets_own_style(tag, attr_dict):
+                    self._record_bare_formatting(_formatting_of(tag))
             elif tag in _INLINE_BOLD:
                 self._bold_depth += 1
             elif tag in _INLINE_ITALIC:
@@ -2177,7 +2208,8 @@ class _AstParser(HTMLParser):
             # with the outer element that contains it (#1391), so nothing leaks
             # past the element's own scope. Text with no block of its own at all
             # still stays dropped (#343), since nothing flushes outside a block.
-            self._record_bare_formatting(_formatting_of(tag))
+            if not _resets_own_style(tag, attr_dict):
+                self._record_bare_formatting(_formatting_of(tag))
 
     def handle_endtag(self, tag):
         tag = _PRE_ALIASES.get(tag, tag)
@@ -2188,9 +2220,16 @@ class _AstParser(HTMLParser):
         # after the pop. Only the element-recorded side needs this; the live counters
         # a guarded inline tag bumps don't change at pop time, so with no bare
         # formatting element open the buffer keeps flushing exactly where it does
-        # today.
+        # today. Only an end tag that pops an element carrying recorded formatting
+        # flushes: a hidden element's close or an end tag naming nothing open would
+        # otherwise move the buffered text out of _run_buf, where the later steps
+        # that trim it (an interrupting block's line-break trim) look (#1404 review).
         if self._run_buf and self._bare_formatting_open:
-            self._flush_run()
+            target = self._close_target(tag)
+            if target is not None and any(
+                element.formatting is not None for element in self._open_elements[target:]
+            ):
+                self._flush_run()
         # An end tag closes the element it names and everything still open inside it,
         # innermost first, as a browser's does (#1391): an unclosed <b>, hidden <video>,
         # <p> or list ends with its container or cell. One naming nothing open is

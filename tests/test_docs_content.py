@@ -1057,6 +1057,32 @@ class TestContainerText:
             ("b", True),
         ]
 
+    def test_google_docs_clipboard_wrapper_does_not_bold_its_paragraphs(self):
+        # #1404 review: Google Docs wraps its whole clipboard in a <b> whose own
+        # style resets the weight, so recording bold on its element made every
+        # pasted paragraph bold.
+        nodes = html_to_ast(
+            '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-abc">'
+            "<p><span>Hello</span></p><p>World</p></b>"
+        )
+        assert [(r.text, r.bold) for n in nodes for r in n.runs] == [
+            ("Hello", None),
+            ("World", None),
+        ]
+
+    def test_hidden_close_inside_bare_bold_keeps_the_interrupt_trim(self):
+        # #1404 review: the end-tag pre-flush ran for every end tag while a bare
+        # <b> was open, so the hidden <span>'s close moved "Title\n" out of the run
+        # buffer before the <ul> interrupt could trim its "\n", leaving an extra
+        # empty paragraph. The <b> must change no paragraph.
+        def paragraphs(html):
+            return [
+                (type(n).__name__, "".join(r.text for r in n.runs)) for n in html_to_ast(html)
+            ]
+
+        body = "<div>Title\n<span hidden></span>\n<ul><li>x</li></ul></div>"
+        assert paragraphs(f"<b>{body}</b>") == paragraphs(body)
+
     def test_inline_only_content_in_a_quote(self):
         nodes = html_to_ast("<blockquote><b>quoted</b></blockquote>")
         assert [(r.text, r.bold) for r in nodes[0].runs] == [("quoted", True)]
