@@ -1179,14 +1179,83 @@ class TestHiddenBlockAfterItemText:
         assert [type(n).__name__ for n in nodes] == ["Paragraph"]
         assert _text(nodes[0]) == "a"
 
+    def test_a_styled_run_keeps_its_authored_trailing_space_across_the_boundary(self):
+        # #1703: the armed trailing-space strip reached the segment's last run
+        # whatever flushed it, so a code or link run an inline end tag had
+        # already flushed before the boundary lost the trailing space it was
+        # authored with — `- `a ` ` read as code "a" — where develop before
+        # #1625 kept it. The strip now reaches only the run the arming flush
+        # isolated at the boundary, and an arm that saw an empty buffer — the
+        # flush at `</code>` already ended that text — strips nothing.
+        nodes = html_to_ast("<ul>\n<li><p><code>a </code></p>\n</li>\n</ul>\n")
+        [item] = nodes
+        (run,) = item.runs
+        assert run.text == "a "
+        assert run.font_family == "Courier New"
+        nodes = html_to_ast('<ul>\n<li><p><a href="u">link </a></p>\n</li>\n</ul>\n')
+        [item] = nodes
+        (run,) = item.runs
+        assert run.text == "link "
+        assert run.link_url == "u"
+
+    def test_text_after_the_boundary_keeps_its_trailing_space(self):
+        # #1703: `a <!-- c -->b ` kept both authored edges before #1625; the
+        # armed strip reached the segment's last run — "b ", which the arm
+        # never touched — and cut it to "b". Only the run the arming flush
+        # put at the boundary is ever stripped now, and `item ` before a
+        # comment still loses its padding edge (the test above this one).
+        nodes = html_to_ast("<p>a <!-- c -->b </p>\n")
+        assert [type(n).__name__ for n in nodes] == ["Paragraph"]
+        assert _text(nodes[0]) == "a b "
+        # The same for a code run the comment directly follows: its trailing
+        # space is authored, not padding after the boundary.
+        nodes = html_to_ast("<p><code>a </code><!-- x --></p>\n")
+        assert _text(nodes[0]) == "a "
+
+    def test_an_empty_task_item_with_a_break_before_the_comment_keeps_its_checkbox(self):
+        # #1703: the armed line-break trim ran before the marker exception, so
+        # "[ ] \n" trimmed to "[ ]" — the marker check reads the marker with
+        # its following space, and the empty checkbox read as a plain bullet.
+        # The trim now keeps a task-list marker's space before the break, and
+        # reads the parser's marker constants rather than its own literals.
+        [item] = html_to_ast("<li>[ ] \n<!-- todo -->\n</li>\n")
+        assert item.checked is False
+        assert _text(item) == ""
+        [item] = html_to_ast("<li>[x] \n<!-- done -->\n</li>\n")
+        assert item.checked is True
+        assert _text(item) == ""
+
+    def test_a_whitespace_only_first_paragraph_does_not_swallow_next(self):
+        # #1703: a loose item's first transparent <p> held only whitespace,
+        # which the arming flush left in the run buffer — its all-whitespace
+        # wait — so the second <p> still saw a fresh item and stayed
+        # transparent too: the item swallowed the next paragraph's text.
+        # The segment now counts its transparent paragraphs, and a second
+        # one interrupts the item, as any paragraph after real text always
+        # has. Before #1625 the item stayed empty and "b" was a paragraph
+        # inside it.
+        nodes = html_to_ast("<li><p> </p>\n<p>b</p></li>\n")
+        assert [type(n).__name__ for n in nodes] == ["BulletItem", "Paragraph"]
+        assert _text(nodes[0]) == ""
+        assert _text(nodes[1]) == "b"
+        # A heading reads the same way: after the item's first paragraph it
+        # is a block of its own, not the item's own bulleted heading text.
+        nodes = html_to_ast("<li><p> </p>\n<h3>T</h3></li>\n")
+        assert [type(n).__name__ for n in nodes] == ["BulletItem", "Heading"]
+        assert _text(nodes[0]) == ""
+        assert nodes[1].level == 3
+        assert _text(nodes[1]) == "T"
+
     def test_the_armed_trim_strips_a_trailing_space_from_the_last_kept_run(self):
         # #1625 review: "item " ends in whitespace, so the arm's flush put it
         # in pending runs on its own, and neither the pop (whitespace-only
         # runs) nor the line-break trim (an edge holding a break) reached its
         # trailing space — the item read "item " where develop reads "item".
-        # The trim now strips the trailing formatting whitespace of the last
-        # kept run; an authored "&nbsp;" beside the comment still isn't ASCII
-        # formatting whitespace and stays.
+        # The trim strips the trailing formatting whitespace of the run the
+        # arming flush isolated at the boundary, and of a run the arm left in
+        # the buffer when its whitespace grew after the boundary (#1703); an
+        # authored "&nbsp;" beside the comment still isn't ASCII formatting
+        # whitespace and stays.
         md = "- item <!-- markdownlint-disable-line -->\n  - x\n"
         assert _outline(md) == [("UL", 0, "item"), ("UL", 1, "x")]
         nodes = html_to_ast("<ul><li><p>a</p> </li></ul>")
