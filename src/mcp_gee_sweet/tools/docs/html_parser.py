@@ -2674,7 +2674,7 @@ class _AstParser(HTMLParser):
             if href:
                 self._bare_link_url.append(href)
             self._anchor_pushes.append("bare" if href else None)
-        elif tag in _INLINE_FORMATTING_TAGS:
+        elif tag in _INLINE_FORMATTING_TAGS and not _resets_own_style(tag, attr_dict):
             # The true-bare counterpart of the branch above: nothing records on the
             # live counters here, since the block boundaries inside the tag would
             # reset them (#1404). The element does the scoping instead: a stray
@@ -2682,8 +2682,7 @@ class _AstParser(HTMLParser):
             # with the outer element that contains it (#1391), so nothing leaks
             # past the element's own scope. Text with no block of its own at all
             # still stays dropped (#343), since nothing flushes outside a block.
-            if not _resets_own_style(tag, attr_dict):
-                self._record_bare_formatting(_formatting_of(tag))
+            self._record_bare_formatting(_formatting_of(tag))
 
     def handle_comment(self, data):
         """An HTML comment arrives whole (script/style go through the element stack;
