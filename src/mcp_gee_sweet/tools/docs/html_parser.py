@@ -856,6 +856,25 @@ class _AstParser(HTMLParser):
         # _flush_pending_runs trim that padding, one shot. Per-segment state, so
         # _open_block resets it along with the rest.
         self._trailing_padding = False
+        # The run the arming flush put in _pending_runs at that boundary, if it
+        # flushed one (#1703): the only run the armed edge trims may reach, and
+        # only while it is still the segment's last kept run. A run flushed by
+        # something else — an inline end tag, like `<code>a </code>` right
+        # before the comment — keeps its authored whitespace edge. Per-segment
+        # state, reset by _open_block, cleared with the arm it belongs to.
+        self._padding_edge_run = None
+        # True when an arm saw buffered text it did not flush (#1703): the
+        # boundary then fell inside the segment's own run, and the whitespace
+        # that run gained after it is the boundary's padding — the run grows
+        # pre-boundary text and post-boundary padding into one. An arm that saw
+        # an empty buffer (the text was flushed by an inline end tag) never
+        # sets it: that run's trailing edge predates the boundary and stays.
+        self._padding_edge_shared = False
+        # True once the current list-item segment's first transparent `<p>` (#1111)
+        # has opened: only that first paragraph stays transparent, so a second
+        # `<p>` interrupts the item even when the first one's runs are still all
+        # whitespace (#1703). Per-segment state, reset by _open_block.
+        self._li_had_transparent_p = False
         # True once some construct inside the current block's current segment
         # (since it was last freshly opened or resumed) was silently dropped
         # instead of contributing a run — an unsupported void element like
@@ -1108,34 +1127,57 @@ class _AstParser(HTMLParser):
                     runs and isinstance(runs[-1], Run) and _is_formatting_whitespace(runs[-1].text)
                 ):
                     runs.pop()
-                # The break before the boundary is source formatting too, but the
-                # arm's flush put it in _pending_runs where _trim_source_line_break
-                # — which reads only _run_buf — can't reach it (#1625 review):
-                # `<li>c\n<!-- … -->\n<ul>` kept `c\n` and drew the empty bullet
-                # #1619 took out. Only a trailing line-break edge of the last kept
-                # run goes; text after the boundary is content and ends the run
-                # where the edge isn't one.
-                runs = _without_trailing_line_break(runs)
-                # The padding can also be the trailing edge of a run with content
-                # (#1625 review): `item ` before the comment flushed on its own —
-                # it ends in whitespace — and neither the pop (whole-run) nor the
-                # line-break trim (an edge holding a break) reached its trailing
-                # space. Strip the trailing formatting whitespace of the last kept
-                # run; an authored "&nbsp;" still isn't ASCII formatting whitespace
-                # and stays.
-                if runs and isinstance(runs[-1], Run):
+                # The padding can also be the trailing edge of a run with
+                # content (#1625 review): `item ` before the comment flushed on
+                # its own — it ends in whitespace — and neither the pop
+                # (whole-run) nor the line-break trim (an edge holding a
+                # break) reached its trailing space. That strip now reaches
+                # only the run the arming flush isolated at the boundary, and
+                # only while it is still the segment's last kept run (#1703):
+                # a styled run the flush ended at the boundary — `<code>a
+                # </code>`, a linked run — keeps its authored trailing space,
+                # and a paragraph with text after the boundary keeps every
+                # authored edge, since the block no longer ends at the
+                # boundary. A task-list marker keeps its trailing space — the
+                # marker check reads it with that space (#1625 review).
+                edge = self._padding_edge_run
+                if (
+                    runs
+                    and isinstance(runs[-1], Run)
+                    and (
+                        (edge is not None and runs[-1] is edge)
+                        or (edge is None and self._padding_edge_shared)
+                    )
+                ):
                     stripped = runs[-1].text.rstrip(_ASCII_FORMATTING_WHITESPACE)
-                    # A task-list marker keeps its trailing space (#1625 review):
-                    # `- [ ] <!-- todo -->` flushed `"[ ] "` at the comment, and
-                    # this strip left `"[ ]"`, which the marker check — which reads
-                    # the marker with its following space — no longer matched, so
-                    # the empty checkbox read as a plain bullet "[ ]". Develop keeps
-                    # the marker whole; so does the item whose text follows it.
-                    if stripped != runs[-1].text and stripped not in ("[ ]", "[x]", "[X]"):
+                    if stripped != runs[-1].text and stripped not in _TASK_LIST_MARKER_BASES:
                         runs[-1] = replace(runs[-1], text=stripped)
+                # The break before the boundary is source formatting too, but
+                # the arm's flush put it in _pending_runs where
+                # _trim_source_line_break — which reads only _run_buf — can't
+                # reach it (#1625 review): `<li>c\n<!-- … -->\n<ul>` kept
+                # `c\n` and drew the empty bullet #1619 took out. A trailing
+                # line-break edge of the last kept run is post-boundary
+                # padding whenever the arm holds: the flush ends the
+                # pre-boundary text at the boundary, and without a flush the
+                # pre-boundary text did not end at a whitespace edge, so any
+                # break edge in the shared run arrived after the boundary
+                # (#1703). A task-list marker keeps the space its check reads
+                # before that break as well (#1703): `"[ ] \n"` trims to
+                # `"[ ] "`, not to `"[ ]"`, which read as a plain bullet.
+                if runs and isinstance(runs[-1], Run):
+                    text = runs[-1].text
+                    trimmed = _without_line_break_edge(text, leading=False)
+                    if trimmed != text:
+                        base = text.rstrip(_ASCII_FORMATTING_WHITESPACE)
+                        if base in _TASK_LIST_MARKER_BASES:
+                            trimmed = base + " "
+                        runs[-1] = replace(runs[-1], text=trimmed)
             # One shot: it describes the padding right after that boundary, not
             # every flush for the rest of the document.
             self._trailing_padding = False
+            self._padding_edge_run = None
+            self._padding_edge_shared = False
         return runs
 
     def _open_block(
@@ -1169,6 +1211,9 @@ class _AstParser(HTMLParser):
         self._block_had_unsupported_content = False
         self._block_named_style = named_style
         self._trailing_padding = False
+        self._padding_edge_run = None
+        self._padding_edge_shared = False
+        self._li_had_transparent_p = False
         self._li_heading_level = None
         self._block_lists = (tuple(self._list_ordered), tuple(self._list_ids))
         # #1414: a fresh <li> that is the first item of an open <ul>. Computed from
@@ -2100,12 +2145,21 @@ class _AstParser(HTMLParser):
                 and named_style is None
                 and self._block_tag == "li"
                 and not self._block_resumed
+                and not self._li_had_transparent_p
                 and not self._pending_runs
                 and (li_padding == "" or _is_formatting_whitespace(li_padding))
             ):
                 # Drops the `<li>`-to-`<p>` padding that would otherwise be
                 # buffered as the item's own leading text.
                 self._run_buf = []
+                # Only the item's first paragraph stays transparent (#1094);
+                # a second one interrupts and becomes a block inside the item.
+                # The first paragraph's own runs used to prove that by sitting
+                # in _pending_runs — the arming flush guaranteed it (#1111) —
+                # but #1625's arm can leave an all-whitespace first paragraph
+                # in the run buffer instead (#1703), so the segment counts its
+                # transparent paragraphs itself.
+                self._li_had_transparent_p = True
                 return
             # A heading that opens a list item ("- # Title") is the item's own text,
             # in that heading's style (#1094): the item becomes a bulleted heading
@@ -2116,6 +2170,7 @@ class _AstParser(HTMLParser):
                 tag in _HEADING_TAGS
                 and self._block_tag == "li"
                 and not self._block_resumed
+                and not self._li_had_transparent_p
                 and not self._pending_runs
                 and self._li_heading_level is None
                 and (li_padding == "" or _is_formatting_whitespace(li_padding))
@@ -2421,6 +2476,16 @@ class _AstParser(HTMLParser):
             and not _is_formatting_whitespace(buffered)
         ):
             self._flush_run()
+            # The run this flush ended at the boundary is the only one whose
+            # trailing edge can be the boundary's padding (#1703): an edge the
+            # authored text owned — a code run's, a link's — never goes.
+            if self._pending_runs:
+                self._padding_edge_run = self._pending_runs[-1]
+        elif self._run_buf:
+            # No flush — the pre-boundary text does not end at a whitespace
+            # edge — so the run still in the buffer grows past the boundary,
+            # and the whitespace it gains after it is padding (#1703).
+            self._padding_edge_shared = True
         self._trailing_padding = True
 
     def handle_endtag(self, tag):
