@@ -657,7 +657,9 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 - [ ] Hidden-block trim residuals after community PR #1705: text right after a comment and a loose item opening with a comment lose a styled run's trailing space, a second comment moves the edge run, the checkbox rule fires outside a list item, CHANGELOG apostrophes — `wrong/narrow, regression since v0.9.6` ([#1710](https://github.com/khuisman/mcp-gee-sweet/issues/1710))
 - [x] `get_doc_as_markdown`: a plain run's bold or italic is lost when it ends in non-CommonMark whitespace (`\x85`, `\x1c`–`\x1f`, U+2028/U+2029), the span bug #1694 fixed, still in `_render_plain_run` — `wrong/rare, observed`; review follow-up of community PR #1694; moved here from velociraptor when its community PR merged (maintainer, 2026-12-01) ([#1698](https://github.com/khuisman/mcp-gee-sweet/issues/1698)) (PR #1706)
 - [x] HTML: a block container inside `<a>` or `<b>` loses the link or bold — `wrong/narrow`; #1391 follow-up; moved here from velociraptor when its community PR merged (maintainer, 2026-12-01) ([#1404](https://github.com/khuisman/mcp-gee-sweet/issues/1404)) (PR #1456)
-- [ ] Live verification for community PR #1456 (inline style and link on blocks inside the tag); QA, for the release QA pass ([#1716](https://github.com/khuisman/mcp-gee-sweet/issues/1716))
+- [ ] Live verification for community PR #1456 (inline style and link on blocks inside the tag); QA ([#1716](https://github.com/khuisman/mcp-gee-sweet/issues/1716))
+- [ ] Live verification for community PR #1587 (a block container inside an open block); QA ([#1696](https://github.com/khuisman/mcp-gee-sweet/issues/1696))
+- [ ] Live verification for community PR #1625 (hidden block after a list item's text); QA ([#1702](https://github.com/khuisman/mcp-gee-sweet/issues/1702))
 
 **Bundled 2026-11-01** _(maintainer's ankylosaurus scoping)_
 
