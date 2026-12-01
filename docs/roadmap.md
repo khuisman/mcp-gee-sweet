@@ -661,6 +661,10 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 - [x] Live verification for community PR #1587 (a block container inside an open block); QA ([#1696](https://github.com/khuisman/mcp-gee-sweet/issues/1696)) (PR #1718)
 - [x] Live verification for community PR #1625 (hidden block after a list item's text); QA ([#1702](https://github.com/khuisman/mcp-gee-sweet/issues/1702)) (PR #1718)
 
+**Added 2026-12-01** _(maintainer)_
+
+- [ ] docs: a "Getting started with Claude Desktop" page on the docs site. Documentation, Amy's ([#1695](https://github.com/khuisman/mcp-gee-sweet/issues/1695))
+
 **Bundled 2026-11-01** _(maintainer's ankylosaurus scoping)_
 
 - [x] **Bundle:** `font_family` / `style_doc_range` text-style builder: one PR closing #1038, #1300, #1289 and #1037. #1300 and #1289 are #1273's two follow-ups, so the chain stop rule applies ([#1338](https://github.com/khuisman/mcp-gee-sweet/issues/1338)) (PR #1681)
@@ -729,6 +733,10 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): the first parity release. 
 
 **Placed directly in velociraptor**
 
+- [ ] `get_doc_as_markdown`: the nested-table note runs into the cell's bold or italic text and shows literal asterisks — `wrong/narrow, observed`; placed by the maintainer 2026-12-01 ([#1669](https://github.com/khuisman/mcp-gee-sweet/issues/1669))
+- [ ] `get_doc_structure` reports an inline image's bold, italic and link as null, and leaves out other non-text elements — `wrong/narrow, observed`; placed by the maintainer 2026-12-01 ([#1657](https://github.com/khuisman/mcp-gee-sweet/issues/1657))
+- [ ] `get_doc_as_markdown`: an empty item whose only content is a paragraph or heading re-imports as that item's text — `wrong/narrow, observed`, `decision-needed`; placed by the maintainer 2026-12-01 ([#1658](https://github.com/khuisman/mcp-gee-sweet/issues/1658))
+- [ ] Markdown task items become native Docs checklist items instead of a disc bullet plus a typed ☐. Enhancement; placed by the maintainer 2026-12-01 ([#1719](https://github.com/khuisman/mcp-gee-sweet/issues/1719))
 - [ ] `mcp-gee-sweet auth` shows the library's plain-text page after sign-in, not the styled success/cancelled page the server's own consent shows: route `run_consent_flow` through the server's callback listener. Enhancement; same files as #1597, so take them together. Placed in velociraptor by the maintainer 2026-11-27 ([#1642](https://github.com/khuisman/mcp-gee-sweet/issues/1642))
 - [ ] HTML table captions, follow-ups from community PR #1586's review: other block tags in a caption, a leading `<pre>`'s indentation, a `<br>` before an empty `<pre>` (regression, needs an empty `<pre>`), `<br>`-only captions on nested tables, list context, three pre-existing edges. `wrong/rare`; third follow-up in #1391's chain, so velociraptor by the chain-stop rule, beside the HTML-input cluster gated on #1329; the caption area is closed to further nit-level follow-ups ([#1646](https://github.com/khuisman/mcp-gee-sweet/issues/1646))
 - [ ] Byte-order-mark follow-ups from community PR #1666's review: a file through `utf-8-sig` then a converter loses two leading marks (new for `.html` in #1666), a wrong UTF-32 BE claim in a comment and the CHANGELOG, the HTML test helper not stripping, a mixed-endian test fixture. `wrong/rare, regression since v0.9.6` ([#1678](https://github.com/khuisman/mcp-gee-sweet/issues/1678))
