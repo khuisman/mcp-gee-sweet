@@ -1470,7 +1470,7 @@ class _AstParser(HTMLParser):
             # block boundary closes them as it always did.
             self._close_dangling_inline_formatting()
 
-    def _close_paragraph_at_container(self):
+    def _close_paragraph_at_container(self, p_element: _OpenElement | None):
         """The <p> a container just interrupted (#1551): its text so far goes out
         as the paragraph's own node, as a browser's parser closes it at any
         block-level start tag — but the element itself, and the inline tags it
@@ -1482,19 +1482,29 @@ class _AstParser(HTMLParser):
         inserts the boundary a browser's stray-</p> empty <p> draws: the
         continuation block the window grows (see handle_data) ends, the kept
         inline state closes, and an interrupted block resumes — see
-        _close_element."""
+        _close_element. `p_element` is the <p> whose block this is
+        (_block_p_element), the one that takes p_split."""
         tag = self._block_tag
         self._trim_source_line_break()
         runs = _without_trailing_line_break(self._flush_pending_runs())
         self._emit_block_node(tag, runs)
         self._block_tag = None
         self._block_named_style = None
+        if p_element is not None and not p_element.p_split:
+            p_element.p_split = True
+            self._p_splits_open += 1
+
+    def _block_p_element(self) -> _OpenElement | None:
+        """The open <p> element whose block is open (#1699): the innermost <p>
+        whose start tag opened a block, skipping a local one (_OpenElement.
+        local_block), which opened none. The innermost <p> alone could be a
+        local one inside a container of a kept-open outer <p>: it took the
+        split, which its end tag never uncounted, and the outer <p>'s own
+        </p> missed the split path."""
         for element in reversed(self._open_elements):
-            if element.tag == "p":
-                if not element.p_split:
-                    element.p_split = True
-                    self._p_splits_open += 1
-                break
+            if element.tag == "p" and not element.local_block:
+                return element
+        return None
 
     def _trim_source_line_break(self):
         """Drop whitespace holding a line break from the end of the text not yet flushed,
@@ -2017,6 +2027,16 @@ class _AstParser(HTMLParser):
         # outer table's own, losing the outer table's next row (PR #1459 review).
         if self._capturing_caption() and tag in _CAPTION_IMPLIED_CLOSERS:
             self.handle_endtag("caption")
+        # An <li> inside a container that is itself inside an open item closes
+        # that item, as a browser's <li> start tag does through a <div> or any
+        # other container — and the container with it, since it's open inside
+        # the item, so the container's own end tag later closes nothing (#1699).
+        # Through the end-tag path, before this tag's own element is pushed,
+        # so the item's </li> pops the right <li>. Develop before #1587 opened
+        # the next item but left the container open: the text after its
+        # </div> fell out of the new item.
+        if tag == "li" and self._block_tag == "li" and self._in_block_container():
+            self.handle_endtag("li")
         if tag not in _VOID_TAGS:
             self._push_element(_OpenElement(tag))
 
@@ -2159,16 +2179,10 @@ class _AstParser(HTMLParser):
             # was without the container — a bulleted heading keeps its level
             # and a `data-style` paragraph its NamedBlock identity — where the
             # local return ran before those branches and read the item plain.
-            # The element is marked so its end tag stays local too (#1699).
-            # An <li> in an item's container is the exception: a browser's <li>
-            # start tag closes the open item through a <div> or any other
-            # container, so it opens the next item, as on develop before #1587
-            # (#1699: an unclosed <div> joined the next item into this one).
-            if (
-                self._in_block_container()
-                and self._tail_kind() != "none"
-                and not (tag == "li" and self._block_tag == "li")
-            ):
+            # The element is marked so its end tag stays local too (#1699). An
+            # <li> in an item's container never gets here: it closed the item
+            # and the container first (see the implied close above).
+            if self._in_block_container() and self._tail_kind() != "none":
                 self._open_elements[-1].local_block = True
                 if self._tail_kind() == "text":
                     self._flush_run()
@@ -2251,11 +2265,10 @@ class _AstParser(HTMLParser):
         if tag in _CONTAINER_TAGS and self._table_depth == 0:
             self._end_anonymous_block(implicit_too=True)
             if self._block_tag == "p":
-                p_element = None
-                for element in reversed(self._open_elements):
-                    if element.tag == "p":
-                        p_element = element
-                        break
+                # The open block's own <p> (#1699): the container is pushed
+                # already, so the search starts below it, and skips a local
+                # <p> inside an earlier container, which opened no block.
+                p_element = self._block_p_element()
                 if p_element is not None and (p_element.p_kept_open or self._tail_kind() == "none"):
                     # A <p> with no text of its own yet doesn't close at the
                     # container, as a segment with no text keeps a heading's
@@ -2267,7 +2280,7 @@ class _AstParser(HTMLParser):
                     # would depend on where the first container sat.
                     p_element.p_kept_open = True
                 else:
-                    self._close_paragraph_at_container()
+                    self._close_paragraph_at_container(p_element)
             if self._block_tag is None:
                 self._open_elements[-1].container_text = True
                 self._container_depth += 1

@@ -7955,21 +7955,23 @@ print(len(reqs), 'links set')
 
 ### TC-DOC294: A container inside an open block keeps every piece of text in its own block (#1699) ⚠️ destructive
 
-**Purpose:** PR #1587 regressed four HTML shapes with a block container (`<div>`, `<section>`) inside an open block: text after it was dropped, moved out of its list item, or joined into the wrong item, and a lone `[x]` became an empty checked item. Each now keeps its text where it belongs. A same-tag block inside the container stays local to it, as a different-tag one already did under #1551. An `<li>` in an item's container opens the next item, as a browser does and as `develop` did before #1587. A split `<p>` is counted until its element closes, and a `[x]` plus a line break is a checkbox only with text after it.
+**Purpose:** PR #1587 regressed four HTML shapes with a block container (`<div>`, `<section>`) inside an open block: text after it was dropped, moved out of its list item, or joined into the wrong item, and a lone `[x]` became an empty checked item. Each now keeps its text where it belongs. A same-tag block inside the container stays local to it, as a different-tag one already did under #1551. An `<li>` in an item's container closes the item and the container, as a browser does, and opens the next item. A split `<p>` is counted until its element closes, and a `[x]` plus a line break is a checkbox only with text after it.
 
 **Steps**
-1. `create_doc(title="TC-DOC294", folder_id={FOLDER_ID}, content=...)` with these groups, each after a `<p>K1</p>`…`<p>K8</p>` label, then `<p>end</p>`: K1 `<p><div>a<p>b</p>c</div></p>`; K2 `<h2>Title<div><h2>Sub</h2></div>more</h2>`; K3 `<ul><li>a<div><li>b</li></div>c</li></ul>`; K4 `<ul><li>a<div>desc<li>b</ul>`; K5 `<p><b>a<div>b<p>c<div>d</div>e</p>f</div>g</b></p>`; K6 `<ul><li>x<p>a<div><p>b</p></div></p>y</li></ul>`; K7 `<p>a<div>b<p>c<div>d</div>e</div><i>f</i></p>`; K8 `<ul><li>[x]` + a newline + `</li><li>[ ]` + a newline + `task</li></ul>` → `{DOC}`
+1. `create_doc(title="TC-DOC294", folder_id={FOLDER_ID}, content=...)` with these groups, each after a `<p>K1</p>`…`<p>K10</p>` label, then `<p>end</p>`: K1 `<p><div>a<p>b</p>c</div></p>`; K2 `<h2>Title<div><h2>Sub</h2></div>more</h2>`; K3 `<ul><li>a<div><li>b</li></div>c</li></ul>`; K4 `<ul><li>a<div>desc<li>b</ul>`; K5 `<p><b>a<div>b<p>c<div>d</div>e</p>f</div>g</b></p>`; K6 `<ul><li>x<p>a<div><p>b</p></div></p>y</li></ul>`; K7 `<p>a<div>b<p>c<div>d</div>e</div><i>f</i></p>`; K8 `<ul><li>[x]` + a newline + `</li><li>[ ]` + a newline + `task</li></ul>`; K9 `<ol><li>a<div>b<li>c</div>d</li></ol>`; K10 `<p><div>a<p>b<div>c</div>d</div>e</p><p>x</p><span>yy</span><h2>h</h2><b>zz</b>` → `{DOC}`
 2. `get_doc_structure(doc_id={DOC})`
 
 **Checks** (`get_doc_structure`; each group is the paragraphs between its label and the next)
 - K1: one paragraph, `a\vb\vc`
 - K2: one `HEADING_2`, `Title\vSub\vmore`
-- K3: two bullets in one list, `a` and `b`, then an unbulleted paragraph `c` indented under the list
+- K3: two bullets in one list, `a` and `b`, then an unbulleted paragraph `c`
 - K4: two bullets in one list, `a\vdesc` and `b`
 - K5: seven paragraphs, `a` through `g`, one letter each. `g` is present
 - K6: a bullet `x`, then `a`, `b` and `y` as unbulleted paragraphs indented under it (inside the item). `y` has the same indent as `a` and `b`
 - K7: six paragraphs, `a` through `f`. `f` is present
-- K8: a bullet whose text is `[x]` (not a checkbox), and a checkbox bullet `task`, unchecked
+- K8: a bullet whose text is `[x]` (not a checkbox), and a checkbox bullet `task`, unchecked, in one list. An empty bullet between them is the `[x]` item's trailing source line break, #1229's open defect (`<li>a` + a newline + `</li>` does the same on `develop`): record it, don't fail on it
+- K9: two items in one numbered list, `a\vb` and `cd`
+- K10: one paragraph `a\vb\vc\vd\ve`, then `x`, then a `HEADING_2` `h`, and no `yy` or `zz` paragraph
 - No group's text is missing, and `end` is the last paragraph
 
 **Cleanup:** `delete_file` `{DOC}`
