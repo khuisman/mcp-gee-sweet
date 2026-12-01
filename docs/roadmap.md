@@ -694,6 +694,9 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): the first parity release. 
 **Moved from ankylosaurus 2026-11-14** _(maintainer trim: the HTML-input cluster gated on #1329's parser-library pick, unobserved Markdown-export polish, and #1416; #1243 keeps its decided option A)_
 
 - [ ] `html_to_ast` loses content and mis-styles malformed HTML. Pre-existing; approach decided 2026-11-01: option A, an HTML5 parser library walked to the AST (B, a hand-written model, and C, content-loss fixes only, not taken); the library is justhtml, decided in PR #1649 (lexbor's CVE history, maintainer bus factor and installed size were weighed there). See `docs/decisions/decision-html-error-recovery.md` (PRs #1330, #1649); #1328 closed into it. From PR #1316 ([#1329](https://github.com/khuisman/mcp-gee-sweet/issues/1329))
+- [ ] HTML container-in-block follow-ups from community PR #1587's review: mostly hygiene, a few unobserved `wrong/rare` edges. Behind #1329: review against the new parser and close what it settles (maintainer, 2026-12-01) ([#1700](https://github.com/khuisman/mcp-gee-sweet/issues/1700))
+- [ ] Hidden-block trim follow-ups from community PR #1625's review: mostly hygiene, a few unobserved `wrong/rare` edges. Behind #1329, as #1700 (maintainer, 2026-12-01) ([#1704](https://github.com/khuisman/mcp-gee-sweet/issues/1704))
+- [ ] HTML: pin and document that an unclosed top-level inline tag runs to the end of input (#1456's accepted behavior change). Behind #1329, as #1700 (maintainer, 2026-12-01) ([#1713](https://github.com/khuisman/mcp-gee-sweet/issues/1713))
 - [ ] HTML table cells: source newlines become paragraph breaks instead of collapsing like a browser. Enhancement; whether a cell newline should collapse was left open in PR #1215 ([#1221](https://github.com/khuisman/mcp-gee-sweet/issues/1221))
 - [ ] HTML input: source line breaks at a block's start or end become empty paragraphs (pretty-printed HTML). `wrong/narrow`, not observed; found in PR #1228, grouped with #1221 ([#1229](https://github.com/khuisman/mcp-gee-sweet/issues/1229))
 - [ ] An `<hr>` inside a table cell is dropped (raw HTML only; a cell has no paragraph to carry the rule). `wrong/rare`; from PR #1326 ([#1327](https://github.com/khuisman/mcp-gee-sweet/issues/1327))
@@ -704,6 +707,8 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): the first parity release. 
 - [ ] HTML input: text after a nested table in a cell, follow-ups from community PR #1448's review (empty table after a real one, `<br>` after the table, per-cell state shared with #1478 item 1, body segments, tests). `wrong/narrow`, not observed ([#1491](https://github.com/khuisman/mcp-gee-sweet/issues/1491))
 - [ ] HTML: a formatting tag whose own style turns it off (`<b style="font-weight:normal">`) still applies inside a block and around a bare `<img>`; follow-up from community PR #1456's review — `wrong/rare, observed` ([#1712](https://github.com/khuisman/mcp-gee-sweet/issues/1712))
 - [ ] **Bundle:** Docs read side (start after #1095; #1078, #1103 and #1104 folded in 2026-11-01) (`doc_to_ast`/`ast_to_markdown`), one PR closing [#596](https://github.com/khuisman/mcp-gee-sweet/issues/596), [#600](https://github.com/khuisman/mcp-gee-sweet/issues/600), [#732](https://github.com/khuisman/mcp-gee-sweet/issues/732) — lane B ([#893](https://github.com/khuisman/mcp-gee-sweet/issues/893))
+- [ ] `get_doc_as_markdown` plain runs after community PR #1706: a content-only styled run loses its markers (`wrong/rare`, unobserved), edge-break tests, the image-span guard. Folds into #893 (maintainer, 2026-12-01) ([#1711](https://github.com/khuisman/mcp-gee-sweet/issues/1711))
+- [ ] `get_doc_as_markdown` image spans after community PR #1694: test, docstring and CHANGELOG accuracy (`hygiene`). Folds into #893 (maintainer, 2026-12-01) ([#1697](https://github.com/khuisman/mcp-gee-sweet/issues/1697))
 - [ ] `get_doc_as_markdown` drops subscript, superscript and highlight; follows #1231 ([#1317](https://github.com/khuisman/mcp-gee-sweet/issues/1317))
 - [ ] `get_doc_as_markdown` table alignment, follow-ups from community PR #1360's review: `ALIGNMENT_UNSPECIFIED` counted as a vote, right-to-left cells export the wrong side, naming, JUSTIFIED and mixed columns undocumented. `wrong/narrow`, not observed ([#1493](https://github.com/khuisman/mcp-gee-sweet/issues/1493))
 - [ ] Markdown: a loose list's items sit as tight as a tight list's — `wrong/uncommon` (as filed); #1389 follow-up ([#1407](https://github.com/khuisman/mcp-gee-sweet/issues/1407))
@@ -733,6 +738,8 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): the first parity release. 
 
 **Placed directly in velociraptor**
 
+- [ ] Image temporary share, one small bundle with #1680: may change or remove a discoverable anyone grant — `wrong/narrow`, unobserved (maintainer, 2026-12-01) ([#1683](https://github.com/khuisman/mcp-gee-sweet/issues/1683))
+- [ ] Image temporary share, with #1683: a `drive:` image fails on a failed share even when the file is already public — `loud/narrow`, unobserved (maintainer, 2026-12-01) ([#1680](https://github.com/khuisman/mcp-gee-sweet/issues/1680))
 - [ ] `get_doc_as_markdown`: the nested-table note runs into the cell's bold or italic text and shows literal asterisks — `wrong/narrow, observed`; placed by the maintainer 2026-12-01 ([#1669](https://github.com/khuisman/mcp-gee-sweet/issues/1669))
 - [ ] `get_doc_structure` reports an inline image's bold, italic and link as null, and leaves out other non-text elements — `wrong/narrow, observed`; placed by the maintainer 2026-12-01 ([#1657](https://github.com/khuisman/mcp-gee-sweet/issues/1657))
 - [ ] `get_doc_as_markdown`: an empty item whose only content is a paragraph or heading re-imports as that item's text — `wrong/narrow, observed`, `decision-needed`; placed by the maintainer 2026-12-01 ([#1658](https://github.com/khuisman/mcp-gee-sweet/issues/1658))
@@ -813,6 +820,8 @@ Net-new capabilities substantial enough (new subsystem, external infra like webh
 
 Moved out of ankylosaurus on 2026-11-01 (maintainer): no release depends on these. Picked up when a lane or Aziz is idle.
 
+- [ ] Heading anchors after community PR #1693: document the uppercase ASCII behavior change, workaround example, a dead clause. Docs and tests; filler for an idle lane (maintainer, 2026-12-01) ([#1701](https://github.com/khuisman/mcp-gee-sweet/issues/1701))
+- [ ] `insert_softbreak_paragraph` helpers: carry a missing startIndex the same way everywhere (`hygiene`, from community PR #1618's review). Filler for an idle lane (maintainer, 2026-12-01) ([#1636](https://github.com/khuisman/mcp-gee-sweet/issues/1636))
 - [ ] Design: route Drive's Markdown import paths (EP-5 to EP-7) through our converter — Joy design; EP-5 to EP-7 stay on Drive's engine in v0.9.3 ([#1113](https://github.com/khuisman/mcp-gee-sweet/issues/1113))
 - [ ] Investigate other MCP clients' response-overflow handling for platform-specific `MAX_TOOL_RESPONSE_CHARS` guidance ([#555](https://github.com/khuisman/mcp-gee-sweet/issues/555))
 - [ ] Split `tools/sheets/structure.py` by domain (1865 lines, 25 tools) ([#376](https://github.com/khuisman/mcp-gee-sweet/issues/376))
