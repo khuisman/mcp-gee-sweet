@@ -1952,6 +1952,42 @@ class TestAstToMarkdownInline:
         md = ast_to_markdown(nodes)
         assert md == "**Bold** and [link](https://example.com)\n"
 
+    def test_a_styled_run_ending_in_non_commonmark_whitespace_keeps_its_emphasis(self):
+        # #1698: `_render_plain_run` (and `_split_edge_breaks`) trimmed run
+        # edges with `str.strip()`, which strips characters no parser reads as
+        # whitespace — a bold run "(a)\x85" before a plain "b" exported
+        # "**(a)**\x85b", whose closing marker no longer flanked, and
+        # markdown-it read no strong. The edges read CommonMark's whitespace
+        # set now, so \x85, \x1c-\x1f and the U+2028/U+2029 separators stay
+        # inside the markers and the emphasis survives the re-import
+        # (`doc_to_ast` maps \v to "\n", so no run reaches the export holding
+        # one — markdown-it's own isWhiteSpace counts 0x0B).
+        for ch in ["\x85", "\x1c", "\x1d", "\x1e", "\x1f", "\u2028", "\u2029"]:
+            nodes = [Paragraph(runs=[Run(text=f"(a){ch}", bold=True), Run(text="b")])]
+            md = ast_to_markdown(nodes)
+            assert md == f"**(a){ch}**b\n"
+            [inline] = [t for t in _COMMONMARK.parse(md) if t.type == "inline"]
+            types = [c.type for c in inline.children]
+            assert "strong_open" in types and "strong_close" in types
+        # Italic reads the same way.
+        nodes = [Paragraph(runs=[Run(text="(a)\x85", italic=True), Run(text="b")])]
+        md = ast_to_markdown(nodes)
+        assert md == "*(a)\x85*b\n"
+        [inline] = [t for t in _COMMONMARK.parse(md) if t.type == "inline"]
+        types = [c.type for c in inline.children]
+        assert "em_open" in types and "em_close" in types
+
+    def test_ordinary_whitespace_edges_still_move_outside_the_markers(self):
+        # The other half of #1698's acceptance: space, tab and newline edges
+        # keep exporting exactly as they did — the whitespace a parser does
+        # read still lands outside the style markers.
+        nodes = [Paragraph(runs=[Run(text="Bold ", bold=True), Run(text="and")])]
+        assert ast_to_markdown(nodes) == "**Bold** and\n"
+        nodes = [Paragraph(runs=[Run(text="a\t", bold=True), Run(text="b")])]
+        assert ast_to_markdown(nodes) == "**a**\tb\n"
+        nodes = [Paragraph(runs=[Run(text="a\n", bold=True), Run(text="b")])]
+        assert ast_to_markdown(nodes) == "**a**<br>b\n"
+
     def test_paragraph_entirely_code_styled_renders_as_fenced_block(self):
         nodes = [Paragraph(runs=[Run(text="x = 1", font_family="Courier New")])]
         assert ast_to_markdown(nodes) == "```\nx = 1\n```\n"

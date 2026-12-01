@@ -1113,13 +1113,23 @@ def _split_edge_breaks(text: str) -> tuple[str, str, str]:
     or an edge soft break never becomes a <br> inside the <a>, even with a
     space beside it (PR #1088 QA round 1). Whitespace on the inner side of a
     break stays with the run, as before. A run that is only whitespace with a
-    break in it is all lead, with an empty inner."""
-    if "\n" in text and not text.strip():
+    break in it is all lead, with an empty inner.
+
+    The edges read CommonMark's whitespace set, not `str.isspace()` (#1698):
+    \x85, \x1c-\x1f and the U+2028/U+2029 separators are content to every
+    parser, so they stay in the inner text instead of riding an edge.
+    `doc_to_ast` maps \v to "\n" (markdown-it's own `isWhiteSpace` counts
+    0x0B, so no run reaches here holding one)."""
+    if (
+        "\n" in text
+        and _commonmark_ws_edge(text, leading=True) == text
+        and (_commonmark_ws_edge(text, leading=False) == text)
+    ):
         return text, "", ""
-    leading_ws = text[: len(text) - len(text.lstrip())]
+    leading_ws = _commonmark_ws_edge(text, leading=True)
     lead = leading_ws[: leading_ws.rfind("\n") + 1]
     rest = text[len(lead) :]
-    trailing_ws = rest[len(rest.rstrip()) :]
+    trailing_ws = _commonmark_ws_edge(rest, leading=False)
     cut = trailing_ws.find("\n")
     trail = trailing_ws[cut:] if cut != -1 else ""
     return lead, rest[: len(rest) - len(trail)], trail
@@ -1144,12 +1154,20 @@ def _render_plain_run(run: Run) -> str:
     # (e.g. "**Bold **" doesn't close — the space right before "**" means it
     # renders as literal asterisks, not bold). Keep leading/trailing
     # whitespace outside the style markers so a run ending mid-sentence with
-    # a trailing space still renders as intended.
-    core = run.text.strip()
-    if core == "":
+    # a trailing space still renders as intended. The edges read CommonMark's
+    # whitespace set, not `str.isspace()` (#1698): a bold run "(a)\x85" before
+    # a plain "b" used to strip \x85 to the edge and write "**(a)**\x85b",
+    # whose closing marker no longer flanked — markdown-it read no strong.
+    # \x85, \x1c-\x1f and U+2028/U+2029 separators are content to every
+    # parser, so they stay inside the markers and keep the flanking; ordinary
+    # space, tab and newline edges move out exactly as before. `doc_to_ast`
+    # maps \v to "\n" (markdown-it counts 0x0B as whitespace, so no run
+    # reaches here holding one).
+    leading_ws = _commonmark_ws_edge(run.text, leading=True)
+    trailing_ws = _commonmark_ws_edge(run.text, leading=False)
+    core = run.text[len(leading_ws) : len(run.text) - len(trailing_ws)]
+    if core.strip() == "":
         return run.text
-    leading_ws = run.text[: len(run.text) - len(run.text.lstrip())]
-    trailing_ws = run.text[len(run.text.rstrip()) :]
 
     body = _escape(core)
     if run.strikethrough:
