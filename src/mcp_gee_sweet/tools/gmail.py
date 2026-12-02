@@ -2093,7 +2093,9 @@ def register(tool):
         Fetch a single draft by ID, including headers, body, and attachment metadata.
 
         Args:
-            draft_id: The draft ID (from list_drafts or create_draft).
+            draft_id: The draft ID: the id from list_drafts or create_draft, or
+                      the draft_id of a send_message or reply_to_message whose
+                      email was held as a draft.
             local_path: Optional local filesystem path (file or directory) to write the
                         draft JSON to instead of returning it inline. Bypasses the
                         response-size cap, for drafts with very large bodies. A path
@@ -2172,7 +2174,9 @@ def register(tool):
         From (e.g. a send-as alias chosen in Gmail) is also kept.
 
         Args:
-            draft_id: The draft ID (from list_drafts or create_draft).
+            draft_id: The draft ID: the id from list_drafts or create_draft, or
+                      the draft_id of a send_message or reply_to_message whose
+                      email was held as a draft.
             to: Recipient email address, or a list of addresses.
             subject: Email subject line.
             body: Plain-text body.
@@ -2252,7 +2256,9 @@ def register(tool):
         Permanently delete a draft. Unlike trash_message, it can't be recovered.
 
         Args:
-            draft_id: The draft ID (from list_drafts or create_draft).
+            draft_id: The draft ID: the id from list_drafts or create_draft, or
+                      the draft_id of a send_message or reply_to_message whose
+                      email was held as a draft.
 
         Returns:
             {"id": draft_id, "action": "deleted"}. On failure, {"error": "..."}.
