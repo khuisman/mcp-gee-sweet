@@ -8107,3 +8107,6 @@ Raw read: P1 `x` + Courier New `a ` (space kept). P2 `x` + `link ` linked to htt
 
 **Result (2026-12-02) ✅ PASS** (Kit, PR #1726 @ 0c842b66)
 Raw read, markdown doc: C1 bullets `x`, `y`. C2 bullets `item`, `z`. C3 bullets `item`, `z`. C4 one bullet `☐ task`. No empty bullet in C1–C4. HTML doc: one bullet `a ` + Courier New `b`, then Heading 2 `x`, then `after`, no empty paragraph between. Docs trashed. (An extra group outside this case, `- <!-- c -->\n  **bold**\n- z`, gave two empty bullets before `bold`: the leading trim misses a first run that opens with an inline tag. Sent back in round 2.)
+
+**Result (2026-12-02) ✅ PASS** (Kit, PR #1726 @ 99eab2d2)
+Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 one bullet `☐ task`. C5 bullets `bold` (bold: true), `z`. C6 bullets `\u000bx`, `z`. No empty bullet in any group. HTML doc: one bullet `a ` + Courier New `b`, then Heading 2 `x`, then `after`, no empty paragraph between. Docs trashed.
