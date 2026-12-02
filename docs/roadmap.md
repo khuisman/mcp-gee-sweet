@@ -664,6 +664,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 **Added 2026-12-01** _(maintainer)_
 
 - [ ] docs: a "Getting started with Claude Desktop" page on the docs site. Documentation, Amy's ([#1695](https://github.com/khuisman/mcp-gee-sweet/issues/1695))
+- [ ] Release notes name a queued version by its codename, linked to the roadmap (`/release` step 5, prompt review); rename velociraptor's "Parity 1" theme; the v1.0.0 cadence row stops promising backwards compatibility. Release-gate: the ankylosaurus notes follow the new rule. Theme name and v1.0.0 scope text pending from the maintainer ([#1725](https://github.com/khuisman/mcp-gee-sweet/issues/1725))
 
 **Bundled 2026-11-01** _(maintainer's ankylosaurus scoping)_
 
