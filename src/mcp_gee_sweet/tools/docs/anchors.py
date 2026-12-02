@@ -310,13 +310,16 @@ def resolve_heading_anchor(
     # "#Caf%C3%A9" for a "Café" heading, exactly what a browser's address
     # bar produces — or typed uppercase with no encoding at all ("#Ελλάδα"
     # for an "Ελλάδα" heading). Both lowercase retries add exact matches
-    # only, like the decoded one. For a non-ASCII anchor those are slugs the
-    # case-sensitive forms can't write; for an ASCII one the lowercased
-    # form is a slug the anchor could have named all along, and its exact
-    # match runs before the literal form's fuzzy fallback — so an uppercase
-    # ASCII anchor can resolve to a different heading than that fallback
-    # used to pick: the one its lowercase form already names (#1633, #1677,
-    # #1701).
+    # only, like the decoded one — but every exact match outranks the
+    # literal form's fuzzy fallback, so what they can change isn't drawn
+    # at ASCII vs non-ASCII: it's whether the anchor's literal tokens
+    # fuzzy-match some heading. Where they don't ("#Ελλάδα" holds no
+    # ASCII word) the retries only add resolutions; where they do, the
+    # lowercased form's exact match resolves to the heading it names —
+    # the one the lowercase anchor always named — over the heading the
+    # tokens matched: "#Café" with headings "Caf", "Café" resolved to
+    # "Caf" before #1693 and resolves to "Café" now, a mixed anchor
+    # switching exactly as the ASCII "#A-B" does (#1633, #1677, #1701).
     candidates = [anchor]
     for retry in (anchor.lower(), decoded, decoded.lower()):
         if retry not in candidates:

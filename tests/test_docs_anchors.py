@@ -215,9 +215,10 @@ class TestPercentEncodedAnchors:
         # characters — "#Ελλάδα" for an "Ελλάδα" heading — never got it and
         # stripped, while "#ελλάδα" resolved. The retry now runs for the
         # typed form too; it adds exact matches only, so it still can't
-        # resolve a stale anchor ("#Ελλάδα" names no heading here). For an
-        # ASCII anchor the added exact match can pick a heading the literal
-        # form's fuzzy fallback would not have — see the #1701 tests below.
+        # resolve a stale anchor ("#Ελλάδα" names no heading here). When
+        # the anchor's literal tokens do fuzzy-match some heading, the
+        # added exact match can pick a heading that fallback would not
+        # have — ASCII or not; see the #1701 tests below.
         assert resolve_heading_anchor("#Ελλάδα", ["Ελλάδα", "x"]) == 0
         assert resolve_heading_anchor("#ελλάδα", ["Ελλάδα", "x"]) == 0
         assert resolve_heading_anchor("#Ελλάδα", ["Step 1"]) is None
@@ -244,9 +245,11 @@ class TestPercentEncodedAnchors:
 
     def test_an_uppercase_ascii_anchor_with_a_digit_suffix_exact_matches(self):
         # #1701: the literal "#Pricelist-1" used to fall through to the
-        # fuzzy fallback, whose occurrence count read the suffix as a
-        # duplicate index and picked the third heading (2); the lowercased
-        # form now exact-matches the second, as "#pricelist-1" always did.
+        # fuzzy fallback, whose literal tokens — "pricelist", "1" —
+        # matched the "Pricelist-1" heading at occurrence 0 (2; the
+        # suffix was never read as a duplicate index — that path would
+        # have given 1, the second "Pricelist"); the lowercased form now
+        # exact-matches the second, as "#pricelist-1" always did.
         headings = ["Pricelist", "Pricelist", "Pricelist-1"]
         assert resolve_heading_anchor("#Pricelist-1", headings) == 1
         assert resolve_heading_anchor("#pricelist-1", headings) == 1
@@ -258,6 +261,25 @@ class TestPercentEncodedAnchors:
         # GitLab scheme's ASCII slug ("cafe"), as "#cafe" always did.
         assert resolve_heading_anchor("#Cafe", ["Café"]) == 0
         assert resolve_heading_anchor("#cafe", ["Café"]) == 0
+
+    def test_a_mixed_anchor_switches_like_an_ascii_one(self):
+        # #1701: the switch the lowercase retry can make isn't drawn at
+        # ASCII. "#Café"'s literal tokens ("caf") fuzzy-matched "Caf" and
+        # resolved there before #1693; the lowercased form's exact match
+        # outranks that fallback, so it resolves to "Café", the heading
+        # "#café" always named.
+        headings = ["Caf", "Café"]
+        assert resolve_heading_anchor("#Café", headings) == 1
+        assert resolve_heading_anchor("#café", headings) == 1
+
+    def test_a_multiword_mixed_anchor_switches_like_an_ascii_one(self):
+        # #1701: the same switch with the anchor's ASCII words on either
+        # side of the non-ASCII one: "#Café-Menu"'s tokens ("caf",
+        # "menu") fuzzy-matched "Caf Menu" before #1693; the lowercased
+        # form's exact match now picks "Café Menu".
+        headings = ["Caf Menu", "Café Menu"]
+        assert resolve_heading_anchor("#Café-Menu", headings) == 1
+        assert resolve_heading_anchor("#café-menu", headings) == 1
 
 
 class TestComputeSchemeSlugs:

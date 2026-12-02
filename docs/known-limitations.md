@@ -248,13 +248,14 @@ anchor family, recorded under its chain stop.
 
 **Workaround:** Paste the anchor decoded — the way the address bar shows it after the jump —
 which fixes the space case (`[x](#Getting Started)` resolves through the spaced-link rule)
-and, since the lowercase retry runs for a typed anchor too, an all-non-ASCII uppercase one
-(`#Ελλάδα` resolves for an "Ελλάδα" heading — an anchor whose ASCII letters could fuzzy-match
-something else, like `#Café`, doesn't show the retry's reach, since it always resolved through
-those letters). It can't fix a composed/decomposed pair: the pasted anchor still
-carries its own spelling against a heading spelled the other way, whichever case it arrives
-in. For that case — or instead of both steps — spell the anchor exactly as the heading's own
-slug: `#getting-started`, not `#Getting%20Started`.
+and, since the lowercase retry runs for a typed anchor too, an uppercase one whose literal
+tokens name no heading (`#Ελλάδα` resolves for an "Ελλάδα" heading — a mixed anchor like
+`#Café`, whose ASCII letters fuzzy-match some heading, already resolved through them, so
+there the retry switches which heading it names rather than showing its reach). It can't
+fix a composed/decomposed pair: the pasted anchor still carries its own spelling against a
+heading spelled the other way, whichever case it arrives in. For that case — or instead of
+both steps — spell the anchor exactly as the heading's own slug: `#getting-started`, not
+`#Getting%20Started`.
 
 ---
 
