@@ -182,8 +182,10 @@ class TestPercentEncodedAnchors:
         # fuzzy-resolve to the first "Step 1" heading: a wrong-section link
         # is worse than none (#1553 review). The exact scheme match still
         # applies to the decoded form — the encoded CJK letters just don't
-        # name either heading — on either side of the anchor's own case,
-        # which the lowercase retries leave untouched (#1677 review).
+        # name either heading — on either side of the anchor's own case; the
+        # lowercase retries change the ASCII part of the anchor but not the
+        # outcome here, since the CJK letters still name no heading (#1677
+        # review).
         headings = ["Step 1: 準備", "Step 1: 設定"]
         assert resolve_heading_anchor("#step-1-%E5%AE%9F%E8%A1%8C", headings) is None
         assert resolve_heading_anchor("#Step-1-%E5%AE%9F%E8%A1%8C", headings) is None
@@ -212,8 +214,10 @@ class TestPercentEncodedAnchors:
         # changed the anchor, so an anchor typed with its own non-ASCII
         # characters — "#Ελλάδα" for an "Ελλάδα" heading — never got it and
         # stripped, while "#ελλάδα" resolved. The retry now runs for the
-        # typed form too; it only adds exact matches, so it still can't
-        # resolve a stale anchor ("#Ελλάδα" names no heading here).
+        # typed form too; it adds exact matches only, so it still can't
+        # resolve a stale anchor ("#Ελλάδα" names no heading here). For an
+        # ASCII anchor the added exact match can pick a heading the literal
+        # form's fuzzy fallback would not have — see the #1701 tests below.
         assert resolve_heading_anchor("#Ελλάδα", ["Ελλάδα", "x"]) == 0
         assert resolve_heading_anchor("#ελλάδα", ["Ελλάδα", "x"]) == 0
         assert resolve_heading_anchor("#Ελλάδα", ["Step 1"]) is None
@@ -226,6 +230,34 @@ class TestPercentEncodedAnchors:
         # match on its own (#1633).
         headings = ["Caf C3 A9", "Café"]
         assert resolve_heading_anchor("#Caf%C3%A9", headings) == 1
+
+    def test_an_uppercase_ascii_anchor_picks_the_exact_match(self):
+        # #1701: the lowercase retry applies to ASCII anchors too. The
+        # lowercased form's exact match runs before the literal form's
+        # fuzzy fallback, so an uppercase ASCII anchor resolves to the
+        # heading its lowercase form names — which can be a different
+        # heading than the fallback picked before the retry ran (0 here),
+        # always the one "#a-b" already gave.
+        headings = ["A - B", "A B"]
+        assert resolve_heading_anchor("#A-B", headings) == 1
+        assert resolve_heading_anchor("#a-b", headings) == 1
+
+    def test_an_uppercase_ascii_anchor_with_a_digit_suffix_exact_matches(self):
+        # #1701: the literal "#Pricelist-1" used to fall through to the
+        # fuzzy fallback, whose occurrence count read the suffix as a
+        # duplicate index and picked the third heading (2); the lowercased
+        # form now exact-matches the second, as "#pricelist-1" always did.
+        headings = ["Pricelist", "Pricelist", "Pricelist-1"]
+        assert resolve_heading_anchor("#Pricelist-1", headings) == 1
+        assert resolve_heading_anchor("#pricelist-1", headings) == 1
+
+    def test_an_uppercase_ascii_anchor_exact_matches_the_gitlab_slug(self):
+        # #1701: "#Cafe" never exact-matched GitHub's slug for "Café"
+        # ("café") and the fuzzy tokens didn't match its ASCII letters
+        # either, so it stripped; the lowercased form now exact-matches the
+        # GitLab scheme's ASCII slug ("cafe"), as "#cafe" always did.
+        assert resolve_heading_anchor("#Cafe", ["Café"]) == 0
+        assert resolve_heading_anchor("#cafe", ["Café"]) == 0
 
 
 class TestComputeSchemeSlugs:
