@@ -8091,7 +8091,7 @@ Raw read: P1 `x` + Courier New `a ` (space kept). P2 `x` + `link ` linked to htt
 **Purpose:** a list item whose text follows an HTML comment or `<script>` block kept the source line breaks around them. The break before the comment and the one after it stayed at the front of the item's text, and once text followed the comment, the break before `</li>` stayed at its end. In a Doc, an item's "\n" is a paragraph break, so `- <!-- c -->x` drew an empty bullet on each side of `x`. Those breaks are now trimmed, and authored spaces stay.
 
 **Steps**
-1. `create_doc(title="TC-DOC299 markdown", folder_id={FOLDER_ID}, content_format="markdown", content=...)` with these groups, each after a plain label paragraph: C1 `- <!-- c -->x\n- y`; C2 `- <!-- c -->\n  item\n- z`; C3 `- <script>a()</script>\n  item\n- z`; C4 `- <!-- c -->\n  [ ] task`
+1. `create_doc(title="TC-DOC299 markdown", folder_id={FOLDER_ID}, content_format="markdown", content=...)` with these groups, each after a plain label paragraph: C1 `- <!-- c -->x\n- y`; C2 `- <!-- c -->\n  item\n- z`; C3 `- <script>a()</script>\n  item\n- z`; C4 `- <!-- c -->\n  [ ] task`; C5 `- <!-- c -->\n  **bold**\n- z`; C6 `- <!-- c -->\n  <br>x\n- z`
 2. `create_doc(title="TC-DOC299 html", folder_id={FOLDER_ID}, content="<ul><li>a <!-- x --><code>b</code>\n</li></ul><h2><!-- c -->x\n</h2><p>after</p>")`
 3. `get_doc_structure(doc_id=<id>)` for each doc, and the raw `documents().get()` for the run styles
 
@@ -8099,6 +8099,8 @@ Raw read: P1 `x` + Courier New `a ` (space kept). P2 `x` + `link ` linked to htt
 - C1: two bullets, `x` and `y`, with no empty bullet before, between or after them
 - C2 and C3: two bullets each, `item` and `z`, with no empty bullet before `item`
 - C4: one unchecked checkbox item whose text is `task`
+- C5: two bullets, `bold` (bold) and `z`, with no empty bullet before `bold` (an inline tag as the item's first content, PR #1726 QA round 2)
+- C6: two bullets, the first holding a line break then `x` (one `\v` before `x`, read as `\u000bx`) and the second `z`, with no empty bullet before the first (a `<br>` as the item's first content, PR #1726 QA round 3)
 - Step 2: one bullet whose text is `a ` then a Courier New run `b`, with no empty bullet after it; then a Heading 2 `x` and the paragraph `after`, with no empty paragraph between them
 
 **Cleanup:** `delete_file` both docs

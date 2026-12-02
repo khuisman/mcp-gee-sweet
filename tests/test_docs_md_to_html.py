@@ -1351,6 +1351,33 @@ class TestHiddenBlockAfterItemText:
         [node] = html_to_ast("<p>\n<!-- c -->\n&nbsp;<b>x</b></p>")
         assert [r.text for r in node.runs] == ["\u00a0", "x"]
 
+    @pytest.mark.parametrize(
+        "html",
+        [
+            "<ul><li>\n<!-- c -->\n<br>x</li></ul>",
+            "<ul><li>\n<!-- c --><br>x</li></ul>",
+            "<ul><li>\n<!-- c -->\n<b><br>x</b></li></ul>",
+        ],
+    )
+    def test_a_line_break_after_a_leading_comment_keeps_only_its_own_break(self, html):
+        # PR #1726 QA round 3: the drop ran before text and images but not a
+        # <br>, so the source breaks in front of it stayed: "", "", "\vx" in a
+        # Doc. It now runs once at the flush, whatever the first content is;
+        # the <br>'s own "\v" is authored and stays.
+        [item] = html_to_ast(html)
+        assert _text(item) == "\vx"
+
+    def test_markdown_line_break_after_a_leading_comment_draws_no_empty_bullets(self):
+        nodes = _ast("- <!-- c -->\n  <br>x\n- z\n")
+        assert [_text(n) for n in nodes] == ["\vx", "z"]
+
+    def test_an_item_holding_only_a_comment_and_a_sublist_stays_an_empty_bullet(self):
+        nodes = html_to_ast("<ul><li>\n<!-- c -->\n<ul><li>s</li></ul></li></ul>")
+        assert [(type(n).__name__, _text(n)) for n in nodes] == [
+            ("BulletItem", ""),
+            ("BulletItem", "s"),
+        ]
+
     def test_a_checkbox_after_a_leading_comment_still_reads(self):
         [item] = html_to_ast("<ul><li>\n<!-- c -->\n[ ] task</li></ul>")
         assert item.checked is False

@@ -472,6 +472,38 @@ def _without_line_break_edge(text: str, *, leading: bool) -> str:
     return stripped if "\n" in edge else text
 
 
+def _without_leading_padding(runs: list[Run | Image]) -> list[Run | Image]:
+    """`runs` without the formatting whitespace in front of their first content
+    when that whitespace holds a line break, for a segment whose content a hidden
+    boundary preceded (#1710): `- <!-- c -->\n  item` renders `<li>\n<!-- c
+    -->\nitem`, whose leading breaks became two empty bullets. The whitespace can
+    span runs — an inline tag or an image flushes what came before it — and the
+    content can be anything that isn't formatting whitespace: text, an image, a
+    `<br>`'s "\v" (PR #1726 QA rounds 2 and 3). Unchanged when there is no
+    content at all (a spacer paragraph keeps its whitespace), or the whitespace
+    holds no line break: an authored space stays, and so does an "&nbsp;", which
+    isn't ASCII formatting whitespace (#444)."""
+    first = 0
+    while (
+        first < len(runs)
+        and isinstance(runs[first], Run)
+        and _is_formatting_whitespace(runs[first].text)
+    ):
+        first += 1
+    if first == len(runs):
+        return runs
+    head = runs[first]
+    head_text = head.text if isinstance(head, Run) else ""
+    stripped = head_text.lstrip(_ASCII_FORMATTING_WHITESPACE)
+    edge = "".join(r.text for r in runs[:first]) + head_text[: len(head_text) - len(stripped)]
+    if "\n" not in edge:
+        return runs
+    rest = runs[first + 1 :]
+    if isinstance(head, Run):
+        return [replace(head, text=stripped), *rest]
+    return [head, *rest]
+
+
 def _without_trailing_line_break(runs: list[Run | Image]) -> list[Run | Image]:
     """`runs` without whitespace holding a line break at their end, a run left empty
     dropped. For text already flushed into runs by an inline end tag, which
@@ -962,6 +994,12 @@ class _AstParser(HTMLParser):
         # authored edge and takes only the source line break that ends the
         # segment. Per-segment state, reset by _open_block, cleared with the arm.
         self._padding_after_content = False
+        # True when a hidden boundary came before any of the segment's content —
+        # nothing but formatting whitespace preceded it (#1710) — so the source
+        # whitespace in front of the segment's first content is padding around
+        # that boundary: _flush_pending_runs drops a leading edge of it that holds
+        # a line break. Per-segment state, reset by _open_block.
+        self._padding_leads_segment = False
         # True once the current list-item segment's first transparent `<p>` (#1111)
         # has opened: only that first paragraph stays transparent, so a second
         # `<p>` interrupts the item even when the first one's runs are still all
@@ -1396,6 +1434,9 @@ class _AstParser(HTMLParser):
             self._padding_edge_run = None
             self._padding_edge_shared = False
             self._padding_after_content = False
+        if self._padding_leads_segment:
+            runs = _without_leading_padding(runs)
+            self._padding_leads_segment = False
         return runs
 
     def _open_block(
@@ -1445,6 +1486,7 @@ class _AstParser(HTMLParser):
         self._padding_edge_run = None
         self._padding_edge_shared = False
         self._padding_after_content = False
+        self._padding_leads_segment = False
         self._li_had_transparent_p = False
         self._li_heading_level = None
         self._block_lists = (tuple(self._list_ordered), tuple(self._list_ids))
@@ -2724,7 +2766,6 @@ class _AstParser(HTMLParser):
                         # Never inside a table: bare links stop at table cells, like
                         # the element-recorded styles (see _run_style).
                         link_url = self._bare_link_url[-1] if self._bare_link_url else None
-                    self._drop_leading_padding()
                     self._pending_runs.append(
                         _make_image(attr_dict, src, link_url, self._run_style())
                     )
@@ -2810,6 +2851,15 @@ class _AstParser(HTMLParser):
         that arm's edge run (#1710): the whitespace between the two is padding
         to both, and flushing it made it the edge run in place of `item `, whose
         trailing space then stayed."""
+        if (
+            not self._in_pre
+            and not self._block_implicit
+            and all(
+                isinstance(r, Run) and _is_formatting_whitespace(r.text) for r in self._pending_runs
+            )
+            and (not self._run_buf or _is_formatting_whitespace("".join(self._run_buf)))
+        ):
+            self._padding_leads_segment = True
         if self._trailing_padding and not self._padding_after_content:
             return
         self._padding_after_content = False
@@ -3431,39 +3481,6 @@ class _AstParser(HTMLParser):
         if visible:
             self._note_content()
 
-    def _drop_leading_padding(self, data: str = "") -> str:
-        """Before the open segment's first content (`data`'s text, or an image
-        about to be added with `data` empty), drop the source whitespace in front
-        of it when nothing but a hidden boundary and formatting whitespace has
-        come before, and that whitespace holds a line break (#1710): `- <!-- c
-        -->\n  item` renders `<li>\n<!-- c -->\nitem`, whose leading breaks became
-        two empty bullets. The whitespace may already sit in runs of its own,
-        flushed by the start tag of the inline element the content opens in
-        (`**x**`, a link, a code span), so those go too (PR #1726 QA round 2).
-        Source formatting, like a resumed segment's leading break; an authored
-        "&nbsp;" isn't ASCII whitespace and stays, and so does a space with no
-        break. Returns `data` without its share of that whitespace."""
-        if (
-            not self._trailing_padding
-            or self._padding_after_content
-            or self._in_pre
-            or self._block_implicit
-            or not all(
-                isinstance(r, Run) and _is_formatting_whitespace(r.text) for r in self._pending_runs
-            )
-            or (self._run_buf and not _is_formatting_whitespace("".join(self._run_buf)))
-        ):
-            return data
-        lead = "".join(r.text for r in self._pending_runs) + "".join(self._run_buf) + data
-        trimmed = _without_line_break_edge(lead, leading=True)
-        if trimmed == lead:
-            return data
-        # Everything before `data` was formatting whitespace, all of it in the
-        # edge just dropped, so `trimmed` is what is left of `data`.
-        self._pending_runs = []
-        self._run_buf = []
-        return trimmed
-
     def _note_content(self) -> None:
         """Visible content joined the open segment: text with more than formatting
         whitespace, or an image. Content after an armed boundary means the block
@@ -3558,8 +3575,6 @@ class _AstParser(HTMLParser):
                 data = _without_line_break_edge(data, leading=True)
                 if not data:
                     return
-            elif not _is_formatting_whitespace(data):
-                data = self._drop_leading_padding(data)
             if self._block_implicit and self._ends_with_line_break:
                 head, newline, _ = data.partition("\n")
                 if newline and all(c in _ASCII_FORMATTING_WHITESPACE for c in head):
