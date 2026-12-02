@@ -1328,6 +1328,29 @@ class TestHiddenBlockAfterItemText:
         # opens an item stayed at the front of its text, two empty bullets.
         assert _outline(md) == [("UL", 0, "item")]
 
+    @pytest.mark.parametrize(
+        "md",
+        [
+            "- <!-- c -->\n  **x**\n- z\n",
+            "- <!-- c -->\n  `x`\n- z\n",
+            "- <!-- c -->\n  [x](https://e.com)\n- z\n",
+        ],
+    )
+    def test_an_inline_tag_after_a_leading_comment_draws_no_empty_bullets(self, md):
+        # PR #1726 QA round 2: the inline tag's start flushed the breaks around
+        # the comment into a run of their own, which the leading trim in
+        # handle_data never saw: the Doc read "", "", "x", "z".
+        assert _outline(md) == [("UL", 0, "x"), ("UL", 0, "z")]
+
+    def test_an_image_after_a_leading_comment_draws_no_empty_bullets(self):
+        nodes = _ast("- <!-- c -->\n  ![a](https://e.com/i.png)\n- z\n")
+        assert [type(r).__name__ for r in nodes[0].runs] == ["Image"]
+        assert _text(nodes[1]) == "z"
+
+    def test_a_no_break_space_after_a_leading_comment_and_inline_tag_stays(self):
+        [node] = html_to_ast("<p>\n<!-- c -->\n&nbsp;<b>x</b></p>")
+        assert [r.text for r in node.runs] == ["\u00a0", "x"]
+
     def test_a_checkbox_after_a_leading_comment_still_reads(self):
         [item] = html_to_ast("<ul><li>\n<!-- c -->\n[ ] task</li></ul>")
         assert item.checked is False

@@ -2724,6 +2724,7 @@ class _AstParser(HTMLParser):
                         # Never inside a table: bare links stop at table cells, like
                         # the element-recorded styles (see _run_style).
                         link_url = self._bare_link_url[-1] if self._bare_link_url else None
+                    self._drop_leading_padding()
                     self._pending_runs.append(
                         _make_image(attr_dict, src, link_url, self._run_style())
                     )
@@ -3430,6 +3431,39 @@ class _AstParser(HTMLParser):
         if visible:
             self._note_content()
 
+    def _drop_leading_padding(self, data: str = "") -> str:
+        """Before the open segment's first content (`data`'s text, or an image
+        about to be added with `data` empty), drop the source whitespace in front
+        of it when nothing but a hidden boundary and formatting whitespace has
+        come before, and that whitespace holds a line break (#1710): `- <!-- c
+        -->\n  item` renders `<li>\n<!-- c -->\nitem`, whose leading breaks became
+        two empty bullets. The whitespace may already sit in runs of its own,
+        flushed by the start tag of the inline element the content opens in
+        (`**x**`, a link, a code span), so those go too (PR #1726 QA round 2).
+        Source formatting, like a resumed segment's leading break; an authored
+        "&nbsp;" isn't ASCII whitespace and stays, and so does a space with no
+        break. Returns `data` without its share of that whitespace."""
+        if (
+            not self._trailing_padding
+            or self._padding_after_content
+            or self._in_pre
+            or self._block_implicit
+            or not all(
+                isinstance(r, Run) and _is_formatting_whitespace(r.text) for r in self._pending_runs
+            )
+            or (self._run_buf and not _is_formatting_whitespace("".join(self._run_buf)))
+        ):
+            return data
+        lead = "".join(r.text for r in self._pending_runs) + "".join(self._run_buf) + data
+        trimmed = _without_line_break_edge(lead, leading=True)
+        if trimmed == lead:
+            return data
+        # Everything before `data` was formatting whitespace, all of it in the
+        # edge just dropped, so `trimmed` is what is left of `data`.
+        self._pending_runs = []
+        self._run_buf = []
+        return trimmed
+
     def _note_content(self) -> None:
         """Visible content joined the open segment: text with more than formatting
         whitespace, or an image. Content after an armed boundary means the block
@@ -3524,25 +3558,8 @@ class _AstParser(HTMLParser):
                 data = _without_line_break_edge(data, leading=True)
                 if not data:
                     return
-            elif (
-                self._trailing_padding
-                and not self._padding_after_content
-                and not self._pending_runs
-                and not self._in_pre
-                and not self._block_implicit
-                and not _is_formatting_whitespace(data)
-                and _is_formatting_whitespace("".join(self._run_buf) or " ")
-            ):
-                # The segment's first content, after nothing but a hidden boundary
-                # and formatting whitespace (#1710): `- <!-- c -->\n  item` renders
-                # `<li>\n<!-- c -->\nitem`, whose leading breaks became two empty
-                # bullets. Source formatting, like a resumed segment's leading
-                # break above; an authored "&nbsp;" isn't ASCII whitespace and stays.
-                lead = "".join(self._run_buf) + data
-                trimmed = _without_line_break_edge(lead, leading=True)
-                if trimmed != lead:
-                    self._run_buf = []
-                    data = trimmed
+            elif not _is_formatting_whitespace(data):
+                data = self._drop_leading_padding(data)
             if self._block_implicit and self._ends_with_line_break:
                 head, newline, _ = data.partition("\n")
                 if newline and all(c in _ASCII_FORMATTING_WHITESPACE for c in head):
