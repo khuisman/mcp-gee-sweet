@@ -285,6 +285,11 @@ class _OpenElement:
     # (Run field, value) pair in _INLINE_CHARACTER_STYLES. None on every other
     # element. See _AstParser._record_bare_formatting.
     formatting: tuple[str, object] | None = None
+    # An inline formatting tag opened with no block around it (#1404), whether or
+    # not it recorded anything: one whose own style resets its style
+    # (`<b style="font-weight:normal">`, _resets_own_style) records nothing, and
+    # neither raises a live counter, so its close lowers none (#1714).
+    bare_side: bool = False
     # A container that opened inside an open block (#1403): it breaks the block's
     # text around its own. The tuple is (container_mark, segment_epoch) — how much
     # of the segment a reader saw when it opened, and the segment that size was
@@ -952,6 +957,11 @@ class _AstParser(HTMLParser):
         # an empty buffer (the text was flushed by an inline end tag) never
         # sets it: that run's trailing edge predates the boundary and stays.
         self._padding_edge_shared = False
+        # True once visible content followed the armed boundary (#1710): the
+        # block no longer ends at the boundary, so the trim keeps every
+        # authored edge and takes only the source line break that ends the
+        # segment. Per-segment state, reset by _open_block, cleared with the arm.
+        self._padding_after_content = False
         # True once the current list-item segment's first transparent `<p>` (#1111)
         # has opened: only that first paragraph stays transparent, so a second
         # `<p>` interrupts the item even when the first one's runs are still all
@@ -1322,8 +1332,22 @@ class _AstParser(HTMLParser):
                 and runs
                 and all(isinstance(r, Run) and _is_formatting_whitespace(r.text) for r in runs)
             ):
+                # Content after the boundary (#1710, _note_content): the block no
+                # longer ends there, so the trim keeps every authored edge —
+                # `<p>a<!-- c -->b </p>` keeps `ab `, a code or link run after
+                # the comment its trailing space — and takes only the source
+                # line break that ends the segment, which markdown-it writes
+                # before `</li>`: `- <!-- c -->x` would otherwise keep `x\n`,
+                # and an item's "\n" is a paragraph break, an empty bullet.
+                after_content = self._padding_after_content
                 while (
-                    runs and isinstance(runs[-1], Run) and _is_formatting_whitespace(runs[-1].text)
+                    runs
+                    and isinstance(runs[-1], Run)
+                    and (
+                        not _without_line_break_edge(runs[-1].text, leading=False)
+                        if after_content
+                        else _is_formatting_whitespace(runs[-1].text)
+                    )
                 ):
                     runs.pop()
                 # The padding can also be the trailing edge of a run with
@@ -1336,9 +1360,9 @@ class _AstParser(HTMLParser):
                 # was flushed (_flush_run), and only while it is still the
                 # segment's last kept run. A styled run an inline end tag
                 # flushed before the boundary — `<code>a </code>`, a linked
-                # run — keeps its authored trailing space. Text after the
-                # boundary disarmed the trim before this flush (#1710,
-                # _note_content), so every authored edge after it stays.
+                # run — keeps its authored trailing space. Content after the
+                # boundary cleared the edge run (#1710), so only the line-break
+                # trim below reaches the last run then.
                 #
                 # A task-list marker keeps the space its check reads (#1625
                 # review, #1703): `"[ ]\n"` and `"[ ] \n"` both trim to `"[ ] "`,
@@ -1351,10 +1375,11 @@ class _AstParser(HTMLParser):
                         trimmed = last.text.rstrip(_ASCII_FORMATTING_WHITESPACE)
                     else:
                         # A last run the arm never saw — flushed by an inline
-                        # end tag before the boundary — loses only a trailing
-                        # line-break edge (#1625 review): `<li><b>c\n</b><!-- …
-                        # -->\n<ul>` would otherwise keep `c\n`, and an item's
-                        # "\n" is a paragraph break, an extra empty bullet.
+                        # end tag before the boundary, or written after it —
+                        # loses only a trailing line-break edge (#1625 review):
+                        # `<li><b>c\n</b><!-- … -->\n<ul>` would otherwise keep
+                        # `c\n`, and an item's "\n" is a paragraph break, an
+                        # extra empty bullet.
                         trimmed = _without_line_break_edge(last.text, leading=False)
                     if trimmed != last.text:
                         if (
@@ -1370,6 +1395,7 @@ class _AstParser(HTMLParser):
             self._trailing_padding = False
             self._padding_edge_run = None
             self._padding_edge_shared = False
+            self._padding_after_content = False
         return runs
 
     def _open_block(
@@ -1418,6 +1444,7 @@ class _AstParser(HTMLParser):
         self._trailing_padding = False
         self._padding_edge_run = None
         self._padding_edge_shared = False
+        self._padding_after_content = False
         self._li_had_transparent_p = False
         self._li_heading_level = None
         self._block_lists = (tuple(self._list_ordered), tuple(self._list_ids))
@@ -2626,6 +2653,7 @@ class _AstParser(HTMLParser):
             self._release_cell_whitespace()
             self._flush_run()
             if bare_side and tag in _INLINE_FORMATTING_TAGS:
+                self._open_elements[-1].bare_side = True
                 if not _resets_own_style(tag, attr_dict):
                     self._record_bare_formatting(_formatting_of(tag))
             elif tag in _INLINE_BOLD:
@@ -2717,7 +2745,7 @@ class _AstParser(HTMLParser):
             if href:
                 self._bare_link_url.append(href)
             self._anchor_pushes.append("bare" if href else None)
-        elif tag in _INLINE_FORMATTING_TAGS and not _resets_own_style(tag, attr_dict):
+        elif tag in _INLINE_FORMATTING_TAGS:
             # The true-bare counterpart of the branch above: nothing records on the
             # live counters here, since the block boundaries inside the tag would
             # reset them (#1404). The element does the scoping instead: a stray
@@ -2725,7 +2753,9 @@ class _AstParser(HTMLParser):
             # with the outer element that contains it (#1391), so nothing leaks
             # past the element's own scope. Text with no block of its own at all
             # still stays dropped (#343), since nothing flushes outside a block.
-            self._record_bare_formatting(_formatting_of(tag))
+            self._open_elements[-1].bare_side = True
+            if not _resets_own_style(tag, attr_dict):
+                self._record_bare_formatting(_formatting_of(tag))
 
     def handle_comment(self, data):
         """An HTML comment arrives whole (script/style go through the element stack;
@@ -2779,8 +2809,9 @@ class _AstParser(HTMLParser):
         that arm's edge run (#1710): the whitespace between the two is padding
         to both, and flushing it made it the edge run in place of `item `, whose
         trailing space then stayed."""
-        if self._trailing_padding:
+        if self._trailing_padding and not self._padding_after_content:
             return
+        self._padding_after_content = False
         buffered = "".join(
             r.text if isinstance(r, Run) else _IMAGE_PLACEHOLDER for r in self._pending_runs
         ) + "".join(self._run_buf)
@@ -3218,14 +3249,14 @@ class _AstParser(HTMLParser):
         # gate left its depth raised: `<p><b>a<div>b</div></b>c</p>` kept "c"
         # bold, where the count lowers and "c" reads plain as on develop.
         if self._in_text_content() or (self._p_splits_open and self._table_depth == 0):
-            # An element-recorded tag (#1404) raised no counter, so it lowers
-            # none: its formatting left the running union when _pop_elements
-            # took it off the stack, and a clamped decrement would lower a count
-            # a block-side tag of the same kind still holds. Nor does it flush:
-            # handle_endtag flushed before the pop when the pop changed the
-            # style, and otherwise the text on both sides of the close reads
-            # alike and stays one run (#1714).
-            if element.formatting is None:
+            # A bare-side tag (#1404) raised no counter, so it lowers none: what
+            # it recorded left the running union when _pop_elements took it off
+            # the stack, and one whose own style reset it recorded nothing; a
+            # clamped decrement would lower a count a block-side tag of the same
+            # kind still holds (#1714). Nor does it flush: handle_endtag flushed
+            # before the pop when the pop changed the style, and otherwise the
+            # text on both sides of the close reads alike and stays one run.
+            if not element.bare_side:
                 self._flush_run()
                 self._close_inline_counter(tag)
         elif tag == "a":
@@ -3402,12 +3433,12 @@ class _AstParser(HTMLParser):
     def _note_content(self) -> None:
         """Visible content joined the open segment: text with more than formatting
         whitespace, or an image. Content after an armed boundary means the block
-        no longer ends at it, so the source whitespace that followed it is the
-        block's own and the trim is disarmed (#1710): `<p>a<!-- c -->b </p>` keeps
-        `ab `, and `<p>x<!-- c --><code>a </code></p>` the code's `a `. A later
-        boundary arms it again."""
+        no longer ends at it, so its authored edges are its own (#1710):
+        `<p>a<!-- c -->b </p>` keeps `ab `, and `<p>x<!-- c --><code>a </code></p>`
+        the code's `a `. The trim then takes only the segment's final source line
+        break (_flush_pending_runs). A later boundary arms it in full again."""
         if self._trailing_padding:
-            self._trailing_padding = False
+            self._padding_after_content = True
             self._padding_edge_run = None
             self._padding_edge_shared = False
 
@@ -3493,6 +3524,25 @@ class _AstParser(HTMLParser):
                 data = _without_line_break_edge(data, leading=True)
                 if not data:
                     return
+            elif (
+                self._trailing_padding
+                and not self._padding_after_content
+                and not self._pending_runs
+                and not self._in_pre
+                and not self._block_implicit
+                and not _is_formatting_whitespace(data)
+                and _is_formatting_whitespace("".join(self._run_buf) or " ")
+            ):
+                # The segment's first content, after nothing but a hidden boundary
+                # and formatting whitespace (#1710): `- <!-- c -->\n  item` renders
+                # `<li>\n<!-- c -->\nitem`, whose leading breaks became two empty
+                # bullets. Source formatting, like a resumed segment's leading
+                # break above; an authored "&nbsp;" isn't ASCII whitespace and stays.
+                lead = "".join(self._run_buf) + data
+                trimmed = _without_line_break_edge(lead, leading=True)
+                if trimmed != lead:
+                    self._run_buf = []
+                    data = trimmed
             if self._block_implicit and self._ends_with_line_break:
                 head, newline, _ = data.partition("\n")
                 if newline and all(c in _ASCII_FORMATTING_WHITESPACE for c in head):

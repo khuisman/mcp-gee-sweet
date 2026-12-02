@@ -8085,3 +8085,20 @@ Raw read: C1 bullets `c\n`, `d\n`. C2 bullets `c\n`, `d\n`. C3 one bullet `text\
 
 **Result (2026-12-02) ✅ PASS** (Kit, PR #1726 @ 4f3f8e3e)
 Raw read: P1 `x` + Courier New `a ` (space kept). P2 `x` + `link ` linked to https://example.com. P3 `ab `. Loose item: one bullet, Courier New `a `. Item 1 `item`, nested `s1`. Item 2 `item b`, nested `s2`. `<p>` `[ ]`, Heading 2 `[x]`, no trailing space. Last list: `☐ ` checkbox item. No empty bullet. Docs trashed. (Outside this case, the same pass found that `- <!-- c -->x\n- y` adds an empty bullet after `x`, sent back in round 1.)
+
+### TC-DOC299: A comment before an item's text adds no empty bullet before or after it (PR #1726 QA round 1) ⚠️ destructive
+
+**Purpose:** a list item whose text follows an HTML comment or `<script>` block kept the source line breaks around them. The break before the comment and the one after it stayed at the front of the item's text, and once text followed the comment, the break before `</li>` stayed at its end. In a Doc, an item's "\n" is a paragraph break, so `- <!-- c -->x` drew an empty bullet on each side of `x`. Those breaks are now trimmed, and authored spaces stay.
+
+**Steps**
+1. `create_doc(title="TC-DOC299 markdown", folder_id={FOLDER_ID}, content_format="markdown", content=...)` with these groups, each after a plain label paragraph: C1 `- <!-- c -->x\n- y`; C2 `- <!-- c -->\n  item\n- z`; C3 `- <script>a()</script>\n  item\n- z`; C4 `- <!-- c -->\n  [ ] task`
+2. `create_doc(title="TC-DOC299 html", folder_id={FOLDER_ID}, content="<ul><li>a <!-- x --><code>b</code>\n</li></ul><h2><!-- c -->x\n</h2><p>after</p>")`
+3. `get_doc_structure(doc_id=<id>)` for each doc, and the raw `documents().get()` for the run styles
+
+**Checks**
+- C1: two bullets, `x` and `y`, with no empty bullet before, between or after them
+- C2 and C3: two bullets each, `item` and `z`, with no empty bullet before `item`
+- C4: one unchecked checkbox item whose text is `task`
+- Step 2: one bullet whose text is `a ` then a Courier New run `b`, with no empty bullet after it; then a Heading 2 `x` and the paragraph `after`, with no empty paragraph between them
+
+**Cleanup:** `delete_file` both docs
