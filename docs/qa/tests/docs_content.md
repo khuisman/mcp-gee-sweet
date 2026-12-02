@@ -8082,3 +8082,6 @@ Raw read: C1 bullets `c\n`, `d\n`. C2 bullets `c\n`, `d\n`. C3 one bullet `text\
 - No empty bullet anywhere
 
 **Cleanup:** `delete_file` the doc
+
+**Result (2026-12-02) ✅ PASS** (Kit, PR #1726 @ 4f3f8e3e)
+Raw read: P1 `x` + Courier New `a ` (space kept). P2 `x` + `link ` linked to https://example.com. P3 `ab `. Loose item: one bullet, Courier New `a `. Item 1 `item`, nested `s1`. Item 2 `item b`, nested `s2`. `<p>` `[ ]`, Heading 2 `[x]`, no trailing space. Last list: `☐ ` checkbox item. No empty bullet. Docs trashed. (Outside this case, the same pass found that `- <!-- c -->x\n- y` adds an empty bullet after `x`, sent back in round 1.)
