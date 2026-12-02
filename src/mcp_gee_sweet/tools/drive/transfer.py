@@ -3162,7 +3162,9 @@ def register(tool):
             can't be converted, returns {"error"} and creates no Doc, as create_doc
             does. If writing a Markdown Doc's content fails after the Doc was
             created, returns {"error", "fileId"} plus those fields instead. A full
-            Drive storage quota returns {"error"}, with nothing created.
+            Drive storage quota on the file's or Doc's create returns {"error"}, with
+            nothing created; one on a Markdown image's upload is that image's
+            "images" entry.
 
         Note:
             A service identity (a service account, or ADC that resolves to one)
