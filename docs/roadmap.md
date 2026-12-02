@@ -25,10 +25,8 @@ Sheets, Drive, Docs, and Calendar are all covered — see [Tools](tools.md) for 
 | [**v0.9.5**](https://github.com/khuisman/mcp-gee-sweet/releases/tag/v0.9.5) | ✅ Security hotfix cut from v0.9.4: requires `certifi>=2026.10.19` for the eMudhra/emSign CA incident ([#1217](https://github.com/khuisman/mcp-gee-sweet/issues/1217)). Nothing else from `develop` | Published 2026-10-24 |
 | [**v0.9.6 — Ornithomimus**](https://github.com/khuisman/mcp-gee-sweet/releases/tag/v0.9.6) | ✅ Launch release: Markdown → Docs fidelity (#1044 and its defects), Gmail sending safety, launch readiness, plus its locked fill | Published 2026-11-11 |
 | [**Ankylosaurus**](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3Aankylosaurus) | In flight since 2026-11-26: hardening and tool-surface cleanup (feature set done), plus its locked fill | Ships after release QA |
-| [**v1.0.0**](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3Av1.0) | API stability declaration — Tier 3 items that make the cut + any breaking cleanups from v0.8–0.9 | Backwards-compatibility commitment |
-| [**v1.1.0+**](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3A%22v1.1%2B%22) | Future domains — Tasks (separate minor release, needs a new API client; Gmail pulled forward to v0.9.2) | Expanded scope |
 
-Tier 4 items remain backlog with no assigned version.
+Tiers 3, 3.5 and 4 are backlog with no assigned version: a ticket gets one when the maintainer places it in a named version. Breaking changes follow the deprecation policy in `docs/design.md`, "Renaming or Removing a Tool": one release of notice.
 
 **Versions are named; the number comes at the cut** (#1085). A version is a named feature set plus a locked fill. Its section below is headed by its name, and its tickets carry its codename label for good: queued, in flight, and after it ships. So queued versions can be reordered and a hotfix doesn't renumber them. The number is the next tag in sequence, decided at the cut. The full rules are in `.claude/team-roles/kai.md` §"Release scoping".
 
@@ -664,7 +662,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 **Added 2026-12-01** _(maintainer)_
 
 - [ ] docs: a "Getting started with Claude Desktop" page on the docs site. Documentation, Amy's ([#1695](https://github.com/khuisman/mcp-gee-sweet/issues/1695))
-- [ ] Release notes name a queued version by its codename, linked to the roadmap (`/release` step 5, prompt review); rename velociraptor's "Parity 1" theme; the v1.0.0 cadence row stops promising backwards compatibility. Release-gate: the ankylosaurus notes follow the new rule. Theme renamed to "Everyday actions" (maintainer, 2026-12-02); v1.0.0 scope text pending from the maintainer ([#1725](https://github.com/khuisman/mcp-gee-sweet/issues/1725))
+- [ ] Release notes name a queued version by its codename, linked to the roadmap (`/release` step 5, prompt review); rename velociraptor's "Parity 1" theme; v1 is no longer named anywhere (no v1.0.0/v1.1.0+ rows, Tier 3 and 3.5 unversioned, labels renamed `tier-3`/`tier-3.5`). Release-gate: the ankylosaurus notes follow the new rule. Theme renamed to "Everyday actions" (maintainer, 2026-12-02); v1 removed rather than reworded (maintainer, 2026-12-02) ([#1725](https://github.com/khuisman/mcp-gee-sweet/issues/1725))
 
 **Bundled 2026-11-01** _(maintainer's ankylosaurus scoping)_
 
@@ -751,7 +749,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 - [ ] `apply_theme(overwrite=True)` skips paragraphs inside table cells, so cell text keeps its old font, size and spacing. `wrong/narrow, observed` (Kit, TC-DOC291 step 5); from PR #1681's review, after the ankylosaurus fill locked ([#1682](https://github.com/khuisman/mcp-gee-sweet/issues/1682))
 - [ ] Add pyright (basic mode, `src/`) as a CI gate: clear the three systemic patterns behind most of today's errors, triage the rest to zero, pin `pyright[nodejs]`. Infrastructure, from #379's decision (option C, PR #1650); `solo-only`, since it changes the injected `ctx` in every tool module, so it goes right after ankylosaurus ships, before velociraptor's lanes start. Placed in velociraptor by the maintainer 2026-11-27 ([#1652](https://github.com/khuisman/mcp-gee-sweet/issues/1652))
 
-### Tier 3 — Advanced / occasionally needed _(target: [v1.0.0](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3Av1.0))_
+### Tier 3 — Advanced / occasionally needed _(label [`tier-3`](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3Atier-3); no assigned version)_
 
 **Sheets**
 - [ ] `add_conditional_formatting` / `delete_conditional_formatting` ([#129](https://github.com/khuisman/mcp-gee-sweet/issues/129)) _(freema/mcp-gsheets)_
@@ -785,7 +783,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 **Gmail**
 - [ ] Service-account Gmail via domain-wide delegation (`with_subject()` in `_service_account_creds`) — Gmail is OAuth-only until then ([#794](https://github.com/khuisman/mcp-gee-sweet/issues/794))
 
-### Tier 3.5 — Planned but bigger-lift _(target: [v1.1+](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3A%22v1.1%2B%22))_
+### Tier 3.5 — Planned but bigger-lift _(label [`tier-3.5`](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3Atier-3.5); no assigned version)_
 
 Net-new capabilities substantial enough (new subsystem, external infra like webhooks) to warrant their own design pass rather than a single PR — later than Tier 3, still a real target rather than an indefinitely-parked wishlist item.
 
