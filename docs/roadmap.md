@@ -820,8 +820,8 @@ Net-new capabilities substantial enough (new subsystem, external infra like webh
 
 Moved out of ankylosaurus on 2026-11-01 (maintainer): no release depends on these. Picked up when a lane or Aziz is idle.
 
-- [ ] Heading anchors after community PR #1693: document the uppercase ASCII behavior change, workaround example, a dead clause. Docs and tests; filler for an idle lane (maintainer, 2026-12-01) ([#1701](https://github.com/khuisman/mcp-gee-sweet/issues/1701))
-- [ ] `insert_softbreak_paragraph` helpers: carry a missing startIndex the same way everywhere (`hygiene`, from community PR #1618's review). Filler for an idle lane (maintainer, 2026-12-01) ([#1636](https://github.com/khuisman/mcp-gee-sweet/issues/1636))
+- [ ] Heading anchors after community PR #1693: document the uppercase ASCII behavior change, workaround example, a dead clause. Docs and tests. Claimed by community PR #1721; kept out of the lanes (2026-12-02) ([#1701](https://github.com/khuisman/mcp-gee-sweet/issues/1701))
+- [ ] `insert_softbreak_paragraph` helpers: carry a missing startIndex the same way everywhere (`hygiene`, from community PR #1618's review). Claimed by community PR #1722; kept out of the lanes (2026-12-02) ([#1636](https://github.com/khuisman/mcp-gee-sweet/issues/1636))
 - [ ] Design: route Drive's Markdown import paths (EP-5 to EP-7) through our converter — Joy design; EP-5 to EP-7 stay on Drive's engine in v0.9.3 ([#1113](https://github.com/khuisman/mcp-gee-sweet/issues/1113))
 - [ ] Investigate other MCP clients' response-overflow handling for platform-specific `MAX_TOOL_RESPONSE_CHARS` guidance ([#555](https://github.com/khuisman/mcp-gee-sweet/issues/555))
 - [ ] Split `tools/sheets/structure.py` by domain (1865 lines, 25 tools) ([#376](https://github.com/khuisman/mcp-gee-sweet/issues/376))
