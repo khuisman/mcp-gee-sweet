@@ -605,7 +605,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 
 - [x] Tool metadata: trim descriptions over 4,096 characters, add missing `readOnlyHint`, and guard both in CI. Tool surface ([#1358](https://github.com/khuisman/mcp-gee-sweet/issues/1358)) (PR #1709)
 - [x] Tool docstrings: `create_doc`'s `folder_id` default and `upload_file`'s return are wrong; from Bob's `docs/tools.md` sweep ([#1379](https://github.com/khuisman/mcp-gee-sweet/issues/1379)) (PR #1724)
-- [ ] Gmail docstrings: drop the auto-accept hook note; fix `send_draft`'s `draft_id` source; from Bob's `docs/tools.md` sweep ([#1380](https://github.com/khuisman/mcp-gee-sweet/issues/1380))
+- [x] Gmail docstrings: drop the auto-accept hook note; fix `send_draft`'s `draft_id` source; from Bob's `docs/tools.md` sweep ([#1380](https://github.com/khuisman/mcp-gee-sweet/issues/1380)) (PR #1723)
 - [x] `get_doc_as_markdown` loses ordered list numbers (a sublist not starting at 1, an ordered task item, a negative number) ([#1370](https://github.com/khuisman/mcp-gee-sweet/issues/1370)) (PR #1661)
 - [x] Table fill gives a nested table's cells, and the text after the table, the style of the text before it ([#1321](https://github.com/khuisman/mcp-gee-sweet/issues/1321)) (PR #1664)
 - [x] `get_doc_as_markdown` drops an inline image's own character style (bold, highlight), which the write side sets since PR #1508. `wrong/narrow`, observed in PR #1508's live QA ([#1509](https://github.com/khuisman/mcp-gee-sweet/issues/1509)) (PR #1530)
