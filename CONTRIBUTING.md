@@ -178,7 +178,7 @@ Active tasks, defects, product decisions, and QA gaps are tracked in [GitHub Iss
 | `next-release` | In the next feature release (in flight or first in the queue). Hotfixes don't count |
 | `backlog` | Tier 4 — nice to have, no assigned version |
 | `tier-3`, `tier-3.5` | Tier 3 (advanced) and Tier 3.5 (bigger-lift) — roadmap backlog, no assigned version |
-| `v0.7`, `v0.8`, `v0.8.1`, `v0.9` and codenames such as `ankylosaurus` | The release a ticket shipped in, or the named version it's queued for — see `docs/roadmap.md` |
+| Version labels: numbers such as `v0.9` or `v0.9.2`, and codenames such as `ankylosaurus` | The release a ticket shipped in, or the named version it's queued for — see `docs/roadmap.md` |
 
 `docs/roadmap.md` is an orientation doc — feature ideas, tier definitions, and historical context. Open an issue when a feature is scheduled to be built; tag it `ready-for-development` once it's unblocked.
 
