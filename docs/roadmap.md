@@ -664,7 +664,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 **Added 2026-12-01** _(maintainer)_
 
 - [ ] docs: a "Getting started with Claude Desktop" page on the docs site. Documentation, Amy's ([#1695](https://github.com/khuisman/mcp-gee-sweet/issues/1695))
-- [ ] Release notes name a queued version by its codename, linked to the roadmap (`/release` step 5, prompt review); rename velociraptor's "Parity 1" theme; the v1.0.0 cadence row stops promising backwards compatibility. Release-gate: the ankylosaurus notes follow the new rule. Theme name and v1.0.0 scope text pending from the maintainer ([#1725](https://github.com/khuisman/mcp-gee-sweet/issues/1725))
+- [ ] Release notes name a queued version by its codename, linked to the roadmap (`/release` step 5, prompt review); rename velociraptor's "Parity 1" theme; the v1.0.0 cadence row stops promising backwards compatibility. Release-gate: the ankylosaurus notes follow the new rule. Theme renamed to "Everyday actions" (maintainer, 2026-12-02); v1.0.0 scope text pending from the maintainer ([#1725](https://github.com/khuisman/mcp-gee-sweet/issues/1725))
 
 **Bundled 2026-11-01** _(maintainer's ankylosaurus scoping)_
 
@@ -672,9 +672,9 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 - [x] **Bundle:** `create_paragraph_bullets` fixes: one PR closing #1090, #1288 and #1297; #1297 decided 2026-11-01 (option B: a barrier on the level-0 path and the anchor wrap) ([#1339](https://github.com/khuisman/mcp-gee-sweet/issues/1339)) (PR #1662)
 - [x] **Bundle:** docs and docstring cleanup: one PR closing #1197, #1187, #1188, #1076 (docstring move only) and #987 (keep rejecting, docstring note); the community-claimed docstring tickets join only if their PRs stall ([#1341](https://github.com/khuisman/mcp-gee-sweet/issues/1341)) (PR #1717)
 
-### velociraptor — Parity 1 _(queued, label [`velociraptor`](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3Avelociraptor); gets its number at the cut)_
+### velociraptor — Everyday actions _(queued, label [`velociraptor`](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3Avelociraptor); gets its number at the cut)_
 
-Queued after _ankylosaurus_ (maintainer, 2026-10-24): the first parity release. The maintainer sets its feature set and locks its fill when it opens.
+Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach for in Docs, Gmail and Calendar. Theme renamed from "Parity 1" (maintainer, 2026-12-02). The maintainer sets its feature set and locks its fill when it opens.
 
 - [ ] Docs: read every tab of a multi-tab document, and let writes target a tab ([#1203](https://github.com/khuisman/mcp-gee-sweet/issues/1203))
 - [ ] Docs: find and replace text (`replace_doc_text`), including multi-placeholder replacement ([#1204](https://github.com/khuisman/mcp-gee-sweet/issues/1204))
