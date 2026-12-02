@@ -3677,7 +3677,7 @@ class TestImageLinks:
         assert len(nodes) == 1
         assert self._image(nodes).link_url == "https://t"
 
-    def test_parser_top_level_link_does_not_reach_later_text_or_images(self):
+    def test_parser_top_level_link_stays_within_its_element(self):
         nodes = html_to_ast(
             '<a href="https://t">dropped</a><img src="https://x/a.png"><p>text</p>'
             '<a href="https://u"><p>in block</p></a>'

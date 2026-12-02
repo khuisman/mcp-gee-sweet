@@ -280,14 +280,11 @@ class _OpenElement:
     counted: bool = False
     # A container that holds its own text, counted in _container_depth.
     container_text: bool = False
-    # Counted in _tag_depth: it took the generic inline-element path.
-    counted: bool = False
-    # A container that holds its own text, counted in _container_depth.
-    container_text: bool = False
     # The formatting this element contributes to runs flushed while it is open, for
-    # an inline tag opened with no block around it (#1404); None on every other
-    # element. See _AstParser._bare_formatting.
-    formatting: _ElementFormatting | None = None
+    # an inline tag opened with no block around it (#1404): its tag's
+    # (Run field, value) pair in _INLINE_CHARACTER_STYLES. None on every other
+    # element. See _AstParser._record_bare_formatting.
+    formatting: tuple[str, object] | None = None
     # A container that opened inside an open block (#1403): it breaks the block's
     # text around its own. The tuple is (container_mark, segment_epoch) — how much
     # of the segment a reader saw when it opened, and the segment that size was
@@ -323,29 +320,7 @@ class _OpenElement:
     pushed_frame: bool | None = None
 
 
-@dataclass(frozen=True)
-class _ElementFormatting:
-    """The formatting one open inline element contributes to the runs flushed while
-    it is open (#1404): recorded on the element itself instead of the live depth
-    counters, which every block boundary resets, so a document opening blocks
-    inside the tag can no longer end the style at the first boundary. The
-    open-element stack ends it instead — at the tag's own close, or an outer
-    element's close (#1391) — and `_bare_formatting` keeps it out of table cells."""
-
-    bold: bool = False
-    italic: bool = False
-    underline: bool = False
-    strike: bool = False
-    mark: bool = False
-    code: bool = False
-    # "SUBSCRIPT"/"SUPERSCRIPT" for <sub>/<sup>; the innermost open one wins.
-    baseline: str | None = None
-
-
-# What _bare_formatting returns when nothing contributes (#1404).
-_NO_FORMATTING = _ElementFormatting()
-
-
+# <mark> highlights its text in yellow, a browser's default <mark> color (#1119).
 _MARK_RGB = (1.0, 1.0, 0.0)
 # Every inline tag that styles its text: the Run/Image field it sets and the value.
 # The one mapping: the tag sets below, which handle_starttag/handle_endtag use, are
@@ -387,26 +362,20 @@ _INLINE_CODE = _inline_tags("font_family")
 # Every tag in the one mapping can: each styles text, so _formatting_of reads it.
 _INLINE_FORMATTING_TAGS = set(_INLINE_CHARACTER_STYLES)
 
-# The _ElementFormatting field each _INLINE_CHARACTER_STYLES field name maps to
-# (_formatting_of, #1404): the shared vocabulary of the two style systems.
-_BARE_FORMATTING_FIELDS = {
-    "bold": "bold",
-    "italic": "italic",
-    "underline": "underline",
-    "strikethrough": "strike",
-    "background_color": "mark",
-    "font_family": "code",
+
+# The value each non-baseline field's tags record (_run_style): one per field,
+# since every tag of a field sets the same value.
+_BARE_FIELD_VALUES = {
+    name: value for name, value in _INLINE_CHARACTER_STYLES.values() if name != "baseline_offset"
 }
 
 
-def _formatting_of(tag: str) -> _ElementFormatting:
-    """The one formatting contribution `tag`'s open element records (#1404). Only
-    called for tags in _INLINE_FORMATTING_TAGS; reads the same one mapping the
-    counter-side tag sets derive from, so a tag added there styles both sides."""
-    field_name, value = _INLINE_CHARACTER_STYLES[tag]
-    if field_name == "baseline_offset":
-        return _ElementFormatting(baseline=value)
-    return _ElementFormatting(**{_BARE_FORMATTING_FIELDS[field_name]: True})
+def _formatting_of(tag: str) -> tuple[str, object]:
+    """The one formatting contribution `tag`'s open element records (#1404): its
+    (Run field, value) pair in _INLINE_CHARACTER_STYLES. Only called for tags in
+    _INLINE_FORMATTING_TAGS; reading the one mapping the counter-side tag sets
+    derive from means a tag added there styles both sides."""
+    return _INLINE_CHARACTER_STYLES[tag]
 
 
 # The style attribute declaration that resets the style a formatting tag records,
@@ -1076,9 +1045,18 @@ class _AstParser(HTMLParser):
         self._container_depth = 0
         # Open elements carrying element-recorded formatting (#1404): the count of
         # _open_elements entries with formatting set, so the run flush and the
-        # end-tag pre-flush can skip the element walk when none is open (the
-        # common case).
+        # end-tag pre-flush skip the bare side when none is open (the common case).
         self._bare_formatting_open = 0
+        # The running union of that formatting, kept as each element is recorded
+        # and popped (#1714) instead of a walk of the stack at every flush: the
+        # open elements recording each field, by Run field name, and the
+        # baselines recorded by open <sub>/<sup> elements, innermost last (the
+        # innermost wins, as on the counter side). Elements pop innermost first,
+        # so a popped baseline is always the last one here.
+        self._bare_field_counts: dict[str, int] = dict.fromkeys(
+            {name for name, _ in _INLINE_CHARACTER_STYLES.values()} - {"baseline_offset"}, 0
+        )
+        self._bare_baselines: list[str] = []
         # Segments a container-in-block element was opened in, so an end tag in a
         # later segment (a nested block inside it reopened the outer block) knows
         # the container's own content ended with that block (#1403).
@@ -1113,7 +1091,7 @@ class _AstParser(HTMLParser):
         # _close_dangling_inline_formatting — the leak guard for a tag left unclosed
         # at a boundary, where a browser would auto-close it. A tag opened with no
         # block around it records on its open element instead (see
-        # _ElementFormatting) and is untouched by that reset.
+        # _record_bare_formatting) and is untouched by that reset.
         self._bold_depth = 0
         self._italic_depth = 0
         self._underline_depth = 0
@@ -1130,7 +1108,7 @@ class _AstParser(HTMLParser):
         # container's paragraph, a <p> of its own, a list item. Kept apart from
         # _link_url, the block-side stack that _close_dangling_inline_formatting
         # clears at block boundaries; bare links stop at table cells, which read
-        # _link_url alone (see _bare_formatting).
+        # _link_url alone (see _run_style).
         self._bare_link_url: list[str] = []
         # One entry per open <a>: which of the two stacks above its start tag
         # pushed an href onto ("block" or "bare"), or None if it pushed nothing
@@ -1183,51 +1161,49 @@ class _AstParser(HTMLParser):
     # helpers
     # ------------------------------------------------------------------
 
-    def _record_bare_formatting(self, formatting: _ElementFormatting) -> None:
+    def _record_bare_formatting(self, formatting: tuple[str, object]) -> None:
         """Record `formatting` on the inline element just opened (#1404): the element
         carries it for as long as it stays open, so the block boundaries a document
         opens inside the tag — each of which flushes runs and resets the live
         per-segment counters — can no longer end the style at the first one. The
         open-element stack ends it instead: the tag's own close pops the element,
         an outer element's close pops everything inside it (#1391), and
-        _bare_formatting keeps it out of table cells."""
+        _run_style keeps it out of table cells."""
         self._open_elements[-1].formatting = formatting
         self._bare_formatting_open += 1
+        field_name, value = formatting
+        if field_name == "baseline_offset":
+            self._bare_baselines.append(str(value))
+        else:
+            self._bare_field_counts[field_name] += 1
 
-    def _bare_formatting(self) -> _ElementFormatting:
-        """The union of the formatting recorded on open elements (#1404), for a run
-        flushed now: every inline element opened with no block around it that is
-        still on the open-element stack contributes. None of it reaches inside a
-        table — an element opened outside a cell sits below the cell on the stack,
-        and a browser's active formatting stops at the table's structure the same
-        way (`<table><tr><b><td>x</td></b></tr></table>` leaves the cell plain, as
-        develop's parser does too) — so a table's runs keep reading only what its
-        own cells opened, which takes the live counters."""
-        if not self._bare_formatting_open or self._table_depth:
-            return _NO_FORMATTING
-        bold = italic = underline = strike = mark = code = False
-        baseline = None
-        for element in reversed(self._open_elements):
-            formatting = element.formatting
-            if formatting is None:
-                continue
-            bold = bold or formatting.bold
-            italic = italic or formatting.italic
-            underline = underline or formatting.underline
-            strike = strike or formatting.strike
-            mark = mark or formatting.mark
-            code = code or formatting.code
-            if baseline is None:
-                baseline = formatting.baseline
-        return _ElementFormatting(
-            bold=bold,
-            italic=italic,
-            underline=underline,
-            strike=strike,
-            mark=mark,
-            code=code,
-            baseline=baseline,
-        )
+    def _forget_bare_formatting(self, formatting: tuple[str, object]) -> None:
+        """Take a popped element's recorded formatting out of the running union."""
+        self._bare_formatting_open -= 1
+        field_name, _ = formatting
+        if field_name == "baseline_offset":
+            self._bare_baselines.pop()
+        else:
+            self._bare_field_counts[field_name] -= 1
+
+    def _popping_changes_bare_style(self, target: int) -> bool:
+        """Whether popping every open element from `target` up changes the
+        element-recorded style a run would take (#1714): a field whose every
+        recording element pops, or a change of the innermost baseline. A nested
+        `<b><b>` keeps bold when the inner one pops, so the text on either side
+        of its close stays one run."""
+        popped: dict[str, int] = {}
+        for element in self._open_elements[target:]:
+            if element.formatting is not None:
+                field_name = element.formatting[0]
+                popped[field_name] = popped.get(field_name, 0) + 1
+        baselines = popped.pop("baseline_offset", 0)
+        if any(self._bare_field_counts[name] == count for name, count in popped.items()):
+            return True
+        if baselines:
+            left = self._bare_baselines[:-baselines]
+            return (left[-1] if left else None) != self._bare_baselines[-1]
+        return False
 
     def _flush_run(self):
         """Commit buffered text as a Run (if non-empty) to pending_runs."""
@@ -1243,7 +1219,7 @@ class _AstParser(HTMLParser):
             # item — keeps that link, the way the bare top-level <img> branch and
             # the in-block <img> fallback already do (#1404). Never inside a
             # table: like the element-recorded styles, a bare link stops at table
-            # cells (see _bare_formatting).
+            # cells (see _run_style).
             link_url=(
                 self._link_url[-1]
                 if self._link_url
@@ -1254,6 +1230,12 @@ class _AstParser(HTMLParser):
             **self._run_style(),
         )
         self._pending_runs.append(run)
+        # The run an arm left in the buffer (#1703) is now a run of its own: the
+        # armed trim reaches it by identity from here on, so the shared flag
+        # can't outlive it and reach a later run (#1710).
+        if self._padding_edge_shared:
+            self._padding_edge_run = run
+            self._padding_edge_shared = False
         # The running count moves with the text (#1551): the pieces' per-strip
         # contributions become the one whole-run strip the size formula reads
         # for pending runs, which can differ at the pieces' inner edges.
@@ -1301,21 +1283,19 @@ class _AstParser(HTMLParser):
         every boundary. The counters keep precedence where both apply (the
         innermost open baseline wins in either system)."""
         style = self._character_style()
-        bare = self._bare_formatting()
-        if bare.bold:
-            style["bold"] = True
-        if bare.italic:
-            style["italic"] = True
-        if bare.underline:
-            style["underline"] = True
-        if bare.strike:
-            style["strikethrough"] = True
-        if bare.mark:
-            style["background_color"] = RGBColor(*_MARK_RGB)
-        if bare.code and style["font_family"] is None:
-            style["font_family"] = "Courier New"
-        if bare.baseline is not None and style["baseline_offset"] is None:
-            style["baseline_offset"] = bare.baseline
+        # None of the element-recorded style reaches inside a table: an element
+        # opened outside a cell sits below the cell on the stack, and a browser's
+        # active formatting stops at the table's structure the same way
+        # (`<table><tr><b><td>x</td></b></tr></table>` leaves the cell plain), so
+        # a table's runs read only what its own cells opened, on the counters.
+        if not self._bare_formatting_open or self._table_depth:
+            return style
+        for field_name, count in self._bare_field_counts.items():
+            if count and style[field_name] is None:
+                # A copy, so no two runs share the one RGBColor in the mapping.
+                style[field_name] = copy.copy(_BARE_FIELD_VALUES[field_name])
+        if self._bare_baselines and style["baseline_offset"] is None:
+            style["baseline_offset"] = self._bare_baselines[-1]
         return style
 
     def _flush_pending_runs(self) -> list[Run | Image]:
@@ -1331,8 +1311,8 @@ class _AstParser(HTMLParser):
             # which this item's text may still have arrived through).
             #
             # A fresh `<p>` holding nothing but that padding keeps it (#1625
-            # review): `<p> <!-- spacer --> </p>` is a blank spacer paragraph
-            # on develop, as `<p> </p>` is — the #402 fresh-`<p>` rule again,
+            # review): `<p> <!-- spacer --> </p>` is a blank spacer paragraph,
+            # as `<p> </p>` is — the #402 fresh-`<p>` rule again,
             # unconditional on preserve_if_empty. The pop would empty it, so
             # the whole trim stands aside while the runs strip to nothing and
             # the block is a freshly-closed `<p>`, and the paragraph survives.
@@ -1350,48 +1330,41 @@ class _AstParser(HTMLParser):
                 # content (#1625 review): `item ` before the comment flushed on
                 # its own — it ends in whitespace — and neither the pop
                 # (whole-run) nor the line-break trim (an edge holding a
-                # break) reached its trailing space. That strip now reaches
-                # only the run the arming flush isolated at the boundary, and
-                # only while it is still the segment's last kept run (#1703):
-                # a styled run the flush ended at the boundary — `<code>a
-                # </code>`, a linked run — keeps its authored trailing space,
-                # and a paragraph with text after the boundary keeps every
-                # authored edge, since the block no longer ends at the
-                # boundary. A task-list marker keeps its trailing space — the
-                # marker check reads it with that space (#1625 review).
-                edge = self._padding_edge_run
-                if (
-                    runs
-                    and isinstance(runs[-1], Run)
-                    and (
-                        (edge is not None and runs[-1] is edge)
-                        or (edge is None and self._padding_edge_shared)
-                    )
-                ):
-                    stripped = runs[-1].text.rstrip(_ASCII_FORMATTING_WHITESPACE)
-                    if stripped != runs[-1].text and stripped not in _TASK_LIST_MARKER_BASES:
-                        runs[-1] = replace(runs[-1], text=stripped)
-                # The break before the boundary is source formatting too, but
-                # the arm's flush put it in _pending_runs where
-                # _trim_source_line_break — which reads only _run_buf — can't
-                # reach it (#1625 review): `<li>c\n<!-- … -->\n<ul>` kept
-                # `c\n` and drew the empty bullet #1619 took out. A trailing
-                # line-break edge of the last kept run is post-boundary
-                # padding whenever the arm holds: the flush ends the
-                # pre-boundary text at the boundary, and without a flush the
-                # pre-boundary text did not end at a whitespace edge, so any
-                # break edge in the shared run arrived after the boundary
-                # (#1703). A task-list marker keeps the space its check reads
-                # before that break as well (#1703): `"[ ] \n"` trims to
-                # `"[ ] "`, not to `"[ ]"`, which read as a plain bullet.
-                if runs and isinstance(runs[-1], Run):
-                    text = runs[-1].text
-                    trimmed = _without_line_break_edge(text, leading=False)
-                    if trimmed != text:
-                        base = text.rstrip(_ASCII_FORMATTING_WHITESPACE)
-                        if base in _TASK_LIST_MARKER_BASES:
-                            trimmed = base + " "
-                        runs[-1] = replace(runs[-1], text=trimmed)
+                # break) reached its trailing space. That strip reaches only
+                # the edge run (#1703): the run the arming flush isolated at
+                # the boundary, or the run the arm left in the buffer once it
+                # was flushed (_flush_run), and only while it is still the
+                # segment's last kept run. A styled run an inline end tag
+                # flushed before the boundary — `<code>a </code>`, a linked
+                # run — keeps its authored trailing space. Text after the
+                # boundary disarmed the trim before this flush (#1710,
+                # _note_content), so every authored edge after it stays.
+                #
+                # A task-list marker keeps the space its check reads (#1625
+                # review, #1703): `"[ ]\n"` and `"[ ] \n"` both trim to `"[ ] "`,
+                # not to `"[ ]"`, which read as a plain bullet. Only where the
+                # check runs, a fresh item's first run (#1710): a `[ ]` in a
+                # paragraph or heading is text, and loses its padding.
+                last = runs[-1] if runs else None
+                if isinstance(last, Run):
+                    if last is self._padding_edge_run:
+                        trimmed = last.text.rstrip(_ASCII_FORMATTING_WHITESPACE)
+                    else:
+                        # A last run the arm never saw — flushed by an inline
+                        # end tag before the boundary — loses only a trailing
+                        # line-break edge (#1625 review): `<li><b>c\n</b><!-- …
+                        # -->\n<ul>` would otherwise keep `c\n`, and an item's
+                        # "\n" is a paragraph break, an extra empty bullet.
+                        trimmed = _without_line_break_edge(last.text, leading=False)
+                    if trimmed != last.text:
+                        if (
+                            trimmed.rstrip(_ASCII_FORMATTING_WHITESPACE) in _TASK_LIST_MARKER_BASES
+                            and len(runs) == 1
+                            and self._block_tag == "li"
+                            and not self._block_resumed
+                        ):
+                            trimmed = trimmed.rstrip(_ASCII_FORMATTING_WHITESPACE) + " "
+                        runs[-1] = replace(last, text=trimmed)
             # One shot: it describes the padding right after that boundary, not
             # every flush for the rest of the document.
             self._trailing_padding = False
@@ -1512,7 +1485,7 @@ class _AstParser(HTMLParser):
             if element.container_text:
                 self._container_depth -= 1
             if element.formatting is not None:
-                self._bare_formatting_open -= 1
+                self._forget_bare_formatting(element.formatting)
             popped.append(element)
         return popped
 
@@ -2631,8 +2604,8 @@ class _AstParser(HTMLParser):
         # block inside the tag — <b><div>l1</div><div>l2</div></b> styled only l1.
         # On the element, the style ends where the element does: at its own close,
         # at an outer element's close (#1391), and — like a browser's active
-        # formatting markers, and like develop — never inside table cells, which
-        # _bare_formatting keeps the element-recorded style out of entirely. "No
+        # formatting markers — never inside table cells, which _run_style keeps
+        # the element-recorded style out of entirely. "No
         # block of its own" is the top level and a table's non-cell structure,
         # plus the parser's own paragraphs: the implicit one bare top-level text
         # opens (#343), and the anonymous one the parser opens directly inside a
@@ -2721,7 +2694,7 @@ class _AstParser(HTMLParser):
                         # it the same way — the container's own paragraph (PR #1400 QA
                         # round 2), a <p> of its own (#1404 review), a list item.
                         # Never inside a table: bare links stop at table cells, like
-                        # the element-recorded styles (see _bare_formatting).
+                        # the element-recorded styles (see _run_style).
                         link_url = self._bare_link_url[-1] if self._bare_link_url else None
                     self._pending_runs.append(
                         _make_image(attr_dict, src, link_url, self._run_style())
@@ -2729,6 +2702,7 @@ class _AstParser(HTMLParser):
                     self._ends_with_line_break = False
                     self._pending_visible += 1
                     self._segment_head = "other"
+                    self._note_content()
                 elif self._block_tag:
                     self._block_had_unsupported_content = True
             elif self._block_tag:
@@ -2798,8 +2772,15 @@ class _AstParser(HTMLParser):
         and item-heading checks (both `not self._pending_runs`) no longer
         saw a fresh item and let the <p> interrupt it — the item lost its
         bullet. Unflushed, the padding stays in the run buffer, where the
-        li-to-<p> transparent path drops it as the padding it is, as on
-        develop."""
+        li-to-<p> transparent path drops it as the padding it is.
+
+        A boundary that arrives while the trim is still armed — only formatting
+        whitespace since the last one, as in `item <!-- a --> <!-- b -->` — keeps
+        that arm's edge run (#1710): the whitespace between the two is padding
+        to both, and flushing it made it the edge run in place of `item `, whose
+        trailing space then stayed."""
+        if self._trailing_padding:
+            return
         buffered = "".join(
             r.text if isinstance(r, Run) else _IMAGE_PLACEHOLDER for r in self._pending_runs
         ) + "".join(self._run_buf)
@@ -2814,10 +2795,13 @@ class _AstParser(HTMLParser):
             # authored text owned — a code run's, a link's — never goes.
             if self._pending_runs:
                 self._padding_edge_run = self._pending_runs[-1]
-        elif self._run_buf:
+        elif self._run_buf and not _is_formatting_whitespace("".join(self._run_buf)):
             # No flush — the pre-boundary text does not end at a whitespace
             # edge — so the run still in the buffer grows past the boundary,
-            # and the whitespace it gains after it is padding (#1703).
+            # and the whitespace it gains after it is padding (#1703). A buffer
+            # holding only formatting whitespace has no pre-boundary text to
+            # share a run with (#1710): it is padding itself, which the pop
+            # drops whole, or which a transparent `<p>` drops from the buffer.
             self._padding_edge_shared = True
         self._trailing_padding = True
 
@@ -2830,15 +2814,14 @@ class _AstParser(HTMLParser):
         # after the pop. Only the element-recorded side needs this; the live counters
         # a guarded inline tag bumps don't change at pop time, so with no bare
         # formatting element open the buffer keeps flushing exactly where it does
-        # today. Only an end tag that pops an element carrying recorded formatting
-        # flushes: a hidden element's close or an end tag naming nothing open would
+        # today. Only an end tag whose pop changes the recorded style flushes
+        # (#1714): a hidden element's close or an end tag naming nothing open would
         # otherwise move the buffered text out of _run_buf, where the later steps
-        # that trim it (an interrupting block's line-break trim) look (#1404 review).
+        # that trim it (an interrupting block's line-break trim) look (#1404
+        # review), and an inner <b> of a nested <b><b> would split one bold run.
         if self._run_buf and self._bare_formatting_open:
             target = self._close_target(tag)
-            if target is not None and any(
-                element.formatting is not None for element in self._open_elements[target:]
-            ):
+            if target is not None and self._popping_changes_bare_style(target):
                 self._flush_run()
         # An end tag closes the element it names and everything still open inside it,
         # innermost first, as a browser's does (#1391): an unclosed <b>, hidden <video>,
@@ -3235,35 +3218,44 @@ class _AstParser(HTMLParser):
         # gate left its depth raised: `<p><b>a<div>b</div></b>c</p>` kept "c"
         # bold, where the count lowers and "c" reads plain as on develop.
         if self._in_text_content() or (self._p_splits_open and self._table_depth == 0):
-            self._flush_run()
-            if tag in _INLINE_BOLD:
-                self._bold_depth = max(0, self._bold_depth - 1)
-            elif tag in _INLINE_ITALIC:
-                self._italic_depth = max(0, self._italic_depth - 1)
-            elif tag in _INLINE_UNDERLINE:
-                self._underline_depth = max(0, self._underline_depth - 1)
-            elif tag in _INLINE_STRIKE:
-                self._strike_depth = max(0, self._strike_depth - 1)
-            elif tag in _INLINE_BASELINE:
-                self._close_baseline(_INLINE_BASELINE[tag])
-            elif tag in _INLINE_MARK:
-                self._mark_depth = max(0, self._mark_depth - 1)
-            elif tag == "a":
-                self._close_anchor()
-            elif tag in _INLINE_CODE and not self._in_pre:
-                self._code_depth = max(0, self._code_depth - 1)
-            elif tag == "pre":
-                was_caption_pre = self._cell_pre_depth > 0 and self._capturing_caption()
-                self._cell_pre_depth = max(0, self._cell_pre_depth - 1)
-                self._caption_pre_fresh = False
-                if was_caption_pre:
-                    self._strip_caption_pre_final_break()
+            # An element-recorded tag (#1404) raised no counter, so it lowers
+            # none: its formatting left the running union when _pop_elements
+            # took it off the stack, and a clamped decrement would lower a count
+            # a block-side tag of the same kind still holds. Nor does it flush:
+            # handle_endtag flushed before the pop when the pop changed the
+            # style, and otherwise the text on both sides of the close reads
+            # alike and stays one run (#1714).
+            if element.formatting is None:
+                self._flush_run()
+                self._close_inline_counter(tag)
         elif tag == "a":
             self._close_anchor()
-        # A formatting tag's bare-side close needs no branch of its own (#1404):
-        # _pop_elements already took its element — with its recorded formatting —
-        # off the stack, and any text it still held flushed before the pop, in
-        # handle_endtag. A stray close naming nothing open never reaches here.
+
+    def _close_inline_counter(self, tag: str) -> None:
+        """Lower the live counter, or pop the stack entry, that `tag`'s block-side
+        start tag raised (see handle_starttag)."""
+        if tag in _INLINE_BOLD:
+            self._bold_depth = max(0, self._bold_depth - 1)
+        elif tag in _INLINE_ITALIC:
+            self._italic_depth = max(0, self._italic_depth - 1)
+        elif tag in _INLINE_UNDERLINE:
+            self._underline_depth = max(0, self._underline_depth - 1)
+        elif tag in _INLINE_STRIKE:
+            self._strike_depth = max(0, self._strike_depth - 1)
+        elif tag in _INLINE_BASELINE:
+            self._close_baseline(_INLINE_BASELINE[tag])
+        elif tag in _INLINE_MARK:
+            self._mark_depth = max(0, self._mark_depth - 1)
+        elif tag == "a":
+            self._close_anchor()
+        elif tag in _INLINE_CODE and not self._in_pre:
+            self._code_depth = max(0, self._code_depth - 1)
+        elif tag == "pre":
+            was_caption_pre = self._cell_pre_depth > 0 and self._capturing_caption()
+            self._cell_pre_depth = max(0, self._cell_pre_depth - 1)
+            self._caption_pre_fresh = False
+            if was_caption_pre:
+                self._strip_caption_pre_final_break()
 
     def _release_cell_whitespace(self):
         """Write held cell whitespace (see handle_data) ahead of the content about to
@@ -3401,8 +3393,23 @@ class _AstParser(HTMLParser):
         count and feed the task-list-marker state machine (#1551). Every path
         that appends to _run_buf goes through here, so the count and the state
         can't drift from the buffered pieces they summarize."""
-        self._buffer_visible += _visible_len(text)
+        visible = _visible_len(text)
+        self._buffer_visible += visible
         self._segment_head = _task_marker_head(self._segment_head, text)
+        if visible:
+            self._note_content()
+
+    def _note_content(self) -> None:
+        """Visible content joined the open segment: text with more than formatting
+        whitespace, or an image. Content after an armed boundary means the block
+        no longer ends at it, so the source whitespace that followed it is the
+        block's own and the trim is disarmed (#1710): `<p>a<!-- c -->b </p>` keeps
+        `ab `, and `<p>x<!-- c --><code>a </code></p>` the code's `a `. A later
+        boundary arms it again."""
+        if self._trailing_padding:
+            self._trailing_padding = False
+            self._padding_edge_run = None
+            self._padding_edge_shared = False
 
     def handle_data(self, data):
         if self._hidden_depth:

@@ -8061,3 +8061,24 @@ Raw read: B1 `a\n`, `b\n`, `c\n`. B2 `pre\n` `TITLE`, then `T\n` and `after\n` `
 
 **Result (2026-11-30) ✅ PASS (API); on-screen check not run — no browser in this session**
 Raw read: C1 bullets `c\n`, `d\n`. C2 bullets `c\n`, `d\n`. C3 one bullet `text\n`. C4 bullets `☐ \n` and `☑ \n`. R1 and R2 each bullets `a\n`, `b\n`. Step 2: `before\n`, a whitespace-only `  \n` paragraph, `after\n`. Docs trashed.
+
+### TC-DOC298: Text after a hidden element keeps its own edges, and a second comment doesn't bring back the padding (#1710) ⚠️ destructive
+
+**Purpose:** since #1625, the trim of the whitespace after a hidden element also reached text written after it. Text right after a comment lost its authored trailing space (`<p>a<!-- c -->b </p>` read `ab`, and a code or link run after the comment lost its own). So did a code run in a loose item that opens with a comment. A second comment brought back the space before the first one (`item <!-- a --> <!-- b -->` read `item `). The checkbox rule also gave a `[ ]` outside a list item a trailing space. Text after the comment now keeps every authored edge, the space before a run of comments is trimmed, and only a list item's own text keeps the marker space.
+
+**Steps**
+1. `create_doc(title="TC-DOC298", folder_id={FOLDER_ID}, content=...)` with this HTML: `<p>x<!-- c --><code>a </code></p><p>x<!-- c --><a href="https://example.com">link </a></p><p>a<!-- c -->b </p><ul><li>\n<!-- x -->\n<p><code>a </code></p>\n</li></ul><ul><li>item <!-- a --> <!-- b --><ul><li>s1</li></ul></li></ul><ul><li>item <!-- a -->b<!-- c --> <ul><li>s2</li></ul></li></ul><p>[ ]\n<!-- c --></p><h2>[x]\n<!-- c --></h2><ul><li>[ ]\n<!-- c --></li></ul>`
+2. `get_doc_structure(doc_id=<id>)`, and the raw `documents().get()` for the run styles
+
+**Checks**
+- Paragraph 1: `x` then a Courier New run `a ` (trailing space kept)
+- Paragraph 2: `x` then a run `link ` linked to `https://example.com` (trailing space kept)
+- Paragraph 3: `ab ` (trailing space kept)
+- The loose item: one bullet whose text is a Courier New run `a ` (trailing space kept)
+- The `item <!-- a --> <!-- b -->` item: bullet text `item` with no trailing space, then a nested bullet `s1`
+- The `item <!-- a -->b<!-- c --> ` item: bullet text `item b` with no trailing space, then a nested bullet `s2`
+- The `<p>`: text `[ ]` with no trailing space; the `<h2>`: Heading 2 text `[x]` with no trailing space
+- The last list: an empty unchecked checkbox item (the marker still reads)
+- No empty bullet anywhere
+
+**Cleanup:** `delete_file` the doc

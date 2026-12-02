@@ -1263,6 +1263,75 @@ class TestHiddenBlockAfterItemText:
         md = "- item\u00a0<!-- x -->\n  - x\n"
         assert _outline(md) == [("UL", 0, "item\u00a0"), ("UL", 1, "x")]
 
+    # #1710: text after the boundary disarms the trim, so an authored edge after
+    # it stays (v0.9.6's output); a second boundary keeps the first one's edge
+    # run; the task-marker space is kept only where the marker check runs.
+
+    def test_a_code_run_after_a_comment_keeps_its_trailing_space(self):
+        # With no space between the text and the comment, the arm's shared flag
+        # stayed set past the flush at <code> and the strip reached the code run.
+        nodes = html_to_ast("<p>x<!-- c --><code>a </code></p>")
+        assert [(r.text, r.font_family) for r in nodes[0].runs] == [
+            ("x", None),
+            ("a ", "Courier New"),
+        ]
+
+    def test_a_link_run_after_a_comment_keeps_its_trailing_space(self):
+        nodes = html_to_ast('<p>x<!-- c --><a href="https://e.com">link </a></p>')
+        assert [(r.text, r.link_url) for r in nodes[0].runs] == [
+            ("x", None),
+            ("link ", "https://e.com"),
+        ]
+
+    def test_text_joined_to_a_comment_keeps_its_trailing_space(self):
+        nodes = html_to_ast("<p>a<!-- c -->b </p>")
+        assert _text(nodes[0]) == "ab "
+
+    def test_an_image_after_a_comment_disarms_the_trim(self):
+        # An image is content too: the source whitespace after it is the
+        # block's own, as v0.9.6 kept it.
+        [item] = html_to_ast('<ul><li>x<!-- c --><img src="https://e.com/i.png"> \n</li></ul>')
+        assert [getattr(r, "text", None) for r in item.runs] == ["x", None, " \n"]
+
+    def test_a_loose_item_opening_with_a_comment_keeps_its_code_runs_space(self):
+        # The shared flag was set on the "\n" padding the transparent <p> then
+        # dropped, and reached the paragraph's code run.
+        [item] = html_to_ast("<ul><li>\n<!-- x -->\n<p><code>a </code></p>\n</li></ul>")
+        assert [(r.text, r.font_family) for r in item.runs] == [("a ", "Courier New")]
+
+    def test_a_second_comment_keeps_the_first_ones_edge_run(self):
+        # The second arm flushed the " " between the comments and made it the
+        # edge run, so "item " kept its padding space.
+        nodes = html_to_ast("<ul><li>item <!-- a --> <!-- b --><ul><li>s</li></ul></li></ul>")
+        assert [_text(n) for n in nodes] == ["item", "s"]
+
+    def test_text_between_two_comments_loses_only_the_later_padding(self):
+        nodes = html_to_ast("<ul><li>item <!-- a -->b<!-- c --> <ul><li>s</li></ul></li></ul>")
+        assert [_text(n) for n in nodes] == ["item b", "s"]
+
+    @pytest.mark.parametrize(
+        ("html", "kind"),
+        [
+            ("<p>[ ]\n<!-- c --></p>", "Paragraph"),
+            ("<h2>[x]\n<!-- c --></h2>", "Heading"),
+        ],
+    )
+    def test_a_checkbox_outside_a_list_item_gains_no_space(self, html, kind):
+        [node] = html_to_ast(html)
+        assert type(node).__name__ == kind
+        assert _text(node) in ("[ ]", "[x]")
+
+    def test_a_checkbox_in_a_resumed_item_segment_gains_no_space(self):
+        # A resumed segment is a paragraph inside the item, where `[ ]` is text.
+        nodes = html_to_ast("<ul><li>a\n<ul><li>s</li></ul>\n[ ]\n<!-- d -->\n</li></ul>")
+        assert [type(n).__name__ for n in nodes] == ["BulletItem", "BulletItem", "Paragraph"]
+        assert _text(nodes[2]) == "[ ]"
+
+    def test_a_checkbox_before_a_comment_still_reads_in_its_item(self):
+        [item] = html_to_ast("<ul><li>[ ]\n<!-- c --></li></ul>")
+        assert item.checked is False
+        assert _text(item) == ""
+
 
 class TestLooseListsAfter1164:
     """With #1164 in, CommonMark's loose lists (`<li><p>…</p></li>`) keep their bullets
