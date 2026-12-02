@@ -606,7 +606,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 **Triaged in 2026-11-15** _(review and sweep tickets from 2026-11-01 to 11-06 that had no version)_
 
 - [x] Tool metadata: trim descriptions over 4,096 characters, add missing `readOnlyHint`, and guard both in CI. Tool surface ([#1358](https://github.com/khuisman/mcp-gee-sweet/issues/1358)) (PR #1709)
-- [ ] Tool docstrings: `create_doc`'s `folder_id` default and `upload_file`'s return are wrong; from Bob's `docs/tools.md` sweep ([#1379](https://github.com/khuisman/mcp-gee-sweet/issues/1379))
+- [x] Tool docstrings: `create_doc`'s `folder_id` default and `upload_file`'s return are wrong; from Bob's `docs/tools.md` sweep ([#1379](https://github.com/khuisman/mcp-gee-sweet/issues/1379)) (PR #1724)
 - [ ] Gmail docstrings: drop the auto-accept hook note; fix `send_draft`'s `draft_id` source; from Bob's `docs/tools.md` sweep ([#1380](https://github.com/khuisman/mcp-gee-sweet/issues/1380))
 - [x] `get_doc_as_markdown` loses ordered list numbers (a sublist not starting at 1, an ordered task item, a negative number) ([#1370](https://github.com/khuisman/mcp-gee-sweet/issues/1370)) (PR #1661)
 - [x] Table fill gives a nested table's cells, and the text after the table, the style of the text before it ([#1321](https://github.com/khuisman/mcp-gee-sweet/issues/1321)) (PR #1664)
