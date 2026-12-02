@@ -3738,6 +3738,64 @@ class TestRunLooks:
         doc = _font_doc(_para(1, 5, (1, 5, {})), second)
         assert _RunLooks.from_document(doc).within(5, 9) == [_Look(5, 9, bold=True)]
 
+    def test_indexless_items_advance_the_read_like_the_probe(self):
+        # #1636: the read and _is_paragraph_start share _walk_body_items, so
+        # an item with neither startIndex nor endIndex — a shape real API
+        # output doesn't produce — advances the read by its own content the
+        # way element_spans does at element level, and style_at sees the
+        # carried paragraph's real span.
+
+        def item(text: str, bold: bool = False, style: str | None = None) -> dict:
+            paragraph: dict = {
+                "elements": [
+                    {
+                        "textRun": {
+                            "content": text,
+                            "textStyle": {"bold": True} if bold else {},
+                        }
+                    }
+                ]
+            }
+            if style:
+                paragraph["paragraphStyle"] = {"namedStyleType": style}
+            return {"paragraph": paragraph}
+
+        doc = _font_doc(item("Head\n"), item("Tail\n", bold=True, style="HEADING_1"))
+        looks = _RunLooks.from_document(doc)
+        assert looks.within(1, 20) == [_Look(1, 6), _Look(6, 11, bold=True)]
+        assert looks.style_at(6) == "HEADING_1"
+        assert _is_paragraph_start(doc, 6)
+
+    def test_indexless_table_cells_do_not_share_a_start(self):
+        # #1636: a table's cells seed the running offset across its rows,
+        # not the table's own start, so the second cell's runs sit after the
+        # first cell's content instead of colliding with it.
+
+        def cell(text: str, bold: bool = False) -> dict:
+            return {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {
+                                    "textRun": {
+                                        "content": text,
+                                        "textStyle": {"bold": True} if bold else {},
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+        doc = _font_doc(
+            {"table": {"tableRows": [{"tableCells": [cell("A\n"), cell("B\n", bold=True)]}]}}
+        )
+        looks = _RunLooks.from_document(doc)
+        assert looks.within(1, 20) == [_Look(1, 3), _Look(3, 5, bold=True)]
+        assert _is_paragraph_start(doc, 3)
+
     def test_set_bold_splits_looks(self):
         looks = _RunLooks([_Look(1, 5, weight=300), _Look(5, 8)], [])
         looks.set_bold(3, 8, True)

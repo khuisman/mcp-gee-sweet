@@ -520,35 +520,90 @@ def _build_named_style_requests(
     ]
 
 
+def _paragraph_end(para: dict, para_start: int) -> int:
+    """The end of a paragraph item that carries no endIndex of its own: its
+    last element's end — element_spans, the one place element offsets are
+    worked out, so a run with no endIndex is its text's UTF-16 length — or one
+    past the start for a paragraph with no elements, which is still its
+    newline. A paragraph's last run includes the newline that ends it, so the
+    last element's end is the paragraph's end too (#1636)."""
+    end = None
+    for _start, element_end, _element in element_spans(para, para_start):
+        end = element_end
+    return end if end is not None else para_start + 1
+
+
+def _walk_body_items(
+    items: list, start: int, on_paragraph: Callable[[dict, int, int], None]
+) -> int:
+    """Walk body content items in document order — a table's cells, nested
+    tables included, and a table of contents' entries too — calling
+    `on_paragraph(item, item_start, item_end)` for each paragraph-bearing item
+    with its worked-out span. Returns the offset after the last item walked.
+
+    The one walk both `insert_softbreak_paragraph`'s paragraph-start probe
+    (`_is_paragraph_start`) and `_RunLooks.from_document`'s read use, so the
+    two can't disagree about where a paragraph starts (#1636) — the probe
+    picks the character the bold/weight read must look at, so a disagreement
+    skips the bold restore. An item's own startIndex is trusted when present;
+    a missing one carries the running offset forward (#1606), and a missing
+    endIndex advances the walk by the item's own content instead of leaving
+    the next item its start — the same fallback element_spans gives at
+    element level (#1636). A table's cells seed from the running offset
+    across its rows, not the table's own start, so two cells' content can't
+    land on the same index; a table of contents' entries keep the item's own
+    start as their seed, as before (#1636). Real API output only ever lacks
+    indices on a document's first element, so the reconstruction paths are
+    for consistency on shapes the API doesn't produce."""
+    offset = start
+    for item in items or []:
+        item_start = item.get("startIndex", offset)
+        item_end = item.get("endIndex")
+        para = item.get("paragraph")
+        if para is not None:
+            if item_end is None:
+                item_end = _paragraph_end(para, item_start)
+            on_paragraph(item, item_start, item_end)
+        table = item.get("table")
+        if table is not None:
+            cell_offset = item_start
+            for row in table.get("tableRows") or []:
+                for cell in row.get("tableCells") or []:
+                    cell_offset = _walk_body_items(
+                        cell.get("content") or [], cell_offset, on_paragraph
+                    )
+            if item_end is None:
+                item_end = cell_offset
+        toc = item.get("tableOfContents")
+        if toc is not None:
+            toc_end = _walk_body_items(toc.get("content") or [], item_start, on_paragraph)
+            if item_end is None:
+                item_end = toc_end
+        offset = item_end if item_end is not None else item_start
+    return offset
+
+
 def _is_paragraph_start(doc: dict, index: int) -> bool:
     """Whether index is a paragraph's first index — the position right after
     the previous paragraph's newline, at the start of a paragraph's own text.
     #1584: Docs styles text inserted at such an index from the character
     after index (the paragraph's own first character), not from the newline
     before it, so a style-inheritance read must probe there instead. Walks
-    table cells and a table of contents' entries, as _RunLooks.from_document
-    does; a missing startIndex is carried forward from the previous item's
-    endIndex (starting at 1), rather than defaulting every list position back
-    to 1 — a missing field only happens on a document's very first element
-    (#1606)."""
+    table cells and a table of contents' entries through _walk_body_items,
+    the same walk _RunLooks.from_document reads, so the probe and the read
+    can't disagree; a missing startIndex is carried forward from the previous
+    item (#1606), and a missing endIndex advances the walk by the item's own
+    content — shapes real API output produces only for a document's first
+    element (#1606, #1636)."""
+    found = False
 
-    def _walk(items: list, start: int) -> bool:
-        offset = start
-        for item in items or []:
-            item_start = item.get("startIndex", offset)
-            if item.get("paragraph") and item_start == index:
-                return True
-            offset = item.get("endIndex", item_start)
-            for row in (item.get("table") or {}).get("tableRows") or []:
-                for cell in row.get("tableCells") or []:
-                    if _walk(cell.get("content") or [], item_start):
-                        return True
-            toc = item.get("tableOfContents")
-            if toc and _walk(toc.get("content") or [], item_start):
-                return True
-        return False
+    def on_paragraph(item: dict, item_start: int, item_end: int) -> None:
+        nonlocal found
+        if item_start == index:
+            found = True
 
-    return _walk((doc.get("body") or {}).get("content") or [], 1)
+    _walk_body_items((doc.get("body") or {}).get("content") or [], 1, on_paragraph)
+    return found
 
 
 # The ParagraphElement kinds that carry their own `textStyle` (Docs API v1;
@@ -697,41 +752,30 @@ class _RunLooks:
 
     @classmethod
     def from_document(cls, doc: dict) -> "_RunLooks":
-        """Walk the body, table cells (#1289 item 4) and a table of contents' entries
-        (#1289 item 6). A structural element with no startIndex (usually the document's
-        first) starts where the one before it ended."""
+        """Walk the body, table cells (#1289 item 4) and a table of contents'
+        entries (#1289 item 6) through _walk_body_items — the same walk
+        `_is_paragraph_start` probes, so the read and the probe can't disagree
+        about where a paragraph starts (#1636). A structural element with no
+        startIndex (usually the document's first) starts where the one before
+        it ended; one with no endIndex either advances the walk by its own
+        content (#1636)."""
         named_weights = _named_style_weights(doc)
         looks: list[_Look] = []
         paragraphs: list[tuple[int, int, str]] = []
 
-        def _walk(items: list, start: int) -> None:
-            offset = start
-            for item in items or []:
-                item_start = item.get("startIndex", offset)
-                offset = item.get("endIndex", item_start)
-                para = item.get("paragraph")
-                if para:
-                    style_type = (para.get("paragraphStyle") or {}).get(
-                        "namedStyleType", "NORMAL_TEXT"
-                    )
-                    paragraphs.append((item_start, offset, style_type))
-                    inherited = named_weights.get(style_type, named_weights["NORMAL_TEXT"])
-                    for run_start, run_end, payload in _element_spans(para, item_start):
-                        if payload is None or run_end <= run_start:
-                            continue
-                        text_style = payload.get("textStyle") or {}
-                        weight = (text_style.get("weightedFontFamily") or {}).get("weight")
-                        looks.append(
-                            _Look(run_start, run_end, text_style.get("bold"), weight, inherited)
-                        )
-                for row in (item.get("table") or {}).get("tableRows") or []:
-                    for cell in row.get("tableCells") or []:
-                        _walk(cell.get("content") or [], item_start)
-                toc = item.get("tableOfContents")
-                if toc:
-                    _walk(toc.get("content") or [], item_start)
+        def on_paragraph(item: dict, item_start: int, item_end: int) -> None:
+            para = item["paragraph"]
+            style_type = (para.get("paragraphStyle") or {}).get("namedStyleType", "NORMAL_TEXT")
+            paragraphs.append((item_start, item_end, style_type))
+            inherited = named_weights.get(style_type, named_weights["NORMAL_TEXT"])
+            for run_start, run_end, payload in _element_spans(para, item_start):
+                if payload is None or run_end <= run_start:
+                    continue
+                text_style = payload.get("textStyle") or {}
+                weight = (text_style.get("weightedFontFamily") or {}).get("weight")
+                looks.append(_Look(run_start, run_end, text_style.get("bold"), weight, inherited))
 
-        _walk((doc.get("body") or {}).get("content") or [], 1)
+        _walk_body_items((doc.get("body") or {}).get("content") or [], 1, on_paragraph)
         looks.sort(key=lambda look: look.start)
         return cls(looks, paragraphs, named_weights)
 
