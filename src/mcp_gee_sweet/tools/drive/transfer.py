@@ -3155,11 +3155,16 @@ def register(tool):
                 local-path source uploads the resized bytes. No effect otherwise.
 
         Returns:
-            fileId, name, parent folder ID, and webViewLink of the created file. A
-            Markdown Doc also gets create_doc's "images" (per-image outcomes) and
-            "dropped_links" (links written as plain text) when there are any. If writing
-            a Markdown Doc's content fails after the Doc was created, returns
-            {"error", "fileId"} plus those fields instead.
+            fileId, name, parent (the parent folder's ID, "root" when Drive names
+            none), and web_link of the created file. A Markdown Doc also gets
+            create_doc's "images" (per-image outcomes) and "dropped_links" (links
+            written as plain text) when there are any. If Markdown content for a Doc
+            can't be converted, returns {"error"} and creates no Doc, as create_doc
+            does. If writing a Markdown Doc's content fails after the Doc was
+            created, returns {"error", "fileId"} plus those fields instead. A full
+            Drive storage quota on the file's or Doc's create returns {"error"}, with
+            nothing created; one on a Markdown image's upload is that image's
+            "images" entry.
 
         Note:
             A service identity (a service account, or ADC that resolves to one)
