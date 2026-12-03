@@ -8061,3 +8061,52 @@ Raw read: B1 `a\n`, `b\n`, `c\n`. B2 `pre\n` `TITLE`, then `T\n` and `after\n` `
 
 **Result (2026-11-30) ✅ PASS (API); on-screen check not run — no browser in this session**
 Raw read: C1 bullets `c\n`, `d\n`. C2 bullets `c\n`, `d\n`. C3 one bullet `text\n`. C4 bullets `☐ \n` and `☑ \n`. R1 and R2 each bullets `a\n`, `b\n`. Step 2: `before\n`, a whitespace-only `  \n` paragraph, `after\n`. Docs trashed.
+
+### TC-DOC298: Text after a hidden element keeps its own edges, and a second comment doesn't bring back the padding (#1710) ⚠️ destructive
+
+**Purpose:** since #1625, the trim of the whitespace after a hidden element also reached text written after it. Text right after a comment lost its authored trailing space (`<p>a<!-- c -->b </p>` read `ab`, and a code or link run after the comment lost its own). So did a code run in a loose item that opens with a comment. A second comment brought back the space before the first one (`item <!-- a --> <!-- b -->` read `item `). The checkbox rule also gave a `[ ]` outside a list item a trailing space. Text after the comment now keeps every authored edge, the space before a run of comments is trimmed, and only a list item's own text keeps the marker space.
+
+**Steps**
+1. `create_doc(title="TC-DOC298", folder_id={FOLDER_ID}, content=...)` with this HTML: `<p>x<!-- c --><code>a </code></p><p>x<!-- c --><a href="https://example.com">link </a></p><p>a<!-- c -->b </p><ul><li>\n<!-- x -->\n<p><code>a </code></p>\n</li></ul><ul><li>item <!-- a --> <!-- b --><ul><li>s1</li></ul></li></ul><ul><li>item <!-- a -->b<!-- c --> <ul><li>s2</li></ul></li></ul><p>[ ]\n<!-- c --></p><h2>[x]\n<!-- c --></h2><ul><li>[ ]\n<!-- c --></li></ul>`
+2. `get_doc_structure(doc_id=<id>)`, and the raw `documents().get()` for the run styles
+
+**Checks**
+- Paragraph 1: `x` then a Courier New run `a ` (trailing space kept)
+- Paragraph 2: `x` then a run `link ` linked to `https://example.com` (trailing space kept)
+- Paragraph 3: `ab ` (trailing space kept)
+- The loose item: one bullet whose text is a Courier New run `a ` (trailing space kept)
+- The `item <!-- a --> <!-- b -->` item: bullet text `item` with no trailing space, then a nested bullet `s1`
+- The `item <!-- a -->b<!-- c --> ` item: bullet text `item b` with no trailing space, then a nested bullet `s2`
+- The `<p>`: text `[ ]` with no trailing space; the `<h2>`: Heading 2 text `[x]` with no trailing space
+- The last list: an empty unchecked checkbox item (the marker still reads)
+- No empty bullet anywhere
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-12-02) ✅ PASS** (Kit, PR #1726 @ 4f3f8e3e)
+Raw read: P1 `x` + Courier New `a ` (space kept). P2 `x` + `link ` linked to https://example.com. P3 `ab `. Loose item: one bullet, Courier New `a `. Item 1 `item`, nested `s1`. Item 2 `item b`, nested `s2`. `<p>` `[ ]`, Heading 2 `[x]`, no trailing space. Last list: `☐ ` checkbox item. No empty bullet. Docs trashed. (Outside this case, the same pass found that `- <!-- c -->x\n- y` adds an empty bullet after `x`, sent back in round 1.)
+
+### TC-DOC299: A comment before an item's text adds no empty bullet before or after it (PR #1726 QA round 1) ⚠️ destructive
+
+**Purpose:** a list item whose text follows an HTML comment or `<script>` block kept the source line breaks around them. The break before the comment and the one after it stayed at the front of the item's text, and once text followed the comment, the break before `</li>` stayed at its end. In a Doc, an item's "\n" is a paragraph break, so `- <!-- c -->x` drew an empty bullet on each side of `x`. Those breaks are now trimmed, and authored spaces stay.
+
+**Steps**
+1. `create_doc(title="TC-DOC299 markdown", folder_id={FOLDER_ID}, content_format="markdown", content=...)` with these groups, each after a plain label paragraph: C1 `- <!-- c -->x\n- y`; C2 `- <!-- c -->\n  item\n- z`; C3 `- <script>a()</script>\n  item\n- z`; C4 `- <!-- c -->\n  [ ] task`; C5 `- <!-- c -->\n  **bold**\n- z`; C6 `- <!-- c -->\n  <br>x\n- z`
+2. `create_doc(title="TC-DOC299 html", folder_id={FOLDER_ID}, content="<ul><li>a <!-- x --><code>b</code>\n</li></ul><h2><!-- c -->x\n</h2><p>after</p>")`
+3. `get_doc_structure(doc_id=<id>)` for each doc, and the raw `documents().get()` for the run styles
+
+**Checks**
+- C1: two bullets, `x` and `y`, with no empty bullet before, between or after them
+- C2 and C3: two bullets each, `item` and `z`, with no empty bullet before `item`
+- C4: one unchecked checkbox item whose text is `task`
+- C5: two bullets, `bold` (bold) and `z`, with no empty bullet before `bold` (an inline tag as the item's first content, PR #1726 QA round 2)
+- C6: two bullets, the first holding a line break then `x` (one `\v` before `x`, read as `\u000bx`) and the second `z`, with no empty bullet before the first (a `<br>` as the item's first content, PR #1726 QA round 3)
+- Step 2: one bullet whose text is `a ` then a Courier New run `b`, with no empty bullet after it; then a Heading 2 `x` and the paragraph `after`, with no empty paragraph between them
+
+**Cleanup:** `delete_file` both docs
+
+**Result (2026-12-02) ✅ PASS** (Kit, PR #1726 @ 0c842b66)
+Raw read, markdown doc: C1 bullets `x`, `y`. C2 bullets `item`, `z`. C3 bullets `item`, `z`. C4 one bullet `☐ task`. No empty bullet in C1–C4. HTML doc: one bullet `a ` + Courier New `b`, then Heading 2 `x`, then `after`, no empty paragraph between. Docs trashed. (An extra group outside this case, `- <!-- c -->\n  **bold**\n- z`, gave two empty bullets before `bold`: the leading trim misses a first run that opens with an inline tag. Sent back in round 2.)
+
+**Result (2026-12-02) ✅ PASS** (Kit, PR #1726 @ 99eab2d2)
+Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 one bullet `☐ task`. C5 bullets `bold` (bold: true), `z`. C6 bullets `\u000bx`, `z`. No empty bullet in any group. HTML doc: one bullet `a ` + Courier New `b`, then Heading 2 `x`, then `after`, no empty paragraph between. Docs trashed.

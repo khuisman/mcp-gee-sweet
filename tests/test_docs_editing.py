@@ -688,6 +688,66 @@ class TestBoldRestoreAtParagraphStart:
         assert bold_restore["range"] == {"startIndex": 1, "endIndex": 5}
         assert bold_restore["textStyle"] == {"bold": True}
 
+    async def test_a_later_paragraph_without_start_index_probes_its_own_start(self):
+        # #1636 item 4: the full-flow case the #1606 unit tests don't cover —
+        # a paragraph past the document's first element missing its
+        # startIndex. The carried offset starts it at the previous item's
+        # end, the probe reads the paragraph's own first character, and the
+        # bold/weight read walks the same offsets, so the bold restore
+        # happens exactly as it does for an indexed paragraph.
+        doc = {
+            "documentId": "doc1",
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 1,
+                        "endIndex": 6,
+                        "paragraph": {
+                            "elements": [
+                                {
+                                    "startIndex": 1,
+                                    "endIndex": 6,
+                                    "textRun": {"content": "Head\n", "textStyle": {}},
+                                }
+                            ]
+                        },
+                    },
+                    {
+                        "endIndex": 11,
+                        "paragraph": {
+                            "elements": [
+                                {
+                                    "endIndex": 11,
+                                    "textRun": {
+                                        "content": "Bold\n",
+                                        "textStyle": {"bold": True},
+                                    },
+                                }
+                            ]
+                        },
+                    },
+                ]
+            },
+        }
+        docs_svc = MagicMock()
+        docs_svc.documents().get().execute.return_value = doc
+        ctx = self._ctx(docs_svc)
+        await _docs_tools["insert_softbreak_paragraph"](
+            doc_id="doc1",
+            index=6,
+            lines=[{"text": "code", "font_family": "Courier New"}],
+            ctx=ctx,
+        )
+        reqs = docs_svc.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        assert [next(iter(r)) for r in reqs] == [
+            "insertText",
+            "updateTextStyle",
+            "updateTextStyle",
+        ]
+        bold_restore = reqs[2]["updateTextStyle"]
+        assert bold_restore["range"] == {"startIndex": 6, "endIndex": 10}
+        assert bold_restore["textStyle"] == {"bold": True}
+
 
 class TestBoldRestoreFromNonTextNeighbour:
     """#1635: Docs styles inserted text from a directly bold inline image (and
@@ -868,6 +928,57 @@ class TestIsParagraphStart:
     def test_an_indexed_later_paragraph_is_read_from_its_own_start(self):
         assert _is_paragraph_start(self._doc(second_has_start_index=True), 6)
         assert not _is_paragraph_start(self._doc(second_has_start_index=True), 7)
+
+    @staticmethod
+    def _indexless_item(text: str) -> dict:
+        """A paragraph item carrying neither startIndex nor endIndex, with one
+        text run that carries neither either."""
+        return {
+            "paragraph": {"elements": [{"textRun": {"content": text, "textStyle": {}}}]},
+        }
+
+    def test_an_item_with_no_indices_at_all_advances_the_walk(self):
+        # #1636 item 3: an item with neither startIndex nor endIndex used to
+        # leave the offset at its own start, so the next item reused it; the
+        # walk now advances by the item's own content — the same fallback
+        # element_spans gives at element level.
+        doc = {
+            "body": {
+                "content": [
+                    self._indexless_item("Head\n"),
+                    self._indexless_item("Tail\n"),
+                ]
+            }
+        }
+        assert _is_paragraph_start(doc, 6)
+        assert not _is_paragraph_start(doc, 7)
+
+    def test_two_cells_of_an_indexless_table_do_not_share_a_start(self):
+        # #1636 item 2: a table's cells seed the running offset across its
+        # rows, not the table's own start, so with every index missing the
+        # second cell's paragraph starts after the first cell's content
+        # instead of colliding with it.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "table": {
+                            "tableRows": [
+                                {
+                                    "tableCells": [
+                                        {"content": [self._indexless_item("A\n")]},
+                                        {"content": [self._indexless_item("B\n")]},
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        }
+        assert _is_paragraph_start(doc, 1)
+        assert _is_paragraph_start(doc, 3)
+        assert not _is_paragraph_start(doc, 2)
 
 
 class TestInsertSoftbreakParagraphExplicitNormalText:

@@ -1876,8 +1876,7 @@ def register(tool):
         draft in Gmail's Drafts folder. That error doesn't name the draft, and
         calling send_message again saves a second one: first find the held draft
         with list_drafts (query "subject:(<the subject>)"), then send_draft or
-        delete_draft it. A client hook that auto-accepts confirmations with a yes
-        makes this the same as GMAIL_SEND=direct, which sends at once.
+        delete_draft it.
 
         Args:
             to: Recipient email address, or a list of addresses.
@@ -1997,12 +1996,12 @@ def register(tool):
         folder. A draft changed after the confirmation (e.g. by update_draft) is
         refused, not sent. On a 2026-07-28 connection an answer given after 10
         minutes, or after the server restarted, fails the call with "Invalid or
-        expired requestState" and leaves the draft unsent. A client hook that
-        auto-accepts confirmations with a yes makes this the same as
-        GMAIL_SEND=direct, which sends at once.
+        expired requestState" and leaves the draft unsent.
 
         Args:
-            draft_id: The draft ID returned by create_draft.
+            draft_id: The draft ID: the id from list_drafts or create_draft, or
+                      the draft_id of a send_message or reply_to_message whose
+                      email was held as a draft.
 
         Returns:
             Once sent: sent true, the sent message id, thread_id, and label_ids,
@@ -2094,7 +2093,9 @@ def register(tool):
         Fetch a single draft by ID, including headers, body, and attachment metadata.
 
         Args:
-            draft_id: The draft ID (from list_drafts or create_draft).
+            draft_id: The draft ID: the id from list_drafts or create_draft, or
+                      the draft_id of a send_message or reply_to_message whose
+                      email was held as a draft.
             local_path: Optional local filesystem path (file or directory) to write the
                         draft JSON to instead of returning it inline. Bypasses the
                         response-size cap, for drafts with very large bodies. A path
@@ -2173,7 +2174,9 @@ def register(tool):
         From (e.g. a send-as alias chosen in Gmail) is also kept.
 
         Args:
-            draft_id: The draft ID (from list_drafts or create_draft).
+            draft_id: The draft ID: the id from list_drafts or create_draft, or
+                      the draft_id of a send_message or reply_to_message whose
+                      email was held as a draft.
             to: Recipient email address, or a list of addresses.
             subject: Email subject line.
             body: Plain-text body.
@@ -2253,7 +2256,9 @@ def register(tool):
         Permanently delete a draft. Unlike trash_message, it can't be recovered.
 
         Args:
-            draft_id: The draft ID (from list_drafts or create_draft).
+            draft_id: The draft ID: the id from list_drafts or create_draft, or
+                      the draft_id of a send_message or reply_to_message whose
+                      email was held as a draft.
 
         Returns:
             {"id": draft_id, "action": "deleted"}. On failure, {"error": "..."}.

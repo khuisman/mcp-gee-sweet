@@ -962,12 +962,33 @@ class TestContainerText:
         assert [(r.text, r.italic) for r in nodes[0].runs] == [("y", True)]
 
     def test_a_style_ended_after_the_container_does_not_leak(self):
-        # The bare-side close balances the depth the start tag recorded (#1404),
-        # and a closed link stops at its container.
+        # The bare-side close takes its element, and the style it recorded, off the
+        # stack (#1404), and a closed link stops at its container.
         nodes = html_to_ast("<b><div>b</div></b><div>plain</div>")
         assert [(r.text, r.bold) for n in nodes for r in n.runs] == [
             ("b", True),
             ("plain", None),
+        ]
+
+    def test_a_nested_tag_of_the_same_style_keeps_one_run(self):
+        # #1714: the end-tag pre-flush split the text at the inner </b> although
+        # the outer <b> still held bold, so "x" and "y" came out as two runs.
+        nodes = html_to_ast("<div><b><b>x</b>y</b></div>")
+        assert [(r.text, r.bold) for r in nodes[0].runs] == [("xy", True)]
+        nodes = html_to_ast("<div><sup><sup>x</sup>y</sup></div>")
+        assert [(r.text, r.baseline_offset) for r in nodes[0].runs] == [("xy", "SUPERSCRIPT")]
+
+    def test_a_close_that_changes_the_style_still_splits_the_run(self):
+        nodes = html_to_ast("<div><b><i>x</i>y</b></div>")
+        assert [(r.text, r.bold, r.italic) for r in nodes[0].runs] == [
+            ("x", True, True),
+            ("y", True, None),
+        ]
+        # The innermost baseline wins, so closing it changes the run's baseline.
+        nodes = html_to_ast("<div><sub><sup>x</sup>y</sub></div>")
+        assert [(r.text, r.baseline_offset) for r in nodes[0].runs] == [
+            ("x", "SUPERSCRIPT"),
+            ("y", "SUBSCRIPT"),
         ]
 
     def test_a_closed_link_does_not_reach_a_later_container(self):

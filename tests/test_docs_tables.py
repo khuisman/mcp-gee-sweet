@@ -587,6 +587,23 @@ class TestTableCaption:
         nodes = html_to_ast("<table><caption><b>Q</b> report</caption><tr><td>c</td></tr></table>")
         assert [(r.text, r.bold) for r in nodes[0].runs] == [("Q", True), (" report", None)]
 
+    async def test_caption_keeps_its_links(self):
+        # #1714: a caption isn't bare side (#1404), so a link inside it goes on the
+        # block-side stack and keeps its text linked; a bare link around the whole
+        # table stops at the table, as bare formatting does.
+        nodes = html_to_ast(
+            '<table><caption><a href="https://x.test">Q</a> report</caption>'
+            "<tr><td>c</td></tr></table>"
+        )
+        assert [(r.text, r.link_url) for r in nodes[0].runs] == [
+            ("Q", "https://x.test"),
+            (" report", None),
+        ]
+        nodes = html_to_ast(
+            '<a href="https://x.test"><table><caption>Q</caption><tr><td>c</td></tr></table></a>'
+        )
+        assert [(r.text, r.link_url) for r in nodes[0].runs] == [("Q", None)]
+
     async def test_pretty_printed_caption_is_trimmed(self):
         # A browser collapses a caption's leading/trailing formatting whitespace
         # away; an authored "&nbsp;" would stay (#444).

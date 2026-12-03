@@ -1263,6 +1263,173 @@ class TestHiddenBlockAfterItemText:
         md = "- item\u00a0<!-- x -->\n  - x\n"
         assert _outline(md) == [("UL", 0, "item\u00a0"), ("UL", 1, "x")]
 
+    # #1710: text after the boundary disarms the trim, so an authored edge after
+    # it stays (v0.9.6's output); a second boundary keeps the first one's edge
+    # run; the task-marker space is kept only where the marker check runs.
+
+    def test_a_code_run_after_a_comment_keeps_its_trailing_space(self):
+        # With no space between the text and the comment, the arm's shared flag
+        # stayed set past the flush at <code> and the strip reached the code run.
+        nodes = html_to_ast("<p>x<!-- c --><code>a </code></p>")
+        assert [(r.text, r.font_family) for r in nodes[0].runs] == [
+            ("x", None),
+            ("a ", "Courier New"),
+        ]
+
+    def test_a_link_run_after_a_comment_keeps_its_trailing_space(self):
+        nodes = html_to_ast('<p>x<!-- c --><a href="https://e.com">link </a></p>')
+        assert [(r.text, r.link_url) for r in nodes[0].runs] == [
+            ("x", None),
+            ("link ", "https://e.com"),
+        ]
+
+    def test_text_joined_to_a_comment_keeps_its_trailing_space(self):
+        nodes = html_to_ast("<p>a<!-- c -->b </p>")
+        assert _text(nodes[0]) == "ab "
+
+    def test_an_image_after_a_comment_keeps_the_items_edges_but_not_its_break(self):
+        # An image is content too, so the authored edges after it stay; the
+        # source line break that ends the item still goes (PR #1726 QA round 1).
+        [item] = html_to_ast('<ul><li>x<!-- c --><img src="https://e.com/i.png"> \n</li></ul>')
+        assert [getattr(r, "text", None) for r in item.runs] == ["x", None]
+
+    @pytest.mark.parametrize(
+        ("html", "texts"),
+        [
+            ("<ul><li>a <!-- x --><code>b</code>\n</li></ul>", ["a ", "b"]),
+            ("<ul><li><!-- c -->x\n</li></ul>", ["x"]),
+            ("<h2><!-- c -->x\n</h2>", ["x"]),
+            ("<p><!-- c -->x\n</p>", ["x"]),
+        ],
+    )
+    def test_content_after_a_comment_still_loses_the_final_source_break(self, html, texts):
+        # PR #1726 QA round 1: once content followed the comment the trim was
+        # off, and the "\n" before the close stayed in the last run, an empty
+        # bullet in a Doc. Authored spaces after the comment stay; the break goes.
+        [node] = html_to_ast(html)
+        assert [r.text for r in node.runs] == texts
+
+    def test_a_checkbox_after_a_comment_with_a_final_break_still_reads(self):
+        [item] = html_to_ast("<ul><li><!-- c -->[ ]\n</li></ul>")
+        assert item.checked is False
+        assert _text(item) == ""
+
+    def test_markdown_item_opening_with_a_comment_draws_no_empty_bullet(self):
+        # PR #1726 QA round 1: `- <!-- c -->x` renders `<li>\n<!-- c -->x\n</li>`,
+        # and the Doc read "", "x", "", "y".
+        assert _outline("- <!-- c -->x\n- y\n") == [("UL", 0, "x"), ("UL", 0, "y")]
+
+    @pytest.mark.parametrize(
+        "md",
+        ["- <!-- c -->\n  item\n", "- <script>a()</script>\n  item\n"],
+    )
+    def test_line_breaks_around_a_leading_hidden_block_draw_no_empty_bullets(self, md):
+        # PR #1726 QA round 1: the breaks on either side of a hidden block that
+        # opens an item stayed at the front of its text, two empty bullets.
+        assert _outline(md) == [("UL", 0, "item")]
+
+    @pytest.mark.parametrize(
+        "md",
+        [
+            "- <!-- c -->\n  **x**\n- z\n",
+            "- <!-- c -->\n  `x`\n- z\n",
+            "- <!-- c -->\n  [x](https://e.com)\n- z\n",
+        ],
+    )
+    def test_an_inline_tag_after_a_leading_comment_draws_no_empty_bullets(self, md):
+        # PR #1726 QA round 2: the inline tag's start flushed the breaks around
+        # the comment into a run of their own, which the leading trim in
+        # handle_data never saw: the Doc read "", "", "x", "z".
+        assert _outline(md) == [("UL", 0, "x"), ("UL", 0, "z")]
+
+    def test_an_image_after_a_leading_comment_draws_no_empty_bullets(self):
+        nodes = _ast("- <!-- c -->\n  ![a](https://e.com/i.png)\n- z\n")
+        assert [type(r).__name__ for r in nodes[0].runs] == ["Image"]
+        assert _text(nodes[1]) == "z"
+
+    def test_a_no_break_space_after_a_leading_comment_and_inline_tag_stays(self):
+        [node] = html_to_ast("<p>\n<!-- c -->\n&nbsp;<b>x</b></p>")
+        assert [r.text for r in node.runs] == ["\u00a0", "x"]
+
+    @pytest.mark.parametrize(
+        "html",
+        [
+            "<ul><li>\n<!-- c -->\n<br>x</li></ul>",
+            "<ul><li>\n<!-- c --><br>x</li></ul>",
+            "<ul><li>\n<!-- c -->\n<b><br>x</b></li></ul>",
+        ],
+    )
+    def test_a_line_break_after_a_leading_comment_keeps_only_its_own_break(self, html):
+        # PR #1726 QA round 3: the drop ran before text and images but not a
+        # <br>, so the source breaks in front of it stayed: "", "", "\vx" in a
+        # Doc. It now runs once at the flush, whatever the first content is;
+        # the <br>'s own "\v" is authored and stays.
+        [item] = html_to_ast(html)
+        assert _text(item) == "\vx"
+
+    def test_markdown_line_break_after_a_leading_comment_draws_no_empty_bullets(self):
+        nodes = _ast("- <!-- c -->\n  <br>x\n- z\n")
+        assert [_text(n) for n in nodes] == ["\vx", "z"]
+
+    def test_an_item_holding_only_a_comment_and_a_sublist_stays_an_empty_bullet(self):
+        nodes = html_to_ast("<ul><li>\n<!-- c -->\n<ul><li>s</li></ul></li></ul>")
+        assert [(type(n).__name__, _text(n)) for n in nodes] == [
+            ("BulletItem", ""),
+            ("BulletItem", "s"),
+        ]
+
+    def test_a_checkbox_after_a_leading_comment_still_reads(self):
+        [item] = html_to_ast("<ul><li>\n<!-- c -->\n[ ] task</li></ul>")
+        assert item.checked is False
+        assert _text(item) == "task"
+
+    def test_an_authored_space_after_a_leading_comment_stays(self):
+        # No line break: the space is authored, not source formatting, and a
+        # no-break space never counts as formatting whitespace (#444).
+        [node] = html_to_ast("<p><!-- c --> x</p>")
+        assert _text(node) == " x"
+        [node] = html_to_ast("<p>\n<!-- c -->\n\u00a0x</p>")
+        assert _text(node) == "\u00a0x"
+
+    def test_a_loose_item_opening_with_a_comment_keeps_its_code_runs_space(self):
+        # The shared flag was set on the "\n" padding the transparent <p> then
+        # dropped, and reached the paragraph's code run.
+        [item] = html_to_ast("<ul><li>\n<!-- x -->\n<p><code>a </code></p>\n</li></ul>")
+        assert [(r.text, r.font_family) for r in item.runs] == [("a ", "Courier New")]
+
+    def test_a_second_comment_keeps_the_first_ones_edge_run(self):
+        # The second arm flushed the " " between the comments and made it the
+        # edge run, so "item " kept its padding space.
+        nodes = html_to_ast("<ul><li>item <!-- a --> <!-- b --><ul><li>s</li></ul></li></ul>")
+        assert [_text(n) for n in nodes] == ["item", "s"]
+
+    def test_text_between_two_comments_loses_only_the_later_padding(self):
+        nodes = html_to_ast("<ul><li>item <!-- a -->b<!-- c --> <ul><li>s</li></ul></li></ul>")
+        assert [_text(n) for n in nodes] == ["item b", "s"]
+
+    @pytest.mark.parametrize(
+        ("html", "kind"),
+        [
+            ("<p>[ ]\n<!-- c --></p>", "Paragraph"),
+            ("<h2>[x]\n<!-- c --></h2>", "Heading"),
+        ],
+    )
+    def test_a_checkbox_outside_a_list_item_gains_no_space(self, html, kind):
+        [node] = html_to_ast(html)
+        assert type(node).__name__ == kind
+        assert _text(node) in ("[ ]", "[x]")
+
+    def test_a_checkbox_in_a_resumed_item_segment_gains_no_space(self):
+        # A resumed segment is a paragraph inside the item, where `[ ]` is text.
+        nodes = html_to_ast("<ul><li>a\n<ul><li>s</li></ul>\n[ ]\n<!-- d -->\n</li></ul>")
+        assert [type(n).__name__ for n in nodes] == ["BulletItem", "BulletItem", "Paragraph"]
+        assert _text(nodes[2]) == "[ ]"
+
+    def test_a_checkbox_before_a_comment_still_reads_in_its_item(self):
+        [item] = html_to_ast("<ul><li>[ ]\n<!-- c --></li></ul>")
+        assert item.checked is False
+        assert _text(item) == ""
+
 
 class TestLooseListsAfter1164:
     """With #1164 in, CommonMark's loose lists (`<li><p>…</p></li>`) keep their bullets
