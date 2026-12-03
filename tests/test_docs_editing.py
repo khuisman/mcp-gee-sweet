@@ -957,7 +957,10 @@ class TestIsParagraphStart:
         # #1636 item 2: a table's cells seed the running offset across its
         # rows, not the table's own start, so with every index missing the
         # second cell's paragraph starts after the first cell's content
-        # instead of colliding with it.
+        # instead of colliding with it. #1728: the reconstruction matches
+        # the layout Docs really gives — the table, its row and each cell
+        # take one index for their own marker — so the paragraphs sit at 4
+        # and 7.
         doc = {
             "body": {
                 "content": [
@@ -976,9 +979,10 @@ class TestIsParagraphStart:
                 ]
             }
         }
-        assert _is_paragraph_start(doc, 1)
-        assert _is_paragraph_start(doc, 3)
-        assert not _is_paragraph_start(doc, 2)
+        assert _is_paragraph_start(doc, 4)
+        assert _is_paragraph_start(doc, 7)
+        assert not _is_paragraph_start(doc, 1)
+        assert not _is_paragraph_start(doc, 3)
 
 
 class TestInsertSoftbreakParagraphExplicitNormalText:

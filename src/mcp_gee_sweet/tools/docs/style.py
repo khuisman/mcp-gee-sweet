@@ -541,45 +541,52 @@ def _walk_body_items(
     `on_paragraph(item, item_start, item_end)` for each paragraph-bearing item
     with its worked-out span. Returns the offset after the last item walked.
 
-    The one walk both `insert_softbreak_paragraph`'s paragraph-start probe
-    (`_is_paragraph_start`) and `_RunLooks.from_document`'s read use, so the
+    The walk both `insert_softbreak_paragraph`'s paragraph-start probe
+    (`_is_paragraph_start`) and `_RunLooks.from_document`'s read share, so the
     two can't disagree about where a paragraph starts (#1636) — the probe
     picks the character the bold/weight read must look at, so a disagreement
     skips the bold restore. An item's own startIndex is trusted when present;
     a missing one carries the running offset forward (#1606), and a missing
-    endIndex advances the walk by the item's own content instead of leaving
-    the next item its start — the same fallback element_spans gives at
-    element level (#1636). A table's cells seed from the running offset
-    across its rows, not the table's own start, so two cells' content can't
-    land on the same index; a table of contents' entries keep the item's own
-    start as their seed, as before (#1636). Real API output only ever lacks
-    indices on a document's first element, so the reconstruction paths are
-    for consistency on shapes the API doesn't produce."""
+    endIndex advances the walk by the item's own content — a paragraph by its
+    last element's end, a table by its last cell, a table of contents past
+    its closing marker — or by the item's own one-index marker when it has no
+    content to walk, so the next item never reuses its start (#1636, #1728).
+    The reconstruction matches the layout Docs really gives: a table, each of
+    its rows and each cell take one index for their own structural marker and
+    the content starts one past it — a 1x2 index-less table at 1 reads its
+    paragraphs at 4 and 7, where Docs has them (#1728) — and a row's or
+    cell's own startIndex is trusted the same way when present. A table of
+    contents' entries begin one past the TOC's own marker, and its closing
+    marker follows the last entry. Real API output only ever lacks indices on
+    a document's first element, so the reconstruction paths are for
+    consistency on shapes the API doesn't produce."""
     offset = start
     for item in items or []:
         item_start = item.get("startIndex", offset)
         item_end = item.get("endIndex")
         para = item.get("paragraph")
-        if para is not None:
+        if para:
             if item_end is None:
                 item_end = _paragraph_end(para, item_start)
             on_paragraph(item, item_start, item_end)
         table = item.get("table")
         if table is not None:
-            cell_offset = item_start
+            cell_offset = item_start + 1
             for row in table.get("tableRows") or []:
+                cell_offset = row.get("startIndex", cell_offset) + 1
                 for cell in row.get("tableCells") or []:
+                    cell_start = cell.get("startIndex", cell_offset)
                     cell_offset = _walk_body_items(
-                        cell.get("content") or [], cell_offset, on_paragraph
+                        cell.get("content") or [], cell_start + 1, on_paragraph
                     )
             if item_end is None:
                 item_end = cell_offset
         toc = item.get("tableOfContents")
         if toc is not None:
-            toc_end = _walk_body_items(toc.get("content") or [], item_start, on_paragraph)
+            toc_end = _walk_body_items(toc.get("content") or [], item_start + 1, on_paragraph) + 1
             if item_end is None:
                 item_end = toc_end
-        offset = item_end if item_end is not None else item_start
+        offset = item_end if item_end is not None else item_start + 1
     return offset
 
 
