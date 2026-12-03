@@ -24,9 +24,8 @@ from mcp_gee_sweet.tools.drive.transfer import (
     _upload_local_file,
     _xlsx_range_values,
 )
-from tests.conftest import IS_ROOT
 
-from ..fakes import as_service_account
+from ..fakes import IS_ROOT, as_service_account, needs_symlinks
 
 
 def _make_tool_registry():
@@ -2910,6 +2909,7 @@ class TestSyncFolderRecursive:
         # the pre-existing local file itself must survive untouched
         assert (tmp_path / "collide").read_text() == "existing local file, not a directory"
 
+    @needs_symlinks
     async def test_dangling_symlink_at_subfolder_path_recorded_as_failed(self, tmp_path):
         """#874: exists() is False for a dangling symlink, so the guard above
         missed it and mkdir raised a raw FileExistsError mid-sync."""
@@ -2939,6 +2939,7 @@ class TestSyncFolderRecursive:
         assert (tmp_path / "collide").is_symlink()
         assert not (tmp_path / "missing-target").exists()
 
+    @needs_symlinks
     async def test_dry_run_reports_subfolder_blocker_as_conflict(self, tmp_path):
         """PR #1001 QA round 1: the blocker check ran only on a real run, so a
         dry_run preview left out the folder the real run reports as failed."""
@@ -6841,6 +6842,7 @@ class TestDownloadFile:
         svc.files.return_value.get.assert_not_called()
         assert clash.read_bytes() == b"i am a file"
 
+    @needs_symlinks
     async def test_trailing_slash_with_dangling_symlink_names_blocker(self, tmp_path):
         """#836: exists() is false for a dangling symlink, but mkdir sees it."""
         svc = MagicMock()
@@ -6854,6 +6856,7 @@ class TestDownloadFile:
 
         svc.files.return_value.get.assert_not_called()
 
+    @needs_symlinks
     async def test_dangling_symlink_at_explicit_file_destination_is_refused(self, tmp_path):
         """#874: without a trailing slash the same dangling symlink used to be
         accepted, and the write followed it to create its missing target."""
@@ -7028,6 +7031,7 @@ class TestFolderToolsLocalPathPreflight:
         svc.files.return_value.list.assert_not_called()
         assert clash.read_bytes() == b"i am a file"
 
+    @needs_symlinks
     @pytest.mark.parametrize("tool", ["download_folder", "sync_folder"])
     async def test_dangling_symlink_local_path_raises_valueerror(self, tmp_path, tool):
         link = tmp_path / "dest"
@@ -7296,6 +7300,7 @@ class TestDriveNameUnsafeReason:
         monkeypatch.setattr(Path, "resolve", _no_resolve)
         assert transfer_module._safe_local_dest(tmp_path, "x", resolved) == tmp_path / "x"
 
+    @needs_symlinks
     def test_symlink_inside_base_is_not_followed(self, tmp_path):
         """A symlink the user placed inside the target keeps working: only the
         base is resolved, not the final component."""
@@ -7303,7 +7308,7 @@ class TestDriveNameUnsafeReason:
         outside.mkdir()
         base = tmp_path / "base"
         base.mkdir()
-        (base / "linked").symlink_to(outside)
+        (base / "linked").symlink_to(outside, target_is_directory=True)
         assert transfer_module._safe_local_dest(base, "linked") == base / "linked"
 
 
