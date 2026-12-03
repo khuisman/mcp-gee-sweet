@@ -111,8 +111,19 @@ def _split_annotated(annotation) -> tuple[Any, tuple]:
 def _optional(annotation, *extra) -> Any:
     """`annotation` widened to allow `None`, keeping its metadata outside the union so
     a description or constraint stays on the schema property, not inside one `anyOf`
-    branch. `extra` metadata goes last, so it wins where it overlaps."""
+    branch. `extra` metadata goes last, so it wins where it overlaps.
+
+    A `str` becomes `NullableText`, not `str | None`: mcp JSON-parses a string argument
+    unless its annotation is exactly `str`, so a widened `str` lost text such as a
+    sheet named `[2024]` or `null` (#1569)."""
     base, metadata = _split_annotated(annotation)
+    if base is str:
+        # Imported here: the tools package imports the modules that import this one.
+        from .tools.params import NullableText
+
+        nullable, nullable_metadata = _split_annotated(NullableText)
+        own = [m for m in metadata if m not in nullable_metadata]  # already NullableText
+        return Annotated[(nullable, *nullable_metadata, *own, *extra)]
     if not (metadata or extra):
         return base | None
     return Annotated[(base | None, *metadata, *extra)]

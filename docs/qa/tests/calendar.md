@@ -1962,3 +1962,27 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-11-14) ✅ PASS — PR #1492 round 1 (Kit) @ 520a3830, OAuth on `mcp-gee-sweet-kit`** — step 1 printed `calendar cache marked dirty for {CALENDAR_ID} (write landed: no)`, `cancelled create_event while its write was in flight; the tool returned nothing`, then `(write landed: yes)` and `writes sent: 1; landed: 1`, all on the first run. Step 2: `list_events` returned `TC-1265 event` (all-day, 2030-01-01). Event deleted.
 
 **Result (2026-11-14) ✅ PASS — PR #1492 round 2 (Kit) @ 29d6297c, OAuth on `mcp-gee-sweet-kit`, the `update_calendar` version of this case** — step 1: `description` = `QA fixture calendar for mcp-gee-sweet integration tests. Do not delete.` Step 2 printed `calendar cache: every calendar marked dirty (write landed: no)`, `cancelled update_calendar while its write was in flight; the tool returned nothing`, then `(write landed: yes)` and `writes sent: 1; landed: 1`, on the first run. Step 3: `description` = `TC-1265 description`. Cleanup restored the original description. Extra live probes on the same server: (a) `get_calendar("primary")`, then `update_calendar(calendar_id=<primary address>, description=…)`, then `get_calendar("primary")` showed the new description with no `refresh_cache`; (b) `update_calendar({CALENDAR_ID}, description=…, color_id="999")` returned the 400 `Invalid color.` error, and the next `get_calendar` showed the description that landed, not the cached one. Both descriptions restored.
+
+---
+
+### TC-CAL86: Text that parses as JSON reaches `create_event` and `update_event` as written; `""` still clears (#1569) ⚠️ destructive
+
+**Background:** mcp JSON-parsed every string argument whose parameter was typed `str | None` before validating it. A description such as `["agenda", "notes"]` was refused with `Input should be a valid string`, and the text `null` became None, so the event was created with no description and no error. Every such parameter is now `NullableText`, which mcp leaves alone. The calendar tools stand in for all of them: `tests/test_text_params.py` checks every registered one the same way. Pass each string argument below exactly as written, as a JSON string, not as an array, object or null.
+
+**Prompt**
+> (none — the steps below are tool calls)
+
+**Steps**
+1. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL86 array", start="2030-02-01", end="2030-02-02", timezone="UTC", description="[\"agenda\", \"notes\"]", location="{\"room\": 4}")`. Record its `id` as `{EVENT_A}`
+2. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL86 null", start="2030-02-01", end="2030-02-02", timezone="UTC", description="null")`. Record its `id` as `{EVENT_B}`
+3. `get_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A})` and `get_event(calendar_id={CALENDAR_ID}, event_id={EVENT_B})`
+4. `update_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A}, summary="null")`, then `get_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A})`
+5. `update_event(calendar_id={CALENDAR_ID}, event_id={EVENT_B}, description="")`, then `get_event(calendar_id={CALENDAR_ID}, event_id={EVENT_B})`
+
+**Checks**
+- Steps 1 and 2 succeed. Before #1569, step 1 failed validation with `Input should be a valid string`
+- Step 3: `{EVENT_A}` has `description` `["agenda", "notes"]` and `location` `{"room": 4}`; `{EVENT_B}` has `description` `null` (the four-letter text, not a missing field). Before #1569, `{EVENT_B}` had no description
+- Step 4: `summary` is `null` (the text), and the description and location are unchanged from step 3
+- Step 5: the description is gone (empty or absent): `""` is still a value that clears it, not "not given"
+
+**Cleanup:** `delete_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A})` and `delete_event(calendar_id={CALENDAR_ID}, event_id={EVENT_B})`.

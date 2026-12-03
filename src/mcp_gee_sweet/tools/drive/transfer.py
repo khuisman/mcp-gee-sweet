@@ -33,6 +33,7 @@ from ..front_matter import strip_front_matter
 from ..http_errors import is_rate_limit_403, is_storage_quota_error
 from ..mime_types import guess_mime_type
 from ..pagination import PageLimitExceeded, iter_pages
+from ..params import NullableText
 from ..response_limits import (
     _blocked_destination_error,
     _is_dangling_symlink,
@@ -2948,9 +2949,9 @@ def register(tool):
     async def export_revision(
         file_id: str,
         revision_id: str,
-        range: str | None = None,
-        sheet: str | None = None,
-        local_path: str | None = None,
+        range: NullableText = None,
+        sheet: NullableText = None,
+        local_path: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -3122,7 +3123,7 @@ def register(tool):
         name: str,
         content: str,
         source_format: str = "text",
-        folder_id: str | None = None,
+        folder_id: NullableText = None,
         convert_to_doc: bool = False,
         auto_downscale: bool = False,
         ctx: Context = None,
@@ -3285,7 +3286,7 @@ def register(tool):
     async def upload_local_file(
         local_path: str,
         parent_folder_id: str,
-        name: str | None = None,
+        name: NullableText = None,
         skip_if_exists: bool = True,
         convert: bool = False,
         ctx: Context = None,
@@ -3616,7 +3617,7 @@ def register(tool):
     async def download_file(
         file_id: str,
         local_path: str,
-        export_format: str | None = None,
+        export_format: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -3741,8 +3742,8 @@ def register(tool):
     async def download_folder(
         folder_id: str,
         local_path: str,
-        export_format: str | None = None,
-        mime_type_filter: str | None = None,
+        export_format: NullableText = None,
+        mime_type_filter: NullableText = None,
         skip_if_exists: bool = True,
         progress_unit: Literal["files", "bytes"] = "files",
         ctx: Context = None,
@@ -4053,13 +4054,13 @@ def register(tool):
         folder_id: str,
         local_path: str,
         direction: str = "bidirectional",
-        export_format: str | None = None,
+        export_format: NullableText = None,
         convert_markdown: bool = False,
         use_checksum: bool = False,
         skip_system_files: bool = True,
         dry_run: bool = False,
         recursive: bool = False,
-        result_local_path: str | None = None,
+        result_local_path: NullableText = None,
         resolve: dict[str, str] | None = None,
         ctx: Context = None,
     ) -> dict[str, Any]:

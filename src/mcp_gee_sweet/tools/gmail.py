@@ -42,6 +42,7 @@ from ..local_files import check_read, check_write
 from ..reauth import _session as reauth_session
 from .concurrency import gather_with_fallback
 from .mime_types import OCTET_STREAM, guess_mime_type
+from .params import NullableText
 from .response_limits import (
     clamp_max_results,
     enforce_response_size_cap,
@@ -1578,10 +1579,10 @@ async def _send_if_unchanged(
 def register(tool):
     @tool(annotations=ToolAnnotations(title="List Messages", readOnlyHint=True), default=True)
     async def list_messages(
-        query: str | None = None,
+        query: NullableText = None,
         label_ids: list[str] | None = None,
         max_results: int = 50,
-        page_token: str | None = None,
+        page_token: NullableText = None,
         include_spam_trash: bool = False,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -1627,7 +1628,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Get Message", readOnlyHint=True))
     async def get_message(
         message_id: str,
-        local_path: str | None = None,
+        local_path: NullableText = None,
         include_body: bool = True,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -1702,10 +1703,10 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="List Threads", readOnlyHint=True))
     async def list_threads(
-        query: str | None = None,
+        query: NullableText = None,
         label_ids: list[str] | None = None,
         max_results: int = 50,
-        page_token: str | None = None,
+        page_token: NullableText = None,
         include_spam_trash: bool = False,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -1751,7 +1752,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Get Thread", readOnlyHint=True), default=True)
     async def get_thread(
         thread_id: str,
-        local_path: str | None = None,
+        local_path: NullableText = None,
         include_body: bool = True,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -1858,7 +1859,7 @@ def register(tool):
         body: str,
         cc: str | list[str] | None = None,
         bcc: str | list[str] | None = None,
-        body_html: str | None = None,
+        body_html: NullableText = None,
         attachments: list[dict[str, Any]] | None = None,
         ctx: Context = None,
     ) -> dict[str, Any] | InputRequiredResult:
@@ -1934,7 +1935,7 @@ def register(tool):
         body: str,
         cc: str | list[str] | None = None,
         bcc: str | list[str] | None = None,
-        body_html: str | None = None,
+        body_html: NullableText = None,
         attachments: list[dict[str, Any]] | None = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -2029,9 +2030,9 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="List Drafts", readOnlyHint=True), default=True)
     async def list_drafts(
-        query: str | None = None,
+        query: NullableText = None,
         max_results: int = 50,
-        page_token: str | None = None,
+        page_token: NullableText = None,
         include_spam_trash: bool = False,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -2085,7 +2086,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Get Draft", readOnlyHint=True))
     async def get_draft(
         draft_id: str,
-        local_path: str | None = None,
+        local_path: NullableText = None,
         include_body: bool = True,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -2159,7 +2160,7 @@ def register(tool):
         body: str,
         cc: str | list[str] | None = None,
         bcc: str | list[str] | None = None,
-        body_html: str | None = None,
+        body_html: NullableText = None,
         attachments: list[dict[str, Any]] | None = None,
         keep_attachments: bool = False,
         ctx: Context = None,
@@ -2281,7 +2282,7 @@ def register(tool):
     async def reply_to_message(
         message_id: str,
         body: str,
-        body_html: str | None = None,
+        body_html: NullableText = None,
         reply_all: bool = False,
         ctx: Context = None,
     ) -> dict[str, Any] | InputRequiredResult:
@@ -2405,8 +2406,8 @@ def register(tool):
     async def modify_labels(
         add_label_ids: list[str] | None = None,
         remove_label_ids: list[str] | None = None,
-        message_id: str | None = None,
-        thread_id: str | None = None,
+        message_id: NullableText = None,
+        thread_id: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """

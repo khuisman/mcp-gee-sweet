@@ -6,6 +6,7 @@ from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
 from ...auth import execute_in_thread
+from ..params import NullableText
 from ..response_limits import clamp_max_results, finish_list_page
 
 logger = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ def register(tool):
     async def list_file_activity(
         file_id: str,
         page_size: int = 50,
-        page_token: str | None = None,
+        page_token: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """

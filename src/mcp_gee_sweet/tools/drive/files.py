@@ -22,6 +22,7 @@ from ...local_files import LocalFileAccessError, check_read
 from ..concurrency import gather_with_fallback, report_progress_safe
 from ..http_errors import is_storage_quota_error
 from ..pagination import iter_pages
+from ..params import NullableText
 from ..response_limits import clamp_max_results
 from ..sheets.helpers import _quote_sheet_name
 from . import (
@@ -392,7 +393,7 @@ def register(tool):
         groups=("sheets",),
     )
     async def create_spreadsheet(
-        title: str, folder_id: str | None = None, ctx: Context = None
+        title: str, folder_id: NullableText = None, ctx: Context = None
     ) -> dict[str, Any]:
         """
         Create a new Google Spreadsheet.
@@ -460,7 +461,7 @@ def register(tool):
     async def import_csv_to_sheet(
         local_path: str,
         title: str,
-        folder_id: str | None = None,
+        folder_id: NullableText = None,
         sheet_name: str = "Sheet1",
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -881,7 +882,7 @@ def register(tool):
         removed_in=_FINDER_REMOVED_IN,
     )
     async def list_spreadsheets(
-        folder_id: str | None = None, max_results: int = 100, ctx: Context = None
+        folder_id: NullableText = None, max_results: int = 100, ctx: Context = None
     ) -> list[dict[str, str]]:
         """
         List spreadsheets in a Google Drive folder, newest modified first.
@@ -942,7 +943,7 @@ def register(tool):
         removed_in=_FINDER_REMOVED_IN,
     )
     async def list_folders(
-        parent_folder_id: str | None = None, max_results: int = 100, ctx: Context = None
+        parent_folder_id: NullableText = None, max_results: int = 100, ctx: Context = None
     ) -> list[dict[str, str]]:
         """
         List the folders in a Google Drive folder, sorted by name.
@@ -1000,7 +1001,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="List Shared Drives", readOnlyHint=True))
     async def list_drives(
-        query: str | None = None,
+        query: NullableText = None,
         max_results: int = 100,
         ctx: Context = None,
     ) -> list[dict[str, Any]]:
@@ -1054,7 +1055,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="List Files", readOnlyHint=True), default=True)
     async def list_files(
         folder_id: str,
-        mime_type: str | None = None,
+        mime_type: NullableText = None,
         max_results: int = 100,
         ctx: Context = None,
     ) -> list[dict[str, Any]]:
@@ -1152,9 +1153,9 @@ def register(tool):
         groups=("sheets",),
     )
     async def search_files(
-        query: str | None = None,
-        mime_type: str | None = None,
-        folder_id: str | None = None,
+        query: NullableText = None,
+        mime_type: NullableText = None,
+        folder_id: NullableText = None,
         max_results: int = 20,
         shared_with_me: bool = False,
         modified_within_days: int | None = None,
@@ -1428,7 +1429,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Create Folder", destructiveHint=True), default=True)
     async def create_folder(
-        name: str, parent_folder_id: str | None = None, ctx: Context = None
+        name: str, parent_folder_id: NullableText = None, ctx: Context = None
     ) -> dict[str, Any]:
         """
         Create a new folder in Google Drive.
@@ -1475,8 +1476,8 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Create Shortcut", destructiveHint=True))
     async def create_shortcut(
         target_file_id: str,
-        folder_id: str | None = None,
-        name: str | None = None,
+        folder_id: NullableText = None,
+        name: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -1544,8 +1545,8 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Copy File", destructiveHint=True), default=True)
     async def copy_file(
         file_id: str,
-        new_name: str | None = None,
-        folder_id: str | None = None,
+        new_name: NullableText = None,
+        folder_id: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -1759,7 +1760,7 @@ def register(tool):
         removed_in=_FINDER_REMOVED_IN,
     )
     async def list_shared_with_me(
-        mime_type: str | None = None,
+        mime_type: NullableText = None,
         max_results: int = 50,
         ctx: Context = None,
     ) -> list[dict[str, Any]]:
@@ -1801,7 +1802,7 @@ def register(tool):
     async def list_recent_files(
         max_results: int = 20,
         days: int | None = None,
-        mime_type: str | None = None,
+        mime_type: NullableText = None,
         ctx: Context = None,
     ) -> list[dict[str, Any]]:
         """
@@ -1981,7 +1982,7 @@ def register(tool):
         return {"fileId": file_id, "action": "restored"}
 
     @tool(annotations=ToolAnnotations(title="Empty Trash", destructiveHint=True))
-    async def empty_trash(drive_id: str | None = None, ctx: Context = None) -> dict[str, Any]:
+    async def empty_trash(drive_id: NullableText = None, ctx: Context = None) -> dict[str, Any]:
         """
         Permanently delete every trashed file in a single trash. This cannot
         be undone — unlike `delete_file`'s default (recoverable) trash

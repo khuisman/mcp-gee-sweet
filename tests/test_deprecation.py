@@ -3,6 +3,7 @@
 module's own registry stays as it is, and called through mcp's own `call_tool`."""
 
 import inspect
+import typing
 from types import SimpleNamespace
 from typing import Annotated, Any, Optional
 from unittest.mock import MagicMock
@@ -23,6 +24,7 @@ from mcp_gee_sweet.deprecation import (
     with_deprecation_warnings,
 )
 from mcp_gee_sweet.tool_groups import Renamed, Selection
+from mcp_gee_sweet.tools.params import NullableText
 
 _MODULE = "mcp_gee_sweet.tools.docs.comments"
 
@@ -331,6 +333,53 @@ class TestRenamedParamsSchema:
                 await _call(fresh_mcp, "list_comments", {name: "ab"})
         assert await _call(fresh_mcp, "list_comments", {"file_id": "abc"}) == {
             "doc_id": "abc",
+            DEPRECATION_WARNINGS_KEY: [
+                "`file_id` is deprecated: use `doc_id`. `file_id` is removed in v1.0."
+            ],
+        }
+
+
+class TestRenamedStrParamsKeepJsonLookingText:
+    """A widened `str` is published as NullableText, not `str | None`, which mcp would
+    JSON-parse first: `[2024]` was rejected and `null` read as not passed (#1569)."""
+
+    @pytest.mark.parametrize("name", ["doc_id", "file_id"])
+    def test_registered_annotation_is_exactly_str(self, fresh_mcp, name):
+        server.tool()(renamed_params(removed_in="v1.0", file_id="doc_id")(_list_comments()))
+        fields = fresh_mcp._tool_manager.get_tool("list_comments").fn_metadata.arg_model
+        assert fields.model_fields[name].annotation is str
+
+    @pytest.mark.parametrize("text", ["[2024]", '{"a": 1}', "null", "true"])
+    @pytest.mark.parametrize("name", ["doc_id", "file_id"])
+    async def test_text_arrives_as_written(self, fresh_mcp, name, text):
+        server.tool()(renamed_params(removed_in="v1.0", file_id="doc_id")(_list_comments()))
+        result = await _call(fresh_mcp, "list_comments", {name: text})
+        assert result["doc_id"] == text
+
+    async def test_described_parameter_keeps_its_metadata_once(self, fresh_mcp):
+        schema = TestRenamedParamsSchema()._schema(fresh_mcp)
+        assert schema["doc_id"]["anyOf"] == [{"type": "string"}, {"type": "null"}]
+        assert await _call(fresh_mcp, "list_comments", {"file_id": "[1, 2]"}) == {
+            "doc_id": "[1, 2]",
+            DEPRECATION_WARNINGS_KEY: [
+                "`file_id` is deprecated: use `doc_id`. `file_id` is removed in v1.0."
+            ],
+        }
+
+    async def test_an_optional_nullable_text_parameter_isnt_wrapped_twice(self, fresh_mcp):
+        async def list_comments(doc_id: NullableText = None, ctx: Context = None) -> dict[str, Any]:
+            """List the comments."""
+            return {"doc_id": doc_id}
+
+        list_comments.__module__ = _MODULE
+        server.tool()(renamed_params(removed_in="v1.0", file_id="doc_id")(list_comments))
+        field = fresh_mcp._tool_manager.get_tool(
+            "list_comments"
+        ).fn_metadata.arg_model.model_fields["file_id"]
+        nullable_metadata = typing.get_args(NullableText)[1:]
+        assert all(field.metadata.count(m) == 1 for m in nullable_metadata)
+        assert await _call(fresh_mcp, "list_comments", {"file_id": "null"}) == {
+            "doc_id": "null",
             DEPRECATION_WARNINGS_KEY: [
                 "`file_id` is deprecated: use `doc_id`. `file_id` is removed in v1.0."
             ],

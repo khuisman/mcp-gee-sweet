@@ -20,6 +20,7 @@ from ...local_files import LocalFileAccessError, check_read, check_write
 from ..drive import _FolderInvalidation, _quota_error_text
 from ..drive.transfer import _GOOGLE_DOC_MIME
 from ..http_errors import http_error_has_reason, is_rate_limit_403, is_storage_quota_error
+from ..params import NullableText
 from ..response_limits import enforce_response_size_cap, write_capped_result_to_disk
 from .anchors import compute_scheme_slugs, resolve_heading_anchor
 from .ast import (
@@ -1692,8 +1693,8 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Create Document", destructiveHint=True), default=True)
     async def create_doc(
         title: str,
-        content: str | None = None,
-        folder_id: str | None = None,
+        content: NullableText = None,
+        folder_id: NullableText = None,
         content_format: str = "html",
         autolink_urls: bool = True,
         revoke_sharing: bool = True,
@@ -1788,8 +1789,8 @@ def register(tool):
     )
     async def create_doc_from_file(
         local_path: str,
-        title: str | None = None,
-        folder_id: str | None = None,
+        title: NullableText = None,
+        folder_id: NullableText = None,
         autolink_urls: bool = True,
         revoke_sharing: bool = True,
         auto_downscale: bool = False,
@@ -1878,7 +1879,7 @@ def register(tool):
         removed_in="the next feature release",
     )
     async def get_doc_content(
-        file_id: str, local_path: str | None = None, ctx: Context = None
+        file_id: str, local_path: NullableText = None, ctx: Context = None
     ) -> dict[str, Any]:
         """
         Get the plain text content of a Google Doc.
@@ -1983,7 +1984,7 @@ def register(tool):
         revoke_sharing: bool = True,
         auto_downscale: bool = False,
         allow_no_backup: bool = False,
-        folder_id: str | None = None,
+        folder_id: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -2071,12 +2072,12 @@ def register(tool):
     async def update_doc_from_file(
         doc_id: str,
         local_path: str,
-        content_format: str | None = None,
+        content_format: NullableText = None,
         autolink_urls: bool = True,
         revoke_sharing: bool = True,
         auto_downscale: bool = False,
         allow_no_backup: bool = False,
-        folder_id: str | None = None,
+        folder_id: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -2351,7 +2352,7 @@ def register(tool):
         regex: bool = False,
         case_sensitive: bool = False,
         max_results: int = 50,
-        local_path: str | None = None,
+        local_path: NullableText = None,
         ctx: Context = None,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """

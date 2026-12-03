@@ -33,6 +33,7 @@ from ..drive.transfer import (
     _quota_error_detail,
 )
 from ..pagination import iter_pages
+from ..params import NullableText
 from ..response_limits import enforce_response_size_cap, write_capped_result_to_disk
 from .anchors import _github_style_slugify, _slugs_with_dedup
 from .ast import BulletItem, Heading, NamedBlock, Run
@@ -360,7 +361,7 @@ def register(tool):
     async def get_doc_as_markdown(
         doc_id: str,
         include_comments: bool = False,
-        local_path: str | None = None,
+        local_path: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
