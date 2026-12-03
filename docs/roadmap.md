@@ -666,8 +666,9 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 
 **Added 2026-12-02** _(maintainer)_
 
-- [ ] Windows: permission and symlink tests fail now that their modules collect (#1162 follow-up). `loud/narrow`, test-only; moved from velociraptor (maintainer, 2026-12-02) — lane B, one PR with #1732 ([#1194](https://github.com/khuisman/mcp-gee-sweet/issues/1194))
-- [ ] CI: a `windows-latest` job running the Linux job's steps on Python 3.13, required alongside the Linux jobs. Lands after #1194 or in the same PR; the first run on Windows of either (maintainer, 2026-12-02) — lane B, in the #1194 PR ([#1732](https://github.com/khuisman/mcp-gee-sweet/issues/1732))
+- [x] Windows: permission and symlink tests fail now that their modules collect (#1162 follow-up). `loud/narrow`, test-only; moved from velociraptor (maintainer, 2026-12-02) — lane B ([#1194](https://github.com/khuisman/mcp-gee-sweet/issues/1194)) (PR #1734)
+- [ ] Windows: unguarded symlink tests in `test_response_limits.py`, `test_local_files.py` and `test_local_file_sites.py` (#1194 review follow-up, unobserved). Prerequisite of #1732's Windows job; placed here by the maintainer, 2026-12-03 — lane B, one PR with #1732 ([#1735](https://github.com/khuisman/mcp-gee-sweet/issues/1735))
+- [ ] CI: a `windows-latest` job running the Linux job's steps on Python 3.13, required alongside the Linux jobs. Lands after #1194 or in the same PR; the first run on Windows of either (maintainer, 2026-12-02) — lane B, in the #1735 PR ([#1732](https://github.com/khuisman/mcp-gee-sweet/issues/1732))
 
 **Bundled 2026-11-01** _(maintainer's ankylosaurus scoping)_
 
