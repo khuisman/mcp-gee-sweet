@@ -13,7 +13,7 @@ from ...deprecation import deprecated_tool
 from ...http_transport import invalidating
 from ...local_files import check_write
 from ..concurrency import gather_with_fallback, report_progress_safe
-from ..params import NullableText
+from ..params import NullableRef, NullableText
 from ..response_limits import enforce_response_size_cap, write_capped_result_to_disk
 from .helpers import (
     _column_index_to_letter,
@@ -112,9 +112,9 @@ def register(tool):
     async def get_sheet_data(
         spreadsheet_id: str,
         sheet: str,
-        range: NullableText = None,
+        range: NullableRef = None,
         include_grid_data: bool = False,
-        local_path: NullableText = None,
+        local_path: NullableRef = None,
         value_render: Literal["formatted", "unformatted", "formula"] = "formatted",
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -274,7 +274,7 @@ def register(tool):
         removed_in=_GET_SHEET_FORMULAS_REMOVED_IN,
     )
     async def get_sheet_formulas(
-        spreadsheet_id: str, sheet: str, range: NullableText = None, ctx: Context = None
+        spreadsheet_id: str, sheet: str, range: NullableRef = None, ctx: Context = None
     ) -> list[list[Any]] | dict[str, Any]:
         """
         Get formulas from a specific sheet in a Google Spreadsheet.
@@ -307,7 +307,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Get Multiple Sheet Data", readOnlyHint=True))
     async def get_multiple_sheet_data(
-        queries: list[dict[str, str]], local_path: NullableText = None, ctx: Context = None
+        queries: list[dict[str, str]], local_path: NullableRef = None, ctx: Context = None
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
         Get data from multiple specific ranges in Google Spreadsheets.
@@ -428,7 +428,7 @@ def register(tool):
     async def get_multiple_spreadsheet_summary(
         spreadsheet_ids: list[str],
         rows_to_fetch: int = 5,
-        local_path: NullableText = None,
+        local_path: NullableRef = None,
         ctx: Context = None,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
@@ -640,7 +640,7 @@ def register(tool):
         sheet: NullableText = None,
         case_sensitive: bool = False,
         max_results: int = 50,
-        local_path: NullableText = None,
+        local_path: NullableRef = None,
         ctx: Context = None,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
@@ -738,7 +738,7 @@ def register(tool):
     async def clear_values(
         spreadsheet_id: str,
         sheet: str,
-        range: NullableText = None,
+        range: NullableRef = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """

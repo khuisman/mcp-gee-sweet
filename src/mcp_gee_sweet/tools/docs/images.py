@@ -54,7 +54,7 @@ from ...local_files import LocalFileAccessError, check_read
 from ..drive import _quota_error_text
 from ..drive.transfer import _upload_local_file
 from ..http_errors import is_storage_quota_error
-from ..params import NullableText
+from ..params import NullableRef
 from .indices import _collect_doc_paragraphs, utf16_len
 
 logger = logging.getLogger(__name__)
@@ -998,8 +998,8 @@ def register(tool):
     async def insert_inline_image(
         doc_id: str,
         index: int,
-        uri: NullableText = None,
-        drive_file_id: NullableText = None,
+        uri: NullableRef = None,
+        drive_file_id: NullableRef = None,
         width: float | None = None,
         height: float | None = None,
         auto_downscale: bool = False,
@@ -1099,7 +1099,7 @@ def register(tool):
     async def insert_local_images(
         doc_id: str,
         images: list[dict],
-        folder_id: NullableText = None,
+        folder_id: NullableRef = None,
         revoke_sharing: bool = True,
         auto_downscale: bool = False,
         ctx: Context = None,

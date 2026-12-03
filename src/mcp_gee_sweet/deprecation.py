@@ -113,25 +113,30 @@ def _optional(annotation, *extra) -> Any:
     a description or constraint stays on the schema property, not inside one `anyOf`
     branch. `extra` metadata goes last, so it wins where it overlaps.
 
-    A `str` becomes `NullableText`, not `str | None`: mcp JSON-parses a string argument
-    unless its annotation is exactly `str`, so a widened `str` lost text such as a
-    sheet named `[2024]` or `null` (#1569)."""
+    A `str` goes through `params.nullable()`, not `| None`: mcp JSON-parses a string
+    argument unless its annotation is exactly `str`, so a widened `str` lost text such
+    as a sheet named `[2024]` (#1569). Only a required parameter is widened, and its
+    text `null` stays text, as it was before the widening; an already nullable one
+    keeps its own null handling."""
     base, metadata = _split_annotated(annotation)
     if base is str:
         # Imported here: the tools package imports the modules that import this one.
-        from .tools.params import NullableText
+        from .tools.params import accepts_null, nullable
 
-        nullable, nullable_metadata = _split_annotated(NullableText)
-        own = [m for m in metadata if m not in nullable_metadata]  # already NullableText
-        return Annotated[(nullable, *nullable_metadata, *own, *extra)]
+        if accepts_null(metadata):
+            return Annotated[(str, *metadata, *extra)]
+        own = (*metadata, *extra)
+        return nullable(Annotated[(str, *own)] if own else str)
     if not (metadata or extra):
         return base | None
     return Annotated[(base | None, *metadata, *extra)]
 
 
 def _allows_none(annotation) -> bool:
-    base, _ = _split_annotated(annotation)
-    if base is Any or base is None or base is type(None):
+    from .tools.params import accepts_null
+
+    base, metadata = _split_annotated(annotation)
+    if base is Any or base is None or base is type(None) or accepts_null(metadata):
         return True
     if typing.get_origin(base) in (typing.Union, types.UnionType):
         return any(_allows_none(member) for member in typing.get_args(base))

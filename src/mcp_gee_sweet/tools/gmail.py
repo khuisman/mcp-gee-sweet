@@ -42,7 +42,7 @@ from ..local_files import check_read, check_write
 from ..reauth import _session as reauth_session
 from .concurrency import gather_with_fallback
 from .mime_types import OCTET_STREAM, guess_mime_type
-from .params import NullableText
+from .params import NullableRef, NullableText
 from .response_limits import (
     clamp_max_results,
     enforce_response_size_cap,
@@ -1582,7 +1582,7 @@ def register(tool):
         query: NullableText = None,
         label_ids: list[str] | None = None,
         max_results: int = 50,
-        page_token: NullableText = None,
+        page_token: NullableRef = None,
         include_spam_trash: bool = False,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -1628,7 +1628,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Get Message", readOnlyHint=True))
     async def get_message(
         message_id: str,
-        local_path: NullableText = None,
+        local_path: NullableRef = None,
         include_body: bool = True,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -1706,7 +1706,7 @@ def register(tool):
         query: NullableText = None,
         label_ids: list[str] | None = None,
         max_results: int = 50,
-        page_token: NullableText = None,
+        page_token: NullableRef = None,
         include_spam_trash: bool = False,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -1752,7 +1752,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Get Thread", readOnlyHint=True), default=True)
     async def get_thread(
         thread_id: str,
-        local_path: NullableText = None,
+        local_path: NullableRef = None,
         include_body: bool = True,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -2032,7 +2032,7 @@ def register(tool):
     async def list_drafts(
         query: NullableText = None,
         max_results: int = 50,
-        page_token: NullableText = None,
+        page_token: NullableRef = None,
         include_spam_trash: bool = False,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -2086,7 +2086,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Get Draft", readOnlyHint=True))
     async def get_draft(
         draft_id: str,
-        local_path: NullableText = None,
+        local_path: NullableRef = None,
         include_body: bool = True,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -2406,8 +2406,8 @@ def register(tool):
     async def modify_labels(
         add_label_ids: list[str] | None = None,
         remove_label_ids: list[str] | None = None,
-        message_id: NullableText = None,
-        thread_id: NullableText = None,
+        message_id: NullableRef = None,
+        thread_id: NullableRef = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """

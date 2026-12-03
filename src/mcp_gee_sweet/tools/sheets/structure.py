@@ -11,7 +11,7 @@ from ...auth import execute_in_thread
 from ...cache import fetch_sheets
 from ...deprecation import deprecated_tool, renamed_params
 from ...http_transport import invalidating
-from ..params import NullableText
+from ..params import NullableRef, NullableText
 from .helpers import (
     _column_index_to_letter,
     _get_sheet_id,
@@ -1014,7 +1014,7 @@ def register(tool):
     async def copy_sheet(
         spreadsheet_id: str,
         sheet: str,
-        destination_spreadsheet_id: NullableText = None,
+        destination_spreadsheet_id: NullableRef = None,
         new_name: NullableText = None,
         insert_index: int | None = None,
         ctx: Context = None,
@@ -1754,10 +1754,10 @@ def register(tool):
         font_size: int | None = None,
         font_color: dict | None = None,
         background_color: dict | None = None,
-        horizontal_alignment: NullableText = None,
-        vertical_alignment: NullableText = None,
-        number_format_type: NullableText = None,
-        number_format_pattern: NullableText = None,
+        horizontal_alignment: NullableRef = None,
+        vertical_alignment: NullableRef = None,
+        number_format_type: NullableRef = None,
+        number_format_pattern: NullableRef = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """

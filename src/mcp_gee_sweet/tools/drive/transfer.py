@@ -33,7 +33,7 @@ from ..front_matter import strip_front_matter
 from ..http_errors import is_rate_limit_403, is_storage_quota_error
 from ..mime_types import guess_mime_type
 from ..pagination import PageLimitExceeded, iter_pages
-from ..params import NullableText
+from ..params import NullableRef, NullableText
 from ..response_limits import (
     _blocked_destination_error,
     _is_dangling_symlink,
@@ -2949,9 +2949,9 @@ def register(tool):
     async def export_revision(
         file_id: str,
         revision_id: str,
-        range: NullableText = None,
+        range: NullableRef = None,
         sheet: NullableText = None,
-        local_path: NullableText = None,
+        local_path: NullableRef = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -3123,7 +3123,7 @@ def register(tool):
         name: str,
         content: str,
         source_format: str = "text",
-        folder_id: NullableText = None,
+        folder_id: NullableRef = None,
         convert_to_doc: bool = False,
         auto_downscale: bool = False,
         ctx: Context = None,
@@ -3617,7 +3617,7 @@ def register(tool):
     async def download_file(
         file_id: str,
         local_path: str,
-        export_format: NullableText = None,
+        export_format: NullableRef = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -3742,8 +3742,8 @@ def register(tool):
     async def download_folder(
         folder_id: str,
         local_path: str,
-        export_format: NullableText = None,
-        mime_type_filter: NullableText = None,
+        export_format: NullableRef = None,
+        mime_type_filter: NullableRef = None,
         skip_if_exists: bool = True,
         progress_unit: Literal["files", "bytes"] = "files",
         ctx: Context = None,
@@ -4054,13 +4054,13 @@ def register(tool):
         folder_id: str,
         local_path: str,
         direction: str = "bidirectional",
-        export_format: NullableText = None,
+        export_format: NullableRef = None,
         convert_markdown: bool = False,
         use_checksum: bool = False,
         skip_system_files: bool = True,
         dry_run: bool = False,
         recursive: bool = False,
-        result_local_path: NullableText = None,
+        result_local_path: NullableRef = None,
         resolve: dict[str, str] | None = None,
         ctx: Context = None,
     ) -> dict[str, Any]:

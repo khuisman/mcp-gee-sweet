@@ -6,7 +6,7 @@ from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
 from ...auth import execute_in_thread
-from ..params import NullableText
+from ..params import NullableRef
 from .emitter import collapsed_trailing_paragraph
 from .indices import utf16_len
 from .invalidation import doc_invalidating
@@ -260,7 +260,7 @@ def register(tool):
         doc_id: str,
         index: int,
         lines: list[dict],
-        named_style_type: NullableText = None,
+        named_style_type: NullableRef = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
