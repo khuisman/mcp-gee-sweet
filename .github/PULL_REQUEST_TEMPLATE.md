@@ -12,7 +12,12 @@ Closes #
 section. The most direct path to a merge is a bug fix with a clear reproduction, or
 an issue already labeled `ready-for-development`. For a feature or anything else that
 isn't a bug fix, open an issue first explaining the use case and your approach, so
-roadmap fit is settled before you put in the work. -->
+roadmap fit is settled before you put in the work.
+
+Anything a release note would mention gets a changelog fragment —
+`changelog.d/<this PR's number>.<type>.md` holding the entry's text (see
+CONTRIBUTING.md's "For every PR"). CHANGELOG.md itself is compiled at release time,
+so PRs don't edit it (#1497). -->
 
 ## Testing done
 

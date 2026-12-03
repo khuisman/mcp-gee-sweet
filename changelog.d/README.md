@@ -1,0 +1,11 @@
+# Changelog fragments
+
+Each PR adds its release-note entry as a file here: `<PR number>.<type>.md`,
+holding the entry's text without its leading `- ` — the trailing issue
+reference included, exactly as the entry will read. Types: `breaking`,
+`feature`, `tool`, `change`, `deprecate`, `fix`, `security`, `docs`, `qa`,
+`infra`, each mapping to the `CHANGELOG.md` heading it feeds.
+
+At a release, `scripts/compile_changelog.py` folds these into `CHANGELOG.md`
+and deletes them, so two PRs never write the same file (#1497). This README
+is not a fragment; the compile leaves it alone.
