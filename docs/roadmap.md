@@ -664,6 +664,11 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 - [ ] docs: a "Getting started with Claude Desktop" page on the docs site. Documentation, Amy's ([#1695](https://github.com/khuisman/mcp-gee-sweet/issues/1695))
 - [ ] Release notes name a queued version by its codename, linked to the roadmap (`/release` step 5, prompt review); rename velociraptor's "Parity 1" theme; v1 is no longer named anywhere (no v1.0.0/v1.1.0+ rows, Tier 3 and 3.5 unversioned, labels renamed `tier-3`/`tier-3.5`). Release-gate: the ankylosaurus notes follow the new rule. Theme renamed to "Everyday actions" (maintainer, 2026-12-02); v1 removed rather than reworded (maintainer, 2026-12-02) ([#1725](https://github.com/khuisman/mcp-gee-sweet/issues/1725))
 
+**Added 2026-12-02** _(maintainer)_
+
+- [ ] Windows: permission and symlink tests fail now that their modules collect (#1162 follow-up). `loud/narrow`, test-only; moved from velociraptor (maintainer, 2026-12-02) ([#1194](https://github.com/khuisman/mcp-gee-sweet/issues/1194))
+- [ ] CI: a `windows-latest` job running the Linux job's steps on Python 3.13, required alongside the Linux jobs. Lands after #1194 or in the same PR; the first run on Windows of either (maintainer, 2026-12-02) ([#1732](https://github.com/khuisman/mcp-gee-sweet/issues/1732))
+
 **Bundled 2026-11-01** _(maintainer's ankylosaurus scoping)_
 
 - [x] **Bundle:** `font_family` / `style_doc_range` text-style builder: one PR closing #1038, #1300, #1289 and #1037. #1300 and #1289 are #1273's two follow-ups, so the chain stop rule applies ([#1338](https://github.com/khuisman/mcp-gee-sweet/issues/1338)) (PR #1681)
@@ -723,7 +728,6 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 - [ ] `qa`: `search_files` has no unit test coverage for the error-dict path ([#573](https://github.com/khuisman/mcp-gee-sweet/issues/573))
 - [ ] Interaction-log middleware for tool calls — structured, append-only JSONL log per call (inputs, duration, cache hit, error), opt-in ID redaction, swappable backend ([#646](https://github.com/khuisman/mcp-gee-sweet/issues/646))
 - [ ] pre-commit's ruff-format hook skips Markdown, but CI's ruff format --check . formats it ([#1087](https://github.com/khuisman/mcp-gee-sweet/issues/1087))
-- [ ] Windows: permission and symlink tests fail now that their modules collect (#1162 follow-up). `loud/narrow`, test-only ([#1194](https://github.com/khuisman/mcp-gee-sweet/issues/1194))
 - [ ] Reauth offer (#873) on MCP 2026-07-28 connections: capability-only check and a retired `-32042`. `loud/rare`; found in #1081's design pass ([#1236](https://github.com/khuisman/mcp-gee-sweet/issues/1236))
 - [ ] Docs: `upload_local_file` should say how to get a converted Doc's title without `.md`; after community PR #1361 ([#1411](https://github.com/khuisman/mcp-gee-sweet/issues/1411))
 - [ ] `upload_local_file(convert=True)`: a dotted title is read as a file extension — `loud/narrow`; after community PR #1361 ([#1412](https://github.com/khuisman/mcp-gee-sweet/issues/1412))
