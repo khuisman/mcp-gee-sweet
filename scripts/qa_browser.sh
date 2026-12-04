@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The shared QA browser (#1410): one signed-in Chrome that parallel Playwright
-# shards drive through the playwright-1..N MCP servers, each in its own tab.
+# The shared QA browser (#1410): one signed-in Chrome that parallel release-pass
+# shards drive through scripts/qa_browser_drive.py, each in its own tab.
 #
 #   qa_browser.sh start        launch it (no-op if already running)
 #   qa_browser.sh stop         quit it
@@ -9,30 +9,28 @@
 #   qa_browser.sh mcp-package  print the pinned @playwright/mcp package spec
 #   qa_browser.sh install      install that package into npx's cache once
 #
-# Why one browser and not N: Google ties the fixture account's session to the
+# Why one browser and not one per shard: Google ties the fixture account's session to the
 # browser it was signed into (Device Bound Session Credentials), so a session
 # exported with --storage-state and loaded into other browsers is revoked on
 # first use (spike on #1410). Every shard shares this browser's one real
 # sign-in instead, through Chrome's remote-debugging (CDP) endpoint.
 #
-# Why `install` exists: N `npx -y` processes starting together on a cold cache
-# extract into the same directory at once and leave a broken install.
+# Why `install` exists: the team sessions' default `playwright` MCP servers start
+# together, and `npx -y` processes on a cold cache extract into the same
+# directory at once and leave a broken install.
 #
 # The profile is outside the repo, in the user's cache directory, mode 0700.
 # The debugging port listens on 127.0.0.1 only, but any local process can drive
 # the signed-in browser through it: stop it when no QA pass needs it.
 #
 # Overrides: QA_BROWSER_PORT (default 9333), QA_BROWSER_PROFILE (profile dir),
-# QA_BROWSER_CHROME (the Chrome binary). The playwright-<k> servers take their
-# endpoint from QA_BROWSER_PORT when scripts/setup_team.sh writes the MCP
-# configs, so a new port needs setup_team.sh re-run with it and the sessions
-# relaunched; `start` and `status` warn when the two disagree.
+# QA_BROWSER_CHROME (the Chrome binary). qa_browser_drive.py reads the same
+# QA_BROWSER_PORT, so set it for both.
 set -euo pipefail
 
 PLAYWRIGHT_MCP_PACKAGE="@playwright/mcp@0.0.84"
 PORT="${QA_BROWSER_PORT:-9333}"
 ENDPOINT="http://127.0.0.1:$PORT"
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if [ "$(uname)" = "Darwin" ]; then
   CACHE_ROOT="$HOME/Library/Caches"
@@ -104,34 +102,14 @@ our_pid() {
   echo "$pid"
 }
 
-# The endpoint the repo's MCP config sends playwright-<k> to, if it names one.
-configured_endpoint() {
-  local config="$REPO_ROOT/.mcp.json"
-  [ -f "$config" ] || return 0
-  # No match is normal (a config written before the playwright-<k> servers);
-  # without `|| true`, pipefail turns grep's 1 into the script's exit status.
-  { grep -o '"--cdp-endpoint", "[^"]*"' "$config" || true; } | head -n 1 | sed 's/.*, "\(.*\)"/\1/'
-}
-
-warn_if_config_differs() {
-  local configured
-  configured="$(configured_endpoint)"
-  if [ -n "$configured" ] && [ "$configured" != "$ENDPOINT" ]; then
-    echo "warning: the playwright-<k> servers attach to $configured, not $ENDPOINT." >&2
-    echo "  Re-run scripts/setup_team.sh with the same QA_BROWSER_PORT, then relaunch the sessions." >&2
-  fi
-}
-
 cmd_start() {
   if our_pid >/dev/null; then
     echo "QA browser already running at $ENDPOINT"
-    warn_if_config_differs
     return
   fi
   if endpoint_up; then
     echo "Port $PORT is already serving CDP for another browser. Stop that browser, or set" >&2
-    echo "  QA_BROWSER_PORT to a free port and re-run scripts/setup_team.sh with it, so the" >&2
-    echo "  playwright-<k> servers attach to the new port; then relaunch the sessions." >&2
+    echo "  QA_BROWSER_PORT to a free port for both this script and qa_browser_drive.py." >&2
     exit 1
   fi
   local chrome
@@ -144,14 +122,35 @@ cmd_start() {
   fi
   mkdir -p "$PROFILE"
   chmod 700 "$PROFILE"
-  nohup "$chrome" --user-data-dir="$PROFILE" --remote-debugging-port="$PORT" \
-    --no-first-run --no-default-browser-check about:blank >"$LOGFILE" 2>&1 &
-  echo $! >"$PIDFILE"
+  # Every shard but one drives a background tab, which Chrome otherwise
+  # throttles (timers, rendering), making its pages slow to load and capture.
+  # No startup window: Chrome activates itself when it opens one, taking focus
+  # from the terminal even under `open -g` (checked live). The first tab a
+  # shard opens (qa_browser_drive.py new) creates a window in the background.
+  local chrome_args=(--user-data-dir="$PROFILE" --remote-debugging-port="$PORT"
+    --no-first-run --no-default-browser-check --no-startup-window
+    --disable-backgrounding-occluded-windows --disable-renderer-backgrounding
+    --disable-background-timer-throttling)
+  local app="" via_open=""
+  case "$chrome" in *.app/Contents/MacOS/*) app="${chrome%%.app/Contents/MacOS/*}.app" ;; esac
+  if [ -n "$app" ] && [ "$(uname)" = "Darwin" ]; then
+    # `open -g` keeps the launch itself in the background. -n starts a separate
+    # instance, so it launches even while the user's own Chrome is open.
+    open -g -n -a "$app" --stdout "$LOGFILE" --stderr "$LOGFILE" --args "${chrome_args[@]}"
+    via_open=1
+  else
+    nohup "$chrome" "${chrome_args[@]}" >"$LOGFILE" 2>&1 &
+    echo $! >"$PIDFILE"
+  fi
   local _
   for _ in $(seq 1 30); do
     if endpoint_up; then
+      if [ -n "$via_open" ]; then
+        # `open` exits at once and its pid isn't Chrome's: record the process
+        # listening on the port, which `our_pid` checks against the profile.
+        lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -n 1 >"$PIDFILE"
+      fi
       echo "QA browser running at $ENDPOINT (profile $PROFILE)"
-      warn_if_config_differs
       return
     fi
     sleep 1
@@ -175,7 +174,6 @@ cmd_stop() {
 cmd_status() {
   if our_pid >/dev/null && endpoint_up; then
     echo "running at $ENDPOINT (profile $PROFILE)"
-    warn_if_config_differs
   else
     echo "not running; start it with scripts/qa_browser.sh start"
     exit 1

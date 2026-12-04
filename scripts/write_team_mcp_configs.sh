@@ -25,15 +25,10 @@ REPO_ROOT="$1"
 shift
 WORKTREE_ROLES=("$@")
 CONFIG_DIR="$REPO_ROOT/.claude/mcp-configs"
-# playwright-1..4 attach to the shared QA browser (scripts/qa_browser.sh), one per
-# parallel release-pass shard, each driving its own tab (#1410). They go only in
-# the combined config: Aziz's shards are subagents and inherit his servers.
 ALL_SERVERS=(mcp-gee-sweet-ash mcp-gee-sweet-sky mcp-gee-sweet-jay mcp-gee-sweet-kit mcp-gee-sweet-rio
-  mcp-gee-sweet-kai-oauth mcp-gee-sweet-kai-sa mcp-gee-sweet-oauth mcp-gee-sweet-sa playwright
-  playwright-1 playwright-2 playwright-3 playwright-4)
+  mcp-gee-sweet-kai-oauth mcp-gee-sweet-kai-sa mcp-gee-sweet-oauth mcp-gee-sweet-sa playwright)
 QA_BROWSER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/qa_browser.sh"
 PLAYWRIGHT_MCP_PACKAGE="$("$QA_BROWSER" mcp-package)"
-QA_BROWSER_ENDPOINT="$("$QA_BROWSER" endpoint)"
 
 # Every team server sets ENABLED_TOOLS=all: QA runs cases against every tool, and
 # unset loads only the `default` group (#1364).
@@ -82,16 +77,6 @@ server_entry() {
       "type": "stdio",
       "command": "npx",
       "args": ["-y", "$PLAYWRIGHT_MCP_PACKAGE"],
-      "env": {}
-    }
-JSON
-      ;;
-    playwright-[1-4])
-      cat <<JSON
-    "$1": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "$PLAYWRIGHT_MCP_PACKAGE", "--cdp-endpoint", "$QA_BROWSER_ENDPOINT"],
       "env": {}
     }
 JSON
