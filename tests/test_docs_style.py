@@ -3832,6 +3832,42 @@ class TestRunLooks:
         assert _is_paragraph_start(doc, 4)
         assert _is_paragraph_start(doc, 7)
 
+    def test_an_indexless_table_closes_with_its_own_marker(self):
+        # #1730 (review): the table's own endIndex is one past its last
+        # cell's endIndex — its closing marker — so the item after an
+        # index-less table starts one past the last cell, not at the offset
+        # the last cell's content ended on.
+
+        def cell(text: str, bold: bool = False) -> dict:
+            return {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {
+                                    "textRun": {
+                                        "content": text,
+                                        "textStyle": {"bold": True} if bold else {},
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+        def entry(text: str) -> dict:
+            return {"paragraph": {"elements": [{"textRun": {"content": text, "textStyle": {}}}]}}
+
+        doc = _font_doc(
+            {"table": {"tableRows": [{"tableCells": [cell("A\n"), cell("B\n", bold=True)]}]}},
+            entry("After\n"),
+        )
+        looks = _RunLooks.from_document(doc)
+        assert looks.within(1, 30) == [_Look(4, 6), _Look(7, 9, bold=True), _Look(10, 16)]
+        assert _is_paragraph_start(doc, 10)
+        assert not _is_paragraph_start(doc, 9)
+
     def test_indexless_toc_entries_start_one_past_its_marker(self):
         # #1728: a table of contents' entries begin one index past the TOC's
         # own structural marker, where Docs puts them, and the closing marker

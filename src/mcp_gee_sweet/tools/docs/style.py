@@ -548,14 +548,17 @@ def _walk_body_items(
     skips the bold restore. An item's own startIndex is trusted when present;
     a missing one carries the running offset forward (#1606), and a missing
     endIndex advances the walk by the item's own content — a paragraph by its
-    last element's end, a table by its last cell, a table of contents past
-    its closing marker — or by the item's own one-index marker when it has no
+    last element's end, a table by its last cell plus its own closing
+    marker, a table of contents past its closing marker — or by the item's own
+    one-index marker when it has no
     content to walk, so the next item never reuses its start (#1636, #1728).
     The reconstruction matches the layout Docs really gives: a table, each of
     its rows and each cell take one index for their own structural marker and
     the content starts one past it — a 1x2 index-less table at 1 reads its
-    paragraphs at 4 and 7, where Docs has them (#1728) — and a row's or
-    cell's own startIndex is trusted the same way when present. A table of
+    paragraphs at 4 and 7, where Docs has them (#1728) — a row's or cell's
+    own startIndex is trusted the same way when present, and the table's own
+    closing marker follows its last cell, one past the last cell's endIndex,
+    where Docs puts the item after it. A table of
     contents' entries begin one past the TOC's own marker, and its closing
     marker follows the last entry. Real API output only ever lacks indices on
     a document's first element, so the reconstruction paths are for
@@ -580,7 +583,7 @@ def _walk_body_items(
                         cell.get("content") or [], cell_start + 1, on_paragraph
                     )
             if item_end is None:
-                item_end = cell_offset
+                item_end = cell_offset + 1
         toc = item.get("tableOfContents")
         if toc is not None:
             toc_end = _walk_body_items(toc.get("content") or [], item_start + 1, on_paragraph) + 1
