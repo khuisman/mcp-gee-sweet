@@ -246,15 +246,16 @@ matching either would guess. The literal anchor keeps the fuzzy fallback, so an 
 non-ASCII stale anchor still slips through on that side. A residual edge of the #1357
 anchor family, recorded under its chain stop.
 
-**Workaround:** Paste the anchor decoded — the way the address bar shows it after the jump —
-which fixes the space case (`[x](#Getting Started)` resolves through the spaced-link rule)
-and, since the lowercase retry runs for a typed anchor too, an uppercase one whose literal
-tokens name no heading (`#Ελλάδα` resolves for an "Ελλάδα" heading — a mixed anchor like
-`#Café`, whose ASCII letters fuzzy-match some heading, already resolved through them, so
-there the retry switches which heading it names rather than showing its reach). It can't
-fix a composed/decomposed pair: the pasted anchor still carries its own spelling against a
-heading spelled the other way, whichever case it arrives in. For that case — or instead of
-both steps — spell the anchor exactly as the heading's own slug: `#getting-started`, not
+**Workaround:** A typed anchor needs neither step: the lowercase retry runs for it too, so
+an uppercase one whose literal tokens name no heading (`#Ελλάδα` resolves for an "Ελλάδα"
+heading) resolves as typed. Paste the anchor decoded — the way the address bar shows it
+after the jump — which fixes the space case (`[x](#Getting Started)` resolves through the
+spaced-link rule); a mixed anchor like `#Café`, whose ASCII letters fuzzy-match some
+heading, already resolved through them, and there the retry switches which heading it
+names only when its lowercased form exactly names a different heading. Neither spelling
+fixes a composed/decomposed pair: the pasted anchor still carries its own spelling against
+a heading spelled the other way, whichever case it arrives in. For that case — or instead
+of the paste — spell the anchor exactly as the heading's own slug: `#getting-started`, not
 `#Getting%20Started`.
 
 ---
