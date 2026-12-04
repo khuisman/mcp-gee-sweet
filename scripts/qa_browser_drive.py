@@ -30,6 +30,7 @@ Usage (uv reads the dependency from this header; no project install needed):
     uv run scripts/qa_browser_drive.py upload SELECTOR FILE... --target ID
     uv run scripts/qa_browser_drive.py press KEY [SELECTOR] --target ID
     uv run scripts/qa_browser_drive.py wait MS|SELECTOR --target ID
+    uv run scripts/qa_browser_drive.py scroll PX [SELECTOR] --target ID  # sets scrollTop
     uv run scripts/qa_browser_drive.py shot FILE [--viewport] --target ID
     uv run scripts/qa_browser_drive.py eval JS --target ID
     uv run scripts/qa_browser_drive.py console [MS] [--reload] --target ID
@@ -67,6 +68,7 @@ TAB_COMMANDS = (
     "upload",
     "press",
     "wait",
+    "scroll",
     "shot",
     "eval",
     "console",
@@ -128,6 +130,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("selector", nargs="?")
     p = sub.add_parser("wait", parents=[tab])
     p.add_argument("until", metavar="MS|SELECTOR")
+    p = sub.add_parser(
+        "scroll",
+        parents=[tab],
+        help="set an element's scrollTop (default: the page's); prints where it landed",
+    )
+    p.add_argument("px", type=int, help="the scrollTop to set, in CSS pixels")
+    p.add_argument("selector", nargs="?", help="the scrolling element, e.g. .kix-appview-editor")
     p = sub.add_parser("shot", parents=[tab])
     p.add_argument("file")
     p.add_argument(
@@ -264,6 +273,19 @@ def run_tab_command(page, args: argparse.Namespace) -> None:
             page.locator(args.selector).first.press(args.key)
         else:
             page.keyboard.press(args.key)
+    elif command == "scroll":
+        # Setting scrollTop is the one way that scrolled a Docs editor every
+        # time; PageDown and scrollBy were unreliable there (PR #1738 rounds).
+        script = """([px, selector]) => {
+            const el = selector ? document.querySelector(selector) : document.scrollingElement;
+            if (!el) return null;
+            el.scrollTop = px;
+            return el.scrollTop;
+        }"""
+        landed = page.evaluate(script, [args.px, args.selector])
+        if landed is None:
+            raise DriveError(f"no element matches {args.selector}")
+        print(landed)
     elif command == "wait":
         if re.fullmatch(r"\d+", args.until):
             page.wait_for_timeout(float(args.until))

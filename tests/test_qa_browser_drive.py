@@ -45,6 +45,7 @@ def test_every_tab_command_requires_a_target(command, capsys):
         "upload": ["x", "f"],
         "press": ["Enter"],
         "wait": ["10"],
+        "scroll": ["10"],
         "shot": ["f.png"],
         "eval": ["1"],
     }.get(command, [])
