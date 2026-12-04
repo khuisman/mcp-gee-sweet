@@ -28,7 +28,7 @@ _HOST_VARIABLES = {"__dirname", "HOME"}
 
 def _manifest():
     """The working-tree manifest.json: the file under review."""
-    with open(_REPO_ROOT / "manifest.json") as f:
+    with open(_REPO_ROOT / "manifest.json", encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -50,7 +50,7 @@ class TestVersion:
         assert build_mcpb._VERSION_ENV not in manifest["server"]["mcp_config"]["env"]
 
     def test_defaults_to_server_json(self):
-        with open(_REPO_ROOT / "server.json") as f:
+        with open(_REPO_ROOT / "server.json", encoding="utf-8") as f:
             server_json = json.load(f)
         assert build_mcpb.release_version(None) == server_json["version"]
 

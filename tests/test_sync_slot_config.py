@@ -9,6 +9,10 @@ import stat
 import subprocess
 from pathlib import Path
 
+from .fakes import needs_posix_shell
+
+pytestmark = needs_posix_shell
+
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "sync_slot_config.sh"
 
 

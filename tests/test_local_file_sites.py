@@ -19,7 +19,7 @@ from mcp_gee_sweet.tools.drive import files as files_module
 from mcp_gee_sweet.tools.drive.transfer import _upload_local_file
 
 from .drive.test_transfer import _drive_file, _drive_folder, _FakeDriveFS, _transfer_tools
-from .fakes import all_tool_functions, needs_symlinks, use_local_file_policy
+from .fakes import all_tool_functions, needs_symlinks, posix_dotdot, use_local_file_policy
 
 _OFF = "local file access is disabled on this server (LOCAL_FILE_ACCESS=off)"
 # The policy the process resolved at import (conftest pins LOCAL_FILE_ACCESS=full),
@@ -173,6 +173,7 @@ class TestDownloads:
 
 
 @needs_symlinks
+@posix_dotdot
 class TestSymlinkDotDotWalk:
     """PR #1039 QA round 2, Sky's live repro: a walk rooted at `<symlink>/..` must
     check the directory the kernel actually writes into."""

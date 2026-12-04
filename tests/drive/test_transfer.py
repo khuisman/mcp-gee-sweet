@@ -7248,7 +7248,7 @@ class TestSyncFolderResponseSizeCap:
 def _tree(root: Path) -> set[str]:
     """Every path under `root`, relative to it — used to prove nothing was
     written anywhere a test didn't expect."""
-    return {str(p.relative_to(root)) for p in root.rglob("*")}
+    return {p.relative_to(root).as_posix() for p in root.rglob("*")}
 
 
 _DOC_MIME = "application/vnd.google-apps.document"

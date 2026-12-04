@@ -565,6 +565,19 @@ class _ResumeIncompleteServer:
                     if not data:
                         break
                     buffer += data
+                # Read the body too: closing with unread bytes makes Windows
+                # reset the connection before the client reads the reply.
+                head, _, body = buffer.partition(b"\r\n\r\n")
+                length = 0
+                for line in head.split(b"\r\n")[1:]:
+                    name, _, value = line.partition(b":")
+                    if name.strip().lower() == b"content-length":
+                        length = int(value)
+                while len(body) < length:
+                    data = conn.recv(65536)
+                    if not data:
+                        break
+                    body += data
                 conn.sendall(
                     b"HTTP/1.1 308 Resume Incomplete\r\nRange: bytes=0-4\r\n"
                     b"Content-Length: 0\r\nConnection: close\r\n\r\n"

@@ -25,6 +25,21 @@ permissions_enforced = pytest.mark.skipif(
 # A test of POSIX owner, group, or mode bits, which Windows doesn't keep.
 posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX owner and mode bits")
 
+# A test that runs one of the team's bash scripts (scripts/*.sh, a settings.json
+# hook command). They're maintainer tooling for macOS and Linux, and on Windows
+# the `bash` on PATH is usually the WSL launcher, which fails without a distro.
+needs_posix_shell = pytest.mark.skipif(
+    os.name == "nt", reason="runs a team bash script, which is macOS/Linux tooling"
+)
+
+# A test of how the kernel resolves `link/..` (the parent of link's target).
+# Windows collapses `..` lexically before the filesystem sees the path, so there
+# the write and the check both land beside the link, and the test has nothing to
+# catch.
+posix_dotdot = pytest.mark.skipif(
+    os.name == "nt", reason="Windows resolves `link/..` lexically, not through the link"
+)
+
 
 def _can_create_symlinks() -> bool:
     with tempfile.TemporaryDirectory() as directory:

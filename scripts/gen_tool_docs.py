@@ -502,9 +502,9 @@ def _old_cursor_note(default_count: int) -> str:
 
 
 def write_if_changed(path: Path, content: str) -> bool:
-    if path.exists() and path.read_text() == content:
+    if path.exists() and path.read_text(encoding="utf-8") == content:
         return False
-    path.write_text(content)
+    path.write_text(content, encoding="utf-8")
     return True
 
 
@@ -515,7 +515,7 @@ def main() -> int:
 
     changed = write_if_changed(TOOLS_MD, render_tools_md(funcs, groups_by_name))
 
-    config_text = CONFIG_MD.read_text()
+    config_text = CONFIG_MD.read_text(encoding="utf-8")
     new_block = render_filtering_block(groups_by_name)
     # backslash-escape the replacement so re.sub doesn't treat it as a backreference template
     escaped_block = new_block.replace("\\", "\\\\") + "\n"
@@ -532,7 +532,7 @@ def main() -> int:
             f"{CONFIG_MD.relative_to(ROOT)} to replace."
         )
     if updated_config != config_text:
-        CONFIG_MD.write_text(updated_config)
+        CONFIG_MD.write_text(updated_config, encoding="utf-8")
         changed = True
 
     if changed:

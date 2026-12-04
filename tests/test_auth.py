@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import os
 import socket
 import threading
 import time
@@ -29,6 +30,8 @@ from mcp_gee_sweet.auth import (
     get_lifespan_context,
     spreadsheet_lifespan,
 )
+
+from .fakes import posix_only
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -834,6 +837,7 @@ class TestConsentRequired:
         flow.assert_not_called()
         assert json.loads(token_path.read_text()) == {"token": "old"}
 
+    @posix_only
     def test_refreshed_token_is_rewritten_owner_only(self, monkeypatch, tmp_path):
         token_path = self._setup(monkeypatch, tmp_path)
         token_path.write_text(json.dumps({"token": "old"}))
@@ -1017,7 +1021,9 @@ class TestServeConsent:
             thread, box = self._serve_in_thread(flow, 0.5, threading.Event())
             redirect = self._wait_for_redirect_uri(flow)
             port = int(redirect.rstrip("/").rsplit(":", 1)[1])
-            silent = socket.create_connection(("localhost", port), timeout=5)
+            # 127.0.0.1, where the IPv4 server listens: "localhost" tries ::1 first,
+            # and Windows takes ~2 s to report that refused, past the deadline.
+            silent = socket.create_connection(("127.0.0.1", port), timeout=5)
             try:
                 thread.join(3)
                 assert not thread.is_alive(), "the silent connection held off the timeout"
@@ -1557,7 +1563,8 @@ class TestLifespanDegradesOnConsentRequired:
             MagicMock(side_effect=Exception("adc.json was not found")),
         )
         assert ctx.unauthorized_message.startswith("run mcp-gee-sweet auth")
-        assert missing_sa in ctx.unauthorized_message
+        # The message shows the path as its repr, which doubles Windows' "\".
+        assert repr(missing_sa) in ctx.unauthorized_message
         assert "adc.json was not found" in ctx.unauthorized_message
 
     def test_degrading_turns_off_further_consent_attempts(self, monkeypatch):
@@ -1647,7 +1654,8 @@ class TestRunAuthCommand:
         m.assert_called_once_with(str(creds_path), auth_module.BASE_SCOPES)
         assert mock_flow.run_local_server.call_args.kwargs["open_browser"] is False
         assert json.loads(token_path.read_text())["token"] == "new"
-        assert token_path.stat().st_mode & 0o777 == 0o600
+        if os.name != "nt":  # Windows keeps no POSIX mode bits
+            assert token_path.stat().st_mode & 0o777 == 0o600
         assert str(token_path) in capsys.readouterr().out
 
     def test_missing_client_secrets_exits_nonzero(self, monkeypatch, tmp_path, capsys):

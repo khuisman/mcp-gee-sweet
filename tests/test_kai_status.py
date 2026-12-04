@@ -251,7 +251,8 @@ class TestParseWorktrees:
         )
         assert kai_status.parse_worktrees(porcelain, self.MAIN) == {
             "ash": "team/ash",
-            "/elsewhere/jay": "scratch",
+            # A non-slot key is str(Path), so it's spelled with the OS separator.
+            str(Path("/elsewhere/jay")): "scratch",
         }
 
     def test_detached_follows_the_same_keying(self):
@@ -265,7 +266,7 @@ class TestParseWorktrees:
         )
         assert kai_status.parse_worktrees(porcelain, self.MAIN) == {
             "ash": "team/ash",
-            "/tmp/ash": "(detached)",
+            str(Path("/tmp/ash")): "(detached)",
         }
 
 

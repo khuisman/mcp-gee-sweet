@@ -216,7 +216,7 @@ class TestDocsNameRealEntries:
         known = set(_registrations()) | tool_groups.GROUP_NAMES | set(tool_groups.RENAMED_TOOLS)
         unknown = []
         for path in _user_docs():
-            for value in _DOC_VALUE.findall(path.read_text()):
+            for value in _DOC_VALUE.findall(path.read_text(encoding="utf-8")):
                 for entry in value.split(","):
                     if entry and _ENTRY.match(entry) and entry not in known:
                         unknown.append(f"{path.relative_to(ROOT)}: {entry}")

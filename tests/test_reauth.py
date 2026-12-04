@@ -5,6 +5,7 @@ _timed runs through reauth.py."""
 import asyncio
 import json
 import logging
+import os
 import threading
 import time
 import urllib.request
@@ -408,7 +409,8 @@ class TestUserConsent:
         session.send_elicit_complete.assert_awaited_once_with(attempt.elicitation_id)
         token = self.tmp_path / "token.json"
         assert json.loads(token.read_text()) == {"refresh_token": "rt-new"}
-        assert token.stat().st_mode & 0o777 == 0o600
+        if os.name != "nt":  # Windows keeps no POSIX mode bits
+            assert token.stat().st_mode & 0o777 == 0o600
         assert auth_module._oauth_generation == 1
         context = _oauth_context()
         assert auth_module.adopt_published_credentials(context)

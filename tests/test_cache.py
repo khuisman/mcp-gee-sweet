@@ -19,7 +19,7 @@ from mcp_gee_sweet.cache import (
 )
 from mcp_gee_sweet.tools.sheets.helpers import _get_sheet_id
 
-from .fakes import FakeSheetsService
+from .fakes import FakeSheetsService, posix_only
 
 # All tests use an in-memory SQLite database.
 DB = ":memory:"
@@ -720,6 +720,7 @@ class TestFailOpenOnSqliteError:
 class TestOpenFallback:
     """_open() must survive a read-only or corrupted DB file without crashing."""
 
+    @posix_only
     def test_readonly_own_file_is_repaired(self, tmp_path):
         # chmod 444 on our own file: _prepare makes it 0600 before opening
         # (GHSA-8jqx-w7j8-6xwm), so it's used as a file DB, not the memory fallback.

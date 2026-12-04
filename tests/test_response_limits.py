@@ -416,7 +416,7 @@ def _collect_cap_hints(src: Path | None = None) -> list[str]:
         # #1560: several of the package's __init__.py files share that bare
         # filename — label a call site by its path under the scanned root.
         try:
-            label = str(path.relative_to(src))
+            label = path.relative_to(src).as_posix()
         except ValueError:
             label = path.name
         _collect_scope_hints(tree.body, {}, label, hints)

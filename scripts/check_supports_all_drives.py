@@ -96,7 +96,7 @@ def find_violations_in_source(source: str) -> list[tuple[int, str, str]]:
 
 
 def find_violations(path: Path) -> list[tuple[int, str, str]]:
-    return find_violations_in_source(path.read_text())
+    return find_violations_in_source(path.read_text(encoding="utf-8"))
 
 
 def main() -> int:

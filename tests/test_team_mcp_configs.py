@@ -17,6 +17,12 @@ from pathlib import Path
 
 import pytest
 
+from .fakes import needs_posix_shell
+
+# Every test here but the role-list check runs one of the bash scripts, so the
+# module skips on Windows as a whole.
+pytestmark = needs_posix_shell
+
 _SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 _WRITER = _SCRIPTS / "write_team_mcp_configs.sh"
 _QA_BROWSER = _SCRIPTS / "qa_browser.sh"

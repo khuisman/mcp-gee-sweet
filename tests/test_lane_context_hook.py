@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from .fakes import needs_posix_shell
+
 _REPO = Path(__file__).resolve().parent.parent
 _SCRIPT_PATH = _REPO / "scripts" / "lane_context_hook.py"
 _spec = importlib.util.spec_from_file_location("lane_context_hook", _SCRIPT_PATH)
@@ -369,12 +371,14 @@ class TestSettingsCommand:
     def test_both_events_wired(self):
         assert len(self._commands()) == 2
 
+    @needs_posix_shell
     def test_runs_the_script(self, tmp_path):
         for command in self._commands():
             result = self._run(command, _REPO, tmp_path)
             assert result.returncode == 0
             assert "systemMessage" in json.loads(result.stdout)
 
+    @needs_posix_shell
     def test_missing_script_is_silent_success(self, tmp_path):
         # PR #866 round 1: a checkout of a branch cut before #847 has no script;
         # an unguarded `python3 <missing>` exits 2 and errors every turn.

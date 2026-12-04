@@ -245,7 +245,8 @@ def many_checks() -> Iterator[None]:
 def _realpath(path: str) -> str:
     """os.path.realpath, reusing a parent directory many_checks already resolved
     when the last component isn't a symlink: one lstat instead of one per component.
-    A NUL byte raises ValueError either way.
+    `_check` refuses a NUL byte before calling it: POSIX realpath raises ValueError
+    on one, but Windows' returns the path and only a later stat raises.
 
     Never normalizes lexically: `link/..` is the parent of link's *target*, as the
     kernel resolves it, so the parent is resolved by realpath from its raw spelling
@@ -311,12 +312,12 @@ def _check(path: str | os.PathLike, verb: str) -> Path:
     if POLICY.mode is LocalFileAccess.OFF:
         raise LocalFileAccessError(_off_message())
     shown = os.fspath(path)
-    try:
-        real = _realpath(shown)
-    except ValueError as e:
-        # A NUL byte: no file can have this name. A LocalFileAccessError, so a
-        # per-item site fails that one item rather than the whole call.
-        raise LocalFileAccessError(f"{shown!r} isn't a usable local path: {e}") from None
+    if "\x00" in shown:
+        # No file can have this name. A LocalFileAccessError, so a per-item site
+        # fails that one item rather than the whole call. Tested here rather than
+        # caught from realpath, which raises on one only on POSIX.
+        raise LocalFileAccessError(f"{shown!r} isn't a usable local path: it contains a NUL byte")
+    real = _realpath(shown)
     if POLICY.mode is LocalFileAccess.ROOTS and not any(
         Path(real).is_relative_to(root_real) for _, root_real in POLICY.roots
     ):
