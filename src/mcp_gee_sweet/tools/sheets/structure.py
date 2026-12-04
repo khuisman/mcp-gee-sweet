@@ -11,6 +11,7 @@ from ...auth import execute_in_thread
 from ...cache import fetch_sheets
 from ...deprecation import deprecated_tool, renamed_params
 from ...http_transport import invalidating
+from ..params import NullableRef, NullableText
 from .helpers import (
     _column_index_to_letter,
     _get_sheet_id,
@@ -1013,8 +1014,8 @@ def register(tool):
     async def copy_sheet(
         spreadsheet_id: str,
         sheet: str,
-        destination_spreadsheet_id: str | None = None,
-        new_name: str | None = None,
+        destination_spreadsheet_id: NullableRef = None,
+        new_name: NullableText = None,
         insert_index: int | None = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -1062,7 +1063,7 @@ def register(tool):
     async def duplicate_sheet(
         spreadsheet_id: str,
         sheet: str,
-        new_name: str | None = None,
+        new_name: NullableText = None,
         insert_index: int | None = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -1753,10 +1754,10 @@ def register(tool):
         font_size: int | None = None,
         font_color: dict | None = None,
         background_color: dict | None = None,
-        horizontal_alignment: str | None = None,
-        vertical_alignment: str | None = None,
-        number_format_type: str | None = None,
-        number_format_pattern: str | None = None,
+        horizontal_alignment: NullableRef = None,
+        vertical_alignment: NullableRef = None,
+        number_format_type: NullableRef = None,
+        number_format_pattern: NullableRef = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -1952,7 +1953,7 @@ def register(tool):
         range: str,
         condition_type: str,
         values: list[str] | None = None,
-        input_message: str | None = None,
+        input_message: NullableText = None,
         strict: bool = True,
         show_custom_ui: bool = True,
         ctx: Context = None,
@@ -2424,9 +2425,9 @@ def register(tool):
         sheet: str,
         chart_type: str,
         data_range: str,
-        title: str | None = None,
-        x_axis_label: str | None = None,
-        y_axis_label: str | None = None,
+        title: NullableText = None,
+        x_axis_label: NullableText = None,
+        y_axis_label: NullableText = None,
         position_x: int = 0,
         position_y: int = 0,
         width: int = 600,

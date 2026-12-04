@@ -7,6 +7,7 @@ from mcp.types import ToolAnnotations
 
 from ...auth import execute_in_thread
 from ...deprecation import deprecated_tool
+from ..params import NullableText
 from .invalidation import doc_invalidating
 
 logger = logging.getLogger(__name__)
@@ -127,7 +128,7 @@ def register(tool):
     async def create_header_or_footer(
         doc_id: str,
         kind: Literal["header", "footer"],
-        content: str | None = None,
+        content: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -169,7 +170,7 @@ def register(tool):
     async def create_header(
         doc_id: str,
         header_type: str = "DEFAULT",
-        content: str | None = None,
+        content: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -211,7 +212,7 @@ def register(tool):
     async def create_footer(
         doc_id: str,
         footer_type: str = "DEFAULT",
-        content: str | None = None,
+        content: NullableText = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """

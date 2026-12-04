@@ -54,9 +54,8 @@ from mcp_gee_sweet.tools.docs.emitter import (
 )
 from mcp_gee_sweet.tools.docs.html_parser import html_to_ast
 from mcp_gee_sweet.tools.drive import _USER_QUOTA_ERROR
-from tests.conftest import IS_ROOT
 
-from .fakes import as_service_account
+from .fakes import as_service_account, permissions_enforced
 
 
 def _make_png_bytes(width: int, height: int) -> bytes:
@@ -962,12 +961,33 @@ class TestContainerText:
         assert [(r.text, r.italic) for r in nodes[0].runs] == [("y", True)]
 
     def test_a_style_ended_after_the_container_does_not_leak(self):
-        # The bare-side close balances the depth the start tag recorded (#1404),
-        # and a closed link stops at its container.
+        # The bare-side close takes its element, and the style it recorded, off the
+        # stack (#1404), and a closed link stops at its container.
         nodes = html_to_ast("<b><div>b</div></b><div>plain</div>")
         assert [(r.text, r.bold) for n in nodes for r in n.runs] == [
             ("b", True),
             ("plain", None),
+        ]
+
+    def test_a_nested_tag_of_the_same_style_keeps_one_run(self):
+        # #1714: the end-tag pre-flush split the text at the inner </b> although
+        # the outer <b> still held bold, so "x" and "y" came out as two runs.
+        nodes = html_to_ast("<div><b><b>x</b>y</b></div>")
+        assert [(r.text, r.bold) for r in nodes[0].runs] == [("xy", True)]
+        nodes = html_to_ast("<div><sup><sup>x</sup>y</sup></div>")
+        assert [(r.text, r.baseline_offset) for r in nodes[0].runs] == [("xy", "SUPERSCRIPT")]
+
+    def test_a_close_that_changes_the_style_still_splits_the_run(self):
+        nodes = html_to_ast("<div><b><i>x</i>y</b></div>")
+        assert [(r.text, r.bold, r.italic) for r in nodes[0].runs] == [
+            ("x", True, True),
+            ("y", True, None),
+        ]
+        # The innermost baseline wins, so closing it changes the run's baseline.
+        nodes = html_to_ast("<div><sub><sup>x</sup>y</sub></div>")
+        assert [(r.text, r.baseline_offset) for r in nodes[0].runs] == [
+            ("x", "SUPERSCRIPT"),
+            ("y", "SUBSCRIPT"),
         ]
 
     def test_a_closed_link_does_not_reach_a_later_container(self):
@@ -2333,7 +2353,7 @@ class TestResolveImageSource:
         assert "error" in result
         assert "No file found" in result["error"]
 
-    @pytest.mark.skipif(IS_ROOT, reason="root ignores file permissions")
+    @permissions_enforced
     async def test_local_path_unreadable_is_clean_read_error_without_upload(self, tmp_path):
         # PR #801 QA round 1: a permission-denied file must fail at the size gate
         # with a clean read error, not reach the upload.
@@ -4496,6 +4516,64 @@ class TestGetDocStructureCodeBlockSoftBreak:
         cell_result = result["elements"][0]["cells"][0]
         assert "\v" not in cell_result["text"]
         assert cell_result["text"] == "a\nb"
+
+
+class TestGetDocStructureInlineObject:
+    """#1070: an inline image is reported as a run with its own index."""
+
+    async def test_inline_image_reported_as_run_with_own_index(self):
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.get.return_value.execute.return_value = {
+            "documentId": "doc1",
+            "title": "Doc",
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 1,
+                        "endIndex": 4,
+                        "paragraph": {
+                            "paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                            "elements": [
+                                {
+                                    "startIndex": 1,
+                                    "endIndex": 2,
+                                    "textRun": {"content": "\t", "textStyle": {}},
+                                },
+                                {
+                                    "startIndex": 2,
+                                    "endIndex": 3,
+                                    "inlineObjectElement": {"inlineObjectId": "kix.img1"},
+                                },
+                                {
+                                    "startIndex": 3,
+                                    "endIndex": 4,
+                                    "textRun": {"content": "\n", "textStyle": {}},
+                                },
+                            ],
+                        },
+                    }
+                ]
+            },
+        }
+        result = await _docs_tools["get_doc_structure"](
+            doc_id="doc1", ctx=_make_ctx(docs_service=docs_svc)
+        )
+        image_runs = [r for r in result["elements"][0]["runs"] if r.get("type") == "inlineObject"]
+        assert image_runs == [
+            {
+                "type": "inlineObject",
+                "inlineObjectId": "kix.img1",
+                "startIndex": 2,
+                "endIndex": 3,
+                "text": "",
+                "bold": None,
+                "italic": None,
+                "underline": None,
+                "strikethrough": None,
+                "font_size": None,
+                "link_url": None,
+            }
+        ]
 
 
 # ---------------------------------------------------------------------------

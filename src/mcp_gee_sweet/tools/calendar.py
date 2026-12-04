@@ -12,6 +12,7 @@ from ..auth import execute_in_thread
 from ..http_transport import invalidating
 from .http_errors import http_error_has_reason
 from .pagination import iter_pages
+from .params import NullableRef, NullableText
 from .response_limits import clamp_max_results, enforce_response_size_cap
 
 logger = logging.getLogger(__name__)
@@ -263,8 +264,8 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Create Calendar", destructiveHint=True))
     async def create_calendar(
         summary: str,
-        description: str | None = None,
-        timezone: str | None = None,
+        description: NullableText = None,
+        timezone: NullableRef = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -307,10 +308,10 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Update Calendar", destructiveHint=True))
     async def update_calendar(
         calendar_id: str,
-        summary: str | None = None,
-        description: str | None = None,
-        timezone: str | None = None,
-        color_id: str | None = None,
+        summary: NullableText = None,
+        description: NullableText = None,
+        timezone: NullableRef = None,
+        color_id: NullableRef = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -408,7 +409,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Add Calendar To List", destructiveHint=True))
     async def add_calendar_to_list(
         calendar_id: str,
-        color_id: str | None = None,
+        color_id: NullableRef = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
@@ -533,7 +534,7 @@ def register(tool):
         calendar_id: str,
         role: str,
         scope_type: str = "user",
-        scope_value: str | None = None,
+        scope_value: NullableRef = None,
         send_notifications: bool = True,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -629,9 +630,9 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="List Events", readOnlyHint=True), default=True)
     async def list_events(
         calendar_id: str,
-        time_min: str | None = None,
-        time_max: str | None = None,
-        query: str | None = None,
+        time_min: NullableRef = None,
+        time_max: NullableRef = None,
+        query: NullableText = None,
         max_results: int = 50,
         expand_recurring: bool = True,
         ctx: Context = None,
@@ -712,10 +713,10 @@ def register(tool):
         summary: str,
         start: str,
         end: str,
-        description: str | None = None,
-        location: str | None = None,
+        description: NullableText = None,
+        location: NullableText = None,
         attendees: list[str] | None = None,
-        timezone: str | None = None,
+        timezone: NullableRef = None,
         recurrence: list[str] | None = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -785,13 +786,13 @@ def register(tool):
     async def update_event(
         calendar_id: str,
         event_id: str,
-        summary: str | None = None,
-        start: str | None = None,
-        end: str | None = None,
-        description: str | None = None,
-        location: str | None = None,
+        summary: NullableText = None,
+        start: NullableRef = None,
+        end: NullableRef = None,
+        description: NullableText = None,
+        location: NullableText = None,
         attendees: list[str] | None = None,
-        timezone: str | None = None,
+        timezone: NullableRef = None,
         recurrence: list[str] | None = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
@@ -1007,9 +1008,9 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="List All Events", readOnlyHint=True))
     async def list_all_events(
-        time_min: str | None = None,
-        time_max: str | None = None,
-        query: str | None = None,
+        time_min: NullableRef = None,
+        time_max: NullableRef = None,
+        query: NullableText = None,
         calendar_ids: list[str] | None = None,
         max_results_per_calendar: int = 50,
         expand_recurring: bool = True,

@@ -1,9 +1,47 @@
 """Shared fake Google API services for unit tests."""
 
+import os
+import tempfile
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
 from google.oauth2 import service_account
+
+# Windows-safe root check: os.geteuid does not exist there, and a direct call
+# inside a @pytest.mark.skipif decorator (evaluated at import time) makes the
+# whole module fail to collect instead of skipping the affected tests (#1156).
+IS_ROOT = getattr(os, "geteuid", lambda: -1)() == 0
+
+# A test that makes a file unreadable with chmod(0) and expects a read to fail.
+# Root reads it anyway, and on Windows chmod only sets the read-only flag, so the
+# file stays readable (#1194). A read-only (0o444) file does refuse a write on
+# Windows, so a test of that needs only the IS_ROOT skip.
+permissions_enforced = pytest.mark.skipif(
+    IS_ROOT or os.name == "nt",
+    reason="chmod(0) leaves a file readable for root and on Windows",
+)
+
+# A test of POSIX owner, group, or mode bits, which Windows doesn't keep.
+posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX owner and mode bits")
+
+
+def _can_create_symlinks() -> bool:
+    with tempfile.TemporaryDirectory() as directory:
+        try:
+            os.symlink(os.path.join(directory, "target"), os.path.join(directory, "link"))
+        except (OSError, NotImplementedError):
+            return False
+    return True
+
+
+# Windows refuses symlink creation (WinError 1314) without Developer Mode or
+# admin rights (#1194). Probed once at import rather than keyed on os.name, so a
+# Windows machine that can create them still runs these tests.
+needs_symlinks = pytest.mark.skipif(
+    not _can_create_symlinks(),
+    reason="this process can't create symlinks (Windows without Developer Mode or admin)",
+)
 
 
 class FakeSheetsService:

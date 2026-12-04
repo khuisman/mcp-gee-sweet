@@ -4,6 +4,8 @@ from typing import Any
 from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
+from .params import NullableRef
+
 logger = logging.getLogger(__name__)
 
 
@@ -73,10 +75,10 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Refresh Cache", readOnlyHint=True))
     async def refresh_cache(
-        spreadsheet_id: str | None = None,
-        doc_id: str | None = None,
-        folder_id: str | None = None,
-        calendar_id: str | None = None,
+        spreadsheet_id: NullableRef = None,
+        doc_id: NullableRef = None,
+        folder_id: NullableRef = None,
+        calendar_id: NullableRef = None,
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
