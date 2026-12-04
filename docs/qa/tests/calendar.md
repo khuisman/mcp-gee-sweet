@@ -1962,3 +1962,33 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-11-14) ✅ PASS — PR #1492 round 1 (Kit) @ 520a3830, OAuth on `mcp-gee-sweet-kit`** — step 1 printed `calendar cache marked dirty for {CALENDAR_ID} (write landed: no)`, `cancelled create_event while its write was in flight; the tool returned nothing`, then `(write landed: yes)` and `writes sent: 1; landed: 1`, all on the first run. Step 2: `list_events` returned `TC-1265 event` (all-day, 2030-01-01). Event deleted.
 
 **Result (2026-11-14) ✅ PASS — PR #1492 round 2 (Kit) @ 29d6297c, OAuth on `mcp-gee-sweet-kit`, the `update_calendar` version of this case** — step 1: `description` = `QA fixture calendar for mcp-gee-sweet integration tests. Do not delete.` Step 2 printed `calendar cache: every calendar marked dirty (write landed: no)`, `cancelled update_calendar while its write was in flight; the tool returned nothing`, then `(write landed: yes)` and `writes sent: 1; landed: 1`, on the first run. Step 3: `description` = `TC-1265 description`. Cleanup restored the original description. Extra live probes on the same server: (a) `get_calendar("primary")`, then `update_calendar(calendar_id=<primary address>, description=…)`, then `get_calendar("primary")` showed the new description with no `refresh_cache`; (b) `update_calendar({CALENDAR_ID}, description=…, color_id="999")` returned the 400 `Invalid color.` error, and the next `get_calendar` showed the description that landed, not the cached one. Both descriptions restored.
+
+---
+
+### TC-CAL86: Text that parses as JSON reaches `create_event` and `update_event` as written; `""` still clears (#1569) ⚠️ destructive
+
+**Background:** mcp JSON-parsed every string argument whose parameter was typed `str | None` before validating it. A description such as `["agenda", "notes"]` was refused with `Input should be a valid string`, and the text `null` became None, so the event was created with no description and no error. Every such parameter is now `NullableText`, which mcp leaves alone. The calendar tools stand in for all of them: `tests/test_text_params.py` checks every registered one the same way. Pass each string argument below exactly as written, as a JSON string, not as an array, object or null.
+
+**Prompt**
+> (none — the steps below are tool calls)
+
+**Steps**
+1. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL86 array", start="2030-02-01", end="2030-02-02", timezone="UTC", description="[\"agenda\", \"notes\"]", location="{\"room\": 4}")`. Record its `id` as `{EVENT_A}`
+2. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL86 null", start="2030-02-01", end="2030-02-02", timezone="UTC", description="null")`. Record its `id` as `{EVENT_B}`
+3. `get_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A})` and `get_event(calendar_id={CALENDAR_ID}, event_id={EVENT_B})`
+4. `update_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A}, summary="null")`, then `get_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A})`
+5. `update_event(calendar_id={CALENDAR_ID}, event_id={EVENT_B}, description="")`, then `get_event(calendar_id={CALENDAR_ID}, event_id={EVENT_B})`
+
+**Checks**
+- Steps 1 and 2 succeed. Before #1569, step 1 failed validation with `Input should be a valid string`
+- Step 3: `{EVENT_A}` has `description` `["agenda", "notes"]` and `location` `{"room": 4}`; `{EVENT_B}` has `description` `null` (the four-letter text, not a missing field). Before #1569, `{EVENT_B}` had no description
+- Step 4: `summary` is `null` (the text), and the description and location are unchanged from step 3
+- Step 5: the description is gone (empty or absent): `""` is still a value that clears it, not "not given"
+
+**Cleanup:** `delete_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A})` and `delete_event(calendar_id={CALENDAR_ID}, event_id={EVENT_B})`.
+
+**Client note:** Claude Code sends the text `null` as a JSON null to any parameter whose schema allows null, before the server sees it (observed 2026-12-03: `create_event(summary="null")`, a string-only parameter, kept the text, while `description="null"` and `update_event(summary="null")` arrived as None). Through such a client, steps 2 and 4 can't reach the server as written. Verify them on the server's own argument path instead, in a fresh interpreter: `t = mcp._tool_manager.get_tool("update_event")`, then `t.fn_metadata.arg_model.model_validate(t.fn_metadata.pre_parse_json({"calendar_id": "c", "event_id": "e", "summary": "null", "description": "null"}))` must give `summary == description == "null"`. Before step 5, set `{EVENT_B}`'s description with `update_event(..., description="to be cleared")`, since step 2 left it with none.
+
+**Result (2026-12-03) ⚠️ PARTIAL — PR #1733 round 1 (Sky) @ 927e34d5, OAuth on `mcp-gee-sweet-sky`** — step 1 succeeded, and step 3 showed `{EVENT_A}` with `description` `["agenda", "notes"]` and `location` `{"room": 4}`. Steps 2 and 4 ran but didn't reach the server as text: Claude Code sent `null` as a JSON null (Client note), so `{EVENT_B}` had no description and step 4 left the summary unchanged. Verified on the server's argument path instead: `pre_parse_json` + `model_validate` gave `'null'` for both `summary` and `description`, and a JSON null gave None. Step 5: after `description="to be cleared"`, `description=""` left `{EVENT_B}` with no description. Extra: `create_event(summary="null")` stored the text `null`, and `copy_sheet` on a tab named `[2024]` worked through both the new names (`spreadsheet_id`/`sheet`/`new_name`) and the deprecated `src_spreadsheet`/`src_sheet`/`dst_sheet` (the `renamed_params` path). All events and tabs deleted.
+
+**Result (2026-12-03) ✅ PASS — PR #1733 round 2 (Sky) @ 93e0e8e8, OAuth on `mcp-gee-sweet-sky`** — steps 1, 3 and 5 live: `{EVENT_A}` kept `description` `["agenda", "notes"]` and `location` `{"room": 4}`, and `description=""` cleared `{EVENT_B}`'s `to be cleared`. Steps 2 and 4 by the Client note's argument-path check: `update_event`'s model gave `summary` `'null'` and `description` `'[1, 2]'`. Round 1's send-backs, checked through each registered tool's `pre_parse_json` + `model_validate`: the text `null` in `get_sheet_data(local_path=)`, `create_doc(folder_id=)` and `list_events(time_min=)` is now None (`NullableRef`), while `copy_sheet(spreadsheet_id="null")`, a renamed required parameter, keeps it as text. Live `list_events` with a real `time_min`/`time_max` returned the fixture event, and `copy_sheet` on a tab named `[2024]` worked through both the new and the deprecated names. All events and tabs deleted.

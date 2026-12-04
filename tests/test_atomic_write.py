@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 import pytest
 
 from mcp_gee_sweet.tools import atomic_write
-from tests.conftest import IS_ROOT
+
+from .fakes import IS_ROOT, needs_symlinks, posix_only
 
 
 def _partial_files(directory):
@@ -39,6 +40,7 @@ class TestWriteAtomically:
         assert dest.stat().st_mtime == stamp
         assert _partial_files(tmp_path) == []
 
+    @posix_only
     def test_existing_file_mode_is_kept(self, tmp_path):
         dest = tmp_path / "f.sh"
         dest.write_bytes(b"old")
@@ -64,6 +66,7 @@ class TestWriteAtomically:
         assert dest.stat().st_mode & 0o777 == 0o444
         assert _partial_files(tmp_path) == []
 
+    @needs_symlinks
     @pytest.mark.skipif(IS_ROOT, reason="root can write a 0o444 file")
     def test_read_only_symlink_target_is_refused(self, tmp_path):
         real = tmp_path / "real.bin"
@@ -77,6 +80,7 @@ class TestWriteAtomically:
 
         assert real.read_bytes() == b"protected"
 
+    @posix_only
     def test_setuid_setgid_sticky_bits_are_not_carried_over(self, tmp_path):
         """PR #884 QA round 1: an in-place write by a non-root process has the
         kernel clear setuid/setgid, so the replacement mustn't copy them."""
@@ -98,6 +102,7 @@ class TestWriteAtomically:
 
         assert dest.stat().st_mode & 0o777 == reference.stat().st_mode & 0o777
 
+    @needs_symlinks
     def test_symlink_destination_is_written_through(self, tmp_path):
         """_safe_local_dest keeps a user's symlink inside the target directory
         working; the rename must replace the link's target, not the link."""
@@ -113,6 +118,7 @@ class TestWriteAtomically:
         assert real.read_bytes() == b"new"
         assert _partial_files(real.parent) == []
 
+    @pytest.mark.skipif(os.name == "nt", reason="Windows can't open a directory to fsync it")
     def test_temp_file_and_directory_are_fsynced(self, tmp_path, monkeypatch):
         """#887: without an fsync before the rename, a power loss could leave
         dest empty or truncated, contradicting the docstring."""
@@ -154,6 +160,7 @@ class TestWriteAtomically:
         assert _partial_files(tmp_path) == []
         assert not dest.exists()
 
+    @posix_only
     def test_owner_and_group_are_carried_over(self, tmp_path, monkeypatch):
         """#887: replacing the inode dropped owner/group, so a root process
         (the Docker image) turned a host user's file into a root:root one."""
@@ -178,6 +185,7 @@ class TestWriteAtomically:
         assert calls == [(4242, 4343)]
         assert dest.read_bytes() == b"new"
 
+    @posix_only
     def test_group_alone_is_kept_when_full_chown_is_refused(self, tmp_path, monkeypatch):
         """PR #1001 QA round 1: a non-root process can't set another user as
         owner, so the full chown failed and the group was silently lost too."""
@@ -221,6 +229,7 @@ class TestWriteAtomically:
         assert wrote == []
         assert _partial_files(tmp_path) == []
 
+    @posix_only
     def test_failed_chown_is_ignored(self, tmp_path, monkeypatch):
         """A non-root process can't give a file away; the write still succeeds."""
         dest = tmp_path / "f.bin"
@@ -245,6 +254,8 @@ class TestWriteAtomically:
 
         assert dest.read_bytes() == b"new"
 
+    @needs_symlinks
+    @posix_only
     def test_character_device_is_written_directly(self, tmp_path):
         """#887: /dev/null can't be renamed over; the old open('wb') wrote to
         it, and a symlink to it is followed the same way."""

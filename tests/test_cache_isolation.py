@@ -30,9 +30,7 @@ from mcp_gee_sweet.cache import (
 )
 from mcp_gee_sweet.local_files import LocalFileAccessError
 
-from .fakes import FakeSheetsService
-
-posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX owner and mode bits")
+from .fakes import FakeSheetsService, posix_only
 
 
 def _http_error(status: int) -> HttpError:
