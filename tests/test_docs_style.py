@@ -3769,7 +3769,10 @@ class TestRunLooks:
     def test_indexless_table_cells_do_not_share_a_start(self):
         # #1636: a table's cells seed the running offset across its rows,
         # not the table's own start, so the second cell's runs sit after the
-        # first cell's content instead of colliding with it.
+        # first cell's content instead of colliding with it. #1728: the
+        # reconstruction matches the layout Docs really gives — the table, its
+        # row and each cell take one index for their own marker — so a 1x2
+        # index-less table at 1 reads its paragraphs at 4 and 7.
 
         def cell(text: str, bold: bool = False) -> dict:
             return {
@@ -3793,8 +3796,135 @@ class TestRunLooks:
             {"table": {"tableRows": [{"tableCells": [cell("A\n"), cell("B\n", bold=True)]}]}}
         )
         looks = _RunLooks.from_document(doc)
-        assert looks.within(1, 20) == [_Look(1, 3), _Look(3, 5, bold=True)]
-        assert _is_paragraph_start(doc, 3)
+        assert looks.within(1, 20) == [_Look(4, 6), _Look(7, 9, bold=True)]
+        assert _is_paragraph_start(doc, 4)
+        assert _is_paragraph_start(doc, 7)
+        assert not _is_paragraph_start(doc, 1)
+        assert not _is_paragraph_start(doc, 3)
+
+    def test_an_indexless_table_trusts_a_row_and_cell_start_index(self):
+        # #1728: a row's or cell's own startIndex is trusted where present,
+        # the same way an item's is; the reconstruction only fills the gaps
+        # the API leaves.
+
+        def cell(text: str, start: int) -> dict:
+            return {
+                "startIndex": start,
+                "content": [
+                    {"paragraph": {"elements": [{"textRun": {"content": text, "textStyle": {}}}]}}
+                ],
+            }
+
+        doc = _font_doc(
+            {
+                "table": {
+                    "tableRows": [
+                        {
+                            "startIndex": 2,
+                            "tableCells": [cell("A\n", 3), cell("B\n", 6)],
+                        }
+                    ]
+                }
+            }
+        )
+        looks = _RunLooks.from_document(doc)
+        assert looks.within(1, 20) == [_Look(4, 6), _Look(7, 9)]
+        assert _is_paragraph_start(doc, 4)
+        assert _is_paragraph_start(doc, 7)
+
+    def test_an_indexless_table_closes_with_its_own_marker(self):
+        # #1730 (review): the table's own endIndex is one past its last
+        # cell's endIndex — its closing marker — so the item after an
+        # index-less table starts one past the last cell, not at the offset
+        # the last cell's content ended on.
+
+        def cell(text: str, bold: bool = False) -> dict:
+            return {
+                "content": [
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {
+                                    "textRun": {
+                                        "content": text,
+                                        "textStyle": {"bold": True} if bold else {},
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+        def entry(text: str) -> dict:
+            return {"paragraph": {"elements": [{"textRun": {"content": text, "textStyle": {}}}]}}
+
+        doc = _font_doc(
+            {"table": {"tableRows": [{"tableCells": [cell("A\n"), cell("B\n", bold=True)]}]}},
+            entry("After\n"),
+        )
+        looks = _RunLooks.from_document(doc)
+        assert looks.within(1, 30) == [_Look(4, 6), _Look(7, 9, bold=True), _Look(10, 16)]
+        assert _is_paragraph_start(doc, 10)
+        assert not _is_paragraph_start(doc, 9)
+
+    def test_indexless_toc_entries_start_one_past_its_marker(self):
+        # #1728: a table of contents' entries begin one index past the TOC's
+        # own structural marker, where Docs puts them, and the closing marker
+        # follows the last entry — so the next item starts after it.
+
+        def entry(text: str) -> dict:
+            return {"paragraph": {"elements": [{"textRun": {"content": text, "textStyle": {}}}]}}
+
+        doc = _font_doc(
+            {"tableOfContents": {"content": [entry("One\n"), entry("Two\n")]}},
+            entry("After\n"),
+        )
+        looks = _RunLooks.from_document(doc)
+        assert looks.within(1, 30) == [_Look(2, 6), _Look(6, 10), _Look(11, 17)]
+        assert _is_paragraph_start(doc, 2)
+        assert _is_paragraph_start(doc, 6)
+        assert _is_paragraph_start(doc, 11)
+        assert not _is_paragraph_start(doc, 1)
+
+    def test_an_item_with_no_end_index_and_no_content_advances_the_walk(self):
+        # #1728: a sectionBreak — or any other item with no content to walk —
+        # with no endIndex advances by its own one-index marker, so the next
+        # item no longer reuses its start.
+
+        def item(text: str, bold: bool = False) -> dict:
+            return {
+                "paragraph": {
+                    "elements": [
+                        {
+                            "textRun": {
+                                "content": text,
+                                "textStyle": {"bold": True} if bold else {},
+                            }
+                        }
+                    ]
+                }
+            }
+
+        doc = _font_doc(item("Head\n"), {"sectionBreak": {}}, item("Tail\n", bold=True))
+        looks = _RunLooks.from_document(doc)
+        assert looks.within(1, 20) == [_Look(1, 6), _Look(7, 12, bold=True)]
+        assert _is_paragraph_start(doc, 7)
+        assert not _is_paragraph_start(doc, 6)
+
+    def test_an_empty_paragraph_is_not_a_paragraph_start(self):
+        # #1728: both old walks read the paragraph with a truthiness check;
+        # the unified walk's `is not None` made an empty {"paragraph": {}}
+        # count as a paragraph start and a one-index NORMAL_TEXT span.
+
+        def item(text: str) -> dict:
+            return {"paragraph": {"elements": [{"textRun": {"content": text, "textStyle": {}}}]}}
+
+        doc = _font_doc({"paragraph": {}}, item("Tail\n"))
+        looks = _RunLooks.from_document(doc)
+        assert looks.within(1, 20) == [_Look(2, 7)]
+        assert not _is_paragraph_start(doc, 1)
+        assert _is_paragraph_start(doc, 2)
 
     def test_set_bold_splits_looks(self):
         looks = _RunLooks([_Look(1, 5, weight=300), _Look(5, 8)], [])
