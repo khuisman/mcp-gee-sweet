@@ -5,7 +5,7 @@
 #   qa_browser.sh start        launch it (no-op if already running)
 #   qa_browser.sh stop         quit it
 #   qa_browser.sh status       say whether it's running
-#   qa_browser.sh endpoint     print the CDP endpoint the MCP servers attach to
+#   qa_browser.sh endpoint     print the CDP endpoint (qa_browser_drive.py attaches here)
 #   qa_browser.sh mcp-package  print the pinned @playwright/mcp package spec
 #   qa_browser.sh install      install that package into npx's cache once
 #

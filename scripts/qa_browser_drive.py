@@ -166,25 +166,34 @@ def all_pages(browser) -> list:
     return [page for context in browser.contexts for page in context.pages]
 
 
-def page_ids(pages, target_id=page_target_id):
-    """(page, ID) for each page still open. Another shard can close its tab while
-    this one reads the list; that tab is skipped, never reported as an error."""
+def page_ids(pages, target_id=page_target_id, errors=None):
+    """(page, ID) for each page whose ID could be read. Another shard can close
+    its tab while this one reads the list, so a failed read skips that page; it
+    goes in `errors`, if given, for a caller that has to say why it found nothing."""
     for page in pages:
         try:
             yield page, target_id(page)
-        except Exception:  # the tab closed mid-read
-            continue
+        except Exception as error:  # usually the tab closed mid-read
+            if errors is not None:
+                errors.append(error)
 
 
 def find_page(pages, target: str, target_id=page_target_id):
     """The page whose target ID is `target`; never a fallback to another tab."""
-    for page, page_id in page_ids(pages, target_id):
+    errors: list[Exception] = []
+    for page, page_id in page_ids(pages, target_id, errors):
         if page_id == target:
             return page
-    raise DriveError(
+    message = (
         f"no tab with ID {target}: it was closed, or the browser restarted. "
         "Open a new one with `new` and use the ID it prints."
     )
+    if errors:
+        # The target may be one of the tabs that couldn't be read: say so,
+        # rather than report a live tab as gone.
+        first = str(errors[0]).splitlines()[0] if str(errors[0]) else type(errors[0]).__name__
+        message += f" ({len(errors)} tab(s) couldn't be read, so it may be one of those: {first})"
+    raise DriveError(message)
 
 
 def open_background_tab(browser, timeout_ms: int):

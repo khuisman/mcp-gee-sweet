@@ -80,6 +80,22 @@ def test_a_tab_closed_mid_lookup_is_skipped():
     assert [page_id for _, page_id in drive.page_ids(pages, _target_id)] == ["B"]
 
 
+def test_an_unreadable_tab_is_named_when_the_target_isnt_found():
+    # A CDP failure on a tab that's still open mustn't read as a plain "no tab":
+    # the target may be the tab that failed (Aziz's review on PR #1738).
+    pages = [_Page("A", closed=True), _Page("B")]
+    with pytest.raises(drive.DriveError) as exc:
+        drive.find_page(pages, "A", _target_id)
+    message = str(exc.value)
+    assert "1 tab(s) couldn't be read" in message
+    assert "no object with guid" in message
+
+
+def test_a_readable_target_ignores_other_tabs_errors():
+    pages = [_Page("A", closed=True), _Page("B")]
+    assert drive.find_page(pages, "B", _target_id) is pages[1]
+
+
 def test_port_and_timeout_default_and_honor_env_and_flags(monkeypatch):
     parse = drive.build_parser().parse_args
     monkeypatch.delenv("QA_BROWSER_PORT", raising=False)
