@@ -80,6 +80,40 @@ class TestCompileChangelog:
 """
         )
 
+    def test_folds_fragments_into_a_heading_the_section_keeps_going_past(self):
+        # #1731 (review): a heading that isn't the section's last ends on the
+        # blank line before the next heading — the folded bullets join the
+        # entries above that blank instead of splitting the list after it.
+        compiled = compile_changelog(
+            _changelog(
+                "### New features",
+                "",
+                "- Old feature — #1600",
+                "",
+                "### New tools",
+                "",
+                "- Old tool — #1600",
+            ),
+            "0.9.7",
+            "2026-12-03",
+            {"New features": ["A new feature — #1733"]},
+        )
+        assert (
+            compiled.split("## [0.9.7] — 2026-12-03")[1].split("## [0.9.6]")[0]
+            == """
+
+### New features
+
+- Old feature — #1600
+- A new feature — #1733
+
+### New tools
+
+- Old tool — #1600
+
+"""
+        )
+
     def test_opens_missing_headings_in_section_order(self):
         compiled = compile_changelog(
             _changelog(),

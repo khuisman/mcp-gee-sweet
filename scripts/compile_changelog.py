@@ -137,7 +137,10 @@ def _render_bullets(entries: list[str]) -> list[str]:
 
 def _fold_entries(body: list[str], entries_by_heading: dict[str, list[str]]) -> list[str]:
     """The section's body with the fragment entries folded in under their
-    headings, missing headings opened in SECTION_ORDER order."""
+    headings, missing headings opened in SECTION_ORDER order. A heading the
+    section keeps going past ends on the blank line before the next one, so
+    the insert point steps back over that blank to join the entries above
+    it."""
     if not entries_by_heading:
         return list(body)
     result = list(body)
@@ -146,12 +149,26 @@ def _fold_entries(body: list[str], entries_by_heading: dict[str, list[str]]) -> 
         spans = _heading_spans(result)
         if heading in spans:
             start, end = spans[heading]
-            block = [*bullets, ""]
-            if end == start + 1:
-                # a heading with no entries of its own yet keeps the blank
-                # line every heading in the file is followed by
-                block.insert(0, "")
-            result[end:end] = block
+            insert_at = end
+            while insert_at > start + 1 and not result[insert_at - 1].strip():
+                # a heading the section keeps going past ends on the blank
+                # line before the next one, and the bullets belong with the
+                # entries above that blank, not after it
+                insert_at -= 1
+            block = list(bullets)
+            if insert_at < end:
+                # the blank line the span ended on stays below the folded
+                # bullets as the heading's separator, so an empty heading
+                # takes the blank line that follows it first
+                if insert_at == start + 1:
+                    block.insert(0, "")
+            else:
+                block.append("")
+                if end == start + 1:
+                    # a heading with no entries of its own yet keeps the blank
+                    # line every heading in the file is followed by
+                    block.insert(0, "")
+            result[insert_at:insert_at] = block
             continue
         later = [
             start
