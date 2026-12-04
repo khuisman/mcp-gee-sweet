@@ -73,7 +73,7 @@ A Playwright MCP server drives one tab at a time, its current one, and its tools
 
 #### The shared QA browser and its driver (#1410)
 
-The **QA browser** is one signed-in Chrome with a remote-debugging (CDP) endpoint. `scripts/qa_browser_drive.py` attaches to it, acts on one tab, and detaches, once per command. It names a tab by its Chrome target ID, never by position or recency, since other shards open and close tabs all the time. There's no per-shard server, so there's no cap on Playwright shards: plan the shard count by the work and the session budget alone. Twelve concurrent drivers ran with no crossed reads (checked live).
+The **QA browser** is one signed-in Chrome with a remote-debugging (CDP) endpoint. `scripts/qa_browser_drive.py` attaches to it, acts on one tab, and detaches, once per command. It names a tab by its Chrome target ID, never by position or recency, since other shards open and close tabs all the time. There's no per-shard browser server, so the browser puts no cap on the number of shards: a Playwright shard counts against the same limits as any other shard, and no more. Twelve concurrent drivers ran with no crossed reads (checked live).
 
 Every shard uses the one browser rather than signing in its own because the fixture account's Google session is tied to the browser it was signed into. A session exported with `--storage-state` and loaded into other browsers is revoked on first use (live spike on #1410), so each would need its own manual sign-in.
 
