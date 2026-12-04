@@ -276,15 +276,16 @@ def run_tab_command(page, args: argparse.Namespace) -> None:
     elif command == "scroll":
         # Setting scrollTop is the one way that scrolled a Docs editor every
         # time; PageDown and scrollBy were unreliable there (PR #1738 rounds).
-        script = """([px, selector]) => {
-            const el = selector ? document.querySelector(selector) : document.scrollingElement;
-            if (!el) return null;
-            el.scrollTop = px;
-            return el.scrollTop;
-        }"""
-        landed = page.evaluate(script, [args.px, args.selector])
-        if landed is None:
-            raise DriveError(f"no element matches {args.selector}")
+        set_top = "(el, px) => { el.scrollTop = px; return el.scrollTop; }"
+        if args.selector:
+            # A Playwright selector, like every other command's (Rio, round 3).
+            # Checked first: a locator with no match waits out the timeout.
+            locator = page.locator(args.selector)
+            if locator.count() == 0:
+                raise DriveError(f"no element matches {args.selector}")
+            landed = locator.first.evaluate(set_top, args.px)
+        else:
+            landed = page.evaluate(f"(px) => ({set_top})(document.scrollingElement, px)", args.px)
         print(landed)
     elif command == "wait":
         if re.fullmatch(r"\d+", args.until):
