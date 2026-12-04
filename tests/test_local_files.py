@@ -464,12 +464,14 @@ class TestDenyList:
     def test_default_adc_path(self, monkeypatch, tmp_path):
         monkeypatch.setenv("HOME", str(tmp_path))
         if os.name == "nt":
-            # gcloud keeps it under %APPDATA% on Windows.
-            monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
+            # gcloud keeps it under %APPDATA% on Windows. The policy reads the env
+            # it's given, so APPDATA goes there, not into os.environ.
+            env = {"APPDATA": str(tmp_path / "AppData")}
             adc = tmp_path / "AppData" / "gcloud" / "application_default_credentials.json"
         else:
+            env = {}
             adc = tmp_path / ".config" / "gcloud" / "application_default_credentials.json"
-        use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
+        use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full", **env)
         self._refused(adc)
 
     @pytest.mark.parametrize("name", ["LOG_FILE", "ACCESS_LOG_FILE"])
