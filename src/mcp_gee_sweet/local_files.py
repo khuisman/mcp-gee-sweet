@@ -245,8 +245,9 @@ def many_checks() -> Iterator[None]:
 def _realpath(path: str) -> str:
     """os.path.realpath, reusing a parent directory many_checks already resolved
     when the last component isn't a symlink: one lstat instead of one per component.
-    `_check` refuses a NUL byte before calling it: POSIX realpath raises ValueError
-    on one, but Windows' returns the path and only a later stat raises.
+    `_check` refuses a NUL byte before calling it (POSIX realpath raises ValueError
+    on one, but Windows' returns the path and only a later stat raises), and a
+    name the OS can't encode.
 
     Never normalizes lexically: `link/..` is the parent of link's *target*, as the
     kernel resolves it, so the parent is resolved by realpath from its raw spelling
@@ -254,7 +255,7 @@ def _realpath(path: str) -> str:
     landed in a deny-listed directory the check never saw). A relative path skips
     the cache, since its meaning moves with the working directory."""
     cache = _dir_cache.get()
-    if cache is None or "\x00" in path or not os.path.isabs(path):
+    if cache is None or not os.path.isabs(path):
         return os.path.realpath(path)
     parent, name = os.path.split(path)
     if name in ("", ".", "..") or os.path.islink(path):
@@ -312,12 +313,19 @@ def _check(path: str | os.PathLike, verb: str) -> Path:
     if POLICY.mode is LocalFileAccess.OFF:
         raise LocalFileAccessError(_off_message())
     shown = os.fspath(path)
+    # A name no file can have is a LocalFileAccessError, so a per-item site fails
+    # that one item rather than the whole call. A NUL byte is tested here, since
+    # realpath raises on one only on POSIX (Windows' returns it as-is).
+    # A name the OS can't encode (a lone surrogate on POSIX) is tested here too:
+    # many_checks' cached _realpath resolves only the parent, so the name itself
+    # would otherwise first fail in _is_denied's stat.
     if "\x00" in shown:
-        # No file can have this name. A LocalFileAccessError, so a per-item site
-        # fails that one item rather than the whole call. Tested here rather than
-        # caught from realpath, which raises on one only on POSIX.
         raise LocalFileAccessError(f"{shown!r} isn't a usable local path: it contains a NUL byte")
-    real = _realpath(shown)
+    try:
+        os.fsencode(shown)
+        real = _realpath(shown)
+    except ValueError as e:  # UnicodeEncodeError is a ValueError
+        raise LocalFileAccessError(f"{shown!r} isn't a usable local path: {e}") from None
     if POLICY.mode is LocalFileAccess.ROOTS and not any(
         Path(real).is_relative_to(root_real) for _, root_real in POLICY.roots
     ):

@@ -6,6 +6,7 @@ The policy itself is tested in test_local_files.py."""
 import base64
 import inspect
 import json
+import os
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -613,34 +614,48 @@ async def test_optional_local_path_refused_before_any_api_call(off, tmp_path, na
 
 class TestMalformedPathFailsOneItem:
     """QA round 1, finding 1: a NUL byte in a path fails that item, as a missing
-    file did before #796, instead of raising out of the whole call."""
+    file did before #796, instead of raising out of the whole call. PR #1739 QA
+    round 1: so does a lone surrogate, which POSIX can't encode."""
 
-    _NUL = "/tmp/a\x00b"
+    @pytest.fixture(
+        params=[
+            "/tmp/a\x00b",
+            pytest.param(
+                "/tmp/a\ud800b",
+                marks=pytest.mark.skipif(
+                    os.name == "nt", reason="a lone surrogate is a legal Windows filename"
+                ),
+            ),
+        ],
+        ids=["nul", "lone-surrogate"],
+    )
+    def bad(self, request):
+        return request.param
 
-    async def test_markdown_image(self, monkeypatch):
+    async def test_markdown_image(self, monkeypatch, bad):
         use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
-        result = await content._resolve_image_source(MagicMock(), self._NUL + ".png", "folder")
+        result = await content._resolve_image_source(MagicMock(), bad + ".png", "folder")
         assert "isn't a usable local path" in result["error"]
 
-    def test_doc_source_file(self, monkeypatch):
+    def test_doc_source_file(self, monkeypatch, bad):
         use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
-        result = content._read_doc_source_file(self._NUL + ".md", None, format_overridable=False)
+        result = content._read_doc_source_file(bad + ".md", None, format_overridable=False)
         assert "isn't a usable local path" in result["error"]
 
-    async def test_import_csv(self, monkeypatch):
+    async def test_import_csv(self, monkeypatch, bad):
         use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
         tools = all_tool_functions()
         result = await tools["import_csv_to_sheet"](
-            local_path=self._NUL + ".csv", title="t", ctx=_ctx(MagicMock())
+            local_path=bad + ".csv", title="t", ctx=_ctx(MagicMock())
         )
         assert "isn't a usable local path" in result["error"]
 
-    async def test_upload_local_folder_entry(self, monkeypatch):
+    async def test_upload_local_folder_entry(self, monkeypatch, bad):
         # _upload_local_file raises it as the LocalFileAccessError the folder loop
         # records per file.
         use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
         with pytest.raises(LocalFileAccessError):
-            await _upload_local_file(MagicMock(), self._NUL, "parent")
+            await _upload_local_file(MagicMock(), bad, "parent")
 
 
 class TestSyncVerbFollowsTheOperation:

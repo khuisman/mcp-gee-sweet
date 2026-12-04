@@ -1,5 +1,6 @@
 """Tests for local_files.py, the local-file access policy (#796)."""
 
+import contextlib
 import dataclasses
 import logging
 import os
@@ -159,6 +160,19 @@ class TestMalformedPath:
         monkeypatch.setattr(local_files.os.path, "realpath", lambda p, *a, **k: p)
         with pytest.raises(LocalFileAccessError, match="isn't a usable local path"):
             local_files.check_read("/tmp/a\x00b.txt")
+
+    @pytest.mark.skipif(os.name == "nt", reason="a lone surrogate is a legal Windows filename")
+    @pytest.mark.parametrize("batched", [False, True])
+    def test_lone_surrogate_is_a_policy_refusal(self, monkeypatch, tmp_path, batched):
+        # PR #1739 QA round 1: a name POSIX can't encode raised a bare
+        # UnicodeEncodeError. Under many_checks only the parent is resolved, so
+        # the name itself isn't encoded until the deny-list stat.
+        use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
+        with contextlib.ExitStack() as stack:
+            if batched:
+                stack.enter_context(local_files.many_checks())
+            with pytest.raises(LocalFileAccessError, match="isn't a usable local path"):
+                local_files.check_read(tmp_path / "a\ud800b.txt")
 
 
 class TestManyChecks:
