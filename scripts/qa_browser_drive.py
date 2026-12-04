@@ -321,7 +321,14 @@ def run(args: argparse.Namespace) -> None:
             page = open_background_tab(browser, timeout)
             page.set_default_timeout(timeout)
             if args.url != "about:blank":
-                page.goto(args.url)
+                try:
+                    page.goto(args.url)
+                except Exception:
+                    # The ID was never printed, so no shard could name this
+                    # tab to close it: close it here (Rio, PR #1738 round 1).
+                    with contextlib.suppress(Exception):
+                        page.close()
+                    raise
             print(page_target_id(page))
             return
         page = find_page(all_pages(browser), args.target)

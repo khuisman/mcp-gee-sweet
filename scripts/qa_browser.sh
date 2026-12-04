@@ -78,12 +78,30 @@ endpoint_up() {
   curl -sf --max-time 2 "$ENDPOINT/json/version" >/dev/null 2>&1
 }
 
-# Prints the recorded pid when that process is this profile's Chrome on this
-# port, and (where lsof can tell) the process listening on it.
+# Prints this profile's Chrome on this port: the recorded pid, else the process
+# listening on the port. The listener matters on the `open` path, where a start
+# that timed out before Chrome came up recorded nothing (Rio, PR #1738 round 1).
 our_pid() {
-  [ -f "$PIDFILE" ] || return 1
-  local pid command listeners
-  pid="$(cat "$PIDFILE")"
+  local recorded="" listener=""
+  [ -f "$PIDFILE" ] && recorded="$(cat "$PIDFILE")"
+  if is_our_pid "$recorded"; then
+    echo "$recorded"
+    return
+  fi
+  if command -v lsof >/dev/null 2>&1; then
+    listener="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -n 1 || true)"
+    if [ -n "$listener" ] && [ "$listener" != "$recorded" ] && is_our_pid "$listener"; then
+      echo "$listener"
+      return
+    fi
+  fi
+  return 1
+}
+
+# is_our_pid <pid>: the process is this profile's Chrome on this port, and
+# (where lsof can tell) the process listening on it.
+is_our_pid() {
+  local pid="$1" command listeners
   case "$pid" in '' | *[!0-9]*) return 1 ;; esac
   command="$(ps -ww -o command= -p "$pid" 2>/dev/null)" || return 1
   # The trailing space keeps /x/qa-browser from matching /x/qa-browser2.
@@ -99,7 +117,6 @@ our_pid() {
     listeners="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)"
     printf '%s\n' "$listeners" | grep -qx -- "$pid" || return 1
   fi
-  echo "$pid"
 }
 
 cmd_start() {
@@ -155,6 +172,8 @@ cmd_start() {
     fi
     sleep 1
   done
+  # Chrome may still come up after this; `our_pid` then finds it by its
+  # listener, so `status` and `stop` still see it.
   echo "QA browser didn't open $ENDPOINT within 30s; see $LOGFILE" >&2
   exit 1
 }

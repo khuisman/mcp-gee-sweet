@@ -200,9 +200,9 @@ def _free_port() -> int:
 
 @pytest.fixture
 def browser_env(tmp_path):
-    """A copy of qa_browser.sh under tmp_path/scripts (so its repo root, and the
-    .mcp.json it reads, is tmp_path), a fake Chrome, and a private cache dir.
-    Runs from tmp_path, so a relative cache path can't land in the checkout."""
+    """A copy of qa_browser.sh under tmp_path/scripts, a fake Chrome, and a
+    private cache dir. Runs from tmp_path, so a relative cache path can't land
+    in the checkout."""
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     script = scripts / "qa_browser.sh"
@@ -333,6 +333,92 @@ def test_a_relative_xdg_cache_home_is_ignored(browser_env):
     assert result.returncode == 0, result.stderr
     assert f"profile {tmp / 'home' / '.cache' / 'mcp-gee-sweet' / 'qa-browser'}" in result.stdout
     assert not (tmp / "relative").exists()
+
+
+_OPEN_SHIM = """\
+#!/bin/bash
+# Stands in for macOS `open -g -n -a <app> ... --args ...`: starts the app's
+# binary in the background and records its pid for the lsof stand-in.
+echo "$*" > "$SHIM_STATE/open-argv"
+app=""
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -a) app="$2"; shift 2 ;;
+    --stdout | --stderr) shift 2 ;;
+    --args) shift; args=("$@"); break ;;
+    *) shift ;;
+  esac
+done
+bin="$(ls "$app/Contents/MacOS/"* | head -n 1)"
+nohup "$bin" "${args[@]}" >/dev/null 2>&1 &
+echo $! > "$SHIM_STATE/chrome-pid"
+"""
+
+
+@pytest.fixture
+def mac_launch(browser_env):
+    """browser_env, but on the macOS `open` path: the fake Chrome sits inside an
+    .app bundle, and PATH stand-ins report Darwin, launch it as `open` would,
+    and name it as the port's listener as lsof would."""
+    run, tmp = browser_env
+    binary = tmp / "Fake.app" / "Contents" / "MacOS" / "Fake"
+    binary.parent.mkdir(parents=True)
+    shutil.copy(tmp / "fake-chrome", binary)
+    binary.chmod(0o755)
+    shims = tmp / "shims"
+    shims.mkdir()
+    state = tmp / "shim-state"
+    state.mkdir()
+    for name, body in {
+        "uname": "#!/bin/bash\necho Darwin\n",
+        "open": _OPEN_SHIM,
+        "lsof": '#!/bin/bash\ncat "$SHIM_STATE/chrome-pid" 2>/dev/null\n',
+    }.items():
+        (shims / name).write_text(body)
+        (shims / name).chmod(0o755)
+    env = {
+        "PATH": f"{shims}{os.pathsep}{os.environ['PATH']}",
+        "SHIM_STATE": str(state),
+        "QA_BROWSER_CHROME": str(binary),
+        "QA_BROWSER_PORT": str(_free_port()),
+        "QA_BROWSER_PROFILE": _profile(tmp, "mac"),
+    }
+    try:
+        yield (lambda *args: run(*args, **env)), tmp, state
+    finally:
+        subprocess.run(["pkill", "-f", str(binary)], capture_output=True)
+
+
+def _pid_file(tmp: Path, port: str) -> Path:
+    return tmp / "home" / "Library" / "Caches" / "mcp-gee-sweet" / f"qa-browser-{port}.pid"
+
+
+def test_mac_start_launches_through_open_in_the_background_and_records_chrome(mac_launch):
+    run, tmp, state = mac_launch
+    started = run("start")
+    assert started.returncode == 0, started.stderr
+    argv = (state / "open-argv").read_text()
+    assert argv.startswith("-g -n -a ") and "--no-startup-window" in argv
+    chrome_pid = (state / "chrome-pid").read_text().strip()
+    port = argv.split("--remote-debugging-port=")[1].split()[0]
+    assert _pid_file(tmp, port).read_text().strip() == chrome_pid
+    assert run("status").returncode == 0
+    assert run("stop").stdout.strip() == "QA browser stopped"
+    assert run("status").returncode == 1
+
+
+def test_a_browser_with_no_pid_record_is_found_by_its_listener(mac_launch):
+    # Rio's round-1 case on PR #1738: a start that timed out on the `open`
+    # path recorded nothing, and Chrome came up afterwards.
+    run, tmp, state = mac_launch
+    assert run("start").returncode == 0
+    port = (state / "open-argv").read_text().split("--remote-debugging-port=")[1].split()[0]
+    _pid_file(tmp, port).unlink()
+    assert run("status").returncode == 0
+    assert "already running" in run("start").stdout
+    assert run("stop").stdout.strip() == "QA browser stopped"
+    assert run("status").returncode == 1
 
 
 def test_root_and_worktree_mcp_json_are_the_combined_config(written):
