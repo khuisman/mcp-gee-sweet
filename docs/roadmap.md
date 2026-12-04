@@ -838,7 +838,7 @@ Moved out of ankylosaurus on 2026-11-01 (maintainer): no release depends on thes
 - [ ] Dedicated QA calendar, teardown for creation-only tests, and a `cleanup_stray_artifacts` sweep — split from #304, no second account needed — Aziz ([#886](https://github.com/khuisman/mcp-gee-sweet/issues/886))
 - [ ] Make scripts/qa_compile_results.py the standard compile step of a release QA pass ([#1067](https://github.com/khuisman/mcp-gee-sweet/issues/1067))
 - [ ] Track release-QA spend across releases so passes can be sized ahead of time ([#1068](https://github.com/khuisman/mcp-gee-sweet/issues/1068))
-- [ ] Changelog fragments (`changelog.d/`) so concurrent PRs stop conflicting on `CHANGELOG.md`; changes the release step, so weigh against `release.md` ([#1497](https://github.com/khuisman/mcp-gee-sweet/issues/1497))
+- [x] Changelog fragments (`changelog.d/`) so concurrent PRs stop conflicting on `CHANGELOG.md`; changes the release step, so weigh against `release.md` ([#1497](https://github.com/khuisman/mcp-gee-sweet/issues/1497)) (community PR #1731)
 - [ ] Process: before adding or tightening a repo control, check every merge and push path still works (fork PRs under the CodeQL ruleset) — Bob ([#1464](https://github.com/khuisman/mcp-gee-sweet/issues/1464))
 - [ ] Tool reduction tier C: test whether the merged tool names hurt tool selection before deciding; tier C is held (maintainer, PR #1516 review). From-review, no version until placed ([#1522](https://github.com/khuisman/mcp-gee-sweet/issues/1522))
 - [ ] Automated tooling for dependency-bump security review — today's manual skim can miss a well-disguised supply-chain compromise ([#520](https://github.com/khuisman/mcp-gee-sweet/issues/520))
