@@ -19,7 +19,7 @@ from mcp_gee_sweet.tools.drive import files as files_module
 from mcp_gee_sweet.tools.drive.transfer import _upload_local_file
 
 from .drive.test_transfer import _drive_file, _drive_folder, _FakeDriveFS, _transfer_tools
-from .fakes import all_tool_functions, use_local_file_policy
+from .fakes import all_tool_functions, needs_symlinks, use_local_file_policy
 
 _OFF = "local file access is disabled on this server (LOCAL_FILE_ACCESS=off)"
 # The policy the process resolved at import (conftest pins LOCAL_FILE_ACCESS=full),
@@ -94,6 +94,7 @@ class TestUploads:
             )
         svc.files.assert_not_called()
 
+    @needs_symlinks
     async def test_upload_local_folder_symlink_escaping_root_lands_in_failed(self, root, tmp_path):
         (root / "ok.txt").write_text("fine")
         (root / "escape.txt").symlink_to(tmp_path / "outside.txt")
@@ -146,6 +147,7 @@ class TestDownloads:
         assert not (tmp_path / "elsewhere").exists()
         svc.files.assert_not_called()
 
+    @needs_symlinks
     async def test_download_folder_symlink_in_destination_lands_in_failed(self, root, tmp_path):
         (root / "Escape.pdf").symlink_to(tmp_path / "outside.txt")
         svc = MagicMock()
@@ -170,6 +172,7 @@ class TestDownloads:
         assert (tmp_path / "outside.txt").read_text() == "secret"
 
 
+@needs_symlinks
 class TestSymlinkDotDotWalk:
     """PR #1039 QA round 2, Sky's live repro: a walk rooted at `<symlink>/..` must
     check the directory the kernel actually writes into."""
@@ -245,6 +248,7 @@ class TestSyncFolder:
             )
         assert fs.list_calls == []
 
+    @needs_symlinks
     @pytest.mark.parametrize("dry_run", [False, True])
     async def test_symlink_escaping_root_is_reported_not_uploaded(self, root, tmp_path, dry_run):
         (root / "ok.txt").write_text("fine")
@@ -270,6 +274,7 @@ class TestSyncFolder:
             assert [f["name"] for f in result["failed"]] == ["escape.txt"]
             assert [b["name"] for b in fs.created_files] == ["ok.txt"]
 
+    @needs_symlinks
     async def test_download_never_writes_through_an_escaping_symlink(self, root, tmp_path):
         (root / "a.pdf").symlink_to(tmp_path / "outside.txt")
         fs = _FakeDriveFS(
@@ -315,6 +320,7 @@ class TestSyncFolder:
         assert "own credential" in result["failed"][0]["error"]
         assert not (_isolated_deny_list / "token.json").exists()
 
+    @needs_symlinks
     async def test_local_only_refused_file_is_a_plain_skip_for_download(self, root, tmp_path):
         # Never touched by a download-only sync, so not reported as a failure.
         (root / "escape.txt").symlink_to(tmp_path / "outside.txt")
@@ -327,6 +333,7 @@ class TestSyncFolder:
         assert result["failed"] == []
         assert result["skipped"] == ["escape.txt"]
 
+    @needs_symlinks
     @pytest.mark.parametrize("dry_run", [False, True])
     async def test_recursion_never_descends_through_an_escaping_symlink(
         self, root, tmp_path, dry_run
@@ -366,6 +373,7 @@ class TestCappedResultWrites:
             )
         assert _tree(tmp_path) == ["secrets"]
 
+    @needs_symlinks
     async def test_joined_default_filename_is_checked(self, root, tmp_path):
         # A directory inside the root, but the joined file is a symlink leading out.
         (root / "x.json").symlink_to(tmp_path / "outside.txt")
@@ -418,6 +426,7 @@ class TestOtherReaders:
         )
         assert "outside this server's LOCAL_FILE_ROOTS" in result["error"]
 
+    @needs_symlinks
     def test_doc_source_file_symlink_keeps_its_own_suffix(self, root, tmp_path):
         (root / "notes.txt").write_text("# hi")
         (root / "notes.md").symlink_to(root / "notes.txt")

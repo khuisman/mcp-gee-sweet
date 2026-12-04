@@ -11,6 +11,8 @@ import pytest
 
 from mcp_gee_sweet.tools import response_limits
 
+from .fakes import needs_symlinks
+
 
 class TestEnforceResponseSizeFloor:
     """#825: reject a known-over-cap response before fetching it."""
@@ -945,6 +947,7 @@ class TestWriteCappedResultToDisk:
                 )
         assert existing.read_text(encoding="utf-8") == "keep me"
 
+    @needs_symlinks
     async def test_dangling_symlink_with_trailing_slash_raises(self, tmp_path):
         """PR #1000 QA round 1: a dangling symlink raised a raw FileExistsError."""
         link = tmp_path / "link"
@@ -970,6 +973,7 @@ class TestWriteCappedResultToDisk:
         assert sorted(p.name for p in out.iterdir()) == [".._x_data.json", "a_b_data.json"]
         assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
 
+    @needs_symlinks
     async def test_dangling_symlink_at_joined_filename_raises(self, tmp_path):
         """PR #1000 QA round 2: a dangling symlink at <dir>/<default_filename> was
         written through to its target; the same symlink as local_path is refused."""
