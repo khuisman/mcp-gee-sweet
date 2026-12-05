@@ -2810,9 +2810,9 @@ def register(tool):
         """
         Export or download a file from Google Drive.
 
-        **Prefer `download_file` when saving to disk** (through run_tool when this
-        server doesn't list it) — this tool returns raw base64-encoded bytes for
-        binary formats (xlsx, pdf, docx, etc.) that require manual decoding. Use
+        **Prefer `download_file` when saving to disk** (if it isn't listed, through
+        run_tool where available and the server allows local files) — this tool
+        returns raw base64-encoded bytes for binary formats (xlsx, pdf, docx, etc.) that require manual decoding. Use
         `export_file` only when you need the file content in-memory.
 
         For Google Workspace files (Docs, Sheets, Slides) the file is converted to the
@@ -2836,9 +2836,9 @@ def register(tool):
             cap (see MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured
             default) — base64 encoding inflates raw file size by ~33%, so binary exports hit this
             cap at a much smaller *file* size than text ones. Call download_file instead
-            for anything but small files (through run_tool when this server doesn't
-            list it); it writes raw bytes straight to disk with no base64/JSON
-            overhead.
+            for anything but small files (if it isn't listed, through run_tool where
+            available and the server allows local files); it writes raw bytes
+            straight to disk with no base64/JSON overhead.
         """
         _TEXT_MIME_PREFIXES = ("text/",)
 

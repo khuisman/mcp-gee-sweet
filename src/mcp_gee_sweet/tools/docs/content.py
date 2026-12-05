@@ -2197,7 +2197,7 @@ def register(tool):
             markdown-to-Doc conversion that flattened an intended nested list —
             sibling paragraphs that should differ in depth but share
             the same nestingLevel — then fix it with create_paragraph_bullets
-            (through run_tool when this server doesn't list it).
+            (if it isn't listed, through run_tool where available).
             Tables include rows, columns, and a cells list (each cell has row, col,
             startIndex, endIndex, paragraphStartIndex, text).
 

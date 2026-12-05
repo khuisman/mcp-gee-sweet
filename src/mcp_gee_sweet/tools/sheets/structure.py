@@ -997,8 +997,8 @@ def register(tool):
         Returns:
             List of sheet names. Results are cached; call
             refresh_cache(spreadsheet_id=spreadsheet_id) to invalidate, or
-            refresh_cache() to clear all caches (through run_read_tool when this
-            server doesn't list it).
+            refresh_cache() to clear all caches (refresh_cache if it isn't listed,
+            through run_read_tool where available).
         """
         lc = ctx.request_context.lifespan_context
         sheets = await fetch_sheets(lc.sheets_service, spreadsheet_id, lc.cache, lc.drive_service)

@@ -660,7 +660,24 @@ def _one_line(tool: tool_search.HiddenTool) -> str:
 
 # How far past a mention its runner note may start: about the rest of its sentence.
 _NOTE_WINDOW = 160
-_NOTE = re.compile(r"through (run_read_tool|run_tool)\b")
+# "where available": the runners aren't registered under TOOL_SEARCH=off. The local
+# files clause: LOCAL_FILE_ACCESS=off leaves a local-only tool out entirely, so
+# run_tool refuses it too (PR #1772 QA round 1).
+_LOCAL_CLAUSE = " and the server allows local files"
+_NOTE = re.compile(
+    r"if it isn't listed, through (run_read_tool|run_tool) where available"
+    rf"({re.escape(_LOCAL_CLAUSE)})?"
+)
+
+
+def _note_for(tool: tool_search.HiddenTool) -> str:
+    runner = "run_read_tool" if tool.read_only else "run_tool"
+    clause = _LOCAL_CLAUSE if tool.local_only else ""
+    return f"if it isn't listed, through {runner} where available{clause}"
+
+
+_READ_NOTE = "if it isn't listed, through run_read_tool where available"
+_WRITE_NOTE = "if it isn't listed, through run_tool where available"
 
 
 def _missing_runner_notes(
@@ -668,9 +685,11 @@ def _missing_runner_notes(
     hidden: dict[str, tool_search.HiddenTool],
     descriptive: frozenset[tuple[str, str]],
 ) -> list[str]:
-    """Each mention of a hidden tool in a listed tool's docstring whose next runner
-    note, within the window, is missing or names the wrong runner. A mention inside
-    one of the listed tool's `descriptive` phrases is skipped."""
+    """Each mention of a hidden tool in a listed tool's docstring whose own runner
+    note is missing or wrong. Its note is the first one after it, within the window
+    and before any mention of another hidden tool, so a later tool's note never
+    covers it. A mention inside one of the listed tool's `descriptive` phrases is
+    skipped."""
     missing = []
     for name, tool in sorted(listed.items()):
         text = _one_line(tool)
@@ -680,14 +699,23 @@ def _missing_runner_notes(
             if tool_name == name
             for m in re.finditer(re.escape(phrase), text)
         ]
-        for target, target_tool in sorted(hidden.items()):
-            runner = "run_read_tool" if target_tool.read_only else "run_tool"
-            for m in re.finditer(rf"\b{target}\b", text):
-                if any(start <= m.start() < end for start, end in exempt):
-                    continue
-                note = _NOTE.search(text, m.end(), m.end() + _NOTE_WINDOW)
-                if note is None or note.group(1) != runner:
-                    missing.append(f"{name} -> {target} (needs {runner})")
+        mentions = sorted(
+            (m.start(), m.end(), target)
+            for target in hidden
+            for m in re.finditer(rf"\b{target}\b", text)
+        )
+        for i, (start, end, target) in enumerate(mentions):
+            if any(lo <= start < hi for lo, hi in exempt):
+                continue
+            stop = end + _NOTE_WINDOW
+            for later_start, _, later in mentions[i + 1 :]:
+                if later != target:
+                    stop = min(stop, later_start)
+                    break
+            note = _NOTE.search(text, end, stop)
+            expected = _note_for(hidden[target])
+            if note is None or note.group(0) != expected:
+                missing.append(f"{name} -> {target} (needs {expected!r})")
     return missing
 
 
@@ -740,19 +768,46 @@ class TestDefaultDocstringsNameTheRunner:
     @pytest.mark.parametrize(
         ("doc", "missing"),
         [
-            ("Call get_widget (through run_read_tool when this server doesn't list it).", []),
-            ("Call get_widget to read it.", ["lister -> get_widget (needs run_read_tool)"]),
+            ("Call get_widget (if it isn't listed, through run_read_tool where available).", []),
+            ("Call get_widget to read it.", [f"lister -> get_widget (needs {_READ_NOTE!r})"]),
             # The wrong runner is caught, not just a missing one.
             (
-                "Call get_widget (through run_tool when hidden).",
-                ["lister -> get_widget (needs run_read_tool)"],
+                "Call get_widget (if it isn't listed, through run_tool where available).",
+                [f"lister -> get_widget (needs {_READ_NOTE!r})"],
             ),
             (
-                "Call save_widget (through run_read_tool when hidden).",
-                ["lister -> save_widget (needs run_tool)"],
+                "Call save_widget (if it isn't listed, through run_read_tool where available).",
+                [f"lister -> save_widget (needs {_WRITE_NOTE!r})"],
             ),
-            # A read-only tool that writes local files goes through run_tool.
-            ("Call fetch_widget (through run_tool when hidden).", []),
+            # The old wording holds under neither TOOL_SEARCH=off nor
+            # LOCAL_FILE_ACCESS=off (PR #1772 QA round 1).
+            (
+                "Call get_widget (through run_read_tool when this server doesn't list it).",
+                [f"lister -> get_widget (needs {_READ_NOTE!r})"],
+            ),
+            # A read-only tool that writes local files goes through run_tool, and only
+            # where the server allows local files.
+            (
+                f"Call fetch_widget ({_WRITE_NOTE} and the server allows local files).",
+                [],
+            ),
+            (
+                f"Call fetch_widget ({_WRITE_NOTE}).",
+                [
+                    f"lister -> fetch_widget (needs {_WRITE_NOTE + ' and the server allows local files'!r})"
+                ],
+            ),
+            (
+                f"Call save_widget ({_WRITE_NOTE} and the server allows local files).",
+                [f"lister -> save_widget (needs {_WRITE_NOTE!r})"],
+            ),
+            # One note after two tools covers only the second.
+            (
+                f"Use save_widget, then see get_widget ({_READ_NOTE}).",
+                [f"lister -> save_widget (needs {_WRITE_NOTE!r})"],
+            ),
+            # A note may follow a second mention of the same tool.
+            (f"Call get_widget(a), or get_widget() for all ({_READ_NOTE}).", []),
             ("Same shape as get_widget.", []),
         ],
     )

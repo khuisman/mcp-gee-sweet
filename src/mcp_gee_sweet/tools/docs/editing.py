@@ -112,8 +112,8 @@ def register(tool):
                 text (str): text to insert. "\\n" creates a new paragraph.
               Optional keys:
                 segment_id (str): segmentId of the header or footer to insert into
-                    (the headerId / footerId returned by create_header_or_footer,
-                    through run_tool when this server doesn't list it).
+                    (the headerId / footerId returned by create_header_or_footer;
+                    if it isn't listed, through run_tool where available).
                     Omit to insert into the document body.
 
         Returns:
@@ -189,8 +189,9 @@ def register(tool):
             position silently picks up the same inherited style. Follow a
             paragraph-mark-inclusive delete with an explicit updateParagraphStyle
             (style_doc_range's named_style_type, or insert_softbreak_paragraph's
-            named_style_type, through run_tool when this server doesn't list it)
-            rather than assuming the original style survived.
+            named_style_type; insert_softbreak_paragraph if it isn't listed,
+            through run_tool where available) rather than assuming the original
+            style survived.
         """
         lc = ctx.request_context.lifespan_context
         if not deletions:

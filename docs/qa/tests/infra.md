@@ -2445,7 +2445,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 ### TC-I76: a `default` tool's pointer to a hidden tool names the runner that reaches it, outside Gmail (issue #1768)
 
-**Background:** With `ENABLED_TOOLS` unset, a client off the lazy-loading list sees only `default` plus `search_tools`, `run_read_tool` and `run_tool` (#1751). TC-GM70 covers the Gmail tools (#1758). The other `default` tools' docstrings sent the model to a hidden tool with no word on how to reach it, so a direct call got `Unknown tool`. Each pointer now says `(through run_read_tool when this server doesn't list it)` for a read-only tool, or `run_tool` for one that changes data or writes local files: `run_read_tool` refuses `download_file` and `sync_folder`, which are read-only to Google but local-only. Mentions that only describe something ("Same caveat as download_file/download_folder", "starred is the state star_file sets") carry no note. `tests/test_tool_search.py::TestDefaultDocstringsNameTheRunner` fails on a new pointer without one.
+**Background:** With `ENABLED_TOOLS` unset, a client off the lazy-loading list sees only `default` plus `search_tools`, `run_read_tool` and `run_tool` (#1751). TC-GM70 covers the Gmail tools (#1758). The other `default` tools' docstrings sent the model to a hidden tool with no word on how to reach it, so a direct call got `Unknown tool`. Each pointer now says `(if it isn't listed, through run_read_tool where available)` for a read-only tool, or `run_tool` for one that changes data or writes local files: `run_read_tool` refuses `download_file` and `sync_folder`, which are read-only to Google but local-only. "where available" holds under `TOOL_SEARCH=off`, where neither runner is registered. A pointer to a local-only tool adds `and the server allows local files`, since `LOCAL_FILE_ACCESS=off` (the default under SSE) leaves it out and `run_tool` refuses it too. The Gmail notes TC-GM70 covers take the same wording. Mentions that only describe something ("Same caveat as download_file/download_folder", "starred is the state star_file sets") carry no note. `tests/test_tool_search.py::TestDefaultDocstringsNameTheRunner` fails on a new pointer without one.
 
 **Setup:** `ENABLED_TOOLS`, `TOOL_SEARCH` and `LOCAL_FILE_ACCESS` unset, `DEBUG_LEVEL` and `LOG_FILE` set empty. The slot's OAuth token. The TC-I75 `mcp` SDK script on a fresh stdio server, as client `cursor`. `TEST_FOLDER_ID` and `TEST_DOC_ID` from the fixtures. Create a scratch directory, `<scratch>`, under `$CLAUDE_JOB_DIR/tmp` before step 3: `download_file` reads a `local_path` that doesn't exist and has no trailing `/` as a file path.
 
@@ -2453,12 +2453,13 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 1. List the tools. Read the descriptions of `export_file`, `list_files`, `get_file_metadata`, `search_files`, `list_sheets`, `list_calendars`, `get_doc_as_markdown`, `get_doc_structure`, `insert_doc_text` and `delete_doc_range`.
 2. `refresh_cache` called directly with `folder_id="<TEST_FOLDER_ID>"`; then `run_read_tool` with `name="refresh_cache"`, `arguments={"folder_id": "<TEST_FOLDER_ID>"}`.
 3. `run_read_tool` with `name="download_file"`, `arguments={"file_id": "<TEST_DOC_ID>", "local_path": "<scratch>", "export_format": "txt"}`; then `run_tool` with the same `name` and `arguments`.
+4. Restart the server with `LOCAL_FILE_ACCESS=off`, as `cursor`. Read `export_file`'s description, then `run_tool` with step 3's `name` and `arguments`.
 
 **Checks**
-- 1: 40 tools; `download_file`, `refresh_cache`, `sync_folder`, `restore_file`, `create_paragraph_bullets`, `create_header_or_footer` and `insert_softbreak_paragraph` not listed. Each pointer carries its note, and the runner matches the target:
-  - `export_file`: both `download_file` mentions, `run_tool`
-  - `list_files`: `sync_folder(use_checksum=True)`, `run_tool`; `refresh_cache`, `run_read_tool`
-  - `get_file_metadata`: `sync_folder`, `run_tool`; its `star_file` mention has no note
+- 1: 40 tools; `download_file`, `refresh_cache`, `sync_folder`, `restore_file`, `create_paragraph_bullets`, `create_header_or_footer` and `insert_softbreak_paragraph` not listed. Each pointer carries its note, `(if it isn't listed, through <runner> where available)`, with the local-files clause where marked, and the runner matches the target:
+  - `export_file`: both `download_file` mentions, `run_tool`, with `and the server allows local files`
+  - `list_files`: `sync_folder(use_checksum=True)`, `run_tool`, with the local-files clause, right after `sync_folder(use_checksum=True)` (not inside its "see its docstring" aside); `refresh_cache`, `run_read_tool`
+  - `get_file_metadata`: `sync_folder`, as in `list_files`; its `star_file` mention has no note
   - `search_files`: `restore_file`, `run_tool`
   - `list_sheets`, `list_calendars` and `get_doc_as_markdown`: `refresh_cache`, `run_read_tool`
   - `get_doc_structure`: `create_paragraph_bullets`, `run_tool`
@@ -2466,6 +2467,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
   - `delete_doc_range`: `insert_softbreak_paragraph`, `run_tool`
 - 2: the direct call is `isError` with `Unknown tool: refresh_cache`; the `run_read_tool` run is not `isError` and reports the folder's cache invalidated
 - 3: `run_read_tool` is `isError` and names `run_tool`; `run_tool` is not `isError`, and the `.txt` it reports exists under `<scratch>`
+- 4: `export_file` is listed with the same description, whose `download_file` notes say `and the server allows local files`; `run_tool` is `isError` with `download_file only works on files on the server's machine, and this server doesn't allow that (LOCAL_FILE_ACCESS=off).`
 
 **Cleanup:** delete `<scratch>`.
 
