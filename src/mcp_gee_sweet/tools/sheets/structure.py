@@ -997,7 +997,8 @@ def register(tool):
         Returns:
             List of sheet names. Results are cached; call
             refresh_cache(spreadsheet_id=spreadsheet_id) to invalidate, or
-            refresh_cache() to clear all caches.
+            refresh_cache() to clear all caches (refresh_cache if it isn't listed,
+            through run_read_tool where available).
         """
         lc = ctx.request_context.lifespan_context
         sheets = await fetch_sheets(lc.sheets_service, spreadsheet_id, lc.cache, lc.drive_service)
@@ -1803,7 +1804,11 @@ def register(tool):
             text_format["foregroundColor"] = font_color
         if text_format:
             cell_format["textFormat"] = text_format
-            fields.append("userEnteredFormat.textFormat")
+            # Name each text property, never the whole textFormat: that mask
+            # replaces it, clearing every property the call doesn't set (#1766).
+            # Sheets keeps foregroundColor and foregroundColorStyle in sync, so
+            # naming foregroundColor alone also replaces a theme color (checked live).
+            fields.extend(f"userEnteredFormat.textFormat.{key}" for key in text_format)
 
         if background_color is not None:
             cell_format["backgroundColor"] = background_color

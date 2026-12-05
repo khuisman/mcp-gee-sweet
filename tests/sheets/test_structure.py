@@ -1652,7 +1652,48 @@ class TestFormatCells:
         )
         rc = self._repeat_cell_request(svc)
         assert rc["cell"]["userEnteredFormat"]["textFormat"]["bold"] is True
-        assert "userEnteredFormat.textFormat" in rc["fields"]
+        assert rc["fields"] == "userEnteredFormat.textFormat.bold"
+
+    @pytest.mark.parametrize(
+        ("param", "value", "key"),
+        [
+            ("bold", False, "bold"),
+            ("italic", True, "italic"),
+            ("strikethrough", True, "strikethrough"),
+            ("font_size", 14, "fontSize"),
+            ("font_color", {"red": 1.0}, "foregroundColor"),
+        ],
+    )
+    async def test_text_option_names_only_its_own_property(self, param, value, key):
+        # A mask of the whole textFormat replaced it, clearing every text
+        # property the call didn't set (#1766).
+        svc = self._sheets_service()
+        ctx = _make_ctx(sheets_service=svc, cache=None)
+        await _structure_tools["format_cells"](
+            spreadsheet_id="ss1", sheet="Sheet1", range="A1", ctx=ctx, **{param: value}
+        )
+        rc = self._repeat_cell_request(svc)
+        assert rc["cell"]["userEnteredFormat"]["textFormat"] == {key: value}
+        assert rc["fields"] == f"userEnteredFormat.textFormat.{key}"
+
+    async def test_several_text_options_name_each_property(self):
+        svc = self._sheets_service()
+        ctx = _make_ctx(sheets_service=svc, cache=None)
+        await _structure_tools["format_cells"](
+            spreadsheet_id="ss1",
+            sheet="Sheet1",
+            range="A1",
+            italic=True,
+            font_size=14,
+            font_color={"red": 1.0},
+            ctx=ctx,
+        )
+        rc = self._repeat_cell_request(svc)
+        assert rc["fields"].split(",") == [
+            "userEnteredFormat.textFormat.italic",
+            "userEnteredFormat.textFormat.fontSize",
+            "userEnteredFormat.textFormat.foregroundColor",
+        ]
 
     async def test_background_color_sets_field(self):
         svc = self._sheets_service()
@@ -1729,10 +1770,11 @@ class TestFormatCells:
             ctx=ctx,
         )
         rc = self._repeat_cell_request(svc)
-        fields = rc["fields"]
-        assert "userEnteredFormat.textFormat" in fields
-        assert "userEnteredFormat.backgroundColor" in fields
-        assert "userEnteredFormat.horizontalAlignment" in fields
+        assert rc["fields"].split(",") == [
+            "userEnteredFormat.textFormat.bold",
+            "userEnteredFormat.backgroundColor",
+            "userEnteredFormat.horizontalAlignment",
+        ]
 
 
 class TestUpdateBorders:

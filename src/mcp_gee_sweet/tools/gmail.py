@@ -1599,9 +1599,9 @@ def register(tool):
 
         Returns:
             Dictionary with messages (id, thread_id), optional next_page_token, and
-            result_size_estimate. Use get_message for headers/body (if this
-            server doesn't list it, through run_read_tool where that's listed).
-            On API failure, returns {"error": "..."}.
+            result_size_estimate. Use get_message for headers/body (if it isn't
+            listed, through run_read_tool where available). On API failure,
+            returns {"error": "..."}.
         """
         if unauthorized := get_gmail_unauthorized_message():
             return {"error": unauthorized}
@@ -1761,9 +1761,9 @@ def register(tool):
         Fetch all messages in a conversation thread.
 
         Args:
-            thread_id: The Gmail thread ID: from list_threads (if this server
-                       doesn't list it, through run_read_tool where that's
-                       listed) or a message's thread_id.
+            thread_id: The Gmail thread ID: from list_threads (if it isn't
+                       listed, through run_read_tool where available) or a
+                       message's thread_id.
             local_path: Optional local filesystem path (file or directory) to write the
                         thread JSON to instead of returning it inline. Bypasses the
                         response-size cap, for threads with very large bodies. A
@@ -1775,8 +1775,7 @@ def register(tool):
                           format='metadata'): no body is downloaded, and body_plain,
                           body_html, and attachments are left out. Use it to list a
                           thread too large to read whole, then get_message each ID
-                          (if this server doesn't list it, through run_read_tool
-                          where that's listed).
+                          (if it isn't listed, through run_read_tool where available).
 
         Returns:
             Thread with id, snippet, history_id, and messages (same shape as get_message,
@@ -1881,10 +1880,9 @@ def register(tool):
         with "Invalid or expired requestState" and leaves the email as an unsent
         draft in Gmail's Drafts folder. That error doesn't name the draft, and
         calling send_message again saves a second one: first find the held draft
-        with list_drafts (query "subject:(<the subject>)"; if this server doesn't
-        list it, through run_read_tool where that's listed), then send_draft, or
-        delete_draft (if this server doesn't list it, through run_tool where that's
-        listed).
+        with list_drafts (query "subject:(<the subject>)"; if it isn't listed,
+        through run_read_tool where available), then send_draft or delete_draft
+        it (delete_draft if it isn't listed, through run_tool where available).
 
         Args:
             to: Recipient email address, or a list of addresses.
@@ -2009,8 +2007,8 @@ def register(tool):
         expired requestState" and leaves the draft unsent.
 
         Args:
-            draft_id: The draft ID: the id from list_drafts (if this server
-                      doesn't list it, through run_read_tool where that's listed) or
+            draft_id: The draft ID: the id from list_drafts (if it isn't
+                      listed, through run_read_tool where available) or
                       create_draft, or the draft_id of a send_message or
                       reply_to_message whose email was held as a draft.
 
@@ -2309,8 +2307,8 @@ def register(tool):
         send_message describes; otherwise it waits in Gmail's Drafts folder.
         If the call fails with "Invalid or expired requestState" (a 2026-07-28
         confirmation answered after 10 minutes or after a server restart), the reply
-        is already a draft: find it with list_drafts (if this server doesn't list
-        it, through run_read_tool where that's listed) before replying again, which
+        is already a draft: find it with list_drafts (if it isn't listed,
+        through run_read_tool where available) before replying again, which
         would save a second one. GMAIL_SEND=direct sends at once.
 
         Args:
