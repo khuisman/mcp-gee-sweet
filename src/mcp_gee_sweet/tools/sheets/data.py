@@ -157,7 +157,9 @@ def register(tool):
                 'formatted' (default) as displayed in the sheet, e.g. "$1,234.50" or "3/14/2026";
                 'unformatted' as the underlying value, e.g. 1234.5, with dates and times
                 as serial numbers; 'formula' as the cell's formula (e.g. "=SUM(A1:A3)"),
-                or its value for a cell without one. Ignored with include_grid_data=True,
+                or its underlying (unformatted) value for a cell without one, e.g. 1234.5
+                rather than "$1,234.50", with dates and times as serial numbers.
+                Ignored with include_grid_data=True,
                 whose grid already carries each cell's formula (userEnteredValue),
                 underlying value (effectiveValue) and displayed text (formattedValue).
 
@@ -959,6 +961,9 @@ def register(tool):
             sheet: The name of the sheet
             ranges: Dictionary mapping range strings to 2D arrays of values
                    e.g., {'A1:B2': [[1, 2], [3, 4]], 'D1:E2': [['a', 'b'], ['c', 'd']]}
+                   An empty row ([]) is not skipped: it is written as blank cells,
+                   as wide as the widest row in its array, clearing those cells.
+                   To leave a row as it is, split the write into two ranges.
 
         Returns:
             Result of the batch update operation, or {"error": ...} if `ranges`

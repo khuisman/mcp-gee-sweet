@@ -2353,7 +2353,9 @@ def register(tool):
         Args:
             spreadsheet_id: The ID of the spreadsheet
             sheet: The name of the sheet
-            range: A1 notation range to sort (e.g. "A1:D100").
+            range: A1 notation range to sort (e.g. "A2:D100").
+                Every row in the range is sorted, a header row included: there
+                is no header option, so start the range below any header.
                 Refuses "A:B5", which Sheets would read as A5:B (row 5 onward);
                 write "A1:B5" for rows 1-5.
             sort_order: List of sort specs, each with:
@@ -2457,7 +2459,8 @@ def register(tool):
                        - AREA: Area chart
                        - PIE: Pie chart
                        - SCATTER: Scatter plot
-                       - COMBO: Combination chart
+                       - COMBO: Combination chart: the last series is drawn
+                         as a line and every other series as columns
                        - HISTOGRAM: Histogram
             data_range: A1 notation range for chart data (e.g., 'A1:C10').
                        The first row is typically treated as headers.
@@ -2470,8 +2473,10 @@ def register(tool):
                        would read as A5:B (row 5 onward); write "A1:B5" for
                        rows 1-5.
             title: Optional title for the chart
-            x_axis_label: Optional label for the X axis (bottom axis)
-            y_axis_label: Optional label for the Y axis (left axis)
+            x_axis_label: Optional label for the X axis (bottom axis).
+                Ignored for PIE and HISTOGRAM.
+            y_axis_label: Optional label for the Y axis (left axis).
+                Ignored for PIE and HISTOGRAM.
             position_x: Horizontal position offset in pixels from the top-left corner (default: 0)
             position_y: Vertical position offset in pixels from the top-left corner (default: 0)
             width: Width of the chart in pixels (default: 600)
