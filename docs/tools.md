@@ -244,12 +244,12 @@ Omit all parameters to flush the entire cache. See [Configuration](configuration
 
 ## Tool search
 
-These three register only when `ENABLED_TOOLS` hides at least one tool (any selection but `all`) and `TOOL_SEARCH` isn't `off`. No group or name in `ENABLED_TOOLS` selects them. They reach every hidden tool except those `LOCAL_FILE_ACCESS=off` leaves out; see [Reaching hidden tools](configuration.md#reaching-hidden-tools).
+These three register when `ENABLED_TOOLS` leaves tools out (any selection but `all`), or when it's unset, where only a client given the default view lists them (see [Default tool set per client](configuration.md#default-tool-set-per-client)). `TOOL_SEARCH=off` turns them off. No group or name in `ENABLED_TOOLS` selects them. They reach every hidden tool except those `LOCAL_FILE_ACCESS=off` leaves out; see [Reaching hidden tools](configuration.md#reaching-hidden-tools).
 
 | Tool | Description | Key parameters | Annotations |
 |---|---|---|---|
 | `search_tools` | Find tools this server has but doesn't list, by keyword. | `query`, `group?` | `readOnlyHint` |
-| `run_read_tool` | Run a read-only tool found with search_tools. Refuses a tool that can change data: use run_tool for that. | `name`, `arguments?` | `readOnlyHint` |
+| `run_read_tool` | Run a read-only tool found with search_tools. Refuses a tool that can change data or writes local files: use run_tool for that. | `name`, `arguments?` | `readOnlyHint` |
 | `run_tool` | Run any tool found with search_tools, including one that changes data. | `name`, `arguments?` | `destructiveHint` |
 
 ## MCP resources

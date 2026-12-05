@@ -325,7 +325,8 @@ def register(tool):
         Args:
             calendar_id: The calendar ID, or 'primary'.
             summary: New calendar title.
-            description: New calendar description.
+            description: New calendar description. Pass "" to clear it; omit it
+                         to leave it unchanged.
             timezone: New IANA timezone name (e.g. 'America/Los_Angeles').
             color_id: New color ID from the palette returned by the Calendar API's
                       colors().get() endpoint (predefined IDs, typically '1'-'24').
@@ -642,9 +643,10 @@ def register(tool):
 
         Args:
             calendar_id: The calendar ID, or 'primary'.
-            time_min: Lower bound (inclusive) for event start times, RFC 3339 format,
-                      e.g. '2026-01-01T00:00:00Z'. Defaults to the current UTC time.
-            time_max: Upper bound (exclusive) for event end times, RFC 3339 format.
+            time_min: Only events that end after this time, RFC 3339 format,
+                      e.g. '2026-01-01T00:00:00Z', so an event already under way
+                      is included. Defaults to the current UTC time.
+            time_max: Only events that start before this time, RFC 3339 format.
             query: Free-text search terms to find events matching summary, description,
                    location, attendee names/emails.
             max_results: Maximum number of events to return (default 50, max 2500).
@@ -817,10 +819,13 @@ def register(tool):
             summary: New event title.
             start: New start datetime (RFC 3339) or date ('YYYY-MM-DD').
             end: New end datetime (RFC 3339) or date ('YYYY-MM-DD').
-            description: New description.
-            location: New location.
+            description: New description. Pass "" to clear it; omit it to leave
+                         it unchanged.
+            location: New location. Pass "" to clear it; omit it to leave it
+                      unchanged.
             attendees: Replacement attendee list (full replacement, not append).
-            timezone: IANA timezone for start/end when they are date-only.
+            timezone: IANA timezone applied to the start and end passed in this
+                      call (ignored when neither is passed).
             recurrence: RFC 5545 recurrence rules to replace the event's RRULE, e.g.
                         ["RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"]. Pass an empty list ([])
                         to remove recurrence and make the event a one-time occurrence.
@@ -1024,9 +1029,10 @@ def register(tool):
         once, shared across every concurrent list_all_events call on this server.
 
         Args:
-            time_min: Lower bound (inclusive) for event start times, RFC 3339 format,
-                      e.g. '2026-01-01T00:00:00Z'. Defaults to the current UTC time.
-            time_max: Upper bound (exclusive) for event end times, RFC 3339 format.
+            time_min: Only events that end after this time, RFC 3339 format,
+                      e.g. '2026-01-01T00:00:00Z', so an event already under way
+                      is included. Defaults to the current UTC time.
+            time_max: Only events that start before this time, RFC 3339 format.
             query: Free-text search terms to find events matching summary, description,
                    location, attendee names/emails.
             calendar_ids: Calendar IDs to query. Defaults to every calendar in the
