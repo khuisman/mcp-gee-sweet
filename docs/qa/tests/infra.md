@@ -35,6 +35,7 @@ Most infrastructure behaviours are verified by unit tests rather than live QA pr
 | TC-I75 (default tool set per client, issue #1751) | The views, the client-name lookup, the middleware's logging and the unknown-tool refusal are unit-tested in `tests/test_client_views.py`, and each client's list and calls end to end through mcp's `Client`, in process and over streamable HTTP, in a fresh interpreter. Live QA drives a real stdio and a real SSE server with two client names, since a real client's handshake and transport only show there — see TC-I75 below |
 | TC-I76 (runner notes in `default` docstrings, issue #1768) | Every `default` tool's pointer to a tool the default view hides is checked for the right runner note (`run_read_tool` for a read-only tool, `run_tool` for one that changes data or writes local files) by `tests/test_tool_search.py::TestDefaultDocstringsNameTheRunner`, with the descriptive mentions it exempts pinned by phrase. Live QA reads the descriptions a real client off the lazy-loading list is sent and runs two of the pointed-to tools through their runners, since only that shows the note leads somewhere — see TC-I76 below |
 | TC-I77 (bundle Local file access setting, issue #1770) | `tests/test_mcpb_manifest.py` fills in the manifest's env as the reference host does and runs it through `resolve_policy` for each mode, a folder taken whole and `roots` with no folder; `tests/test_local_files.py` covers `LOCAL_FILE_ROOT` itself. Live QA runs the built bundle through uv with each setting, after a real consent, since only a signed-in server reaches `run_tool`'s refusal and an upload — see TC-I77 below |
+| TC-I78 (`unregistered_tools` under `off`, issue #1778) | `tests/test_server.py::TestUnregisteredToolsAtImport` reads `local_file_access.unregistered_tools` in fresh interpreters for each selection, `TOOL_SEARCH=off` included (the one case it's empty), and `TestLocalOnlyRegistration` covers the registration side. Live QA runs the built bundle with each **Enabled tools** value the install dialog can take, since the bundle's env only shows there — see TC-I78 below |
 | TC-I68 (MCP Bundle install and OAuth, issue #1036) | `manifest.json`'s identity and `user_config` wiring, the build's version stamping, and its staging of committed files from an allowlist are unit-tested in `tests/test_mcpb_manifest.py`. The `MCP Bundle` workflow packs the bundle and installs it with uv on every PR that touches it. Consent needs a person at a browser, and the Claude Desktop install needs macOS with Claude Desktop, so both are manual — see TC-I68 below |
 
 ---
@@ -2539,7 +2540,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 2. `launch --wait-for-consent`, and approve the printed link in a browser (skip if `<scratch>/home` already holds this slot's token).
 3. `launch --config local_file_access=off`
 4. `launch --config local_file_access=off --config enabled_tools=default`
-5. `launch --config local_file_access=off --config enabled_tools=get_sheet_data`
+5. `launch --config local_file_access=off --config enabled_tools=get_sheet_data` (the launcher's default `list_calendars` call then returns `is_error=True` `Unknown tool: list_calendars` and the script exits 1, since that selection doesn't list it; only `local_file_access` is checked here)
 6. `launch --config local_file_access=off --config enabled_tools=all`
 7. `launch`, with no `--config`
 
@@ -2549,3 +2550,5 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - 7: `local_file_access` shows `mode` `full` and `unregistered_tools` `[]`
 
 **Cleanup:** delete `<scratch>`. The grant is this slot's own OAuth client; revoke it at https://myaccount.google.com/permissions if you don't keep it.
+
+**Result (2026-12-05) ✅ PASS — PR #1781 round 1 (Kit) @ 4a7a456f, bundle built from the PR head, launched through `scripts/qa_launch_mcpb.py` with this slot's OAuth client, scratch home holding a copy of this slot's token (so step 2's consent wasn't run)** — 1: `Manifest schema validation passes!`, `smoke: bundle installs and imports as mcp-gee-sweet 0.9.6`. 3, 4, 5, 6: `mode` `off`, `unregistered_tools` exactly the nine listed. 5's `list_calendars` call `is_error=True` `Unknown tool: list_calendars`, exit 1 (step 5's note now says so). 7: `mode` `full`, `unregistered_tools` `[]`. Control: `develop`'s `server.py` in a fresh interpreter with `LOCAL_FILE_ACCESS=off` and `ENABLED_TOOLS`/`TOOL_SEARCH` unset reports `[]`, the defect. Cleanup: scratch deleted; the grant is this slot's own client, kept.
