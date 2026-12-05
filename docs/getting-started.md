@@ -103,7 +103,7 @@ mkdir -p ~/mcp-gee-sweet
 mv ~/Downloads/client_secret_*.json ~/mcp-gee-sweet/credentials.json
 ```
 
-If `mv` says there's no such file, check the file's name in Downloads. If it says `credentials.json` **is not a directory**, there's more than one `client_secret_` file in Downloads, for example from an earlier try. Move the newest one by its full name instead, such as `mv ~/Downloads/client_secret_1234-abcd.apps.googleusercontent.com.json ~/mcp-gee-sweet/credentials.json`. Pressing Tab after typing `~/Downloads/client_secret_` lists them.
+If Terminal says `no matches found` (or `mv` says `No such file or directory`), there's no `client_secret_` file in Downloads: check where your browser saved it and what it's called. If it says `credentials.json` **is not a directory**, there's more than one `client_secret_` file in Downloads, for example from an earlier try. Move the newest one by its full name instead, such as `mv ~/Downloads/client_secret_1234-abcd.apps.googleusercontent.com.json ~/mcp-gee-sweet/credentials.json`. Pressing Tab after typing `~/Downloads/client_secret_` lists them.
 
 ### Sign in to Google once
 
