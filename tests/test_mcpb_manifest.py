@@ -7,6 +7,7 @@ importlib rather than a normal import (same pattern as test_gen_tool_docs.py).
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import tomllib
@@ -142,6 +143,101 @@ class TestUserConfig:
         # without expanding the variables inside it.
         for key, opt in _manifest()["user_config"].items():
             assert "${" not in str(opt.get("default", "")), key
+
+    def test_local_file_access_names_exactly_the_modes(self):
+        # The install dialog's text field is the bundle user's only guide to the
+        # setting (#1770): it must name every mode and nothing else.
+        from mcp_gee_sweet.local_files import LocalFileAccess
+
+        description = _manifest()["user_config"]["local_file_access"]["description"]
+        listed = re.search(r"on this computer: ([^.]+)\.", description)
+        assert listed, description
+        modes = {m.strip().removeprefix("or ") for m in listed.group(1).split(",")}
+        assert modes == {m.value for m in LocalFileAccess}
+
+    def test_local_file_folder_is_one_directory(self):
+        # A `multiple` value is an array, which a host can't substitute into an
+        # env string: LOCAL_FILE_ROOTS would reach the server as the literal
+        # `${user_config.local_file_folder}` and stop it at startup.
+        opt = _manifest()["user_config"]["local_file_folder"]
+        assert opt["type"] == "directory"
+        assert not opt.get("multiple")
+
+    @staticmethod
+    def _host_env(user_config):
+        """mcp_config's env as the reference host builds it (mcpb's
+        getMcpConfigForManifest): each key's default, overridden by what the
+        user entered, substituted as a string."""
+        manifest = _manifest()
+        values = {k: o["default"] for k, o in manifest["user_config"].items() if "default" in o}
+        values.update(user_config)
+        env = {}
+        for name, value in manifest["server"]["mcp_config"]["env"].items():
+            for key, entered in values.items():
+                value = value.replace(f"${{user_config.{key}}}", str(entered))
+            env[name] = value
+        return env
+
+    def _policy(self, user_config):
+        from mcp_gee_sweet.local_files import resolve_policy
+
+        args = _manifest()["server"]["mcp_config"]["args"]
+        return resolve_policy(self._host_env(user_config), ["mcp-gee-sweet", *args])
+
+    def test_local_file_access_defaults_to_full(self):
+        # Left alone, the bundle keeps the access it always had under stdio.
+        from mcp_gee_sweet.local_files import LocalFileAccess
+
+        policy = self._policy({"credentials_path": "/c.json"})
+        assert policy.transport == "stdio"
+        assert policy.mode is LocalFileAccess.FULL
+        assert policy.error is None
+        assert policy.roots == ()
+
+    def test_local_file_access_off(self):
+        from mcp_gee_sweet.local_files import LocalFileAccess
+
+        policy = self._policy({"credentials_path": "/c.json", "local_file_access": "off"})
+        assert policy.mode is LocalFileAccess.OFF
+        assert policy.error is None
+
+    def test_local_file_access_roots_uses_the_folder(self, tmp_path):
+        from mcp_gee_sweet.local_files import LocalFileAccess
+
+        policy = self._policy(
+            {
+                "credentials_path": "/c.json",
+                "local_file_access": "Roots",
+                "local_file_folder": str(tmp_path),
+            }
+        )
+        assert policy.mode is LocalFileAccess.ROOTS
+        assert policy.error is None
+        assert policy.roots == ((str(tmp_path), os.path.realpath(tmp_path)),)
+
+    def test_local_file_folder_is_taken_whole(self, tmp_path):
+        # PR #1777 QA round 1: a picked folder went through LOCAL_FILE_ROOTS, which
+        # splits on os.pathsep and strips, so a macOS folder named "Q1/Q2 reports"
+        # (POSIX "Q1:Q2 reports") stopped the server at every launch.
+        folder = tmp_path / f"Q1{os.pathsep}Q2 reports "
+        folder.mkdir()
+        policy = self._policy(
+            {
+                "credentials_path": "/c.json",
+                "local_file_access": "roots",
+                "local_file_folder": str(folder),
+            }
+        )
+        assert policy.error is None
+        assert [spelling for spelling, _ in policy.roots] == [str(folder)]
+
+    def test_roots_without_a_folder_is_refused(self):
+        # The server refuses to start rather than serving with access it wasn't given.
+        from mcp_gee_sweet.local_files import LocalFileAccess
+
+        policy = self._policy({"credentials_path": "/c.json", "local_file_access": "roots"})
+        assert policy.mode is LocalFileAccess.OFF
+        assert "LOCAL_FILE_ROOTS" in (policy.error or "")
 
     def test_oauth_only(self):
         env = _manifest()["server"]["mcp_config"]["env"]

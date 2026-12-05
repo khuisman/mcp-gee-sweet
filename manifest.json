@@ -34,7 +34,9 @@
         "AUTH_METHOD": "oauth",
         "CREDENTIALS_PATH": "${user_config.credentials_path}",
         "TOKEN_PATH": "${HOME}/.mcp-gee-sweet-token.json",
-        "ENABLED_TOOLS": "${user_config.enabled_tools}"
+        "ENABLED_TOOLS": "${user_config.enabled_tools}",
+        "LOCAL_FILE_ACCESS": "${user_config.local_file_access}",
+        "LOCAL_FILE_ROOT": "${user_config.local_file_folder}"
       }
     }
   },
@@ -65,6 +67,20 @@
       "type": "string",
       "title": "Enabled tools",
       "description": "Comma-separated tool names and tool groups to register. Groups: default, all, sheets, drive, docs, calendar, gmail, cache, local-files, comments. Empty lists `default`, and the model finds and runs the rest through search_tools, run_read_tool and run_tool. Enter `default,local-files` to also list the tools that create Docs from local Markdown files and upload, download or sync local folders, or `all` to list every tool.",
+      "required": false,
+      "default": ""
+    },
+    "local_file_access": {
+      "type": "string",
+      "title": "Local file access",
+      "description": "What tools may do with files on this computer: full, roots, or off. full: read and write any file you can, except this server's own credential, token, cache and log files. roots: only inside the Local file folder below. off: no local files at all; the local-file tools aren't registered, so run_tool can't run them either. Leaving tools out of Enabled tools doesn't keep the model away from local files, since run_tool still runs them; this setting does.",
+      "required": false,
+      "default": "full"
+    },
+    "local_file_folder": {
+      "type": "directory",
+      "title": "Local file folder",
+      "description": "With Local file access set to roots, the folder tools may read and write, subfolders included. Used only in roots mode: with another mode, clear it, or the server logs a warning at every start that it's ignored.",
       "required": false,
       "default": ""
     }

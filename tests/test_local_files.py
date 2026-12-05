@@ -133,6 +133,53 @@ class TestConfigValidation:
         )
         assert [spelling for spelling, _ in policy.roots] == [str(a), str(b)]
 
+    def test_single_root_is_taken_whole(self, tmp_path):
+        # #1770: the bundle's folder picker can return a folder whose name holds
+        # os.pathsep or edge spaces (a macOS "a/b" folder is the POSIX path "a:b").
+        folder = tmp_path / f" Q1{os.pathsep}Q2 reports "
+        folder.mkdir()
+        policy = local_files.resolve_policy(
+            {"LOCAL_FILE_ACCESS": "roots", "LOCAL_FILE_ROOT": str(folder)}, ["x"]
+        )
+        assert policy.error is None
+        assert policy.roots == ((str(folder), os.path.realpath(folder)),)
+
+    def test_single_root_joins_the_list(self, tmp_path):
+        a, b = tmp_path / "a", tmp_path / "b"
+        a.mkdir()
+        b.mkdir()
+        policy = local_files.resolve_policy(
+            {"LOCAL_FILE_ACCESS": "roots", "LOCAL_FILE_ROOTS": str(a), "LOCAL_FILE_ROOT": str(b)},
+            ["x"],
+        )
+        assert [spelling for spelling, _ in policy.roots] == [str(a), str(b)]
+
+    def test_missing_single_root(self, monkeypatch, tmp_path):
+        missing = tmp_path / "nope"
+        self._invalid(
+            monkeypatch,
+            {"LOCAL_FILE_ACCESS": "roots", "LOCAL_FILE_ROOT": str(missing)},
+            f"LOCAL_FILE_ROOT {str(missing)!r} isn't an existing directory",
+        )
+
+    def test_roots_mode_message_names_both_settings(self, monkeypatch):
+        self._invalid(
+            monkeypatch,
+            {"LOCAL_FILE_ACCESS": "roots", "LOCAL_FILE_ROOT": ""},
+            "or LOCAL_FILE_ROOT, one directory",
+        )
+
+    def test_single_root_outside_roots_mode_warns_only(self, tmp_path, caplog):
+        with caplog.at_level(logging.WARNING, logger="mcp_gee_sweet.local_files"):
+            policy = local_files.resolve_policy(
+                {"LOCAL_FILE_ACCESS": "off", "LOCAL_FILE_ROOT": str(tmp_path)}, ["x"]
+            )
+        assert policy.mode is LocalFileAccess.OFF
+        assert policy.roots == ()
+        assert policy.error is None
+        assert "LOCAL_FILE_ROOT is set but ignored" in caplog.text
+        assert "LOCAL_FILE_ROOTS is set" not in caplog.text
+
     def test_roots_set_outside_roots_mode_warns_only(self, tmp_path, caplog):
         with caplog.at_level(logging.WARNING, logger="mcp_gee_sweet.local_files"):
             policy = local_files.resolve_policy(
@@ -319,9 +366,20 @@ class TestRootsMode:
         with pytest.raises(LocalFileAccessError) as exc:
             local_files.check_read(tmp_path / "other.txt")
         assert str(exc.value) == (
-            f"{tmp_path / 'other.txt'} is outside this server's LOCAL_FILE_ROOTS. "
-            f"Allowed directories: {root}"
+            f"{tmp_path / 'other.txt'} is outside the directories this server allows "
+            f"(LOCAL_FILE_ROOTS, LOCAL_FILE_ROOT): {root}"
         )
+
+    def test_refusal_under_single_root_names_it(self, monkeypatch, tmp_path):
+        # PR #1777 QA round 2: a bundle sets only LOCAL_FILE_ROOT, and the refusal
+        # named LOCAL_FILE_ROOTS alone, a setting the user never set.
+        picked = tmp_path / "picked"
+        picked.mkdir()
+        use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="roots", LOCAL_FILE_ROOT=str(picked))
+        with pytest.raises(LocalFileAccessError) as exc:
+            local_files.check_read(tmp_path / "other.txt")
+        assert "LOCAL_FILE_ROOT)" in str(exc.value)
+        assert str(exc.value).endswith(f": {picked}")
 
     def test_refusal_is_the_same_whether_or_not_the_path_exists(self, root, tmp_path):
         existing = tmp_path / "exists.txt"
@@ -335,7 +393,9 @@ class TestRootsMode:
 
     def test_dotdot_traversal_refused(self, root, tmp_path):
         (tmp_path / "outside.txt").write_text("x")
-        with pytest.raises(LocalFileAccessError, match="outside this server's LOCAL_FILE_ROOTS"):
+        with pytest.raises(
+            LocalFileAccessError, match="outside the directories this server allows"
+        ):
             local_files.check_read(f"{root}/../outside.txt")
 
     def test_sibling_with_root_as_prefix_refused(self, root, tmp_path):
@@ -350,7 +410,9 @@ class TestRootsMode:
         target = tmp_path / "outside.txt"
         target.write_text("secret")
         (root / "link.txt").symlink_to(target)
-        with pytest.raises(LocalFileAccessError, match="outside this server's LOCAL_FILE_ROOTS"):
+        with pytest.raises(
+            LocalFileAccessError, match="outside the directories this server allows"
+        ):
             local_files.check_read(root / "link.txt")
 
     @needs_symlinks

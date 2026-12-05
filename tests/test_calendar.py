@@ -1833,6 +1833,50 @@ class TestUpdateEvent:
         assert "end" not in body
         assert "attendees" not in body
 
+    async def test_all_day_start_and_end_clear_the_stored_date_time(self):
+        """PR #1774 QA round 1: a patch merges into the stored start/end, so moving a
+        timed event to all-day has to null its dateTime, or Calendar refuses the mix
+        ("Invalid start time.")."""
+        cal_svc = self._cal_svc()
+        ctx = _make_ctx(calendar_service=cal_svc, calendar_cache=MagicMock())
+
+        await _cal_tools["update_event"](
+            calendar_id="primary",
+            event_id="evt-1",
+            start="2026-12-21",
+            end="2026-12-22",
+            ctx=ctx,
+        )
+        body = cal_svc.events.return_value.patch.call_args.kwargs["body"]
+        assert body["start"] == {"date": "2026-12-21", "dateTime": None}
+        assert body["end"] == {"date": "2026-12-22", "dateTime": None}
+
+    async def test_timed_start_and_end_clear_the_stored_date(self):
+        """The reverse: an all-day event moved to a time has its date nulled, and the
+        timezone rides along on each."""
+        cal_svc = self._cal_svc()
+        ctx = _make_ctx(calendar_service=cal_svc, calendar_cache=MagicMock())
+
+        await _cal_tools["update_event"](
+            calendar_id="primary",
+            event_id="evt-1",
+            start="2026-12-21T10:00:00",
+            end="2026-12-21T11:00:00",
+            timezone="America/New_York",
+            ctx=ctx,
+        )
+        body = cal_svc.events.return_value.patch.call_args.kwargs["body"]
+        assert body["start"] == {
+            "dateTime": "2026-12-21T10:00:00",
+            "date": None,
+            "timeZone": "America/New_York",
+        }
+        assert body["end"] == {
+            "dateTime": "2026-12-21T11:00:00",
+            "date": None,
+            "timeZone": "America/New_York",
+        }
+
     async def test_leaves_calendar_cache_alone_after_successful_patch(self):
         """calendar_cache holds no event data, so an event patch doesn't invalidate it (#1265)."""
         cal_svc = self._cal_svc()

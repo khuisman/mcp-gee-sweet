@@ -1992,3 +1992,37 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-12-03) ⚠️ PARTIAL — PR #1733 round 1 (Sky) @ 927e34d5, OAuth on `mcp-gee-sweet-sky`** — step 1 succeeded, and step 3 showed `{EVENT_A}` with `description` `["agenda", "notes"]` and `location` `{"room": 4}`. Steps 2 and 4 ran but didn't reach the server as text: Claude Code sent `null` as a JSON null (Client note), so `{EVENT_B}` had no description and step 4 left the summary unchanged. Verified on the server's argument path instead: `pre_parse_json` + `model_validate` gave `'null'` for both `summary` and `description`, and a JSON null gave None. Step 5: after `description="to be cleared"`, `description=""` left `{EVENT_B}` with no description. Extra: `create_event(summary="null")` stored the text `null`, and `copy_sheet` on a tab named `[2024]` worked through both the new names (`spreadsheet_id`/`sheet`/`new_name`) and the deprecated `src_spreadsheet`/`src_sheet`/`dst_sheet` (the `renamed_params` path). All events and tabs deleted.
 
 **Result (2026-12-03) ✅ PASS — PR #1733 round 2 (Sky) @ 93e0e8e8, OAuth on `mcp-gee-sweet-sky`** — steps 1, 3 and 5 live: `{EVENT_A}` kept `description` `["agenda", "notes"]` and `location` `{"room": 4}`, and `description=""` cleared `{EVENT_B}`'s `to be cleared`. Steps 2 and 4 by the Client note's argument-path check: `update_event`'s model gave `summary` `'null'` and `description` `'[1, 2]'`. Round 1's send-backs, checked through each registered tool's `pre_parse_json` + `model_validate`: the text `null` in `get_sheet_data(local_path=)`, `create_doc(folder_id=)` and `list_events(time_min=)` is now None (`NullableRef`), while `copy_sheet(spreadsheet_id="null")`, a renamed required parameter, keeps it as text. Live `list_events` with a real `time_min`/`time_max` returned the fixture event, and `copy_sheet` on a tab named `[2024]` worked through both the new and the deprecated names. All events and tabs deleted.
+
+---
+
+### TC-CAL87: Event time bounds, `""` clears, and `update_event`'s `timezone` and timed/all-day changes do what the docstrings say (#1763) ⚠️ destructive
+
+**Background:** #1763 reworded the docstrings. `list_events`' and `list_all_events`' `time_min` now keeps only events that end after it, and `time_max` only events that start before it. `update_calendar(description="")` and `update_event(description="", location="")` clear the field. `update_event`'s `timezone` applies to the start and end passed in the same call. `start`/`end` accept a datetime or a `YYYY-MM-DD` date. This case checks each claim live.
+
+**Prompt**
+> (none: the steps below are tool calls)
+
+**Steps**
+1. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL87 bounds", start="2030-03-01T10:00:00Z", end="2030-03-01T12:00:00Z", description="d", location="l")`. Record its `id` as `{EVENT_A}`
+2. `list_events(calendar_id={CALENDAR_ID}, query="TC-CAL87", time_min="2030-03-01T11:00:00Z", time_max="2030-03-01T11:30:00Z")`
+3. `list_events(..., time_min="2030-03-01T12:00:00Z", time_max="2030-03-01T13:00:00Z")` and `list_events(..., time_min="2030-03-01T09:00:00Z", time_max="2030-03-01T10:00:00Z")`
+4. `list_all_events(calendar_ids=[{CALENDAR_ID}], query="TC-CAL87", time_min="2030-03-01T11:59:00Z", time_max="2030-03-01T13:00:00Z")`
+5. `update_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A}, description="", location="")`, then `get_event`
+6. `get_calendar(calendar_id={CALENDAR_ID})` and record its description. Then call `update_calendar(calendar_id={CALENDAR_ID}, description="")`, and then `update_calendar` again with the recorded description to restore the fixture
+7. `update_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A}, start="2030-03-01T10:00:00Z", end="2030-03-01T11:00:00Z", timezone="America/New_York")`
+8. `update_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A}, start="2030-03-02", end="2030-03-03")` (timed to all-day)
+9. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL87 all-day", start="2030-03-02", end="2030-03-03", timezone="America/Los_Angeles")`. Record its `id` as `{EVENT_B}`. Then call `update_event(..., event_id={EVENT_B}, start="2030-03-02T10:00:00-08:00", end="2030-03-02T11:00:00-08:00")` (all-day to timed)
+
+**Checks**
+- Step 2 returns `{EVENT_A}`: it was already under way at `time_min`
+- Step 3 returns nothing for either window. An event that ends at `time_min`, or starts at `time_max`, is left out
+- Step 4 returns `{EVENT_A}`
+- Steps 5 and 6: each field passed as `""` reads back empty (`null`)
+- Step 7: the event starts at 10:00 UTC. An explicit offset decides the instant, so `timezone` doesn't move it to 10:00 New York time
+- Steps 8 and 9: each update succeeds, and the event reads back as all-day (step 8) or timed (step 9)
+
+**Cleanup:** `delete_event` for `{EVENT_A}` and `{EVENT_B}`.
+
+**Result (2026-12-05) ❌ FAIL — PR #1774 round 1 (Rio) @ 3793eedd, OAuth on `mcp-gee-sweet-rio`** — run with dates in 2026-12 instead of 2030. Steps 2–4 pass: the 11:00–11:30 window returned the 10:00–12:00 event, the 12:00–13:00 and 09:00–10:00 windows returned nothing, and `list_all_events` with `time_min` 11:59 returned it. Steps 5–6 pass: `description=""`/`location=""` read back `null` on the event and on the calendar, and the fixture description was restored. Step 7: the start stayed 10:00Z (`02:00-08:00`), so the docstring's "applied to the start and end" overstates what `timezone` does (the code only sets `timeZone`). Steps 8 and 9 fail: both return `HttpError 400 "Invalid start time."`, because the patch sends `date` without clearing the stored `dateTime`, or the reverse. Both events deleted.
+
+**Result (2026-12-05) ✅ PASS — PR #1774 round 2 (Rio) @ 5380256a, OAuth on `mcp-gee-sweet-rio`** — every step run as written, with the 2030 dates. Steps 2–4: the 11:00–11:30 window and `list_all_events` from 11:59 returned `{EVENT_A}`, and the 12:00–13:00 and 09:00–10:00 windows returned nothing. Steps 5–6: `""` cleared the event's description and location and the calendar's description (fixture description restored). Step 7: start stayed `02:00-08:00` (10:00Z), and a timed-to-timed move still works with `date: null` in the patch. Step 8: `{EVENT_A}` became all-day `2030-03-02`/`2030-03-03`, and a later all-day move to `2030-03-04` worked. Step 9: `{EVENT_B}` became timed `2030-03-02T10:00:00-08:00`–`11:00`, confirmed with `get_event`. Both events deleted.

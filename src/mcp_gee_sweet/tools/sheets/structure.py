@@ -997,7 +997,8 @@ def register(tool):
         Returns:
             List of sheet names. Results are cached; call
             refresh_cache(spreadsheet_id=spreadsheet_id) to invalidate, or
-            refresh_cache() to clear all caches.
+            refresh_cache() to clear all caches (refresh_cache if it isn't listed,
+            through run_read_tool where available).
         """
         lc = ctx.request_context.lifespan_context
         sheets = await fetch_sheets(lc.sheets_service, spreadsheet_id, lc.cache, lc.drive_service)
@@ -1204,7 +1205,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Add Rows", destructiveHint=True))
     @deprecated_tool(
-        use="`add_rows_or_columns` with `dimension='rows'`",
+        use="`add_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def add_rows(
@@ -1239,7 +1240,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Add Columns", destructiveHint=True))
     @deprecated_tool(
-        use="`add_rows_or_columns` with `dimension='columns'`",
+        use="`add_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def add_columns(
@@ -1343,7 +1344,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Delete Rows", destructiveHint=True))
     @deprecated_tool(
-        use="`delete_rows_or_columns` with `dimension='rows'`",
+        use="`delete_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def delete_rows(
@@ -1380,7 +1381,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Delete Columns", destructiveHint=True))
     @deprecated_tool(
-        use="`delete_rows_or_columns` with `dimension='columns'`",
+        use="`delete_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def delete_columns(
@@ -1456,7 +1457,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Hide Rows", destructiveHint=True))
     @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='rows'`",
+        use="`hide_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def hide_rows(
@@ -1494,7 +1495,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Unhide Rows", destructiveHint=True))
     @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='rows', hidden=False`",
+        use="`hide_rows_or_columns` with `dimension='rows', hidden=False` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def unhide_rows(
@@ -1532,7 +1533,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Hide Columns", destructiveHint=True))
     @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='columns'`",
+        use="`hide_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def hide_columns(
@@ -1570,7 +1571,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Unhide Columns", destructiveHint=True))
     @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='columns', hidden=False`",
+        use="`hide_rows_or_columns` with `dimension='columns', hidden=False` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def unhide_columns(
@@ -1655,7 +1656,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Resize Rows", destructiveHint=True))
     @deprecated_tool(
-        use="`resize_rows_or_columns` with `dimension='rows'`",
+        use="`resize_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def resize_rows(
@@ -1683,7 +1684,8 @@ def register(tool):
         Returns:
             Result of the batchUpdate operation. Returns {"error": ...} without
             changing the sheet if start_row is negative, end_row precedes
-            start_row, or pixel_size isn't positive.
+            start_row, pixel_size isn't positive, or neither or both of
+            pixel_size and auto_resize are given.
         """
         return await _resize_dimension(
             ctx.request_context.lifespan_context,
@@ -1700,7 +1702,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Resize Columns", destructiveHint=True))
     @deprecated_tool(
-        use="`resize_rows_or_columns` with `dimension='columns'`",
+        use="`resize_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def resize_columns(
@@ -1728,7 +1730,8 @@ def register(tool):
         Returns:
             Result of the batchUpdate operation. Returns {"error": ...} without
             changing the sheet if start_column is negative, end_column precedes
-            start_column, or pixel_size isn't positive.
+            start_column, pixel_size isn't positive, or neither or both of
+            pixel_size and auto_resize are given.
         """
         return await _resize_dimension(
             ctx.request_context.lifespan_context,
@@ -2350,7 +2353,9 @@ def register(tool):
         Args:
             spreadsheet_id: The ID of the spreadsheet
             sheet: The name of the sheet
-            range: A1 notation range to sort (e.g. "A1:D100").
+            range: A1 notation range to sort (e.g. "A2:D100").
+                Every row in the range is sorted, a header row included: there
+                is no header option, so start the range below any header.
                 Refuses "A:B5", which Sheets would read as A5:B (row 5 onward);
                 write "A1:B5" for rows 1-5.
             sort_order: List of sort specs, each with:
@@ -2454,7 +2459,8 @@ def register(tool):
                        - AREA: Area chart
                        - PIE: Pie chart
                        - SCATTER: Scatter plot
-                       - COMBO: Combination chart
+                       - COMBO: Combination chart: the last series is drawn
+                         as a line and every other series as columns
                        - HISTOGRAM: Histogram
             data_range: A1 notation range for chart data (e.g., 'A1:C10').
                        The first row is typically treated as headers.
@@ -2467,8 +2473,12 @@ def register(tool):
                        would read as A5:B (row 5 onward); write "A1:B5" for
                        rows 1-5.
             title: Optional title for the chart
-            x_axis_label: Optional label for the X axis (bottom axis)
-            y_axis_label: Optional label for the Y axis (left axis)
+            x_axis_label: Optional label for the X axis (bottom axis).
+                For BAR the bottom axis holds the values, so this titles the
+                value axis, not the categories. Ignored for PIE and HISTOGRAM.
+            y_axis_label: Optional label for the Y axis (left axis).
+                For BAR the left axis holds the categories (the first column),
+                so this titles them. Ignored for PIE and HISTOGRAM.
             position_x: Horizontal position offset in pixels from the top-left corner (default: 0)
             position_y: Vertical position offset in pixels from the top-left corner (default: 0)
             width: Width of the chart in pixels (default: 600)

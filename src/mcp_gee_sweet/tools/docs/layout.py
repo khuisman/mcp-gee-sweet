@@ -136,9 +136,10 @@ def register(tool):
 
         Creates the doc's default header or footer and optionally inserts plain
         text into it. If the doc already has one, the text is inserted at its
-        start. For rich formatting, use insert_doc_text with the returned
-        headerId or footerId as segmentId after calling this tool. The Docs API
-        can't create a first-page-only header or footer; add one in the Docs UI.
+        start. To add more text later, call insert_doc_text with the returned
+        headerId or footerId as an insertion's segment_id: its text starts at
+        index 0 (get_doc_structure reads only the body). style_doc_range can't target a header or footer. The Docs API can't
+        create a first-page-only header or footer; add one in the Docs UI.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -147,8 +148,8 @@ def register(tool):
 
         Returns:
             Confirmation with docId, kind, and headerId (for a header) or footerId
-            (for a footer). Use that ID as the segmentId in subsequent
-            insert_doc_text calls to add formatted content. Includes "warning" if
+            (for a footer), the segment_id for later insert_doc_text
+            insertions into it. Includes "warning" if
             it was created but the content insert failed, or if its ID couldn't be
             read (the ID is then null and no content was inserted).
         """
@@ -164,7 +165,10 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Create Document Header", destructiveHint=True))
     @deprecated_tool(
-        use="`create_header_or_footer` with `kind='header'`",
+        use=(
+            "`create_header_or_footer` with `kind='header'` (drop `header_type`: "
+            "the new tool has no such parameter and always makes the default header)"
+        ),
         removed_in=_HEADER_OR_FOOTER_REMOVED_IN,
     )
     async def create_header(
@@ -177,8 +181,9 @@ def register(tool):
         Add a page header to a Google Doc.
 
         Creates a header section and optionally inserts plain text content into it.
-        For rich formatting, use insert_doc_text with the returned headerId as segmentId
-        after calling this tool.
+        To add more text later, call insert_doc_text with the returned headerId as an
+        insertion's segment_id; its text starts at index 0 (get_doc_structure reads
+        only the body). style_doc_range can't target a header.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -187,8 +192,8 @@ def register(tool):
             content: Optional plain text content to insert into the header.
 
         Returns:
-            Confirmation with docId and headerId. Use headerId as the segmentId in
-            subsequent insert_doc_text calls to add formatted content.
+            Confirmation with docId and headerId, the segment_id for later
+            insert_doc_text insertions into the header.
         """
         if header_type == "FIRST_PAGE_HEADER":
             return {"error": _FIRST_PAGE_ERROR.format(kind="header")}
@@ -206,7 +211,10 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Create Document Footer", destructiveHint=True))
     @deprecated_tool(
-        use="`create_header_or_footer` with `kind='footer'`",
+        use=(
+            "`create_header_or_footer` with `kind='footer'` (drop `footer_type`: "
+            "the new tool has no such parameter and always makes the default footer)"
+        ),
         removed_in=_HEADER_OR_FOOTER_REMOVED_IN,
     )
     async def create_footer(
@@ -219,8 +227,9 @@ def register(tool):
         Add a page footer to a Google Doc.
 
         Creates a footer section and optionally inserts plain text content into it.
-        For rich formatting, use insert_doc_text with the returned footerId as segmentId
-        after calling this tool.
+        To add more text later, call insert_doc_text with the returned footerId as an
+        insertion's segment_id; its text starts at index 0 (get_doc_structure reads
+        only the body). style_doc_range can't target a footer.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -229,8 +238,8 @@ def register(tool):
             content: Optional plain text content to insert into the footer.
 
         Returns:
-            Confirmation with docId and footerId. Use footerId as the segmentId in
-            subsequent insert_doc_text calls to add formatted content.
+            Confirmation with docId and footerId, the segment_id for later
+            insert_doc_text insertions into the footer.
         """
         if footer_type == "FIRST_PAGE_FOOTER":
             return {"error": _FIRST_PAGE_ERROR.format(kind="footer")}

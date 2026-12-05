@@ -9,7 +9,7 @@
 | Tool | Description | Key parameters | Groups |
 |---|---|---|---|
 | `get_sheet_data` | Get data from a specific sheet in a Google Spreadsheet: its values, as displayed or unformatted, or its formulas. | `spreadsheet_id`, `sheet`, `range?`, `include_grid_data?`, `local_path?`, `value_render?` | `sheets`, `default` |
-| `get_sheet_formulas` | Deprecated: use `get_sheet_data` with `value_render='formula'` instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `range?` | `sheets` |
+| `get_sheet_formulas` | Deprecated: use `get_sheet_data` with `value_render='formula'` (it returns `{spreadsheetId, valueRanges: [{range, values}]}`, so the formulas this tool returned are in its `valueRanges[0].values`) instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `range?` | `sheets` |
 | `get_multiple_sheet_data` | Get data from multiple specific ranges in Google Spreadsheets. | `queries`, `local_path?` | `sheets` |
 | `get_multiple_spreadsheet_summary` | Get a summary of multiple Google Spreadsheets, including sheet names, headers, and the first few rows of data for each sheet. | `spreadsheet_ids`, `rows_to_fetch?`, `local_path?` | `sheets` |
 | `find_in_spreadsheet` | Find cells containing a specific value in a Google Spreadsheet. | `spreadsheet_id`, `query`, `sheet?`, `case_sensitive?`, `max_results?`, `local_path?` | `sheets`, `default` |
@@ -30,20 +30,20 @@
 | `rename_sheet` | Rename a sheet in a Google Spreadsheet. | `spreadsheet`, `sheet`, `new_name` | `sheets` |
 | `create_sheet` | Create a new sheet tab in an existing Google Spreadsheet. | `spreadsheet_id`, `title` | `sheets` |
 | `add_rows_or_columns` | Add (insert) rows or columns to a sheet in a Google Spreadsheet. | `spreadsheet_id`, `sheet`, `dimension`, `count`, `start?` | `sheets` |
-| `add_rows` | Deprecated: use `add_rows_or_columns` with `dimension='rows'` instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `count`, `start_row?` | `sheets` |
-| `add_columns` | Deprecated: use `add_rows_or_columns` with `dimension='columns'` instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `count`, `start_column?` | `sheets` |
+| `add_rows` | Deprecated: use `add_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`) instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `count`, `start_row?` | `sheets` |
+| `add_columns` | Deprecated: use `add_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`) instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `count`, `start_column?` | `sheets` |
 | `delete_sheet` | Delete a sheet tab from a Google Spreadsheet. | `spreadsheet_id`, `sheet` | `sheets` |
 | `delete_rows_or_columns` | Delete rows or columns from a sheet. | `spreadsheet_id`, `sheet`, `dimension`, `start`, `end?` | `sheets` |
-| `delete_rows` | Deprecated: use `delete_rows_or_columns` with `dimension='rows'` instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_row`, `end_row?` | `sheets` |
-| `delete_columns` | Deprecated: use `delete_rows_or_columns` with `dimension='columns'` instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_column`, `end_column?` | `sheets` |
+| `delete_rows` | Deprecated: use `delete_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`) instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_row`, `end_row?` | `sheets` |
+| `delete_columns` | Deprecated: use `delete_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`) instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_column`, `end_column?` | `sheets` |
 | `hide_rows_or_columns` | Hide rows or columns in a sheet from view, or unhide (show) them again. | `spreadsheet_id`, `sheet`, `dimension`, `start`, `end?`, `hidden?` | `sheets` |
-| `hide_rows` | Deprecated: use `hide_rows_or_columns` with `dimension='rows'` instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_row`, `end_row?` | `sheets` |
-| `unhide_rows` | Deprecated: use `hide_rows_or_columns` with `dimension='rows', hidden=False` instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_row`, `end_row?` | `sheets` |
-| `hide_columns` | Deprecated: use `hide_rows_or_columns` with `dimension='columns'` instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_column`, `end_column?` | `sheets` |
-| `unhide_columns` | Deprecated: use `hide_rows_or_columns` with `dimension='columns', hidden=False` instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_column`, `end_column?` | `sheets` |
+| `hide_rows` | Deprecated: use `hide_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`) instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_row`, `end_row?` | `sheets` |
+| `unhide_rows` | Deprecated: use `hide_rows_or_columns` with `dimension='rows', hidden=False` (`start_row` becomes `start`, `end_row` becomes `end`) instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_row`, `end_row?` | `sheets` |
+| `hide_columns` | Deprecated: use `hide_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`) instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_column`, `end_column?` | `sheets` |
+| `unhide_columns` | Deprecated: use `hide_rows_or_columns` with `dimension='columns', hidden=False` (`start_column` becomes `start`, `end_column` becomes `end`) instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_column`, `end_column?` | `sheets` |
 | `resize_rows_or_columns` | Set an explicit pixel height for rows or width for columns, or auto-fit them to their content. | `spreadsheet_id`, `sheet`, `dimension`, `start`, `end?`, `pixel_size?`, `auto_resize?` | `sheets` |
-| `resize_rows` | Deprecated: use `resize_rows_or_columns` with `dimension='rows'` instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_row`, `end_row?`, `pixel_size?`, `auto_resize?` | `sheets` |
-| `resize_columns` | Deprecated: use `resize_rows_or_columns` with `dimension='columns'` instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_column`, `end_column?`, `pixel_size?`, `auto_resize?` | `sheets` |
+| `resize_rows` | Deprecated: use `resize_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`) instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_row`, `end_row?`, `pixel_size?`, `auto_resize?` | `sheets` |
+| `resize_columns` | Deprecated: use `resize_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`) instead. Removed in the next feature release. | `spreadsheet_id`, `sheet`, `start_column`, `end_column?`, `pixel_size?`, `auto_resize?` | `sheets` |
 | `format_cells` | Apply formatting to a cell range (background color, font, alignment, number format). | `spreadsheet_id`, `sheet`, `range`, `bold?`, `italic?`, `strikethrough?`, `font_size?`, `font_color?`, `background_color?`, `horizontal_alignment?`, `vertical_alignment?`, `number_format_type?`, `number_format_pattern?` | `sheets` |
 | `update_borders` | Apply or clear borders on the edges of a cell range. | `spreadsheet_id`, `sheet`, `range`, `top?`, `bottom?`, `left?`, `right?`, `inner_horizontal?`, `inner_vertical?` | `sheets` |
 | `add_data_validation` | Set a data validation rule on a cell range — dropdown lists, checkboxes, or date/number/text constraints. | `spreadsheet_id`, `sheet`, `range`, `condition_type`, `values?`, `input_message?`, `strict?`, `show_custom_ui?` | `sheets` |
@@ -64,8 +64,8 @@
 |---|---|---|---|
 | `create_spreadsheet` | Create a new Google Spreadsheet. | `title`, `folder_id?` | `drive`, `sheets`, `default` |
 | `import_csv_to_sheet` | Create a new Google Spreadsheet populated from a local CSV file. Not available when the server runs with LOCAL_FILE_ACCESS=off. | `local_path`, `title`, `folder_id?`, `sheet_name?` | `drive`, `sheets`, `local-files` |
-| `list_spreadsheets` | Deprecated: use `search_files` (add `folder_id` for one folder) with `mime_type='application/vnd.google-apps.spreadsheet'` and this tool's default `max_results=100` instead. Removed in the next feature release. | `folder_id?`, `max_results?` | `drive`, `sheets` |
-| `search_spreadsheets` | Deprecated: use `search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` instead. Removed in the next feature release. | `query`, `max_results?` | `drive`, `sheets` |
+| `list_spreadsheets` | Deprecated: use `search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` and `max_results=100` (it never defaults to the configured folder, so pass `folder_id` to search one folder; results come back under `files`, with `name` in place of `title`; a failed search is `{"error"}` where this tool raised) instead. Removed in the next feature release. | `folder_id?`, `max_results?` | `drive`, `sheets` |
+| `search_spreadsheets` | Deprecated: use `search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` (results come back under `files`, each also carrying `mimeType` and `parent`; a failed search is `{"error"}` rather than a list holding one) instead. Removed in the next feature release. | `query`, `max_results?` | `drive`, `sheets` |
 
 A service identity (a service account, or ADC that resolves to one) has no My Drive storage, so `create_spreadsheet` and `import_csv_to_sheet` can create a spreadsheet for it only in a Shared Drive. A user identity can use My Drive or a Shared Drive.
 
@@ -73,7 +73,7 @@ A service identity (a service account, or ADC that resolves to one) has no My Dr
 
 | Tool | Description | Key parameters | Groups |
 |---|---|---|---|
-| `list_folders` | Deprecated: use `search_files` (which never defaults to the configured folder) with `folder_id`, `mime_type='application/vnd.google-apps.folder'`, and this tool's `order_by='name'` and `max_results=100` instead. Removed in the next feature release. | `parent_folder_id?`, `max_results?` | `drive` |
+| `list_folders` | Deprecated: use `search_files` with `mime_type='application/vnd.google-apps.folder'`, `order_by='name'` and `max_results=100` (`parent_folder_id` becomes `folder_id`. `search_files` never defaults to the configured folder: to repeat a call that gave no parent on a server with DRIVE_FOLDER_ID set, pass that folder as `folder_id`; with none set, omit `folder_id` to search every drive. Results come back under `files`, with `parent` None where this tool gave 'root'; a failed search is `{"error"}` where this tool raised) instead. Removed in the next feature release. | `parent_folder_id?`, `max_results?` | `drive` |
 | `list_drives` | List shared (Team) Drives accessible to the authenticated account. | `query?`, `max_results?` | `drive` |
 | `list_files` | List files in a Google Drive folder, optionally filtered by MIME type, sorted by name. | `folder_id`, `mime_type?`, `max_results?` | `drive`, `default` |
 | `search_files` | Find files and folders in Google Drive: by name or content, by type, in one folder, shared with you, or recently modified. Every filter is optional, and the ones given combine. With no folder_id and no shared_with_me, it searches 'My Drive' AND every shared drive the authenticated account can access (corpora='allDrives'). | `query?`, `mime_type?`, `folder_id?`, `max_results?`, `shared_with_me?`, `modified_within_days?`, `order_by?` | `drive`, `sheets`, `default` |
@@ -85,8 +85,8 @@ A service identity (a service account, or ADC that resolves to one) has no My Dr
 | `rename_file` | Rename a file or folder in Google Drive. | `file_id`, `new_name` | `drive`, `default` |
 | `star_file` | Star or unstar a file or folder in Google Drive. | `file_id`, `starred?` | `drive` |
 | `unstar_file` | Deprecated: use `star_file` with `starred=False` instead. Removed in the next feature release. | `file_id` | `drive` |
-| `list_shared_with_me` | Deprecated: use `search_files` (whose files carry `mimeType`, not `mime_type`) with `shared_with_me=True` and this tool's default `max_results=50` instead. Removed in the next feature release. | `mime_type?`, `max_results?` | `drive` |
-| `list_recent_files` | Deprecated: use `search_files` (newest first by default; its files carry `mimeType`, not `mime_type`) with `modified_within_days` instead. Removed in the next feature release. | `max_results?`, `days?`, `mime_type?` | `drive` |
+| `list_shared_with_me` | Deprecated: use `search_files` with `shared_with_me=True` and this tool's default `max_results=50` (results come back under `files`, whose entries carry `mimeType`, not `mime_type`; a failed search is `{"error"}` rather than a list holding one) instead. Removed in the next feature release. | `mime_type?`, `max_results?` | `drive` |
+| `list_recent_files` | Deprecated: use `search_files` with `modified_within_days` (`days` becomes `modified_within_days`, which must be 1 or more: where this tool took `days=0` as no filter, omit it. Newest first by default; results come back under `files`, whose entries carry `mimeType`, not `mime_type`; a failed search is `{"error"}` rather than a list holding one) instead. Removed in the next feature release. | `max_results?`, `days?`, `mime_type?` | `drive` |
 | `get_storage_quota` | Get Drive storage usage and limits for the authenticated account. | — | `drive` |
 | `delete_file` | Move a file to the trash or permanently delete it. | `file_id`, `permanent?` | `drive` |
 | `restore_file` | Restore a trashed file or folder back to its original location — undoes `delete_file` when it was called without `permanent=True`. Raises an API error (does not silently no-op) if the file was permanently deleted or otherwise no longer exists — permanent deletion can't be recovered from. | `file_id` | `drive` |
@@ -110,7 +110,7 @@ A service identity (a service account, or ADC that resolves to one) has no My Dr
 
 | Tool | Description | Key parameters | Groups |
 |---|---|---|---|
-| `share_spreadsheet` | Deprecated: use `share_file` with each recipient as `{'type': 'user', 'email_address': ..., 'role': ...}`, setting this tool's default `'role': 'writer'` explicitly instead. Removed in the next feature release. | `spreadsheet_id`, `recipients`, `send_notification?` | `drive`, `sheets` |
+| `share_spreadsheet` | Deprecated: use `share_file` (`spreadsheet_id` becomes `file_id`, `recipients` becomes `permissions`) with each recipient as `{'type': 'user', 'email_address': ..., 'role': ...}`, setting this tool's default `'role': 'writer'` explicitly (`share_file` defaults to 'reader'; its failure entries have no `email_address` of their own, the recipient is under `entry.email_address`) instead. Removed in the next feature release. | `spreadsheet_id`, `recipients`, `send_notification?` | `drive`, `sheets` |
 | `list_permissions` | List all permissions on a file or folder in Google Drive. | `file_id` | `drive` |
 | `update_permission` | Change the role on an existing permission for a file or folder. | `file_id`, `permission_id`, `role` | `drive` |
 | `remove_permission` | Revoke a permission on a file or folder. | `file_id`, `permission_id` | `drive` |
@@ -139,7 +139,7 @@ Requires the `drive.activity.readonly` scope; uses the Drive Activity API v2.
 | `get_file_comment` | Get one comment on a Drive file, with every reply on it. | `file_id`, `comment_id`, `include_deleted?` | `drive`, `comments` |
 | `update_comment` | Replace the text of a comment on a Drive file, or of one reply to it. | `file_id`, `comment_id`, `content`, `reply_id?` | `drive`, `comments` |
 | `delete_comment` | Delete a comment on a Drive file, with its replies, or one reply to it. | `file_id`, `comment_id`, `reply_id?` | `drive`, `comments` |
-| `resolve_doc_comment` | Deprecated: use `reply_to_comment` with `action='resolve'` instead. Removed in the next feature release. | `doc_id`, `comment_id`, `reply_content?` | `drive`, `comments` |
+| `resolve_doc_comment` | Deprecated: use `reply_to_comment` with `action='resolve'` (`doc_id` becomes `file_id` and `reply_content` becomes `content`; in the result, `doc_id` becomes `file_id`) instead. Removed in the next feature release. | `doc_id`, `comment_id`, `reply_content?` | `drive`, `comments` |
 
 Comments on any Drive file that takes them: Docs, Sheets, Slides and other files, through the Drive `comments`/`replies` resource. Resolving and reopening a comment are replies with an `action`, so `reply_to_comment` does both.
 
@@ -162,12 +162,12 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 | `insert_local_images` | Upload local image files to Drive and swap each into a Google Doc at a plain-text marker, in one call. Not available when the server runs with LOCAL_FILE_ACCESS=off. | `doc_id`, `images`, `folder_id?`, `revoke_sharing?`, `auto_downscale?` | `docs`, `local-files` |
 | `insert_doc_table` | Insert an empty table at a specific position in a Google Doc. | `doc_id`, `index`, `rows`, `columns` | `docs` |
 | `insert_table_row_or_column` | Insert a row or a column into an existing table in a Google Doc. | `doc_id`, `dimension`, `table_start_index`, `index`, `after?` | `docs` |
-| `insert_table_row` | Deprecated: use `insert_table_row_or_column` with `dimension='row'` (`row_index` becomes `index`, `insert_below` becomes `after`) instead. Removed in the next feature release. | `doc_id`, `table_start_index`, `row_index`, `insert_below?` | `docs` |
+| `insert_table_row` | Deprecated: use `insert_table_row_or_column` with `dimension='row'` (`row_index` becomes `index`, `insert_below` becomes `after`; in the result, `row_index` becomes `index`, beside `dimension`) instead. Removed in the next feature release. | `doc_id`, `table_start_index`, `row_index`, `insert_below?` | `docs` |
 | `delete_table_row_or_column` | Delete a row or a column from an existing table in a Google Doc. | `doc_id`, `dimension`, `table_start_index`, `index` | `docs` |
-| `delete_table_row` | Deprecated: use `delete_table_row_or_column` with `dimension='row'` (`row_index` becomes `index`) instead. Removed in the next feature release. | `doc_id`, `table_start_index`, `row_index` | `docs` |
-| `insert_table_column` | Deprecated: use `insert_table_row_or_column` with `dimension='column'` (`column_index` becomes `index`, `insert_right` becomes `after`) instead. Removed in the next feature release. | `doc_id`, `table_start_index`, `column_index`, `insert_right?` | `docs` |
+| `delete_table_row` | Deprecated: use `delete_table_row_or_column` with `dimension='row'` (`row_index` becomes `index`, in the call and in the result, which also gives `dimension`) instead. Removed in the next feature release. | `doc_id`, `table_start_index`, `row_index` | `docs` |
+| `insert_table_column` | Deprecated: use `insert_table_row_or_column` with `dimension='column'` (`column_index` becomes `index`, `insert_right` becomes `after`; in the result, `column_index` becomes `index`, beside `dimension`) instead. Removed in the next feature release. | `doc_id`, `table_start_index`, `column_index`, `insert_right?` | `docs` |
 | `merge_table_cells` | Merge a rectangular range of cells in an existing table into one cell. | `doc_id`, `table_start_index`, `row_index`, `column_index`, `row_span?`, `column_span?` | `docs` |
-| `delete_table_column` | Deprecated: use `delete_table_row_or_column` with `dimension='column'` (`column_index` becomes `index`) instead. Removed in the next feature release. | `doc_id`, `table_start_index`, `column_index` | `docs` |
+| `delete_table_column` | Deprecated: use `delete_table_row_or_column` with `dimension='column'` (`column_index` becomes `index`, in the call and in the result, which also gives `dimension`) instead. Removed in the next feature release. | `doc_id`, `table_start_index`, `column_index` | `docs` |
 | `style_doc_range` | Apply paragraph and/or text styles to one or more index ranges in a Google Doc. | `doc_id`, `ranges` | `docs`, `default` |
 | `style_doc_table_cells` | Apply border, padding, and background styles to table cells in a Google Doc. | `doc_id`, `table_start_index`, `cells` | `docs` |
 | `create_paragraph_bullets` | Turn one or more paragraph ranges into a bulleted or numbered list, with explicit nesting depth. | `doc_id`, `ranges` | `docs` |
@@ -176,10 +176,10 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 | `get_doc_named_styles` | Deprecated: use `get_doc_theme` with `source='named_styles'` instead. Removed in the next feature release. | `doc_id` | `docs` |
 | `apply_theme` | Apply a theme dict to a Google Doc by updating its named style definitions. | `doc_id`, `theme`, `overwrite?` | `docs` |
 | `create_header_or_footer` | Add a page header or footer to a Google Doc, shown on every page. | `doc_id`, `kind`, `content?` | `docs` |
-| `create_header` | Deprecated: use `create_header_or_footer` with `kind='header'` instead. Removed in the next feature release. | `doc_id`, `header_type?`, `content?` | `docs` |
-| `create_footer` | Deprecated: use `create_header_or_footer` with `kind='footer'` instead. Removed in the next feature release. | `doc_id`, `footer_type?`, `content?` | `docs` |
+| `create_header` | Deprecated: use `create_header_or_footer` with `kind='header'` (drop `header_type`: the new tool has no such parameter and always makes the default header) instead. Removed in the next feature release. | `doc_id`, `header_type?`, `content?` | `docs` |
+| `create_footer` | Deprecated: use `create_header_or_footer` with `kind='footer'` (drop `footer_type`: the new tool has no such parameter and always makes the default footer) instead. Removed in the next feature release. | `doc_id`, `footer_type?`, `content?` | `docs` |
 | `create_named_range` | Create a named range over a span of content in a Google Doc, or over the single character at start_index as a named anchor point. | `doc_id`, `name`, `start_index`, `end_index?` | `docs` |
-| `create_bookmark` | Deprecated: use `create_named_range` with `start_index` set to `index` and `end_index` omitted instead. Removed in the next feature release. | `doc_id`, `name`, `index` | `docs` |
+| `create_bookmark` | Deprecated: use `create_named_range` with `start_index` set to `index` and `end_index` omitted (its result gives `startIndex` and `endIndex` where this tool's gave `index`) instead. Removed in the next feature release. | `doc_id`, `name`, `index` | `docs` |
 | `get_doc_as_markdown` | Export a Google Doc's content as GitHub-flavored Markdown. | `doc_id`, `include_comments?`, `local_path?` | `docs`, `default` |
 
 `write_doc_content` and `create_doc` accept either HTML or Markdown (`content_format='markdown'`) and convert it to Docs API requests via the HTML→AST→emitter pipeline — Markdown is converted to HTML first. See [Docs AST Pipeline](design/docs-ast-pipeline.md) for the design and [Markdown Support](design/markdown-support.md) for the full Markdown→Docs mapping table.
@@ -244,12 +244,12 @@ Omit all parameters to flush the entire cache. See [Configuration](configuration
 
 ## Tool search
 
-These three register only when `ENABLED_TOOLS` hides at least one tool (any selection but `all`) and `TOOL_SEARCH` isn't `off`. No group or name in `ENABLED_TOOLS` selects them. They reach every hidden tool except those `LOCAL_FILE_ACCESS=off` leaves out; see [Reaching hidden tools](configuration.md#reaching-hidden-tools).
+These three register when the selection hides a tool they can reach, whether `ENABLED_TOOLS` leaves it out or is unset, where only a client given the default view lists them (see [Default tool set per client](configuration.md#default-tool-set-per-client)). Any `TOOL_SEARCH` value but `auto` turns them off. No group or name in `ENABLED_TOOLS` selects them. They reach every hidden tool except those `LOCAL_FILE_ACCESS=off` leaves out; see [Reaching hidden tools](configuration.md#reaching-hidden-tools).
 
 | Tool | Description | Key parameters | Annotations |
 |---|---|---|---|
 | `search_tools` | Find tools this server has but doesn't list, by keyword. | `query`, `group?` | `readOnlyHint` |
-| `run_read_tool` | Run a read-only tool found with search_tools. Refuses a tool that can change data: use run_tool for that. | `name`, `arguments?` | `readOnlyHint` |
+| `run_read_tool` | Run a read-only tool found with search_tools. Refuses a tool that can change data or writes local files: use run_tool for that. | `name`, `arguments?` | `readOnlyHint` |
 | `run_tool` | Run any tool found with search_tools, including one that changes data. | `name`, `arguments?` | `destructiveHint` |
 
 ## MCP resources

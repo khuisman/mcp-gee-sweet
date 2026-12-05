@@ -119,9 +119,11 @@ def register(tool):
         or with style_doc_table_cells to apply formatting.
 
         Also useful for form-style column alignment (labels/values lined up without
-        a visible table) — a zero-padding table gives exact column positions where
-        tabStops would otherwise be needed (tabStops itself is read-only). See
-        docs/design/borderless-table-columns.md for the full recipe.
+        a visible table), since the Docs API can't set tab stops: insert a one-row
+        table with a column per field, fill each cell with insert_doc_text, then
+        call style_doc_table_cells with padding_top, padding_right, padding_bottom
+        and padding_left all 0 on every cell. Whether border_width 0 also hides the
+        table's default border hasn't been checked.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -256,7 +258,8 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Insert Table Row", destructiveHint=True))
     @deprecated_tool(
         use="`insert_table_row_or_column` with `dimension='row'` (`row_index` becomes "
-        "`index`, `insert_below` becomes `after`)",
+        "`index`, `insert_below` becomes `after`; in the result, `row_index` becomes "
+        "`index`, beside `dimension`)",
         removed_in=_ROW_OR_COLUMN_REMOVED_IN,
     )
     async def insert_table_row(
@@ -331,7 +334,8 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Delete Table Row", destructiveHint=True))
     @deprecated_tool(
-        use="`delete_table_row_or_column` with `dimension='row'` (`row_index` becomes `index`)",
+        use="`delete_table_row_or_column` with `dimension='row'` (`row_index` becomes "
+        "`index`, in the call and in the result, which also gives `dimension`)",
         removed_in=_ROW_OR_COLUMN_REMOVED_IN,
     )
     async def delete_table_row(
@@ -363,7 +367,8 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Insert Table Column", destructiveHint=True))
     @deprecated_tool(
         use="`insert_table_row_or_column` with `dimension='column'` (`column_index` becomes "
-        "`index`, `insert_right` becomes `after`)",
+        "`index`, `insert_right` becomes `after`; in the result, `column_index` "
+        "becomes `index`, beside `dimension`)",
         removed_in=_ROW_OR_COLUMN_REMOVED_IN,
     )
     async def insert_table_column(
@@ -488,7 +493,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Delete Table Column", destructiveHint=True))
     @deprecated_tool(
         use="`delete_table_row_or_column` with `dimension='column'` (`column_index` becomes "
-        "`index`)",
+        "`index`, in the call and in the result, which also gives `dimension`)",
         removed_in=_ROW_OR_COLUMN_REMOVED_IN,
     )
     async def delete_table_column(

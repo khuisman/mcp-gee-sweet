@@ -1599,8 +1599,8 @@ def register(tool):
 
         Returns:
             Dictionary with messages (id, thread_id), optional next_page_token, and
-            result_size_estimate. Use get_message for headers/body (through
-            run_read_tool when this server doesn't list it). On API failure,
+            result_size_estimate. Use get_message for headers/body (if it isn't
+            listed, through run_read_tool where available). On API failure,
             returns {"error": "..."}.
         """
         if unauthorized := get_gmail_unauthorized_message():
@@ -1761,8 +1761,8 @@ def register(tool):
         Fetch all messages in a conversation thread.
 
         Args:
-            thread_id: The Gmail thread ID: from list_threads (through
-                       run_read_tool when this server doesn't list it) or a
+            thread_id: The Gmail thread ID: from list_threads (if it isn't
+                       listed, through run_read_tool where available) or a
                        message's thread_id.
             local_path: Optional local filesystem path (file or directory) to write the
                         thread JSON to instead of returning it inline. Bypasses the
@@ -1775,7 +1775,7 @@ def register(tool):
                           format='metadata'): no body is downloaded, and body_plain,
                           body_html, and attachments are left out. Use it to list a
                           thread too large to read whole, then get_message each ID
-                          (through run_read_tool when this server doesn't list it).
+                          (if it isn't listed, through run_read_tool where available).
 
         Returns:
             Thread with id, snippet, history_id, and messages (same shape as get_message,
@@ -1880,9 +1880,9 @@ def register(tool):
         with "Invalid or expired requestState" and leaves the email as an unsent
         draft in Gmail's Drafts folder. That error doesn't name the draft, and
         calling send_message again saves a second one: first find the held draft
-        with list_drafts (query "subject:(<the subject>)"; through run_read_tool
-        when this server doesn't list it), then send_draft or delete_draft it
-        (delete_draft through run_tool when this server doesn't list it).
+        with list_drafts (query "subject:(<the subject>)"; if it isn't listed,
+        through run_read_tool where available), then send_draft or delete_draft
+        it (delete_draft if it isn't listed, through run_tool where available).
 
         Args:
             to: Recipient email address, or a list of addresses.
@@ -1904,7 +1904,11 @@ def register(tool):
             (each {flag, message, ...}: outside_organization, many_recipients,
             hidden_recipients, or outside_organization_unchecked), and a note
             saying the email is waiting in Gmail's Drafts folder. On failure,
-            {"error": "..."}.
+            {"error": "..."}. Under confirm, a failure after this call saved the
+            draft also carries draft_id: check Drafts and Sent before retrying,
+            since calling again saves a second draft. A failure while saving it
+            (a timeout, say) carries no draft_id but may still have saved one, so
+            check Drafts then too.
         """
         if unauthorized := get_gmail_unauthorized_message():
             return {"error": unauthorized}
@@ -2005,8 +2009,8 @@ def register(tool):
         expired requestState" and leaves the draft unsent.
 
         Args:
-            draft_id: The draft ID: the id from list_drafts (through
-                      run_read_tool when this server doesn't list it) or
+            draft_id: The draft ID: the id from list_drafts (if it isn't
+                      listed, through run_read_tool where available) or
                       create_draft, or the draft_id of a send_message or
                       reply_to_message whose email was held as a draft.
 
@@ -2014,7 +2018,10 @@ def register(tool):
             Once sent: sent true, the sent message id, thread_id, and label_ids,
             plus (under confirm) draft_id and recipient_flags. If refused: sent
             false with the same reason, draft_id, message, recipient_flags, and
-            note fields as send_message. On failure, {"error": "..."}.
+            note fields as send_message. On failure, {"error": "..."}: under
+            confirm every API failure also carries draft_id, under direct none
+            does. After a failure at or after the send, check Sent before
+            retrying.
         """
         if unauthorized := get_gmail_unauthorized_message():
             return {"error": unauthorized}
@@ -2303,8 +2310,8 @@ def register(tool):
         send_message describes; otherwise it waits in Gmail's Drafts folder.
         If the call fails with "Invalid or expired requestState" (a 2026-07-28
         confirmation answered after 10 minutes or after a server restart), the reply
-        is already a draft: find it with list_drafts (through run_read_tool when
-        this server doesn't list it) before replying again, which
+        is already a draft: find it with list_drafts (if it isn't listed,
+        through run_read_tool where available) before replying again, which
         would save a second one. GMAIL_SEND=direct sends at once.
 
         Args:
@@ -2325,7 +2332,11 @@ def register(tool):
             thread_id, and label_ids, or sent false with the held draft. A
             reply_all, or a reply to your own sent message, also has a warning when
             your own addresses couldn't be fully looked up (so you may be among the
-            recipients). On failure, {"error": "..."}.
+            recipients). On failure, {"error": "..."}. Under confirm, a failure
+            after this call saved the reply as a draft also carries draft_id: check
+            Drafts and Sent before retrying, since calling again saves a second
+            draft. A failure while saving it (a timeout, say) carries no draft_id
+            but may still have saved one, so check Drafts then too.
         """
         if unauthorized := get_gmail_unauthorized_message():
             return {"error": unauthorized}

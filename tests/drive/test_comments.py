@@ -535,10 +535,12 @@ class TestDeprecatedNames:
 
     def test_resolve_doc_comment_is_deprecated_toward_reply_to_comment(self):
         func = _tools["resolve_doc_comment"]
-        assert tool_deprecation(func).use == "`reply_to_comment` with `action='resolve'`"
-        assert func.__doc__.startswith(
-            "Deprecated: use `reply_to_comment` with `action='resolve'` instead."
-        )
+        use = tool_deprecation(func).use
+        assert use.startswith("`reply_to_comment` with `action='resolve'`")
+        # PR #1773 QA round 1: the note names the renames reply_to_comment won't accept.
+        assert "`doc_id` becomes `file_id`" in use
+        assert "`reply_content` becomes `content`" in use
+        assert func.__doc__.startswith("Deprecated: use `reply_to_comment` with `action='resolve'`")
 
 
 def _api_reply(i, **extra):
