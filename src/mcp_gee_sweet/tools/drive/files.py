@@ -878,7 +878,7 @@ def register(tool):
             "`search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` "
             "and `max_results=100` (it never defaults to the configured folder, so pass "
             "`folder_id` to search one folder; results come back under `files`, with "
-            "`name` in place of `title`)"
+            '`name` in place of `title`; a failed search is `{"error"}` where this tool raised)'
         ),
         removed_in=_FINDER_REMOVED_IN,
     )
@@ -943,7 +943,7 @@ def register(tool):
             "repeat a call that gave no parent on a server with DRIVE_FOLDER_ID set, "
             "pass that folder as `folder_id`; with none set, omit `folder_id` to search "
             "every drive. Results come back under `files`, with `parent` None where "
-            "this tool gave 'root')"
+            "this tool gave 'root'; a failed search is `{\"error\"}` where this tool raised)"
         ),
         removed_in=_FINDER_REMOVED_IN,
     )
@@ -1765,7 +1765,7 @@ def register(tool):
         use=(
             "`search_files` with `shared_with_me=True` and this tool's default "
             "`max_results=50` (results come back under `files`, whose entries carry "
-            "`mimeType`, not `mime_type`)"
+            '`mimeType`, not `mime_type`; a failed search is `{"error"}` rather than a list holding one)'
         ),
         removed_in=_FINDER_REMOVED_IN,
     )
@@ -1807,7 +1807,7 @@ def register(tool):
             "`search_files` with `modified_within_days` (`days` becomes "
             "`modified_within_days`, which must be 1 or more: where this tool took "
             "`days=0` as no filter, omit it. Newest first by default; results come "
-            "back under `files`, whose entries carry `mimeType`, not `mime_type`)"
+            'back under `files`, whose entries carry `mimeType`, not `mime_type`; a failed search is `{"error"}` rather than a list holding one)'
         ),
         removed_in=_FINDER_REMOVED_IN,
     )

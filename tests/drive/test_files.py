@@ -454,6 +454,22 @@ class TestFinderDeprecations:
         assert func.__doc__.startswith(f"Deprecated: use {replacement}")
 
     @pytest.mark.parametrize(
+        "tool_name",
+        [
+            "search_spreadsheets",
+            "list_shared_with_me",
+            "list_recent_files",
+            "list_spreadsheets",
+            "list_folders",
+        ],
+    )
+    def test_note_says_a_failed_search_is_an_error_dict(self, tool_name):
+        # PR #1773 QA round 2: search_files returns {"error"} where these returned
+        # [{"error"}] or raised, so code reading result["files"] needs to know.
+        note = _drive_tools[tool_name].__doc__.split("\n\n", 1)[0]
+        assert 'a failed search is `{"error"}`' in note
+
+    @pytest.mark.parametrize(
         ("tool_name", "needed"),
         [
             # PR #1558 QA round 1: following a note must give back what the old
