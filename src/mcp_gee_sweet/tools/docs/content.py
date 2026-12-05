@@ -1731,7 +1731,7 @@ def register(tool):
         public http(s) image can't be checked first; it fails at the embed step.
 
         Args:
-            title: The title of the new document
+            title: The new doc's title
             content: Optional content for the document body
             folder_id: Google Drive folder to create the document in. Defaults to the
                 server's default folder, else the root of My Drive.
@@ -1746,10 +1746,10 @@ def register(tool):
                 failing it (default False). A drive: source gets a new " (resized)"
                 copy next to the untouched original, or where local images go
                 when its folder isn't visible (a Shared Drive folder, for a
-                service identity). A local-path source uploads resized bytes. No effect on a public http(s) image.
+                service identity). A local-path source uploads resized bytes.
 
         Returns:
-            Information about the newly created document including its ID and web link.
+            docId, title, folder (its folder's ID) and web_link.
             Includes "images" (per-image outcomes) when content contained any images.
             Includes "dropped_links" when a link was written as plain text instead:
             a list of {"url", "reason"}, where reason is "no_scheme" (a relative
@@ -1758,8 +1758,8 @@ def register(tool):
             heading matches). A scheme-less //host/x or www.host links over https.
             If the content can't be converted, returns {"error"} and creates no doc.
             If writing the content fails after the doc was created, returns
-            {"error", "docId", "images", "dropped_links"} instead, with any temporary image share
-            already revoked.
+            {"error", "docId"} instead, plus "images" and "dropped_links" when
+            present, with any temporary image share already revoked.
 
         Note:
             A service identity (a service account, or ADC that resolves to one)
@@ -1768,8 +1768,9 @@ def register(tool):
             My Drive or a Shared Drive. server://auth-status shows the current
             auth method.
 
-            For one, pass a Shared Drive folder_id, or create the doc in Drive
-            and fill it with write_doc_content.
+            With a service identity, pass a Shared Drive folder_id or set a
+            server default folder, or have a user create the doc in Drive and
+            fill it with write_doc_content.
         """
         lc = ctx.request_context.lifespan_context
         return await _create_doc_with_content(
@@ -1834,14 +1835,14 @@ def register(tool):
                 failing it (default False) — see create_doc.
 
         Returns:
-            Information about the newly created document including its ID and web link.
+            docId, title, folder (its folder's ID) and web_link.
             Includes "images" (per-image outcomes) when the file contained any images.
             Includes "dropped_links" when a link was written as plain text instead
             (see create_doc).
             If the content can't be converted, returns {"error"} and creates no doc.
             If writing the content fails after the doc was created, returns
-            {"error", "docId", "images", "dropped_links"} instead, with any temporary image share
-            already revoked.
+            {"error", "docId"} instead, plus "images" and "dropped_links" when
+            present, with any temporary image share already revoked.
 
         Note:
             A service identity (a service account, or ADC that resolves to one)
@@ -1898,8 +1899,8 @@ def register(tool):
             Dictionary with the document's text content and metadata. Results are
             cached; call refresh_cache(doc_id=file_id) to invalidate, or
             refresh_cache() to clear all caches. Raises ValueError if the response
-            exceeds a safety cap (see MAX_TOOL_RESPONSE_CHARS in docs/configuration.md
-            for the configured default) and local_path is not set. If local_path is set, returns
+            exceeds a safety cap (set by the server's MAX_TOOL_RESPONSE_CHARS) and local_path is not
+            set. If local_path is set, returns
             {local_path, id, bytes_written} instead.
         """
         if local_path:
@@ -2046,8 +2047,9 @@ def register(tool):
             where the replace goes ahead without a backup. When sharing settings don't
             allow copying or the account is at its item-creation limit, it goes ahead
             without a backup only with allow_no_backup=True. If writing the new content
-            fails, returns {"error", "docId", "backupId", "images", "dropped_links"}, with any
-            temporary image share revoked: the doc may be empty or partly written, and
+            fails, returns {"error", "docId", "backupId"}, plus "images" and
+            "dropped_links" when there are any, with any temporary image share
+            revoked: the doc may be empty or partly written, and
             backupId is the kept copy of its previous content (absent when there was
             no backup, so it can't be recovered). Content that can't be converted
             leaves the doc unchanged and returns {"error", "docId"}.
@@ -2139,8 +2141,9 @@ def register(tool):
             where the replace goes ahead without a backup. When sharing settings don't
             allow copying or the account is at its item-creation limit, it goes ahead
             without a backup only with allow_no_backup=True. If writing the new content
-            fails, returns {"error", "docId", "backupId", "images", "dropped_links"}, with any
-            temporary image share revoked: the doc may be empty or partly written, and
+            fails, returns {"error", "docId", "backupId"}, plus "images" and
+            "dropped_links" when there are any, with any temporary image share
+            revoked: the doc may be empty or partly written, and
             backupId is the kept copy of its previous content (absent when there was
             no backup, so it can't be recovered). Content that can't be converted
             leaves the doc unchanged and returns {"error", "docId"}.
@@ -2185,8 +2188,8 @@ def register(tool):
             - type: "paragraph" | "table" | "sectionBreak" | "tableOfContents"
             - startIndex, endIndex
             Paragraphs also include namedStyleType, text, headingId (Google's internal
-            ID for this heading, present only when namedStyleType is HEADING_1..6 —
-            e.g. "h.abc123"; null otherwise), a runs list (each run has text,
+            ID for this heading, present only when namedStyleType is HEADING_1..6,
+            TITLE or SUBTITLE — e.g. "h.abc123"; null otherwise), a runs list (each run has text,
             bold, italic, underline, strikethrough, font_size, link_url; an
             inline image is a run with type "inlineObject", its inlineObjectId,
             and its own startIndex/endIndex, and empty text), and
@@ -2392,9 +2395,9 @@ def register(tool):
             if query is an invalid regex, or if the Docs API call itself fails
             (e.g. doc_id doesn't exist). max_results bounds match count, not
             response size — matched context can still be large. Raises
-            ValueError if the response exceeds a safety cap (see
-            MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured
-            default) and local_path is not set — lower max_results, or pass local_path. If
+            ValueError if the response exceeds a safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS) and local_path is not set — lower max_results, or pass
+            local_path. If
             local_path is set, returns {local_path, doc_id, query, match_count,
             bytes_written} instead.
         """

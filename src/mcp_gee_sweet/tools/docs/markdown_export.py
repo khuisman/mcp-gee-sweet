@@ -394,19 +394,20 @@ def register(tool):
         Returns:
             Dictionary with doc_id, title, and markdown (the full Markdown
             text) — or {local_path, doc_id, title, bytes_written} if local_path
-            is set. The document is cached, comments aside, which are read on
-            every call; call refresh_cache(doc_id=doc_id) to invalidate, or
+            is set. Returns {"error"} if the document can't be read. The
+            document is cached, comments aside, which are read on every call;
+            call refresh_cache(doc_id=doc_id) to invalidate, or
             refresh_cache() to clear all caches (refresh_cache if it isn't listed,
             through run_read_tool where available).
-            Raises ValueError if the response exceeds a safety cap (see
-            MAX_TOOL_RESPONSE_CHARS in docs/configuration.md) and local_path is
+            Raises ValueError if the response exceeds a safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS) and local_path is
             not set.
 
         Known limitations:
             - A table nested inside another table's cell has no Markdown table
               syntax to express it — that cell renders a placeholder note
-              instead (the write side has the identical gap in reverse; see
-              docs/design/markdown-support.md's "What this does NOT do").
+              instead (the write side has the same gap: a nested table needs
+              HTML content).
             - Inline images resolve to Drive's temporary contentUri, which
               expires (roughly 30 minutes) — re-export if the Markdown is
               consumed well after generation. A cached document with images is

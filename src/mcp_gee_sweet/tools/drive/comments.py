@@ -228,8 +228,8 @@ def register(tool):
               comment's resolved status is derived from its most recent reply's
               action.
             - next_page_token: present when more results are available
-            Raises ValueError if the response exceeds a safety cap (see
-            MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured default) —
+            Raises ValueError if the response exceeds a safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS) —
             lower page_size and paginate via next_page_token instead of raising the cap.
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
@@ -405,9 +405,8 @@ def register(tool):
             first: every reply on the comment, however many, each with id,
             content, author, created_time, modified_time, deleted, and action
             ("resolve" or "reopen", or None for an ordinary reply).
-            Raises ValueError if the response exceeds a safety cap (see
-            MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured
-            default).
+            Raises ValueError if the response exceeds a safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS).
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
 

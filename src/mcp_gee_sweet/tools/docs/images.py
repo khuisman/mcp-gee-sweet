@@ -1044,9 +1044,7 @@ def register(tool):
                 Shared Drive. Ignored when uri is used instead of
                 drive_file_id — there's no local copy of a bare uri to resize; an
                 oversized uri source instead fails with a rewritten error explaining
-                the likely cause, since pre-validating or re-hosting arbitrary
-                external content is out of scope here (see docs/decisions/decision-
-                pillow-image-dependency.md).
+                the likely cause, since this tool never fetches a uri itself.
             revoke_sharing: Whether the drive_file_id image's temporary anyone:reader
                 share is revoked again after the insert (default True), whether the
                 insert succeeded or not. Set False to leave it link-readable. A file
@@ -1056,8 +1054,10 @@ def register(tool):
 
         Returns:
             Confirmation with docId and the insertion index. With drive_file_id it
-            also carries shared (whether this call left the file link-shared), plus
-            already_shared: true if it was link-shared before the call, revoke_error
+            also carries shared (whether the file is link-shared after the call:
+            false once the revoke has landed or when the share failed, true when
+            the revoke is skipped or fails, or when the file was already public),
+            plus already_shared: true if it was link-shared before the call, revoke_error
             if the revoke failed, share_error if the share couldn't be made, and
             resized_file_id if the image was resized under auto_downscale. An error
             from the insert carries the same fields, since the share and the resized
@@ -1140,8 +1140,10 @@ def register(tool):
                 local_path: absolute path to the local image file.
                 width, height (float, optional): image size in points.
             folder_id: Drive folder to upload images into. Defaults to the server's
-                configured default folder. A service identity has no My Drive
-                storage, so for one this folder must be on a Shared Drive.
+                configured default folder; required when the server has none (the
+                call returns an error without it, and doesn't fall back to the
+                doc's own folder). A service identity has no My Drive storage, so
+                for one this folder must be on a Shared Drive.
             revoke_sharing: Whether each image's temporary anyone:reader share is
                 revoked again after it's embedded (default True). Set False to leave
                 images shared instead — keeping each one link-readable afterwards. A
