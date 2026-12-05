@@ -1873,3 +1873,29 @@ Run on the `GMAIL_SEND=direct` slot.
 Run on the sky slot's own tools after a reconnect with `GMAIL_SEND=direct`: no form, `sent: true`, `id`, `thread_id`, label_ids `SENT`, no `draft_id`; `list_drafts` for `tc-gm63` returned 0. Trashed.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard E2 (batch 2 of shard E) on a fresh-interpreter `GMAIL_SEND=direct` server from Aziz's worktree** — sent: true, no draft_id, no drafts left.
+
+---
+
+## Default view (#1751)
+
+### TC-GM70: A default Gmail tool's pointer to a hidden tool names the runner that reaches it (#1758) ⚠️ requires-fresh-interpreter
+
+**Background:** With `ENABLED_TOOLS` unset, a client off the lazy-loading list sees only `default` plus `search_tools`, `run_read_tool` and `run_tool` (#1751). `get_message`, `list_threads`, `list_drafts` and `delete_draft` aren't in `default`, so a `default` Gmail docstring that sends the model to one of them must say which runner reaches it: `run_read_tool` for a read-only tool, `run_tool` for `delete_draft`, which `run_read_tool` refuses.
+
+**Setup:** `ENABLED_TOOLS`, `TOOL_SEARCH` and `LOCAL_FILE_ACCESS` unset, `DEBUG_LEVEL` and `LOG_FILE` set empty. The slot's OAuth token, with `gmail.modify`. The TC-I75 `mcp` SDK script on a fresh stdio server, as client `cursor`. `TEST_MESSAGE_ID` from the Gmail fixtures.
+
+**Action**
+1. List the tools. Read the descriptions of `list_messages`, `get_thread`, `send_message` and `send_draft`.
+2. `run_read_tool` with `name="get_message"`, `arguments={"message_id": "<TEST_MESSAGE_ID>", "include_body": false}`; then with `name="list_threads"`, `arguments={"max_results": 1}`.
+3. `create_draft` with `to: "{QA+tc-gm70}"`, `subject: "[mcp-qa:tc-gm70] runner hint"`, `body: "mcp-gee-sweet TC-GM70"`. Then `run_read_tool` with `name="list_drafts"`, `arguments={"query": "subject:([mcp-qa:tc-gm70] runner hint)"}`.
+4. `run_read_tool` with `name="delete_draft"`, `arguments={"draft_id": <step 3's id>}`; then `delete_draft` called directly; then `run_tool` with the same `name` and `arguments`. Then step 3's `list_drafts` again.
+
+**Checks**
+- 1: 40 tools; `get_message`, `list_threads`, `list_drafts` and `delete_draft` not listed; `run_read_tool` and `run_tool` listed. `list_messages` names `get_message` with `(through run_read_tool when this server doesn't list it)`; `get_thread` names `list_threads` and `get_message` (in `include_body`) each with the `run_read_tool` note; `send_message` names `list_drafts` with the `run_read_tool` note and `delete_draft` with `(delete_draft through run_tool when this server doesn't list it)`; `send_draft`'s `draft_id` names `list_drafts` with the `run_read_tool` note
+- 2: both succeed
+- 3: the draft is created, and `list_drafts` finds it
+- 4: `run_read_tool` is `isError` with `delete_draft can change data (it isn't marked read-only), so run_read_tool won't run it. Use run_tool.`; the direct call is `isError` with `Unknown tool: delete_draft`; `run_tool` returns `{"id": ..., "action": "deleted"}`; `list_drafts` no longer finds it
+
+**Cleanup:** none beyond step 4's delete.
+
+**Result (2026-12-05) ✅ PASS — PR #1767 round 1 (Sky), fresh stdio server from `83ec73b2` through an `mcp` SDK `ClientSession` as `cursor`, OAuth token with `gmail.modify`** — 1: 40 tools; the four hidden tools not listed, `run_read_tool`/`run_tool`/`search_tools` listed; every pointer in the four descriptions carries its note, with the runner the target's `readOnlyHint` picks. 2: `get_message` returned the plain fixture's metadata, `list_threads` one thread. 3: draft created, `list_drafts` found it (1 match). 4: `run_read_tool` refused with the expected text; direct call `Unknown tool: delete_draft`; `run_tool` returned `action: "deleted"`; `list_drafts` no longer found it. A scan of every listed tool's description for a hidden tool's name left two Gmail mentions without a note, both descriptive rather than a pointer to call: `send_draft`'s "(e.g. by update_draft)" and `get_thread`'s "same shape as get_message". The non-Gmail pointers are #1768.
