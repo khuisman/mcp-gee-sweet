@@ -28,7 +28,7 @@ Known gaps (full comments CRUD, conditional formatting, protected ranges, multi-
 
 ## Quickstart
 
-For a step-by-step setup from installing `uv` to a first tool call in Claude Desktop, see the [README's Quick start](https://github.com/khuisman/mcp-gee-sweet#quick-start).
+New to MCP servers or Google Cloud? [Getting started with Claude Desktop](getting-started.md) walks you from nothing to your first questions about your own Sheets, Docs and Drive files, including the Google Cloud setup. The [README's Quick start](https://github.com/khuisman/mcp-gee-sweet#quick-start) has the same steps in short form.
 
 ```bash
 # Run the published package (a stdio server, started by your MCP client)

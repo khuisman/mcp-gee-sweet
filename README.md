@@ -46,9 +46,9 @@ uvx --prerelease=allow mcp-gee-sweet
 
 ## Quick start
 
-### Option A: `uvx` in Claude Desktop — the fastest way in
+### Option A: Claude Desktop with `uvx`
 
-This path goes from nothing to a first tool call in Claude Desktop on macOS. It runs the published package with `uvx`, so there's nothing to clone.
+This path goes from nothing to a first tool call in Claude Desktop on macOS. It runs the published package with `uvx`, so there's nothing to clone. For the same steps with more detail, including the Google Cloud setup and what to do if it doesn't connect, see [Getting started with Claude Desktop](https://khuisman.github.io/mcp-gee-sweet/latest/getting-started/).
 
 **1. Install `uv`.** It provides the `uvx` command. In a terminal:
 
