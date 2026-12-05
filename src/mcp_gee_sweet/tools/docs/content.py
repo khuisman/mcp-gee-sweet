@@ -299,8 +299,8 @@ def _find_local_image(src: str, source_dir: Path | None) -> tuple[str | None, st
     if refusal is not None:
         return None, refusal
     path = _local_image_path(src, source_dir)
-    looked_in = f" (looked for {path!r})" if path != src else ""
-    return None, f"No file found at {src!r}{looked_in}"
+    looked_in = f' (looked for "{path}")' if path != src else ""
+    return None, f'No file found at "{src}"{looked_in}'
 
 
 def _local_image_path(src: str, source_dir: Path | None) -> str:

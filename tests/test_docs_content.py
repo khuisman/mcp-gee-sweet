@@ -3171,7 +3171,7 @@ class TestCreateDocImages:
             ctx=ctx,
         )
         assert result["images"] == [
-            {"src": missing, "error": f"No file found at {missing!r}", "fallback_text": "Alt"}
+            {"src": missing, "error": f'No file found at "{missing}"', "fallback_text": "Alt"}
         ]
         # The image itself never made it into the doc — no insertInlineImage request —
         # but the surrounding text still went through, and its alt text stands in for
@@ -6862,7 +6862,7 @@ class TestRelativeImagePaths:
             MagicMock(), "../a.png", "folder1", source_dir=tmp_path / "docs"
         )
         looked = str(tmp_path / "docs" / "../a.png")
-        assert result == {"error": f"No file found at '../a.png' (looked for {looked!r})"}
+        assert result == {"error": f'No file found at "../a.png" (looked for "{looked}")'}
 
     async def test_relative_path_goes_through_the_read_check(self, tmp_path):
         # #796: the joined path is what's checked, so a policy refusal reads the same
@@ -7482,7 +7482,7 @@ class TestImageSourcesQaRound2:
             MagicMock(), "my%20pic.png", "folder1", source_dir=tmp_path
         )
         looked = str(tmp_path / "my%20pic.png")
-        assert result == {"error": f"No file found at 'my%20pic.png' (looked for {looked!r})"}
+        assert result == {"error": f'No file found at "my%20pic.png" (looked for "{looked}")'}
 
     def test_fallback_tracker_keeps_every_request_it_built(self):
         fallbacks = ImageFallbacks()
