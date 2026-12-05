@@ -500,8 +500,19 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 
 **Joined the locked fill 2026-12-04 (maintainer):** tool search and per-client default tool selection, after the prerelease's smaller `default` group hid every other tool from an upgrading user. The cut waits for both to land and pass QA; their live client checks run in the release QA pass.
 
-- [ ] Tool search: `search_tools`, `run_read_tool` and `run_tool` find and run tools `ENABLED_TOOLS` hides, under a new `TOOL_SEARCH=auto|off` setting, and `default` drops from 39 to 37 (`get_event`, `list_drafts`). Updates the `[Unreleased]` default-group breaking-change entry — lane A ([#1750](https://github.com/khuisman/mcp-gee-sweet/issues/1750))
-- [ ] Per-client defaults: with `ENABLED_TOOLS` unset, a known lazy-loading client (`claude-code` first) sees every tool, and every other client sees `default` plus the search tools. Starts after #1750 merges: it needs the search tools and shares `server.py`/`tool_groups.py` — lane B ([#1751](https://github.com/khuisman/mcp-gee-sweet/issues/1751))
+- [x] Tool search: `search_tools`, `run_read_tool` and `run_tool` find and run tools `ENABLED_TOOLS` hides, under a new `TOOL_SEARCH=auto|off` setting, and `default` drops from 39 to 37 (`get_event`, `list_drafts`). Updates the `[Unreleased]` default-group breaking-change entry — lane A ([#1750](https://github.com/khuisman/mcp-gee-sweet/issues/1750)) (PR #1754)
+- [x] Per-client defaults: with `ENABLED_TOOLS` unset, a known lazy-loading client (`claude-code` first) sees every tool, and every other client sees `default` plus the search tools. Starts after #1750 merges: it needs the search tools and shares `server.py`/`tool_groups.py` — lane B ([#1751](https://github.com/khuisman/mcp-gee-sweet/issues/1751)) (PR #1756)
+- [x] docs: tool-selection pages still describe `ENABLED_TOOLS` as a limit after tool search and per-client defaults; local-file privacy claims point at `LOCAL_FILE_ACCESS=off`. Documentation, Amy's; regression since v0.9.6 (#1750, #1751) ([#1757](https://github.com/khuisman/mcp-gee-sweet/issues/1757)) (PR #1769)
+- [x] `send_draft`'s docstring says how to reach `list_drafts` now that it's outside `default`. Lane A; regression since v0.9.6 (#1751) ([#1758](https://github.com/khuisman/mcp-gee-sweet/issues/1758)) (PR #1767)
+- [ ] docs: Drive tool docstrings name the result keys the tools return, not Drive API fields. From the docstring sweep; placed in ankylosaurus by the maintainer 2026-12-05 ([#1759](https://github.com/khuisman/mcp-gee-sweet/issues/1759))
+- [x] docs: deprecated tools' migration lines cover parameter renames, result-shape changes and `search_files` ignoring `DRIVE_FOLDER_ID`; the only migration guide before velociraptor removes them. From the docstring sweep; placed in ankylosaurus by the maintainer 2026-12-05 ([#1760](https://github.com/khuisman/mcp-gee-sweet/issues/1760)) (PR #1773)
+- [ ] docs: Docs style docstrings: claims the code contradicts, and workaround narrative back in `create_paragraph_bullets` and siblings. From the docstring sweep; placed in ankylosaurus by the maintainer 2026-12-05 ([#1761](https://github.com/khuisman/mcp-gee-sweet/issues/1761))
+- [ ] docs: Docs content docstrings: claims the code contradicts, and repo doc paths a client can't open. From the docstring sweep; lane A; placed in ankylosaurus by the maintainer 2026-12-05 ([#1762](https://github.com/khuisman/mcp-gee-sweet/issues/1762))
+- [ ] docs: Calendar, Gmail and tool-search descriptions: time bounds, send failure shape (`draft_id`), per-client default. From the docstring sweep; placed in ankylosaurus by the maintainer 2026-12-05 ([#1763](https://github.com/khuisman/mcp-gee-sweet/issues/1763))
+- [ ] docs: Sheets parameter descriptions: behavior a caller would get wrong. From the docstring sweep; lane A; placed in ankylosaurus by the maintainer 2026-12-05 ([#1764](https://github.com/khuisman/mcp-gee-sweet/issues/1764))
+- [x] `format_cells` sets only the text properties it's given, instead of replacing the cell's whole `textFormat`. Lane B; wrong/common, observed ([#1766](https://github.com/khuisman/mcp-gee-sweet/issues/1766)) (PR #1771)
+- [ ] Bundle: a local-file-access setting in the install dialog, mapped to `LOCAL_FILE_ACCESS` (default `full`). Lane B; regression since v0.9.6 (#1750) ([#1770](https://github.com/khuisman/mcp-gee-sweet/issues/1770))
+- [x] `default` tools outside Gmail that point to hidden tools say how to reach them (`run_read_tool`/`run_tool`). Lane A; review follow-up of #1758, regression since v0.9.6 (#1751) ([#1768](https://github.com/khuisman/mcp-gee-sweet/issues/1768)) (PR #1772)
 
 **Feature set: comments** _(moved from ornithomimus 2026-10-24)_ — follows [`docs/decisions/decision-comments-first-class.md`](decisions/decision-comments-first-class.md) ([#661](https://github.com/khuisman/mcp-gee-sweet/issues/661)) and ships a breaking rename that the release notes must call out.
 
@@ -666,7 +677,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 
 **Added 2026-12-01** _(maintainer)_
 
-- [ ] docs: a "Getting started with Claude Desktop" page on the docs site. Documentation, Amy's ([#1695](https://github.com/khuisman/mcp-gee-sweet/issues/1695))
+- [x] docs: a "Getting started with Claude Desktop" page on the docs site. Documentation, Amy's ([#1695](https://github.com/khuisman/mcp-gee-sweet/issues/1695)) (PR #1752)
 - [x] Release notes name a queued version by its codename, linked to the roadmap (`/release` step 5, prompt review); rename velociraptor's "Parity 1" theme; v1 is no longer named anywhere (no v1.0.0/v1.1.0+ rows, Tier 3 and 3.5 unversioned, labels renamed `tier-3`/`tier-3.5`). Release-gate: the ankylosaurus notes follow the new rule. Theme renamed to "Everyday actions" (maintainer, 2026-12-02); v1 removed rather than reworded (maintainer, 2026-12-02) ([#1725](https://github.com/khuisman/mcp-gee-sweet/issues/1725)) (PR #1729)
 
 **Added 2026-12-02** _(maintainer)_
