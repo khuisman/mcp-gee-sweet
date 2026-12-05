@@ -1702,10 +1702,10 @@ def register(tool):
             ]
 
         For form-style column alignment (labels/values lined up without a visible
-        table, since tabStops is read-only), zero padding on every cell is
-        the confirmed part of the recipe; whether border_width: 0 also suppresses
-        a table's default visible border is not yet verified against the live API. See
-        docs/design/borderless-table-columns.md.
+        table, since the Docs API can't set tab stops), set padding_top,
+        padding_right, padding_bottom and padding_left all 0 on every cell of a
+        table from insert_doc_table; whether border_width: 0 also hides a table's
+        default visible border hasn't been checked.
         """
         lc = ctx.request_context.lifespan_context
         if not cells:

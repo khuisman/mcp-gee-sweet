@@ -119,9 +119,11 @@ def register(tool):
         or with style_doc_table_cells to apply formatting.
 
         Also useful for form-style column alignment (labels/values lined up without
-        a visible table) — a zero-padding table gives exact column positions where
-        tabStops would otherwise be needed (tabStops itself is read-only). See
-        docs/design/borderless-table-columns.md for the full recipe.
+        a visible table), since the Docs API can't set tab stops: insert a one-row
+        table with a column per field, fill each cell with insert_doc_text, then
+        call style_doc_table_cells with padding_top, padding_right, padding_bottom
+        and padding_left all 0 on every cell. Whether border_width 0 also hides the
+        table's default border hasn't been checked.
 
         Args:
             doc_id: The Google Doc file ID.
