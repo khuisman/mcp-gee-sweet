@@ -458,8 +458,15 @@ class TestFinderDeprecations:
         [
             # PR #1558 QA round 1: following a note must give back what the old
             # default call returned: its count, its sort, and the renamed key.
-            ("list_folders", ("`order_by='name'`", "`max_results=100`")),
-            ("list_spreadsheets", ("`max_results=100`", "add `folder_id`")),
+            # #1760: and the folder default and result shape it changes.
+            (
+                "list_folders",
+                ("`order_by='name'`", "`max_results=100`", "never defaults", "'root'"),
+            ),
+            (
+                "list_spreadsheets",
+                ("`max_results=100`", "pass `folder_id`", "never defaults", "`title`"),
+            ),
             ("list_shared_with_me", ("`max_results=50`", "`mimeType`")),
             ("list_recent_files", ("`mimeType`",)),
         ],

@@ -37,7 +37,9 @@ def register(tool):
         use=(
             "`share_file` with each recipient as "
             "`{'type': 'user', 'email_address': ..., 'role': ...}`, setting this tool's "
-            "default `'role': 'writer'` explicitly"
+            "default `'role': 'writer'` explicitly (`share_file` defaults to 'reader'; "
+            "its failure entries have no `email_address` of their own, the recipient "
+            "is under `entry.email_address`)"
         ),
         removed_in="the next feature release",
     )

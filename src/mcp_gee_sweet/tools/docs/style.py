@@ -2277,12 +2277,12 @@ def register(tool):
         Most docs leave named styles at Google's defaults even when paragraphs look
         custom — because humans usually format text directly without updating named styles.
         In that case this tool returns Google's defaults (Arial/Roboto etc.), which may
-        not reflect the doc's actual appearance. Use get_doc_theme to read what the doc
-        actually looks like based on applied paragraph styles.
+        not reflect the doc's actual appearance.
 
-        Calling both tools and comparing results is useful: if they agree, named styles
-        are in sync with actual content; if they differ, styles were applied directly to
-        paragraphs without updating named style definitions.
+        To compare named styles with what the body actually uses, call
+        get_doc_theme(source="both"): if the two agree, named styles are in sync with
+        the content; if they differ, styles were applied directly to paragraphs without
+        updating the named style definitions.
 
         Args:
             doc_id: The Google Doc file ID.

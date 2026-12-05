@@ -270,7 +270,11 @@ def register(tool):
     # Out of `default`: get_sheet_data(value_render="formula") replaces it there (#1526).
     @tool(annotations=ToolAnnotations(title="Get Sheet Formulas", readOnlyHint=True))
     @deprecated_tool(
-        use="`get_sheet_data` with `value_render='formula'`",
+        use=(
+            "`get_sheet_data` with `value_render='formula'` (it returns "
+            "`{spreadsheetId, valueRanges: [{range, values}]}`, so the formulas this "
+            "tool returned are in its `valueRanges[0].values`)"
+        ),
         removed_in=_GET_SHEET_FORMULAS_REMOVED_IN,
     )
     async def get_sheet_formulas(

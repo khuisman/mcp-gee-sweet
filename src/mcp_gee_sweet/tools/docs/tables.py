@@ -256,7 +256,8 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Insert Table Row", destructiveHint=True))
     @deprecated_tool(
         use="`insert_table_row_or_column` with `dimension='row'` (`row_index` becomes "
-        "`index`, `insert_below` becomes `after`)",
+        "`index`, `insert_below` becomes `after`; in the result, `row_index` becomes "
+        "`index`, beside `dimension`)",
         removed_in=_ROW_OR_COLUMN_REMOVED_IN,
     )
     async def insert_table_row(
@@ -331,7 +332,8 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Delete Table Row", destructiveHint=True))
     @deprecated_tool(
-        use="`delete_table_row_or_column` with `dimension='row'` (`row_index` becomes `index`)",
+        use="`delete_table_row_or_column` with `dimension='row'` (`row_index` becomes "
+        "`index`, in the call and in the result, which also gives `dimension`)",
         removed_in=_ROW_OR_COLUMN_REMOVED_IN,
     )
     async def delete_table_row(
@@ -363,7 +365,8 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Insert Table Column", destructiveHint=True))
     @deprecated_tool(
         use="`insert_table_row_or_column` with `dimension='column'` (`column_index` becomes "
-        "`index`, `insert_right` becomes `after`)",
+        "`index`, `insert_right` becomes `after`; in the result, `column_index` "
+        "becomes `index`, beside `dimension`)",
         removed_in=_ROW_OR_COLUMN_REMOVED_IN,
     )
     async def insert_table_column(
@@ -488,7 +491,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Delete Table Column", destructiveHint=True))
     @deprecated_tool(
         use="`delete_table_row_or_column` with `dimension='column'` (`column_index` becomes "
-        "`index`)",
+        "`index`, in the call and in the result, which also gives `dimension`)",
         removed_in=_ROW_OR_COLUMN_REMOVED_IN,
     )
     async def delete_table_column(

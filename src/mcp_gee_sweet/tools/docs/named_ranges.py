@@ -119,7 +119,11 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Create Bookmark", destructiveHint=True))
     @deprecated_tool(
-        use="`create_named_range` with `start_index` set to `index` and `end_index` omitted",
+        use=(
+            "`create_named_range` with `start_index` set to `index` and `end_index` "
+            "omitted (its result gives `startIndex` and `endIndex` where this tool's "
+            "gave `index`)"
+        ),
         removed_in="the next feature release",
     )
     async def create_bookmark(

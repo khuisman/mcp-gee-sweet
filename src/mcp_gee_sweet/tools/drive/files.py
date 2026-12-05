@@ -875,9 +875,10 @@ def register(tool):
     )
     @deprecated_tool(
         use=(
-            "`search_files` (add `folder_id` for one folder) with "
-            "`mime_type='application/vnd.google-apps.spreadsheet'` and this tool's default "
-            "`max_results=100`"
+            "`search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` "
+            "and `max_results=100` (it never defaults to the configured folder, so pass "
+            "`folder_id` to search one folder; results come back under `files`, with "
+            "`name` in place of `title`)"
         ),
         removed_in=_FINDER_REMOVED_IN,
     )
@@ -936,9 +937,10 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="List Folders", readOnlyHint=True))
     @deprecated_tool(
         use=(
-            "`search_files` (which never defaults to the configured folder) with "
-            "`folder_id`, `mime_type='application/vnd.google-apps.folder'`, and this tool's "
-            "`order_by='name'` and `max_results=100`"
+            "`search_files` with `mime_type='application/vnd.google-apps.folder'`, "
+            "`order_by='name'`, `max_results=100`, and `folder_id` (pass the configured "
+            "folder explicitly, since `search_files` never defaults to it; results come "
+            "back under `files`, with `parent` None where this tool gave 'root')"
         ),
         removed_in=_FINDER_REMOVED_IN,
     )
