@@ -216,7 +216,7 @@ Two resources are available (read-only, not tools):
 GROUP_DESCRIPTIONS = {
     tool_groups.DEFAULT: (
         "Everyday reading and writing across all five services. What an unset or "
-        "empty `ENABLED_TOOLS` loads"
+        "empty `ENABLED_TOOLS` lists for a client that loads every tool up front"
     ),
     tool_groups.ALL: "Every tool, plus the deprecated alias of each recently renamed tool",
     "sheets": (
@@ -450,12 +450,15 @@ def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
         "",
         GENERATED_BANNER,
         "",
-        f"By default the server registers the `default` tool group, {len(default_names)} "
-        f"of the {len(groups_by_name)} tools. Use `ENABLED_TOOLS` (or `--include-tools` "
-        "on the CLI) to choose the tools you need: it takes tool names and group names, "
-        "and the server registers their union. Fewer tools reduce the AI's context "
-        "window cost — each registered tool is a name the model must reason about on "
-        "every call.",
+        "By default the server chooses the tool set per client: a client that usually "
+        "loads tools lazily, such as Claude Code, lists every tool, and any other client "
+        f"lists the `default` tool group, {len(default_names)} of the "
+        f"{len(groups_by_name)} tools (see [Default tool set per client]"
+        "(#default-tool-set-per-client)). Use `ENABLED_TOOLS` (or `--include-tools` on "
+        "the CLI) to choose the tools you need for every client: it takes tool names and "
+        "group names, and the server registers their union. Fewer tools reduce the AI's "
+        "context window cost for a client that loads every tool up front — each "
+        "registered tool is a name the model must reason about on every call.",
         "",
         "```bash",
         "# Environment variable: the default set, plus the local-file tools",
@@ -465,18 +468,22 @@ def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
         "uv run mcp-gee-sweet --include-tools docs,list_events",
         "```",
         "",
-        "If neither is set, or the value is empty, the `default` group is registered. "
+        "If neither is set, or the value is empty, the tool set is chosen per client. "
+        "Set, even to `default` or `all`, it's the same list for every client. "
         "`ENABLED_TOOLS=all` (or `--include-tools all`) registers every tool. Listed "
         "with other entries, `all` still registers every tool. Entries are "
         "case-sensitive, and one that names no tool or group (`ALL`, a typo) is logged "
         "as a warning at startup and otherwise ignored. The startup log, the server's "
         "instructions to the client, and `server://auth-status` each say which tools "
-        "loaded. `ENABLED_TOOLS` also decides which Google scopes the server asks for: "
+        "loaded; with `ENABLED_TOOLS` unset, the instructions name no set, and the "
+        "log records the set each client gets when it connects. `ENABLED_TOOLS` also "
+        "decides which Google scopes the server asks for: "
         "with no Gmail tool selected, it never asks for mailbox access.",
         "",
         "A tool left out isn't lost. Unless `ENABLED_TOOLS` is `all`, the server also "
         "registers `search_tools`, `run_read_tool` and `run_tool`, which find and run "
-        "the tools it doesn't list; see [Reaching hidden tools](#reaching-hidden-tools).",
+        "the tools it doesn't list; see [Reaching hidden tools](#reaching-hidden-tools). "
+        "With `ENABLED_TOOLS` unset, only a client listing `default` lists them.",
         "",
         "### Tool groups",
         "",

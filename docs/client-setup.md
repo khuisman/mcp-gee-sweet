@@ -67,15 +67,14 @@ For Claude Code: `claude mcp add --transport sse mcp-gee-sweet http://localhost:
 
 ```bash
 claude mcp add mcp-gee-sweet \
-  -e ENABLED_TOOLS=all \
   -e CREDENTIALS_PATH=/path/to/credentials.json \
   -e TOKEN_PATH=/path/to/token.json \
   -- uv run --directory /path/to/mcp-gee-sweet mcp-gee-sweet
 ```
 
-`ENABLED_TOOLS=all` loads every tool. Claude Code's tool search loads a tool's full definition only when the model picks it, so the full set costs little context; without `ENABLED_TOOLS`, the server loads only the `default` group. For a PyPI install, replace everything after `--` with `uvx mcp-gee-sweet`.
+With `ENABLED_TOOLS` unset, Claude Code lists every tool: its tool search loads a tool's full definition only when the model picks it, so the full set costs little context ([Default tool set per client](configuration.md#default-tool-set-per-client)). If you've turned Claude Code's tool search off, add `-e ENABLED_TOOLS=default` for the smaller set. For a PyPI install, replace everything after `--` with `uvx mcp-gee-sweet`.
 
-Before the first connection, log in once from a terminal with the same paths and the same `ENABLED_TOOLS`, which decides the scopes: `CREDENTIALS_PATH=... TOKEN_PATH=... ENABLED_TOOLS=all uv run --directory /path/to/mcp-gee-sweet mcp-gee-sweet auth`, or `... uvx mcp-gee-sweet auth` for a PyPI install.
+Before the first connection, log in once from a terminal with the same paths and the same `ENABLED_TOOLS`, if you set one, which decides the scopes: `CREDENTIALS_PATH=... TOKEN_PATH=... uv run --directory /path/to/mcp-gee-sweet mcp-gee-sweet auth`, or `... uvx mcp-gee-sweet auth` for a PyPI install.
 
 ## Claude Code (this project's own MCP config)
 
@@ -83,11 +82,11 @@ The project runs two instances — one OAuth, one service account — defined in
 
 ## Choosing tools for your client
 
-With `ENABLED_TOOLS` unset, the server loads the `default` [tool group](configuration.md#tool-groups): everyday reading and writing across Sheets, Docs, Drive, Calendar and Gmail, sized for clients that cap how many tools they accept (see [Clients with a tool limit](#clients-with-a-tool-limit)). Set `ENABLED_TOOLS` (or `--include-tools`) to change it:
+With `ENABLED_TOOLS` unset, the server chooses per client ([Default tool set per client](configuration.md#default-tool-set-per-client)): Claude Code lists every tool, and any other client lists the `default` [tool group](configuration.md#tool-groups): everyday reading and writing across Sheets, Docs, Drive, Calendar and Gmail, sized for clients that cap how many tools they accept (see [Clients with a tool limit](#clients-with-a-tool-limit)). Set `ENABLED_TOOLS` (or `--include-tools`) to give every client one set:
 
 | Client | Setting |
 |---|---|
-| Claude Code | `all` (tool search loads each tool's definition only when it's used) |
+| Claude Code | Unset, which lists every tool (tool search loads each tool's definition only when it's used); `default` if tool search is off |
 | Codex | `default`; `all` if your Codex build has tool search |
 | Claude Desktop | `default`, plus `local-files` for local work: `default,local-files` |
 | Cursor, VS Code + Copilot, Windsurf, Antigravity | `default` (see [Clients with a tool limit](#clients-with-a-tool-limit)) |

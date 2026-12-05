@@ -186,13 +186,12 @@ Service accounts (recommended for headless server deployments, see Option C abov
 **Claude Code — stdio (cloned repo):**
 ```bash
 claude mcp add mcp-gee-sweet \
-  -e ENABLED_TOOLS=all \
   -e CREDENTIALS_PATH=/path/to/credentials.json \
   -e TOKEN_PATH=/path/to/token.json \
   -- uv run --directory /path/to/mcp-gee-sweet mcp-gee-sweet
 ```
 
-`ENABLED_TOOLS=all` loads every tool, which suits Claude Code: its tool search loads a tool's full definition only when the model picks it. For a PyPI install, replace everything after `--` with `uvx mcp-gee-sweet`. Run the `auth` command from Configuration above with the same `ENABLED_TOOLS`, since it decides the scopes.
+With `ENABLED_TOOLS` unset, Claude Code lists every tool, which suits it: its tool search loads a tool's full definition only when the model picks it. For a PyPI install, replace everything after `--` with `uvx mcp-gee-sweet`. Run the `auth` command from Configuration above with the same `ENABLED_TOOLS`, if you set one, since it decides the scopes.
 
 **Claude Desktop — SSE (Docker):**
 ```json
@@ -213,13 +212,14 @@ See [Client Setup](https://khuisman.github.io/mcp-gee-sweet/latest/client-setup/
 
 ### Choosing which tools load
 
-With `ENABLED_TOOLS` unset, the server loads the `default` tool group: everyday reading and writing across Sheets, Docs, Drive, Calendar and Gmail, sized for clients that cap how many tools they accept. `ENABLED_TOOLS` takes tool names and group names, and loads their union:
+With `ENABLED_TOOLS` unset, the server chooses per client: Claude Code, whose tool search keeps the full set cheap, lists every tool, and any other client lists the `default` tool group: everyday reading and writing across Sheets, Docs, Drive, Calendar and Gmail, sized for clients that cap how many tools they accept ([Default tool set per client](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#default-tool-set-per-client)). Set, `ENABLED_TOOLS` gives every client one set; it takes tool names and group names, and loads their union:
 
-- `all`: every tool. Use it in Claude Code, whose tool search keeps the full set cheap.
+- `all`: every tool.
+- `default`: the default group, for every client, Claude Code included.
 - `default,local-files`: the default set plus the tools that work on local files: `create_doc_from_file` and `update_doc_from_file` for Markdown files, and local upload, download and `sync_folder`. `default` leaves these out.
 - A service group (`sheets`, `drive`, `docs`, `calendar`, `gmail`) for every tool of that service, e.g. `default,docs`.
 
-A tool left out stays within reach: unless `ENABLED_TOOLS` is `all`, the server also registers `search_tools`, `run_read_tool` and `run_tool`, which let the model find and run the tools it doesn't list, without a config change or a restart. `TOOL_SEARCH=off` turns them off ([Reaching hidden tools](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#reaching-hidden-tools)).
+A tool left out stays within reach: whenever a client's list leaves tools out, the server also lists `search_tools`, `run_read_tool` and `run_tool`, which let the model find and run the tools it doesn't list, without a config change or a restart. `TOOL_SEARCH=off` turns them off ([Reaching hidden tools](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#reaching-hidden-tools)).
 
 The groups, their sizes and the [per-client settings](https://khuisman.github.io/mcp-gee-sweet/latest/client-setup/#choosing-tools-for-your-client) are in [Tool filtering](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#tool-filtering).
 
@@ -236,7 +236,7 @@ Some MCP clients cap how many tools they accept. The `default` group is under ea
 
 On Windsurf, Cursor and Antigravity, or on VS Code if you see that error, leave `ENABLED_TOOLS` unset or use [tool groups](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#tool-groups) and names whose total stays under your client's cap; every group but `all` is under 100 tools. [Clients with a tool limit](https://khuisman.github.io/mcp-gee-sweet/latest/client-setup/#clients-with-a-tool-limit) has a ready-to-paste config for VS Code, Cursor, and Windsurf.
 
-> **Changed in this release:** an unset `ENABLED_TOOLS` used to load every tool, and now loads only the `default` group. To keep every tool, set `ENABLED_TOOLS=all`. To keep the local-file tools, add `local-files`.
+> **Changed in this release:** an unset `ENABLED_TOOLS` used to load every tool for every client. It still does for Claude Code, and now loads only the `default` group for any other client. To keep every tool everywhere, set `ENABLED_TOOLS=all`. To keep the local-file tools, add `local-files`.
 
 ---
 

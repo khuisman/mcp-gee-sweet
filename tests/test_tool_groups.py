@@ -478,19 +478,33 @@ def _launch(env: dict[str, str], argv: list[str] = ()) -> tuple[list[str], bool,
 class TestLaunch:
     """The acceptance criteria, on a real import."""
 
-    def test_unset_registers_exactly_default(self):
+    def test_unset_registers_every_tool_and_lists_per_client(self):
         names, gmail, instructions, _ = _launch({})
-        # Plus the tool-search tools, since `default` hides the rest (#1750).
-        assert set(names) == DEFAULT_SNAPSHOT | SEARCH_TOOLS
+        # Every tool registers, without the aliases, plus the tool-search tools for
+        # the clients that list `default` (#1751); what each client lists is
+        # tests/test_client_views.py's.
+        assert set(names) == set(_registrations()) | SEARCH_TOOLS
         assert gmail is True
+        assert instructions == server.PER_CLIENT_INSTRUCTIONS
+
+    def test_empty_is_unset(self):
+        names, _, instructions, _ = _launch({"ENABLED_TOOLS": ""})
+        assert set(names) == set(_registrations()) | SEARCH_TOOLS
+        assert instructions == server.PER_CLIENT_INSTRUCTIONS
+
+    def test_explicit_default_is_todays_fixed_set(self):
+        # Set, even to `default`, it's one list for every client, as before #1751.
+        names, _, instructions, _ = _launch({"ENABLED_TOOLS": "default"})
+        assert set(names) == DEFAULT_SNAPSHOT | SEARCH_TOOLS
         assert instructions.startswith(
             f"Tools: this server loads {len(DEFAULT_SNAPSHOT)} of {len(_registrations())} tools (the default tool group)."
         )
         assert instructions.endswith("Tools not listed here can be found with `search_tools`.")
 
-    def test_empty_is_unset(self):
-        names, *_ = _launch({"ENABLED_TOOLS": ""})
-        assert set(names) == DEFAULT_SNAPSHOT | SEARCH_TOOLS
+    def test_unset_with_tool_search_off_registers_no_search_tool(self):
+        names, _, instructions, _ = _launch({"TOOL_SEARCH": "off"})
+        assert set(names) == set(_registrations())
+        assert instructions == server.PER_CLIENT_INSTRUCTIONS
 
     def test_all_registers_every_tool(self):
         names, _, instructions, _ = _launch({"ENABLED_TOOLS": "all"})

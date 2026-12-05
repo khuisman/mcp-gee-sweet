@@ -59,6 +59,12 @@ Gmail is the only service whose scope the selection decides; every other scope i
 
 The three tools' `tools/list` entries are pinned at ≤ 4,000 characters, about 1K tokens (`tests/test_tool_search.py::TestRealTools`); 1,945 when written.
 
+## Per-client default (#1751)
+
+With `ENABLED_TOOLS` unset the selection is still `default`, but every tool registers, and what a connection lists depends on its `clientInfo.name` (`client_views.py`). A client on the lazy-loading list (`claude-code`) lists every tool, so nothing is hidden for it and the three tools aren't listed; any other client lists `default` plus the three. So "hidden" means hidden from the default view, not unregistered: `tool()` records a tool outside `default` in `HIDDEN.tools` and registers it too. `HIDDEN.registered` keeps only the default view's tools, the only view the runners are listed in, so `run_read_tool` reaches `get_event` there instead of saying to call it directly. A runner still builds its own `Tool` from the raw function, so the registered copy is never called twice through `_timed`.
+
+The filter sits in `server.ViewFilteredServer.list_tools`/`call_tool`, reading the view `ClientViewMiddleware` holds for the request, so a filtered name fails inside `call_tool` with mcp's own `Unknown tool: <name>`, before validation. The `instructions` line is one string for every client, so unset it names no count and points at `search_tools` only "if it's available". `TOOL_SEARCH=off` with `ENABLED_TOOLS` unset leaves the default view as plain `default`.
+
 ## Out of scope
 
-Service-account limits in search results, and a per-client default.
+Service-account limits in search results, and reporting a connection's view in `server://auth-status` (#1753).
