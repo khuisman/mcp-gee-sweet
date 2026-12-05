@@ -1768,9 +1768,8 @@ def register(tool):
             My Drive or a Shared Drive. server://auth-status shows the current
             auth method.
 
-            With a service identity, pass a Shared Drive folder_id or set a
-            server default folder, or have a user create the doc in Drive and
-            fill it with write_doc_content.
+            With a service identity, pass a Shared Drive folder_id, or have a
+            user create the doc in Drive and fill it with write_doc_content.
         """
         lc = ctx.request_context.lifespan_context
         return await _create_doc_with_content(

@@ -1054,9 +1054,10 @@ def register(tool):
 
         Returns:
             Confirmation with docId and the insertion index. With drive_file_id it
-            also carries shared (whether the file is link-shared after the call:
-            false once the revoke has landed or when the share failed, true when
-            the revoke is skipped or fails, or when the file was already public),
+            also carries shared (whether this call left a link share in place on
+            the file it embedded, the resized copy when resized_file_id is set:
+            false once the revoke has landed, and false when the share failed even
+            if the file was already public; see share_error),
             plus already_shared: true if it was link-shared before the call, revoke_error
             if the revoke failed, share_error if the share couldn't be made, and
             resized_file_id if the image was resized under auto_downscale. An error

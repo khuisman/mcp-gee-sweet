@@ -137,8 +137,8 @@ def register(tool):
         Creates the doc's default header or footer and optionally inserts plain
         text into it. If the doc already has one, the text is inserted at its
         start. To add more text later, call insert_doc_text with the returned
-        headerId or footerId as an insertion's segment_id. Text in a header or
-        footer can't be styled with this server's tools. The Docs API can't
+        headerId or footerId as an insertion's segment_id: its text starts at
+        index 0 (get_doc_structure reads only the body). style_doc_range can't target a header or footer. The Docs API can't
         create a first-page-only header or footer; add one in the Docs UI.
 
         Args:
@@ -179,7 +179,8 @@ def register(tool):
 
         Creates a header section and optionally inserts plain text content into it.
         To add more text later, call insert_doc_text with the returned headerId as an
-        insertion's segment_id. Header text can't be styled with this server's tools.
+        insertion's segment_id; its text starts at index 0 (get_doc_structure reads
+        only the body). style_doc_range can't target a header.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -221,7 +222,8 @@ def register(tool):
 
         Creates a footer section and optionally inserts plain text content into it.
         To add more text later, call insert_doc_text with the returned footerId as an
-        insertion's segment_id. Footer text can't be styled with this server's tools.
+        insertion's segment_id; its text starts at index 0 (get_doc_structure reads
+        only the body). style_doc_range can't target a footer.
 
         Args:
             doc_id: The Google Doc file ID.

@@ -83,7 +83,7 @@ _ISSUE_REF = re.compile(r"(?<![&#])#[1-9]\d{0,4}(?![0-9a-fA-F])")
 `#0.00` or `#000` is a format or a colour), and not running into a hex letter or a
 sixth digit (`#12ab34` and `#123456` are colours)."""
 
-_DOC_PATH = re.compile(r"(?<![\w/])docs/[\w./-]*\w")
+_DOC_PATH = re.compile(r"(?:(?<![\w/])|(?<=\./))docs/[\w./-]*\w")
 """A path into this repo's docs/ folder (#1762), which a calling model can't open.
 Case-sensitive, so "Google Docs/Drive" prose isn't read as one."""
 
@@ -172,6 +172,8 @@ class TestToolDocstringsCarryNoInternalRefs:
         assert _internal_refs("(#99999)") == ["#99999"]
         assert _internal_refs("see docs/configuration.md.") == ["docs/configuration.md"]
         assert _internal_refs("(docs/design/x-y.md's notes)") == ["docs/design/x-y.md"]
+        assert _internal_refs("see ./docs/known-limitations.md") == ["docs/known-limitations.md"]
+        assert _internal_refs("see ../docs/design/x.md") == ["docs/design/x.md"]
 
     def test_detector_ignores_docs_outside_a_repo_path(self):
         assert _internal_refs("Google Docs/Drive and docs.google.com/document/d/x") == []
