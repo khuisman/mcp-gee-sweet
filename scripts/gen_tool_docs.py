@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from mcp_gee_sweet import tool_groups  # noqa: E402
+from mcp_gee_sweet import tool_groups, tool_search  # noqa: E402
 from mcp_gee_sweet.tools import register_all  # noqa: E402
 
 TOOLS_MD = ROOT / "docs" / "tools.md"
@@ -388,8 +388,35 @@ def render_tools_md(funcs, groups_by_name: dict[str, frozenset[str]]) -> str:
             "Add a section (or predicate) for them in scripts/gen_tool_docs.py."
         )
 
+    lines += render_search_section()
     lines.append(MCP_RESOURCES)
     return "\n".join(lines).rstrip() + "\n"
+
+
+def render_search_section() -> list[str]:
+    """The tool-search tools (#1750): no group selects them, so they aren't in the
+    count above. They register when the selection hides a tool."""
+    lines = [
+        "## Tool search",
+        "",
+        "These three register only when `ENABLED_TOOLS` hides at least one tool (any "
+        "selection but `all`) and `TOOL_SEARCH` isn't `off`. No group or name in "
+        "`ENABLED_TOOLS` selects them. They reach every hidden tool except those "
+        "`LOCAL_FILE_ACCESS=off` leaves out; see [Reaching hidden tools]"
+        "(configuration.md#reaching-hidden-tools).",
+        "",
+        "| Tool | Description | Key parameters | Annotations |",
+        "|---|---|---|---|",
+    ]
+    for func, annotations in tool_search.SEARCH_TOOLS:
+        hints = ", ".join(
+            f"`{key}`"
+            for key, value in annotations.model_dump(by_alias=True, exclude_none=True).items()
+            if key != "title" and value
+        )
+        lines.append(f"| `{func.__name__}` | {summary(func)} | {param_list(func)} | {hints} |")
+    lines.append("")
+    return lines
 
 
 def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
@@ -447,6 +474,10 @@ def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
         "loaded. `ENABLED_TOOLS` also decides which Google scopes the server asks for: "
         "with no Gmail tool selected, it never asks for mailbox access.",
         "",
+        "A tool left out isn't lost. Unless `ENABLED_TOOLS` is `all`, the server also "
+        "registers `search_tools`, `run_read_tool` and `run_tool`, which find and run "
+        "the tools it doesn't list; see [Reaching hidden tools](#reaching-hidden-tools).",
+        "",
         "### Tool groups",
         "",
         "| Group | Tools | What it holds |",
@@ -477,28 +508,31 @@ def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
         "`default,local-files` or `default,comments,insert_doc_table`; a tool named "
         "twice loads once. Some MCP clients cap how many tools they accept, and every "
         f"group but `all` is under {CLIENT_TOOL_LIMIT}, the lowest cap a current client "
-        f"documents. {_old_cursor_note(len(default_names))} A combination can go over "
+        f"documents. {_old_cursor_note(len(default_names) + len(tool_search.SEARCH_TOOLS))} "
+        "A combination can go over "
         "a cap. Adding up the counts above gives an upper bound, since groups overlap "
         "and a tool in two loads once; Windsurf's cap also counts every other "
         "server's tools. See [Clients with a tool limit]"
         "(client-setup.md#clients-with-a-tool-limit) for each client's setting.",
         "",
     ]
-    check_names("\n".join(lines), set(groups_by_name))
+    check_names("\n".join(lines), set(groups_by_name) | set(tool_search.SEARCH_TOOL_NAMES))
     return "\n".join(lines)
 
 
 def _old_cursor_note(default_count: int) -> str:
-    """Where `default` stands against the 40-tool cap of older Cursor builds."""
+    """Where `default`, with the three tool-search tools it registers alongside, stands
+    against the 40-tool cap of older Cursor builds."""
     limit = OLD_CURSOR_TOOL_LIMIT
+    what = f"`default` with the tool-search tools ({default_count})"
     if default_count < limit:
-        return f"`default` ({default_count}) is also under the {limit} older Cursor builds allowed."
+        return f"{what} is also under the {limit} older Cursor builds allowed."
     if default_count == limit:
         return (
-            f"`default` ({default_count}) is exactly the {limit} older Cursor builds "
+            f"{what} is exactly the {limit} older Cursor builds "
             "allowed, so there it leaves no room for another server's tools."
         )
-    return f"`default` ({default_count}) is over the {limit} older Cursor builds allowed."
+    return f"{what} is over the {limit} older Cursor builds allowed."
 
 
 def write_if_changed(path: Path, content: str) -> bool:

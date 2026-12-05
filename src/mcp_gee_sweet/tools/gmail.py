@@ -1876,8 +1876,8 @@ def register(tool):
         with "Invalid or expired requestState" and leaves the email as an unsent
         draft in Gmail's Drafts folder. That error doesn't name the draft, and
         calling send_message again saves a second one: first find the held draft
-        with list_drafts (query "subject:(<the subject>)"), then send_draft or
-        delete_draft it.
+        with list_drafts (query "subject:(<the subject>)"; through run_read_tool
+        when this server doesn't list it), then send_draft or delete_draft it.
 
         Args:
             to: Recipient email address, or a list of addresses.
@@ -2028,7 +2028,7 @@ def register(tool):
         logger.debug("Sent draft %s as message %s", draft_id, sent.get("id"))
         return {**_message_summary(sent), "sent": True}
 
-    @tool(annotations=ToolAnnotations(title="List Drafts", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="List Drafts", readOnlyHint=True))
     async def list_drafts(
         query: NullableText = None,
         max_results: int = 50,
@@ -2297,7 +2297,8 @@ def register(tool):
         send_message describes; otherwise it waits in Gmail's Drafts folder.
         If the call fails with "Invalid or expired requestState" (a 2026-07-28
         confirmation answered after 10 minutes or after a server restart), the reply
-        is already a draft: find it with list_drafts before replying again, which
+        is already a draft: find it with list_drafts (through run_read_tool when
+        this server doesn't list it) before replying again, which
         would save a second one. GMAIL_SEND=direct sends at once.
 
         Args:

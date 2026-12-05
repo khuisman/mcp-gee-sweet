@@ -49,19 +49,19 @@ DEFAULT_SNAPSHOT = {
     "send_message",
     "reply_to_message",
     "create_draft",
-    "list_drafts",
     "send_draft",
     "list_labels",
     "modify_labels",
     "list_calendars",
     "list_events",
-    "get_event",
     "create_event",
     "update_event",
     "delete_event",
     "find_free_slots",
 }
+# `default` plus the three tool-search tools, which register with it (#1750).
 DEFAULT_CAP = 40
+SEARCH_TOOLS = {"search_tools", "run_read_tool", "run_tool"}
 SERVICE_GROUP_CAP = 100
 
 
@@ -101,8 +101,11 @@ class TestGroupGuards:
     def test_default_is_the_snapshot(self):
         assert _members("default") == DEFAULT_SNAPSHOT
 
-    def test_default_is_within_the_cap(self):
-        assert len(_members("default")) <= DEFAULT_CAP
+    def test_default_plus_search_tools_is_within_the_cap(self):
+        from mcp_gee_sweet import tool_search
+
+        assert set(tool_search.SEARCH_TOOL_NAMES) == SEARCH_TOOLS
+        assert len(_members("default")) + len(SEARCH_TOOLS) <= DEFAULT_CAP
 
     @pytest.mark.parametrize("group", tool_groups.SERVICE_GROUPS)
     def test_each_service_group_is_within_the_cap(self, group):
@@ -234,7 +237,7 @@ class TestSelection:
         selection = Selection.from_entries(("docs", "list_events"))
         assert selection.selects("get_doc_structure", frozenset({"docs"}))
         assert selection.selects("list_events", frozenset({"calendar", "default"}))
-        assert not selection.selects("get_event", frozenset({"calendar", "default"}))
+        assert not selection.selects("create_event", frozenset({"calendar", "default"}))
 
     def test_all_selects_everything(self):
         assert Selection.from_entries(("all",)).selects("x", frozenset())
@@ -448,18 +451,20 @@ class TestUnknownEntryWarning:
         assert self._warnings(monkeypatch, *entries) == []
 
 
-def _launch(env: dict[str, str]) -> tuple[list[str], bool, str, str]:
-    """Import the server in a fresh interpreter with `env`: its registered tools,
-    whether Gmail's scope is requested, its `instructions`, and stderr."""
+def _launch(env: dict[str, str], argv: list[str] = ()) -> tuple[list[str], bool, str, str]:
+    """Import the server in a fresh interpreter with `env` and `argv`: its registered
+    tools, whether Gmail's scope is requested, its `instructions`, and stderr."""
     code = (
         "import json, sys\n"
-        "sys.argv = ['mcp-gee-sweet']\n"
+        f"sys.argv = {['mcp-gee-sweet', *argv]!r}\n"
         "from mcp_gee_sweet import auth, server\n"
         "print(json.dumps([sorted(t.name for t in server.mcp._tool_manager.list_tools()),\n"
         "    auth._gmail_enabled, server.mcp.instructions]))\n"
     )
     full_env = {
-        k: v for k, v in os.environ.items() if k not in ("LOCAL_FILE_ACCESS", "ENABLED_TOOLS")
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("LOCAL_FILE_ACCESS", "ENABLED_TOOLS", "TOOL_SEARCH")
     }
     full_env.update(env)
     proc = subprocess.run(
@@ -475,33 +480,53 @@ class TestLaunch:
 
     def test_unset_registers_exactly_default(self):
         names, gmail, instructions, _ = _launch({})
-        assert set(names) == DEFAULT_SNAPSHOT
+        # Plus the tool-search tools, since `default` hides the rest (#1750).
+        assert set(names) == DEFAULT_SNAPSHOT | SEARCH_TOOLS
         assert gmail is True
         assert instructions.startswith(
             f"Tools: this server loads {len(DEFAULT_SNAPSHOT)} of {len(_registrations())} tools (the default tool group)."
         )
+        assert instructions.endswith("Tools not listed here can be found with `search_tools`.")
 
     def test_empty_is_unset(self):
         names, *_ = _launch({"ENABLED_TOOLS": ""})
-        assert set(names) == DEFAULT_SNAPSHOT
+        assert set(names) == DEFAULT_SNAPSHOT | SEARCH_TOOLS
 
     def test_all_registers_every_tool(self):
         names, _, instructions, _ = _launch({"ENABLED_TOOLS": "all"})
-        # `all` registers every deprecated alias too (#1209).
+        # `all` registers every deprecated alias too (#1209), and hides nothing, so
+        # no tool-search tool (#1750).
         assert set(names) == set(_registrations()) | set(tool_groups.RENAMED_TOOLS)
         assert instructions.startswith("Tools: every tool is loaded")
+        assert "search_tools" not in instructions
 
     def test_a_group_and_a_name_leave_gmail_out(self):
         names, gmail, _, stderr = _launch({"ENABLED_TOOLS": "docs,list_events"})
-        assert set(names) == _members("docs") | {"list_events"}
+        assert set(names) == _members("docs") | {"list_events"} | SEARCH_TOOLS
         assert gmail is False
         assert "ENABLED_TOOLS: ignoring" not in stderr
+
+    def test_tool_search_off_registers_none(self):
+        names, _, instructions, _ = _launch({"ENABLED_TOOLS": "docs", "TOOL_SEARCH": "off"})
+        assert set(names) == _members("docs")
+        assert "search_tools" not in instructions
+
+    def test_tool_search_cli_flag_wins_over_the_env(self):
+        names, *_ = _launch(
+            {"ENABLED_TOOLS": "docs", "TOOL_SEARCH": "auto"}, argv=["--tool-search", "off"]
+        )
+        assert set(names) == _members("docs")
+
+    def test_an_unknown_tool_search_value_warns_and_means_auto(self):
+        names, _, _, stderr = _launch({"ENABLED_TOOLS": "docs", "TOOL_SEARCH": "Off"})
+        assert set(names) >= SEARCH_TOOLS
+        assert "TOOL_SEARCH: ignoring 'Off', which is neither auto nor off" in stderr
 
     def test_off_with_local_files_doesnt_claim_the_group(self):
         names, _, instructions, _ = _launch(
             {"LOCAL_FILE_ACCESS": "off", "ENABLED_TOOLS": "local-files,get_sheet_data"}
         )
-        assert names == ["get_sheet_data"]
+        assert set(names) == {"get_sheet_data"} | SEARCH_TOOLS
         assert "local-files tool group" not in instructions
         assert instructions.startswith("Tools: this server loads 1 of ")
 
@@ -519,7 +544,8 @@ class TestLaunch:
     @pytest.mark.parametrize("value", ["ALL", "get_sheet_dta"])
     def test_an_unknown_entry_warns_and_the_server_still_starts(self, value):
         names, _, _, stderr = _launch({"ENABLED_TOOLS": value})
-        assert names == []
+        # Every tool is hidden, so only the tool-search tools register.
+        assert set(names) == SEARCH_TOOLS
         assert f"ENABLED_TOOLS: ignoring {value}, which names no tool or tool group." in stderr
 
     def test_auth_status_reports_the_selection(self):
@@ -535,12 +561,16 @@ class TestLaunch:
             [sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120
         )
         assert proc.returncode == 0, proc.stderr
+        registered = len(_members("gmail")) + 1
         assert json.loads(proc.stdout.strip().splitlines()[-1]) == {
             "entries": ["gmail", "get_sheet_data"],
             "configured": True,
-            "registered_tools": len(_members("gmail")) + 1,
+            "registered_tools": registered,
             "deprecated_aliases": [],
             "deprecated_tools": [],
+            "tool_search": "auto",
+            "tool_search_registered": True,
+            "hidden_tools": len(_registrations()) - registered,
         }
 
 
@@ -594,4 +624,8 @@ class TestAuthStatusToolSelection:
                 "unhide_rows",
                 "unstar_file",
             ],
+            # The suite runs under `all`, which hides nothing (#1750).
+            "tool_search": "auto",
+            "tool_search_registered": False,
+            "hidden_tools": 0,
         }

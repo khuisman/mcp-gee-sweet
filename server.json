@@ -58,6 +58,11 @@
           "name": "ENABLED_TOOLS",
           "description": "Comma-separated tool names and group names to register (default, all, sheets, drive, docs, calendar, gmail, cache, local-files, comments); the server registers their union. Unset or empty: the default group. `all`: every tool.",
           "isRequired": false
+        },
+        {
+          "name": "TOOL_SEARCH",
+          "description": "auto (default): when ENABLED_TOOLS hides any tool, also register search_tools, run_read_tool and run_tool so the model can find and run hidden tools. off: never register them.",
+          "isRequired": false
         }
       ]
     }

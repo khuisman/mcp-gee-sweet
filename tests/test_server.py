@@ -1547,7 +1547,8 @@ class TestLocalFilePolicyAtImport:
             ["mcp-gee-sweet"],
             {"LOCAL_FILE_ACCESS": "off", "ENABLED_TOOLS": "sync_folder,get_sheet_data"},
         )
-        assert names == {"get_sheet_data"}
+        # Plus the tool-search tools, which the hidden tools bring in (#1750).
+        assert names == {"get_sheet_data", "search_tools", "run_read_tool", "run_tool"}
         assert "not registering local-only tools named in ENABLED_TOOLS: sync_folder" in stderr
 
     def test_a_named_tool_beside_all_still_warns_and_only_it_is_listed(self):

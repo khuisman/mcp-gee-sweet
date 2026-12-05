@@ -219,11 +219,13 @@ With `ENABLED_TOOLS` unset, the server loads the `default` tool group: everyday 
 - `default,local-files`: the default set plus the tools that work on local files: `create_doc_from_file` and `update_doc_from_file` for Markdown files, and local upload, download and `sync_folder`. `default` leaves these out.
 - A service group (`sheets`, `drive`, `docs`, `calendar`, `gmail`) for every tool of that service, e.g. `default,docs`.
 
+A tool left out stays within reach: unless `ENABLED_TOOLS` is `all`, the server also registers `search_tools`, `run_read_tool` and `run_tool`, which let the model find and run the tools it doesn't list, without a config change or a restart. `TOOL_SEARCH=off` turns them off ([Reaching hidden tools](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#reaching-hidden-tools)).
+
 The groups, their sizes and the [per-client settings](https://khuisman.github.io/mcp-gee-sweet/latest/client-setup/#choosing-tools-for-your-client) are in [Tool filtering](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#tool-filtering).
 
 ### Using a client with a tool limit
 
-Some MCP clients cap how many tools they accept. The `default` group is under each current cap below (older Cursor builds capped a session at 40, which `default` doesn't exceed), but with every tool registered (`all`) this server is over all of them:
+Some MCP clients cap how many tools they accept. The `default` group is under each current cap below (older Cursor builds capped a session at 40, which `default` with the three tool-search tools doesn't exceed), but with every tool registered (`all`) this server is over all of them:
 
 | Client | Limit |
 |---|---|

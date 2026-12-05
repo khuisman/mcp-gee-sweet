@@ -201,7 +201,7 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 | `add_calendar_acl` | Grant access to a calendar by adding an access control rule. | `calendar_id`, `role`, `scope_type?`, `scope_value?`, `send_notifications?` | `calendar` |
 | `remove_calendar_acl` | Revoke an access control rule from a calendar. | `calendar_id`, `rule_id` | `calendar` |
 | `list_events` | List events in a calendar. | `calendar_id`, `time_min?`, `time_max?`, `query?`, `max_results?`, `expand_recurring?` | `calendar`, `default` |
-| `get_event` | Fetch a single event by calendar ID and event ID. | `calendar_id`, `event_id` | `calendar`, `default` |
+| `get_event` | Fetch a single event by calendar ID and event ID. | `calendar_id`, `event_id` | `calendar` |
 | `create_event` | Create a new event in a calendar. | `calendar_id`, `summary`, `start`, `end`, `description?`, `location?`, `attendees?`, `timezone?`, `recurrence?` | `calendar`, `default` |
 | `update_event` | Update fields on an existing event using a partial update (patch semantics). Only the fields you provide are changed; omitted fields are left as-is. | `calendar_id`, `event_id`, `summary?`, `start?`, `end?`, `description?`, `location?`, `attendees?`, `timezone?`, `recurrence?` | `calendar`, `default` |
 | `delete_event` | Delete or cancel an event. | `calendar_id`, `event_id` | `calendar`, `default` |
@@ -222,7 +222,7 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 | `send_message` | Send a new email message, after the user confirms it (by default). | `to`, `subject`, `body`, `cc?`, `bcc?`, `body_html?`, `attachments?` | `gmail`, `default` |
 | `create_draft` | Create a draft email without sending it. | `to`, `subject`, `body`, `cc?`, `bcc?`, `body_html?`, `attachments?` | `gmail`, `default` |
 | `send_draft` | Send an existing draft by ID, after the user confirms it (by default). | `draft_id` | `gmail`, `default` |
-| `list_drafts` | List drafts in the authenticated user's mailbox. | `query?`, `max_results?`, `page_token?`, `include_spam_trash?` | `gmail`, `default` |
+| `list_drafts` | List drafts in the authenticated user's mailbox. | `query?`, `max_results?`, `page_token?`, `include_spam_trash?` | `gmail` |
 | `get_draft` | Fetch a single draft by ID, including headers, body, and attachment metadata. | `draft_id`, `local_path?`, `include_body?` | `gmail` |
 | `update_draft` | Replace a draft's content without sending it. The draft keeps its ID. | `draft_id`, `to`, `subject`, `body`, `cc?`, `bcc?`, `body_html?`, `attachments?`, `keep_attachments?` | `gmail` |
 | `delete_draft` | Permanently delete a draft. Unlike trash_message, it can't be recovered. | `draft_id` | `gmail` |
@@ -241,6 +241,16 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 | `refresh_cache` | Invalidate caches, forcing a fresh fetch on next use. | `spreadsheet_id?`, `doc_id?`, `folder_id?`, `calendar_id?` | `cache` |
 
 Omit all parameters to flush the entire cache. See [Configuration](configuration.md#caching) for TTL and path settings.
+
+## Tool search
+
+These three register only when `ENABLED_TOOLS` hides at least one tool (any selection but `all`) and `TOOL_SEARCH` isn't `off`. No group or name in `ENABLED_TOOLS` selects them. They reach every hidden tool except those `LOCAL_FILE_ACCESS=off` leaves out; see [Reaching hidden tools](configuration.md#reaching-hidden-tools).
+
+| Tool | Description | Key parameters | Annotations |
+|---|---|---|---|
+| `search_tools` | Find tools this server has but doesn't list, by keyword. | `query`, `group?` | `readOnlyHint` |
+| `run_read_tool` | Run a read-only tool found with search_tools. Refuses a tool that can change data: use run_tool for that. | `name`, `arguments?` | `readOnlyHint` |
+| `run_tool` | Run any tool found with search_tools, including one that changes data. | `name`, `arguments?` | `destructiveHint` |
 
 ## MCP resources
 

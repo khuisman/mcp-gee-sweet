@@ -683,7 +683,7 @@ def register(tool):
 
         return [_shape_event(e) for e in result.get("items", [])]
 
-    @tool(annotations=ToolAnnotations(title="Get Event", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Get Event", readOnlyHint=True))
     async def get_event(calendar_id: str, event_id: str, ctx: Context = None) -> dict[str, Any]:
         """
         Fetch a single event by calendar ID and event ID.

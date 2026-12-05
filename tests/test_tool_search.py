@@ -1,0 +1,523 @@
+"""search_tools, run_read_tool and run_tool: finding and running the tools
+ENABLED_TOOLS hides (#1750)."""
+
+import json
+import os
+import subprocess
+import sys
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+from mcp_gee_sweet import auth, server, tool_search
+from mcp_gee_sweet.tool_groups import Renamed, Selection
+
+from . import fakes
+
+_SHEETS = "mcp_gee_sweet.tools.sheets.data"
+_GMAIL = "mcp_gee_sweet.tools.gmail"
+_READ = ToolAnnotations(title="Read", readOnlyHint=True)
+_WRITE = ToolAnnotations(title="Write", destructiveHint=True)
+
+
+def _ctx(srv):
+    healthy = SimpleNamespace(unauthorized_message=None, auth_method="oauth")
+    return Context(request_context=SimpleNamespace(lifespan_context=healthy), mcp_server=srv)
+
+
+@pytest.fixture
+def fresh(monkeypatch):
+    """A fresh MCPServer and registries, so server.tool() can be run under any
+    selection without touching the module's own."""
+    srv = MCPServer("test")
+    monkeypatch.setattr(server, "mcp", srv)
+    monkeypatch.setattr(server, "_known_tools", {})
+    monkeypatch.setattr(server, "_registered_tool_modules", set())
+    monkeypatch.setattr(server, "_registered_tools", {})
+    monkeypatch.setattr(server, "_registered_aliases", [])
+    monkeypatch.setattr(server, "_deprecated_tools", {})
+    monkeypatch.setattr(server, "_unregistered_local_only_tools", [])
+    monkeypatch.setattr(tool_search, "HIDDEN", tool_search.HiddenTools())
+    return srv
+
+
+def _select(monkeypatch, *entries, renamed=None):
+    monkeypatch.setattr(server, "SELECTION", Selection.from_entries(entries, renamed or {}))
+
+
+def _tool(name, module=_SHEETS, *, returns=None, raises=None):
+    async def fn(value: int, label: str = "x", ctx: Context = None) -> dict[str, Any]:
+        """Count the widgets in a spreadsheet.
+
+        Args:
+            value: How many.
+        """
+        if raises is not None:
+            raise raises
+        return returns if returns is not None else {"value": value, "label": label}
+
+    fn.__name__ = fn.__qualname__ = name
+    fn.__module__ = module
+    return fn
+
+
+def _register_search(srv):
+    assert server._register_tool_search() is True
+    return {t.name for t in srv._tool_manager.list_tools()}
+
+
+class TestParseSetting:
+    @pytest.mark.parametrize("value", [None, "", "  ", "auto"])
+    def test_auto(self, value):
+        assert tool_search.parse_setting(value) == ("auto", None)
+
+    def test_off(self):
+        assert tool_search.parse_setting(" off ") == ("off", None)
+
+    def test_an_unknown_value_is_auto_with_a_warning(self):
+        mode, problem = tool_search.parse_setting("OFF")
+        assert mode == "auto"
+        assert problem == "TOOL_SEARCH: ignoring 'OFF', which is neither auto nor off; using auto."
+
+
+class TestRegistration:
+    def test_hidden_tools_register_the_three(self, monkeypatch, fresh):
+        _select(monkeypatch, "shown")
+        server.tool(_READ)(_tool("shown"))
+        server.tool(_READ)(_tool("hidden"))
+        assert _register_search(fresh) == {"shown", "search_tools", "run_read_tool", "run_tool"}
+        assert set(tool_search.HIDDEN.tools) == {"hidden"}
+        assert tool_search.HIDDEN.registered == {"shown"}
+
+    def test_nothing_hidden_registers_none(self, monkeypatch, fresh):
+        _select(monkeypatch, "all")
+        server.tool(_READ)(_tool("shown"))
+        assert server._register_tool_search() is False
+        assert {t.name for t in fresh._tool_manager.list_tools()} == {"shown"}
+
+    def test_off_registers_none(self, monkeypatch, fresh):
+        _select(monkeypatch, "shown")
+        monkeypatch.setattr(server, "TOOL_SEARCH", "off")
+        server.tool(_READ)(_tool("hidden"))
+        assert server._register_tool_search() is False
+
+    def test_the_runners_annotations(self, monkeypatch, fresh):
+        _select(monkeypatch, "shown")
+        server.tool(_READ)(_tool("hidden"))
+        _register_search(fresh)
+        tools = {t.name: t.annotations for t in fresh._tool_manager.list_tools()}
+        assert tools["search_tools"].read_only_hint is True
+        assert tools["run_read_tool"].read_only_hint is True
+        assert tools["run_tool"].read_only_hint is False
+        assert tools["run_tool"].destructive_hint is True
+
+    def test_the_runners_refuse_unknown_arguments(self, monkeypatch, fresh):
+        _select(monkeypatch, "shown")
+        server.tool(_READ)(_tool("hidden"))
+        _register_search(fresh)
+        arg_model = fresh._tool_manager.get_tool("run_tool").fn_metadata.arg_model
+        assert arg_model.model_config["extra"] == "forbid"
+
+
+class TestLocalFileExclusion:
+    def test_off_leaves_a_local_only_tool_absent(self, monkeypatch, fresh):
+        _select(monkeypatch, "shown")
+        fakes.use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="off")
+        server.tool(_READ, local_only=True)(_tool("local_tool"))
+        assert "local_tool" not in tool_search.HIDDEN.tools
+        assert tool_search.HIDDEN.excluded_local_only == {"local_tool"}
+
+    async def test_a_runner_says_why(self, monkeypatch, fresh):
+        _select(monkeypatch, "shown")
+        fakes.use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="off")
+        server.tool(_READ, local_only=True)(_tool("local_tool"))
+        server.tool(_READ)(_tool("other"))
+        _register_search(fresh)
+        with pytest.raises(ToolError, match="LOCAL_FILE_ACCESS=off"):
+            await fresh.call_tool(
+                "run_read_tool", {"name": "local_tool", "arguments": {"value": 1}}, _ctx(fresh)
+            )
+        assert tool_search.search("local")["tools"] == []
+
+    def test_full_keeps_it_hidden(self, monkeypatch, fresh):
+        _select(monkeypatch, "shown")
+        fakes.use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
+        server.tool(_READ, local_only=True)(_tool("local_tool"))
+        assert "local_tool" in tool_search.HIDDEN.tools
+
+
+class TestSearch:
+    def _hide(self, monkeypatch, *tools, renamed=None):
+        _select(monkeypatch, "shown", renamed=renamed)
+        for annotations, fn in tools:
+            server.tool(annotations)(fn)
+
+    def test_a_name_match_comes_first_with_its_schema(self, monkeypatch, fresh):
+        self._hide(monkeypatch, (_READ, _tool("list_widgets")), (_WRITE, _tool("delete_gadgets")))
+        result = tool_search.search("widgets")
+        names = [t["name"] for t in result["tools"]]
+        assert names[0] == "list_widgets"
+        top = result["tools"][0]
+        assert top["input_schema"]["required"] == ["value"]
+        assert set(top["input_schema"]["properties"]) == {"value", "label"}
+        assert top["annotations"] == {"title": "Read", "readOnlyHint": True}
+        assert top["availability"] == "ready"
+        assert top["run_with"] == "run_read_tool"
+        assert top["description"].startswith("Count the widgets in a spreadsheet.\n\nArgs:")
+        assert "availability_detail" not in top
+
+    def test_a_write_names_run_tool(self, monkeypatch, fresh):
+        self._hide(monkeypatch, (_WRITE, _tool("delete_gadgets")))
+        assert tool_search.search("delete gadget")["tools"][0]["run_with"] == "run_tool"
+
+    def test_a_group_narrows(self, monkeypatch, fresh):
+        self._hide(
+            monkeypatch,
+            (_READ, _tool("list_widgets")),
+            (_READ, _tool("list_messages_x", _GMAIL)),
+        )
+        assert [t["name"] for t in tool_search.search("list", group="gmail")["tools"]] == [
+            "list_messages_x"
+        ]
+
+    def test_an_unknown_group(self, monkeypatch, fresh):
+        self._hide(monkeypatch, (_READ, _tool("list_widgets")))
+        assert "No tool group named 'Sheets'" in tool_search.search("x", "Sheets")["error"]
+
+    def test_an_empty_query(self, monkeypatch, fresh):
+        assert "error" in tool_search.search("  -- ")
+
+    def test_no_match(self, monkeypatch, fresh):
+        self._hide(monkeypatch, (_READ, _tool("list_widgets")))
+        result = tool_search.search("zebra")
+        assert result["tools"] == [] and "No hidden tool matches 'zebra'" in result["note"]
+
+    def test_at_most_five(self, monkeypatch, fresh):
+        self._hide(monkeypatch, *((_READ, _tool(f"list_widgets_{i}")) for i in range(8)))
+        assert len(tool_search.search("widgets")["tools"]) == tool_search.MAX_RESULTS
+
+    def test_registered_tools_arent_searched(self, monkeypatch, fresh):
+        self._hide(monkeypatch, (_READ, _tool("shown")), (_READ, _tool("list_widgets")))
+        assert [t["name"] for t in tool_search.search("widgets")["tools"]] == ["list_widgets"]
+
+    def test_an_alias_name_finds_the_new_tool_never_itself(self, monkeypatch, fresh):
+        renamed = {"count_gizmos": Renamed("list_widgets", "v1.0")}
+        self._hide(monkeypatch, (_READ, _tool("list_widgets")), renamed=renamed)
+        names = [t["name"] for t in tool_search.search("count_gizmos")["tools"]]
+        assert names == ["list_widgets"]
+
+    def test_a_deprecated_tool_never_appears(self, monkeypatch, fresh):
+        from mcp_gee_sweet.deprecation import deprecated_tool
+
+        _select(monkeypatch, "shown")
+        server.tool(_READ)(
+            deprecated_tool(use="list_widgets", removed_in="v1.0")(_tool("old_widgets"))
+        )
+        server.tool(_READ)(_tool("list_widgets"))
+        assert [t["name"] for t in tool_search.search("widgets")["tools"]] == ["list_widgets"]
+
+
+class TestAvailability:
+    def _gmail_tool(self, monkeypatch):
+        _select(monkeypatch, "shown")
+        server.tool(_READ)(_tool("list_mail", _GMAIL))
+        return tool_search.HIDDEN.tools["list_mail"]
+
+    def test_not_enabled(self, monkeypatch, fresh):
+        hidden = self._gmail_tool(monkeypatch)
+        monkeypatch.setattr(auth, "_gmail_enabled", False)
+        state, detail = tool_search.availability(hidden)
+        assert state == "not_enabled"
+        assert "Add `gmail` (or this tool's name) to ENABLED_TOOLS" in detail
+        found = tool_search.search("mail")["tools"][0]
+        assert found["availability"] == "not_enabled"
+        assert found["availability_detail"] == detail
+
+    def test_needs_reauthorization(self, monkeypatch, fresh):
+        hidden = self._gmail_tool(monkeypatch)
+        monkeypatch.setattr(auth, "_gmail_enabled", True)
+        monkeypatch.setattr(auth, "_gmail_unauthorized_message", "Run `mcp-gee-sweet auth`.")
+        assert tool_search.availability(hidden) == (
+            "needs_reauthorization",
+            "Run `mcp-gee-sweet auth`.",
+        )
+
+    def test_ready(self, monkeypatch, fresh):
+        hidden = self._gmail_tool(monkeypatch)
+        monkeypatch.setattr(auth, "_gmail_enabled", True)
+        assert tool_search.availability(hidden) == ("ready", None)
+
+    def test_other_services_are_ready(self, monkeypatch, fresh):
+        _select(monkeypatch, "shown")
+        server.tool(_READ)(_tool("list_widgets"))
+        monkeypatch.setattr(auth, "_gmail_enabled", False)
+        assert tool_search.availability(tool_search.HIDDEN.tools["list_widgets"])[0] == "ready"
+
+    async def test_a_not_enabled_tool_fails_before_it_runs(self, monkeypatch, fresh):
+        _select(monkeypatch, "shown")
+        called = []
+
+        async def list_mail(ctx: Context = None) -> dict:
+            """List mail."""
+            called.append(True)
+            return {}
+
+        list_mail.__module__ = _GMAIL
+        server.tool(_READ)(list_mail)
+        _register_search(fresh)
+        monkeypatch.setattr(auth, "_gmail_enabled", False)
+        with pytest.raises(ToolError, match=r"list_mail can't run on this server.*ENABLED_TOOLS"):
+            await fresh.call_tool("run_read_tool", {"name": "list_mail"}, _ctx(fresh))
+        assert called == []
+
+    async def test_needs_reauthorization_runs_and_returns_the_tools_own_error(
+        self, monkeypatch, fresh
+    ):
+        # The Gmail tools gate themselves on the same message and return it.
+        _select(monkeypatch, "shown")
+
+        async def list_mail(ctx: Context = None) -> dict[str, Any]:
+            """List mail."""
+            return {"error": auth.get_gmail_unauthorized_message()}
+
+        list_mail.__module__ = _GMAIL
+        server.tool(_READ)(list_mail)
+        _register_search(fresh)
+        monkeypatch.setattr(auth, "_gmail_enabled", True)
+        monkeypatch.setattr(auth, "_gmail_unauthorized_message", "Re-authorize: run auth.")
+        result = await fresh.call_tool("run_read_tool", {"name": "list_mail"}, _ctx(fresh))
+        assert result.structured_content == {"error": "Re-authorize: run auth."}
+
+
+class TestRunners:
+    def _setup(self, monkeypatch, fresh, *tools):
+        _select(monkeypatch, "shown")
+        for annotations, fn in tools:
+            server.tool(annotations)(fn)
+        _register_search(fresh)
+
+    async def test_run_read_tool_refuses_a_write(self, monkeypatch, fresh):
+        self._setup(monkeypatch, fresh, (_WRITE, _tool("delete_gadgets")))
+        with pytest.raises(ToolError, match=r"isn't marked read-only.*Use run_tool"):
+            await fresh.call_tool(
+                "run_read_tool", {"name": "delete_gadgets", "arguments": {"value": 1}}, _ctx(fresh)
+            )
+
+    async def test_run_tool_runs_a_write(self, monkeypatch, fresh):
+        self._setup(monkeypatch, fresh, (_WRITE, _tool("delete_gadgets")))
+        result = await fresh.call_tool(
+            "run_tool", {"name": "delete_gadgets", "arguments": {"value": 1}}, _ctx(fresh)
+        )
+        assert result.structured_content == {"value": 1, "label": "x"}
+
+    async def test_the_same_result_as_when_registered(self, monkeypatch, fresh):
+        self._setup(monkeypatch, fresh, (_READ, _tool("list_widgets")))
+        via_runner = await fresh.call_tool(
+            "run_read_tool",
+            {"name": "list_widgets", "arguments": {"value": 3, "label": "y"}},
+            _ctx(fresh),
+        )
+        direct_srv = MCPServer("direct")
+        monkeypatch.setattr(server, "mcp", direct_srv)
+        _select(monkeypatch, "all")
+        server.tool(_READ)(_tool("list_widgets"))
+        direct = await direct_srv.call_tool(
+            "list_widgets", {"value": 3, "label": "y"}, _ctx(direct_srv)
+        )
+        assert via_runner.structured_content == direct.structured_content
+        assert via_runner.content == direct.content
+
+    async def test_arguments_given_as_a_json_string(self, monkeypatch, fresh):
+        self._setup(monkeypatch, fresh, (_READ, _tool("list_widgets")))
+        result = await fresh.call_tool(
+            "run_read_tool",
+            {"name": "list_widgets", "arguments": json.dumps({"value": 2})},
+            _ctx(fresh),
+        )
+        assert result.structured_content == {"value": 2, "label": "x"}
+
+    @pytest.mark.parametrize(
+        ("arguments", "message"),
+        [
+            ({}, "value\n  Field required"),
+            ({"value": "many"}, "value\n  Input should be a valid integer"),
+            ({"value": 1, "bogus": 2}, "bogus\n  Extra inputs are not permitted"),
+        ],
+    )
+    async def test_the_same_validation_as_when_registered(
+        self, monkeypatch, fresh, arguments, message
+    ):
+        self._setup(monkeypatch, fresh, (_READ, _tool("list_widgets")))
+        with pytest.raises(ToolError, match="Invalid arguments for list_widgets") as raised:
+            await fresh.call_tool(
+                "run_read_tool", {"name": "list_widgets", "arguments": arguments}, _ctx(fresh)
+            )
+        assert message in str(raised.value)
+
+    async def test_a_client_visible_error_keeps_its_text(self, monkeypatch, fresh):
+        self._setup(
+            monkeypatch, fresh, (_READ, _tool("list_widgets", raises=ValueError("bad range")))
+        )
+        with pytest.raises(ToolError, match="bad range"):
+            await fresh.call_tool(
+                "run_read_tool", {"name": "list_widgets", "arguments": {"value": 1}}, _ctx(fresh)
+            )
+
+    async def test_a_registered_tool_is_called_directly(self, monkeypatch, fresh):
+        self._setup(monkeypatch, fresh, (_READ, _tool("shown")), (_READ, _tool("other")))
+        with pytest.raises(ToolError, match="shown is already one of this server's tools"):
+            await fresh.call_tool("run_read_tool", {"name": "shown"}, _ctx(fresh))
+
+    async def test_an_alias_names_the_new_tool(self, monkeypatch, fresh):
+        self._setup(monkeypatch, fresh, (_READ, _tool("other")))
+        with pytest.raises(ToolError, match="list_doc_comments was renamed list_file_comments"):
+            await fresh.call_tool("run_tool", {"name": "list_doc_comments"}, _ctx(fresh))
+
+    async def test_an_unknown_name(self, monkeypatch, fresh):
+        self._setup(monkeypatch, fresh, (_READ, _tool("other")))
+        with pytest.raises(ToolError, match=r"No tool named 'nope'\. Use search_tools"):
+            await fresh.call_tool("run_tool", {"name": "nope"}, _ctx(fresh))
+
+    async def test_a_refresh_failure_gets_the_reauthorization_offer(self, monkeypatch, fresh):
+        # The runner's own _timed wrapper runs the hidden tool's body, so #873's
+        # offer replaces its result exactly as it would the registered tool's.
+        from mcp_gee_sweet import reauth
+
+        offered = []
+
+        async def after_refresh_failure(ctx, error, outcome=""):
+            offered.append(error)
+            raise reauth.ReauthorizationRequired("Re-authorize at https://example.invalid")
+
+        monkeypatch.setattr(reauth, "after_refresh_failure", after_refresh_failure)
+
+        from google.auth.exceptions import RefreshError
+
+        from mcp_gee_sweet import http_transport
+
+        async def body(ctx: Context = None) -> dict:
+            """Read something."""
+            http_transport._note_refresh_failure(RefreshError("invalid_grant", retryable=False))
+            return {"error": "refresh failed"}
+
+        body.__name__ = body.__qualname__ = "read_thing"
+        body.__module__ = _SHEETS
+        self._setup(monkeypatch, fresh, (_READ, body))
+        with pytest.raises(ToolError, match=r"Re-authorize at https://example\.invalid"):
+            await fresh.call_tool("run_read_tool", {"name": "read_thing"}, _ctx(fresh))
+        assert len(offered) == 1
+
+
+class TestRealTools:
+    """The real tool set under a narrow selection, in a fresh interpreter."""
+
+    def _run(self, env: dict[str, str], code: str):
+        full_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("LOCAL_FILE_ACCESS", "ENABLED_TOOLS", "TOOL_SEARCH")
+        }
+        full_env.update(env)
+        proc = subprocess.run(
+            [sys.executable, "-c", "import json, sys\nsys.argv = ['mcp-gee-sweet']\n" + code],
+            env=full_env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def test_docs_hides_gmail_as_not_enabled(self):
+        found = self._run(
+            {"ENABLED_TOOLS": "docs"},
+            "from mcp_gee_sweet import server, tool_search\n"
+            "r = tool_search.search('send message', group='gmail')\n"
+            "print(json.dumps([(t['name'], t['availability']) for t in r['tools']]))\n",
+        )
+        assert ["send_message", "not_enabled"] in found
+
+    def test_off_never_finds_a_local_only_tool(self):
+        found = self._run(
+            {"ENABLED_TOOLS": "docs", "LOCAL_FILE_ACCESS": "off"},
+            "from mcp_gee_sweet import server, tool_search\n"
+            "names = {t['name'] for q in ('upload local file', 'sync folder', 'import csv')\n"
+            "         for t in tool_search.search(q)['tools']}\n"
+            "print(json.dumps(sorted(names & {'upload_local_file', 'sync_folder',\n"
+            "    'import_csv_to_sheet', 'download_folder'})))\n",
+        )
+        assert found == []
+
+    def test_every_hidden_tool_builds(self):
+        # Each hidden tool's schema builds, as registering it would, and no deprecated
+        # tool or alias is searchable.
+        result = self._run(
+            {"ENABLED_TOOLS": "cache"},
+            "from mcp_gee_sweet import server, tool_groups, tool_search\n"
+            "for t in tool_search.HIDDEN.tools.values():\n"
+            "    t.tool\n"
+            "names = {t.name for t in tool_search.HIDDEN.searchable()}\n"
+            "print(json.dumps([len(tool_search.HIDDEN.tools),\n"
+            "    sorted(names & (set(server._deprecated_tools) | set(tool_groups.RENAMED_TOOLS))),\n"
+            "    sorted(n for n, t in tool_search.HIDDEN.tools.items() if t.deprecated)]))\n",
+        )
+        count, leaked, deprecated = result
+        assert count > 100
+        assert leaked == []
+        assert "add_rows" in deprecated
+
+    def test_the_three_tools_schemas_are_small(self):
+        # What a client receives for the three tools in tools/list, which every
+        # session with a narrow selection pays for. Target: under 1K tokens together,
+        # about 4 characters a token.
+        listed = self._run(
+            {"ENABLED_TOOLS": "docs"},
+            "import anyio\n"
+            "from mcp_gee_sweet import server\n"
+            "tools = anyio.run(server.mcp.list_tools)\n"
+            "picked = [t.model_dump(mode='json', by_alias=True, exclude_none=True)\n"
+            "          for t in tools if t.name in ('search_tools', 'run_read_tool', 'run_tool')]\n"
+            "print(json.dumps(picked))\n",
+        )
+        assert {t["name"] for t in listed} == {"search_tools", "run_read_tool", "run_tool"}
+        size = len(json.dumps(listed, separators=(",", ":")))
+        assert size <= 4000, size
+
+
+class TestCli:
+    def test_the_flags_value_isnt_read_as_the_auth_subcommand(self):
+        assert server._is_auth_command(["--tool-search", "auth"]) is False
+        assert server._is_auth_command(["--tool-search", "off", "auth"]) is True
+
+    def test_auth_accepts_the_flag(self, monkeypatch):
+        seen = {}
+
+        def run_auth_command(open_browser):
+            seen["open_browser"] = open_browser
+            return 0
+
+        monkeypatch.setattr(server, "run_auth_command", run_auth_command)
+        assert server._auth_main(["auth", "--tool-search", "off", "--no-browser"]) == 0
+        assert seen == {"open_browser": False}
+
+    @pytest.mark.parametrize(
+        ("argv", "env", "expected"),
+        [
+            (["x"], None, None),
+            (["x"], "off", "off"),
+            (["x", "--tool-search", "off"], "auto", "off"),
+            (["x", "--tool-search=off"], "auto", "off"),
+            (["x", "--tool-search="], "off", "off"),
+        ],
+    )
+    def test_the_cli_wins_over_the_env(self, monkeypatch, argv, env, expected):
+        monkeypatch.setattr(sys, "argv", argv)
+        if env is None:
+            monkeypatch.delenv("TOOL_SEARCH", raising=False)
+        else:
+            monkeypatch.setenv("TOOL_SEARCH", env)
+        assert server._configured_tool_search() == expected

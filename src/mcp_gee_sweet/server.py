@@ -88,6 +88,7 @@ from . import (  # noqa: E402
     local_files,
     reauth,
     tool_groups,
+    tool_search,
 )
 from .auth import (  # noqa: E402
     MissingOAuthScopesError,
@@ -127,6 +128,24 @@ def _parse_selection() -> tool_groups.Selection:
 
 
 SELECTION = _parse_selection()
+
+
+def _configured_tool_search() -> str | None:
+    """The raw --tool-search / TOOL_SEARCH value; the CLI wins when it names one."""
+    for i, arg in enumerate(sys.argv):
+        if arg == "--tool-search" and i + 1 < len(sys.argv):
+            value = sys.argv[i + 1]
+            break
+        if arg.startswith("--tool-search="):
+            value = arg.split("=", 1)[1]
+            break
+    else:
+        value = None
+    return value or os.environ.get("TOOL_SEARCH")
+
+
+# `auto` or `off` (#1750), and the startup warning for a value that's neither.
+TOOL_SEARCH, _TOOL_SEARCH_PROBLEM = tool_search.parse_setting(_configured_tool_search())
 
 # Loopback by default: any other address needs MCP_SERVER_TOKEN (http_auth.check_startup).
 _resolved_host = os.environ.get("HOST") or os.environ.get("FASTMCP_HOST") or "127.0.0.1"
@@ -393,11 +412,30 @@ def tool(
                 f"{', '.join(old_names)} in RENAMED_TOOLS; a rename and a removal can't "
                 "overlap, so drop the RENAMED_TOOLS entry"
             )
+        excluded = local_only and not local_files.registers_local_only_tools()
         if not SELECTION.selects(tool_name, member_of):
+            # Hidden, for search_tools and the runners to reach (#1750). A tool
+            # LOCAL_FILE_ACCESS=off excludes is absent instead: never found or run.
+            if excluded:
+                tool_search.HIDDEN.excluded_local_only.add(tool_name)
+            else:
+                tool_search.HIDDEN.add(
+                    tool_search.HiddenTool(
+                        func,
+                        annotations,
+                        member_of,
+                        deprecated=deprecated is not None,
+                        old_names=tuple(
+                            sorted(o for o, r in SELECTION.renamed_items if r.new == tool_name)
+                        ),
+                    )
+                )
             return _registered_mark(func)
-        if local_only and not local_files.registers_local_only_tools():
+        if excluded:
             _unregistered_local_only_tools.append(tool_name)
+            tool_search.HIDDEN.excluded_local_only.add(tool_name)
             return _registered_mark(func)
+        tool_search.HIDDEN.registered.add(tool_name)
         _registered_tool_modules.add(func.__module__)
         timed = _register(func, annotations)
         _registered_tools[tool_name] = member_of
@@ -423,6 +461,20 @@ from .tools import gmail as _gmail_tools  # noqa: E402
 from .tools import register_all  # noqa: E402
 
 register_all(tool)
+
+
+def _register_tool_search() -> bool:
+    """Register search_tools and the two runners when TOOL_SEARCH is `auto` and the
+    selection hides a tool they can reach (#1750). Under `all` nothing is hidden, so
+    they never register there."""
+    if TOOL_SEARCH != tool_search.AUTO or not tool_search.HIDDEN.runnable():
+        return False
+    for func, annotations in tool_search.SEARCH_TOOLS:
+        _register(func, annotations)
+    return True
+
+
+TOOL_SEARCH_REGISTERED = _register_tool_search()
 
 
 def _local_only_tools_named(selection: tool_groups.Selection, dropped) -> list[str]:
@@ -460,6 +512,8 @@ def _log_selection_problems(selection: tool_groups.Selection) -> None:
                 deprecated.use,
                 deprecated.removed_in,
             )
+    if _TOOL_SEARCH_PROBLEM:
+        logger.warning(_TOOL_SEARCH_PROBLEM)
     if named := _local_only_tools_named(selection, _unregistered_local_only_tools):
         logger.warning(
             "LOCAL_FILE_ACCESS=off: not registering local-only tools named in ENABLED_TOOLS: %s",
@@ -474,7 +528,7 @@ set_gmail_enabled(_gmail_tools.__name__ in _registered_tool_modules)
 # Read by each client at initialize, so it must be set before serving.
 mcp._lowlevel_server.instructions = SELECTION.describe(
     _registered_tools, len(_known_tools), len(_registered_aliases)
-)
+) + (tool_search.INSTRUCTIONS if TOOL_SEARCH_REGISTERED else "")
 
 
 def _startup_tools_line(selection: tool_groups.Selection) -> str:
@@ -489,6 +543,11 @@ def _startup_tools_line(selection: tool_groups.Selection) -> str:
     line += f" from {source}."
     if not selection.selects_all:
         line += " Set ENABLED_TOOLS=all to register every tool."
+    if TOOL_SEARCH_REGISTERED:
+        line += (
+            f" The {len(tool_search.HIDDEN.tools)} hidden tools are reachable through "
+            "search_tools, run_read_tool and run_tool (TOOL_SEARCH=off turns them off)."
+        )
     return line
 
 
@@ -500,6 +559,9 @@ def _tool_selection_status() -> dict:
         "registered_tools": len(_registered_tools),
         "deprecated_aliases": sorted(_registered_aliases),
         "deprecated_tools": sorted(_deprecated_tools),
+        "tool_search": TOOL_SEARCH,
+        "tool_search_registered": TOOL_SEARCH_REGISTERED,
+        "hidden_tools": len(tool_search.HIDDEN.tools),
     }
 
 
@@ -765,7 +827,7 @@ async def get_spreadsheet_info(spreadsheet_id: str, ctx: Context) -> str:
 
 
 # Server options that take a value, so their value isn't mistaken for a subcommand.
-_VALUE_OPTIONS = {"--include-tools", "--transport"}
+_VALUE_OPTIONS = {"--include-tools", "--tool-search", "--transport"}
 
 
 def _is_auth_command(argv: list[str]) -> bool:
@@ -805,6 +867,9 @@ def _auth_main(argv: list[str]) -> int:
         "--include-tools",
         help="comma-separated tools and tool groups the server will register; narrows the scopes",
     )
+    # Accepted so a server's own launch line still works with `auth` added. It changes
+    # no scope: the runners never reach a scope the selection didn't request.
+    parser.add_argument("--tool-search", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     return run_auth_command(open_browser=not args.no_browser)
 
