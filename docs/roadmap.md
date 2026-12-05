@@ -498,6 +498,10 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 
 **In flight 2026-11-26 (maintainer):** the feature set is done (#1342, the last, merged in PR #1632), so ankylosaurus went in flight. **Fill locked 2026-11-26**, in rank order: #1415, #1440, #1635, #1325 with #1370, #1339 with #1405, #1338, #1238, #1321, #1569 (last, `solo-only`: it touches every module), #1358, #1183, the docstrings item with #1341, #1379 and #1380, #1235, and #32 with #39. Tickets a community PR claims stay in: #1583, #1605, #1612, #1619 and #1620. Everything else moved to _velociraptor_ (listed there). From here only urgent fixes join.
 
+**Joined the locked fill 2026-12-04 (maintainer):** tool search, after the prerelease's smaller `default` group hid every other tool from an upgrading user. The cut waits for it to land and pass QA; its live client checks run in the release QA pass.
+
+- [ ] Tool search: `search_tools`, `run_read_tool` and `run_tool` find and run tools `ENABLED_TOOLS` hides, under a new `TOOL_SEARCH=auto|off` setting, and `default` drops from 39 to 37 (`get_event`, `list_drafts`). Updates the `[Unreleased]` default-group breaking-change entry — lane A ([#1750](https://github.com/khuisman/mcp-gee-sweet/issues/1750))
+
 **Feature set: comments** _(moved from ornithomimus 2026-10-24)_ — follows [`docs/decisions/decision-comments-first-class.md`](decisions/decision-comments-first-class.md) ([#661](https://github.com/khuisman/mcp-gee-sweet/issues/661)) and ships a breaking rename that the release notes must call out.
 
 - [x] Deprecation policy for renamed and removed tools: an old name stays as an alias for one release when it's listed in `ENABLED_TOOLS` or under `all`, with a CHANGELOG note. Prerequisite of #663/#664 and #665, decided 2026-10-24 ([#1209](https://github.com/khuisman/mcp-gee-sweet/issues/1209)) (PR #1507)
