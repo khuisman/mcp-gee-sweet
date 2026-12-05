@@ -307,8 +307,9 @@ def register(tool):
             organization.
 
         Note:
-            Requires OAuth auth — service accounts have no personal Drive identity
-            to transfer ownership to/from, so Drive's API rejects the transfer.
+            Requires a user identity (OAuth, or ADC with user credentials): a
+            service identity has no personal Drive to transfer ownership to or
+            from, so Drive rejects the transfer.
             Check server://auth-status for your current auth method.
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
