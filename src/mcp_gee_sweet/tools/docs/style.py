@@ -1526,10 +1526,11 @@ def register(tool):
 
         Note:
             Setting named_style_type to the style a paragraph already has clears its
-            runs' bold, italic, underline and font; changing to a different style
-            keeps them. Text styles in the same range dict are applied after the
-            named style, so they stick. Setting named_style_type also clears the paragraph's own line_spacing,
-            space_above and space_below, except any the same range dict sets.
+            runs' bold, italic, underline and font, and the paragraph's own
+            line_spacing, space_above and space_below, except any the same range
+            dict sets; changing to a different style keeps all of them. Text styles
+            in the same range dict are applied after the named style, so they
+            stick.
         """
         lc = ctx.request_context.lifespan_context
         if not ranges:
@@ -1665,8 +1666,8 @@ def register(tool):
                     per-edge override, each {"color": {...}, "width": float,
                     "dash_style": str}. Any field omitted from a per-edge dict falls
                     back to the uniform border_color/border_width/border_dash_style
-                    above, if given (the Docs API rejects a border with non-zero width
-                    and no color as "transparent", so a width-only override needs a
+                    above, if given (the Docs API rejects a border with no color as
+                    "transparent", even at width 0, so a width-only override needs a
                     color from somewhere). An edge with no border_<side> key falls back
                     entirely to the uniform border_color/border_width/border_dash_style,
                     if given; with neither, that edge's border is left untouched.
@@ -1693,11 +1694,9 @@ def register(tool):
                "border_bottom": {"color": {"red": 0, "green": 0, "blue": 0}, "width": 1.0}}
             ]
 
-        For form-style column alignment (labels/values lined up without a visible
-        table, since tabStops is read-only), zero padding on every cell is
-        the confirmed part of the recipe; whether border_width: 0 also suppresses
-        a table's default visible border is not yet verified against the live API. See
-        docs/design/borderless-table-columns.md.
+        For labels and values lined up without a visible table (tabStops is
+        read-only), set border_width 0 with a border_color, and all four padding
+        fields 0, on every cell.
         """
         lc = ctx.request_context.lifespan_context
         if not cells:
@@ -1836,9 +1835,13 @@ def register(tool):
         the level asked for, with no need to clear it first, and repeating the same
         call changes nothing. The other items of a target paragraph's list keep
         their own levels and numbering. A target in an existing list is re-bulleted
-        together with the rest of that list; blocks and nested lists inside its
-        items keep their own list (or none). A nested checklist or custom-glyph list
-        stops that, so items after it aren't included.
+        together with the touching stretch of that list around it: its items, and
+        the blocks and nested lists inside them, which keep their own list (or
+        none). The stretch ends at a table, an unindented paragraph outside the
+        list, another list at the same or a shallower level, or a nested list that
+        isn't exactly one of the two presets below (a checklist, custom glyphs, or
+        a custom start number or indents). A target paragraph inside a nested list,
+        kept deeper than its item, stays in that list.
 
         A range right after a list item always starts a list of its own; to add a
         paragraph to an existing list, include that list's items in the call. A
@@ -1861,21 +1864,22 @@ def register(tool):
                     (unordered) or "NUMBERED_DECIMAL_ALPHA_ROMAN" (ordered), the
                     two presets this tool is tested with; any other Docs API
                     preset name is passed through as given. If omitted, a run
-                    of touching paragraphs takes the kind (numbered or
-                    bulleted) of the first already-listed paragraph in it,
-                    remade with the matching preset above; a run with no listed
-                    paragraph gets "BULLET_DISC_CIRCLE_SQUARE". Adjacent ranges
-                    with different presets become separate lists.
+                    of touching paragraphs takes the preset another range in it
+                    names; failing that, the kind (numbered or bulleted) of the
+                    first item of an existing list in it whose level has a
+                    numbered or symbol glyph, remade with the matching preset
+                    above; failing that, "BULLET_DISC_CIRCLE_SQUARE". Adjacent
+                    ranges with different presets become separate lists.
                 nesting_level (int, optional): 0 = top-level (default), 1 =
                     one level indented, etc. Must be >= 0.
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent.
             {"error": ...} if ranges is empty, a nesting_level is negative, a
-            range doesn't overlap any paragraph, two ranges with different
-            bullet_presets are joined by a paragraph of the same existing list
-            between them, a paragraph in a nested list is given another preset,
-            or the Docs API call fails.
+            range doesn't overlap any paragraph, two different bullet_presets end
+            up in one run of touching paragraphs (joined by a listed paragraph or
+            by a range without a preset), a paragraph that stays in a nested list
+            is given another preset, or the Docs API call fails.
         """
         lc = ctx.request_context.lifespan_context
         if not ranges:
@@ -2126,12 +2130,20 @@ def register(tool):
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent.
-            {"error": ...} if ranges is empty, or reading or updating the doc
-            fails.
+            {"error": ...} if ranges is empty, a range lacks start_index or
+            end_index, or reading or updating the doc fails.
         """
         lc = ctx.request_context.lifespan_context
         if not ranges:
             return {"error": "ranges list is empty"}
+        # Checked before any call: the request list below indexes both keys, and a
+        # missing one raised a bare KeyError (PR #1776 QA round 1).
+        for r in ranges:
+            missing = [k for k in ("start_index", "end_index") if k not in r]
+            if missing:
+                return {
+                    "error": f"each range needs start_index and end_index; missing {missing[0]}"
+                }
 
         requests = [
             {
@@ -2204,8 +2216,8 @@ def register(tool):
         and 10pt, the spacing a Markdown or HTML write puts around blocks and between
         paragraphs. Text added after a doc's final table, where a write leaves an empty
         paragraph at 1% line spacing with no spacing, is skipped too, whatever its named
-        style, unless it's the only one of its style; then its font is reported but not
-        its line spacing or spacing.
+        style; it's used only when no other paragraph of its style exists, and then
+        without its line spacing, spacing or 1pt size.
 
         Subsequent paragraphs of the same named style type that differ in style are
         ignored — they are treated as intentional individual overrides outside the theme.
@@ -2320,11 +2332,12 @@ def register(tool):
         updated named style defaults.
 
         Set overwrite=True to also apply the theme directly to every body paragraph
-        outside tables (not headers, footers or footnotes), overwriting their current styles including any individual overrides. An empty
-        line that a Markdown or HTML write shrank to nearly no height (between two quotes,
-        before a table, or after a doc's final table) keeps its spacing and its 1pt font,
-        or it would show as a blank line or push a blank last page; anything put in one
-        (text or an image) gets the theme's spacing.
+        outside tables (not headers, footers or footnotes), overwriting their current
+        styles including any individual overrides. An empty line that a Markdown or
+        HTML write shrank to nearly no height (between two quotes, before a table, or
+        after a doc's final table) keeps its spacing and its 1pt font, or it would show
+        as a blank line or push a blank last page; anything put in one (text or an
+        image) gets the theme's spacing.
 
         Theme entry keys (NORMAL_TEXT, HEADING_1-6, TITLE, SUBTITLE). Each entry can
         include (all optional):
@@ -2345,7 +2358,7 @@ def register(tool):
               per-edge override, each {"color": {...}, "width": float, "dash_style": str}.
               Any field omitted from a per-edge dict falls back to the uniform
               border_color/border_width/border_dash_style above, if given (the Docs API
-              rejects a border with non-zero width and no color as "transparent", so a
+              rejects a border with no color as "transparent", even at width 0, so a
               width-only override needs a color from somewhere). An edge with no
               border_<side> key falls back entirely to the uniform border_color/
               border_width/border_dash_style, if given.

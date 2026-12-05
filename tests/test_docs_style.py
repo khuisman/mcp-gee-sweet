@@ -2497,6 +2497,19 @@ class TestDeleteParagraphBulletsTool:
         result = await tools["delete_paragraph_bullets"](doc_id="doc123", ranges=[], ctx=ctx)
         assert "error" in result
 
+    @pytest.mark.parametrize("missing", ["start_index", "end_index"])
+    async def test_range_missing_an_index_returns_error_before_any_call(self, missing):
+        """PR #1776 QA round 1: the request list indexed both keys, so a range
+        missing one raised a bare KeyError instead of returning {"error"}."""
+        tools = self._setup()
+        docs_svc = MagicMock()
+        ctx = _make_ctx(docs_service=docs_svc, doc_cache=MagicMock())
+        rng = {"start_index": 1, "end_index": 5}
+        del rng[missing]
+        result = await tools["delete_paragraph_bullets"](doc_id="doc123", ranges=[rng], ctx=ctx)
+        assert missing in result["error"]
+        docs_svc.documents.assert_not_called()
+
     async def test_quoted_item_keeps_its_quote_indent(self):
         # #1090 (Kit's evidence): deleteParagraphBullets sets both indents to
         # 36pt per level whatever the quote added (confirmed live), so each
