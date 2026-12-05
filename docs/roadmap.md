@@ -501,7 +501,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 **Joined the locked fill 2026-12-04 (maintainer):** tool search and per-client default tool selection, after the prerelease's smaller `default` group hid every other tool from an upgrading user. The cut waits for both to land and pass QA; their live client checks run in the release QA pass.
 
 - [x] Tool search: `search_tools`, `run_read_tool` and `run_tool` find and run tools `ENABLED_TOOLS` hides, under a new `TOOL_SEARCH=auto|off` setting, and `default` drops from 39 to 37 (`get_event`, `list_drafts`). Updates the `[Unreleased]` default-group breaking-change entry — lane A ([#1750](https://github.com/khuisman/mcp-gee-sweet/issues/1750)) (PR #1754)
-- [ ] Per-client defaults: with `ENABLED_TOOLS` unset, a known lazy-loading client (`claude-code` first) sees every tool, and every other client sees `default` plus the search tools. Starts after #1750 merges: it needs the search tools and shares `server.py`/`tool_groups.py` — lane B ([#1751](https://github.com/khuisman/mcp-gee-sweet/issues/1751))
+- [x] Per-client defaults: with `ENABLED_TOOLS` unset, a known lazy-loading client (`claude-code` first) sees every tool, and every other client sees `default` plus the search tools. Starts after #1750 merges: it needs the search tools and shares `server.py`/`tool_groups.py` — lane B ([#1751](https://github.com/khuisman/mcp-gee-sweet/issues/1751)) (PR #1756)
 
 **Feature set: comments** _(moved from ornithomimus 2026-10-24)_ — follows [`docs/decisions/decision-comments-first-class.md`](decisions/decision-comments-first-class.md) ([#661](https://github.com/khuisman/mcp-gee-sweet/issues/661)) and ships a breaking rename that the release notes must call out.
 
