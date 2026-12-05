@@ -964,6 +964,8 @@ def register(tool):
                    An empty row ([]) is not skipped: it is written as blank cells,
                    as wide as the widest row in its array, clearing those cells.
                    To leave a row as it is, split the write into two ranges.
+                   An array whose rows are all empty has no width, so it writes
+                   nothing and clears nothing; to clear a range, use clear_values.
 
         Returns:
             Result of the batch update operation, or {"error": ...} if `ranges`

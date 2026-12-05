@@ -2474,9 +2474,11 @@ def register(tool):
                        rows 1-5.
             title: Optional title for the chart
             x_axis_label: Optional label for the X axis (bottom axis).
-                Ignored for PIE and HISTOGRAM.
+                For BAR the bottom axis holds the values, so this titles the
+                value axis, not the categories. Ignored for PIE and HISTOGRAM.
             y_axis_label: Optional label for the Y axis (left axis).
-                Ignored for PIE and HISTOGRAM.
+                For BAR the left axis holds the categories (the first column),
+                so this titles them. Ignored for PIE and HISTOGRAM.
             position_x: Horizontal position offset in pixels from the top-left corner (default: 0)
             position_y: Vertical position offset in pixels from the top-left corner (default: 0)
             width: Width of the chart in pixels (default: 600)
