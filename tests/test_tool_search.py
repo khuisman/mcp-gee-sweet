@@ -443,6 +443,20 @@ class TestRunners:
         result = await fresh.call_tool("run_tool", {"name": "download_widgets"}, _ctx(fresh))
         assert called == [True] and not result.is_error
 
+    async def test_a_local_only_write_gives_the_write_reason(self, monkeypatch, fresh):
+        # upload_local_file reads a local file and writes to Drive: the local-file
+        # reason is for the read-only ones alone (PR #1754 QA round 2).
+        _select(monkeypatch, "shown")
+        fakes.use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
+        server.tool(_WRITE, local_only=True)(_tool("upload_widgets"))
+        _register_search(fresh)
+        with pytest.raises(ToolError) as raised:
+            await fresh.call_tool("run_read_tool", {"name": "upload_widgets"}, _ctx(fresh))
+        assert str(raised.value).endswith(
+            "upload_widgets can change data (it isn't marked read-only), so run_read_tool "
+            "won't run it. Use run_tool."
+        )
+
     @pytest.mark.parametrize("name", ["search_tools", "run_read_tool", "run_tool"])
     async def test_a_search_tool_is_called_directly(self, monkeypatch, fresh, name):
         self._setup(monkeypatch, fresh, (_READ, _tool("other")))

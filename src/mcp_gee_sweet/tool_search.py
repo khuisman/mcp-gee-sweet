@@ -352,7 +352,7 @@ async def run(
     if read_only and not target.read_only:
         why = (
             "writes files on the server's machine"
-            if target.local_only
+            if target.local_only and target.annotations and target.annotations.read_only_hint
             else "can change data (it isn't marked read-only)"
         )
         raise ToolError(f"{name} {why}, so run_read_tool won't run it. Use run_tool.")
