@@ -1564,7 +1564,7 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 **Checks**
 - `repeatCell` request sent with `textFormat.bold=true`
 - `backgroundColor` set to the specified color
-- `fields` mask includes both `userEnteredFormat.textFormat` and `userEnteredFormat.backgroundColor`
+- `fields` mask is `userEnteredFormat.textFormat.bold,userEnteredFormat.backgroundColor`: only the text property set, never the whole `textFormat` (#1766)
 - No error in response
 
 **Result (2026-06-21) ✅** A1:D1 on Sales formatted bold with light blue background. `replies: [{}]` — no error.
@@ -1731,6 +1731,30 @@ Same scratch spreadsheet as TC-S131's re-run (values in A1:E5), read A1:F8 after
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Bold cells in A1:F8 after each call (reset with `A:Z` bold=False between): `A1`→A1; `A1:B2`→A1 B1 A2 B2; `A:A`→A1–A8; `1:2`→A1–F2; `B2:D`→B2–D8. Every call `replies:[{}]`, no error. Scratch spreadsheet trashed.
+
+---
+
+### TC-S146: format_cells — setting one text option keeps a cell's other text formatting (#1766) ⚠️ destructive
+
+**Background:** `format_cells` sent `fields: "userEnteredFormat.textFormat"` whenever it set any text option. That mask replaces the whole `textFormat`, so bolding a red 14pt italic cell left it bold and nothing else, with no error. The mask now names each text property the call sets.
+
+**Setup:** `create_spreadsheet(title="qa-tc-s146-scratch")`, then `update_cells(spreadsheet_id=<new id>, sheet="Sheet1", range="A1:B1", data=[["styled", "control"]])`.
+
+**Prompt**
+> "Call these in order, and after each `format_cells` read `get_sheet_data(spreadsheet_id=<scratch id>, sheet=\"Sheet1\", range=\"A1:B1\", include_grid_data=True)` and report each cell's `userEnteredFormat.textFormat`:
+> 1. `format_cells(spreadsheet_id=<scratch id>, sheet=\"Sheet1\", range=\"A1:B1\", italic=True, font_size=14, font_color={\"red\": 1})`
+> 2. `format_cells(..., range=\"A1\", bold=True)`
+> 3. `format_cells(..., range=\"B1\", font_size=12)`"
+
+**Checks**
+- After 1: both cells are italic, `fontSize` 14, `foregroundColor` `{"red": 1}`
+- After 2: A1 is bold **and still** italic, 14pt and red; B1 is unchanged
+- After 3: B1 is `fontSize` 12 **and still** italic and red; A1 is unchanged (bold, italic, 14pt, red)
+- Every call returns `replies: [{}]` with no error
+
+**Unit coverage:** `TestFormatCells::test_text_option_names_only_its_own_property` and `test_several_text_options_name_each_property` (`tests/sheets/test_structure.py`) check the `fields` mask for each text option.
+
+**Cleanup:** `delete_file(file_id=<scratch id>)`.
 
 ---
 
