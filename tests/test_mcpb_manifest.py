@@ -215,6 +215,22 @@ class TestUserConfig:
         assert policy.error is None
         assert policy.roots == ((str(tmp_path), os.path.realpath(tmp_path)),)
 
+    def test_local_file_folder_is_taken_whole(self, tmp_path):
+        # PR #1777 QA round 1: a picked folder went through LOCAL_FILE_ROOTS, which
+        # splits on os.pathsep and strips, so a macOS folder named "Q1/Q2 reports"
+        # (POSIX "Q1:Q2 reports") stopped the server at every launch.
+        folder = tmp_path / f"Q1{os.pathsep}Q2 reports "
+        folder.mkdir()
+        policy = self._policy(
+            {
+                "credentials_path": "/c.json",
+                "local_file_access": "roots",
+                "local_file_folder": str(folder),
+            }
+        )
+        assert policy.error is None
+        assert [spelling for spelling, _ in policy.roots] == [str(folder)]
+
     def test_roots_without_a_folder_is_refused(self):
         # The server refuses to start rather than serving with access it wasn't given.
         from mcp_gee_sweet.local_files import LocalFileAccess

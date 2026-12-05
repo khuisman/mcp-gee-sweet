@@ -8,7 +8,7 @@ This doc is the implementation design for the policy approved on #796 (2026-10-0
 
 - One setting, `LOCAL_FILE_ACCESS=full|roots|off`.
   - `full`: any local path (today's behavior).
-  - `roots`: a path must resolve, symlinks included, under a directory listed in `LOCAL_FILE_ROOTS`.
+  - `roots`: a path must resolve, symlinks included, under a directory listed in `LOCAL_FILE_ROOTS` or named by `LOCAL_FILE_ROOT`.
   - `off`: no local file access.
 - Default: `full` under stdio, `off` under SSE or streamable HTTP.
 - Every local read and write goes through one shared check.
@@ -110,11 +110,13 @@ Don't interpolate `TOKEN_PATH`'s value or other secret-named values into log lin
 Done at import, alongside `ENABLED_TOOLS`. An invalid value raises `SystemExit` with a one-line message, so a misconfigured server never starts serving (as implemented, the exit moved to `main()`'s serving path; see [As implemented](#as-implemented)):
 
 - `LOCAL_FILE_ACCESS` not in `full|roots|off` (case-insensitive).
-- `roots` with `LOCAL_FILE_ROOTS` empty or unset.
-- A `LOCAL_FILE_ROOTS` entry that doesn't exist or isn't a directory.
-- `LOCAL_FILE_ROOTS` set while the mode isn't `roots`: log a `WARNING` that it's ignored, but don't exit.
+- `roots` with `LOCAL_FILE_ROOTS` and `LOCAL_FILE_ROOT` both empty or unset.
+- A `LOCAL_FILE_ROOTS` entry, or `LOCAL_FILE_ROOT`, that doesn't exist or isn't a directory.
+- `LOCAL_FILE_ROOTS` or `LOCAL_FILE_ROOT` set while the mode isn't `roots`: log a `WARNING` that it's ignored, but don't exit.
 
 `LOCAL_FILE_ROOTS` is split on `os.pathsep` (`:` on POSIX, `;` on Windows), like `PATH`/`PYTHONPATH`, rather than on the comma `ENABLED_TOOLS` uses: tool names can't contain commas, but paths can. Each root is resolved with `realpath` once, at import.
+
+`LOCAL_FILE_ROOT` (#1770) is one more root, taken whole: not split and not stripped, so it can name a directory whose name holds `os.pathsep` or edge spaces, which `LOCAL_FILE_ROOTS` can't. The MCP Bundle's folder picker sets it, since a picked macOS folder named `a/b` is the POSIX path `a:b` (`docs/design/mcp-bundle.md`). It's listed after the `LOCAL_FILE_ROOTS` entries.
 
 ### 5. Site inventory and choke points
 

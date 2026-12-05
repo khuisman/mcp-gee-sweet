@@ -36,7 +36,7 @@
         "TOKEN_PATH": "${HOME}/.mcp-gee-sweet-token.json",
         "ENABLED_TOOLS": "${user_config.enabled_tools}",
         "LOCAL_FILE_ACCESS": "${user_config.local_file_access}",
-        "LOCAL_FILE_ROOTS": "${user_config.local_file_folder}"
+        "LOCAL_FILE_ROOT": "${user_config.local_file_folder}"
       }
     }
   },
@@ -80,7 +80,7 @@
     "local_file_folder": {
       "type": "directory",
       "title": "Local file folder",
-      "description": "With Local file access set to roots, the folder tools may read and write, subfolders included. Ignored otherwise.",
+      "description": "With Local file access set to roots, the folder tools may read and write, subfolders included. Used only in roots mode: with another mode, clear it, or the server logs a warning at every start that it's ignored.",
       "required": false,
       "default": ""
     }

@@ -12,7 +12,8 @@ ${__dirname} is the extraction directory, ${HOME} is DIR (so the token lands in
 DIR, never in your real home), and each ${user_config.KEY} is its --config
 value, else its default, or --credentials for credentials_path. It then
 initializes, lists the tools, prints server://auth-status's local_file_access,
-and calls --tool (default list_spreadsheets) with --tool-args (default none).
+and calls --tool (default list_calendars, which the default tool group lists to
+this script's client) with --tool-args (default none).
 
 With --wait-for-consent, a call that returns the Google consent link is retried
 once the token file appears: open the printed link and approve it within the
@@ -127,6 +128,17 @@ async def run(args: argparse.Namespace) -> int:
         return 1
 
 
+def _tool_args(text: str) -> dict:
+    """--tool-args: a JSON object, refused before the bundle is extracted and started."""
+    try:
+        value = json.loads(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(f"isn't JSON: {e}") from e
+    if not isinstance(value, dict):
+        raise argparse.ArgumentTypeError(f"must be a JSON object, not {type(value).__name__}")
+    return value
+
+
 def _config_entry(entry: str) -> tuple[str, str]:
     key, sep, value = entry.partition("=")
     if not sep or not key:
@@ -139,9 +151,9 @@ def main() -> None:
     parser.add_argument("bundle", type=Path)
     parser.add_argument("--credentials", type=Path, required=True, help="OAuth client JSON")
     parser.add_argument("--home", type=Path, required=True, help="stands in for ${HOME}")
-    parser.add_argument("--tool", default="list_spreadsheets")
+    parser.add_argument("--tool", default="list_calendars")
     parser.add_argument(
-        "--tool-args", type=json.loads, default={}, metavar="JSON", help="--tool's arguments"
+        "--tool-args", type=_tool_args, default={}, metavar="JSON", help="--tool's arguments"
     )
     parser.add_argument("--wait-for-consent", action="store_true")
     parser.add_argument(

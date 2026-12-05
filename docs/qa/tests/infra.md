@@ -33,6 +33,7 @@ Most infrastructure behaviours are verified by unit tests rather than live QA pr
 | TC-I71 (tool groups and the `default` set, issue #1364) | The selection, the group guards (the `default` snapshot, the caps, disjoint names) and the alias registration are unit-tested in `tests/test_tool_groups.py`, registration at import in fresh interpreters. Live QA starts a real server, since `instructions`, the startup line and auth-status only show there — see TC-I71 below. The deprecated-alias path has no live case: `RENAMED_TOOLS` is empty until the first rename lands, so it's unit-tested against a real `MCPServer`. The same holds for #1209's `deprecated_tool` and `renamed_params` (`tests/test_deprecation.py`, through mcp's own `call_tool`) until a tool uses one; the rename tickets that apply them add the live cases |
 | TC-I74 (tool search, issue #1750) | Registration, search, availability, the runners' refusals and their match with a registered tool's validation, results and errors are unit-tested in `tests/test_tool_search.py`, registration at import in fresh interpreters. Live QA starts a real server and runs real hidden tools through the runners, since the client-visible results only show there — see TC-I74 below |
 | TC-I75 (default tool set per client, issue #1751) | The views, the client-name lookup, the middleware's logging and the unknown-tool refusal are unit-tested in `tests/test_client_views.py`, and each client's list and calls end to end through mcp's `Client`, in process and over streamable HTTP, in a fresh interpreter. Live QA drives a real stdio and a real SSE server with two client names, since a real client's handshake and transport only show there — see TC-I75 below |
+| TC-I77 (bundle Local file access setting, issue #1770) | `tests/test_mcpb_manifest.py` fills in the manifest's env as the reference host does and runs it through `resolve_policy` for each mode, a folder taken whole and `roots` with no folder; `tests/test_local_files.py` covers `LOCAL_FILE_ROOT` itself. Live QA runs the built bundle through uv with each setting, after a real consent, since only a signed-in server reaches `run_tool`'s refusal and an upload — see TC-I77 below |
 | TC-I68 (MCP Bundle install and OAuth, issue #1036) | `manifest.json`'s identity and `user_config` wiring, the build's version stamping, and its staging of committed files from an allowlist are unit-tested in `tests/test_mcpb_manifest.py`. The `MCP Bundle` workflow packs the bundle and installs it with uv on every PR that touches it. Consent needs a person at a browser, and the Claude Desktop install needs macOS with Claude Desktop, so both are manual — see TC-I68 below |
 
 ---
@@ -1831,7 +1832,7 @@ Run each with `uv run mcp-gee-sweet --transport sse` and `HOST=127.0.0.1`, `PORT
 
 **Checks**
 - 1: exits non-zero with `mcp-gee-sweet: LOCAL_FILE_ACCESS='everything' isn't valid (use full, roots, or off)` and no traceback. Steps 1–3 also log one `ERROR mcp_gee_sweet.local_files Local file access is off: <the same reason>` line first
-- 2: exits non-zero with `mcp-gee-sweet: LOCAL_FILE_ACCESS=roots needs LOCAL_FILE_ROOTS, a ':'-separated list of directories`
+- 2: exits non-zero with `mcp-gee-sweet: LOCAL_FILE_ACCESS=roots needs LOCAL_FILE_ROOTS, a ':'-separated list of directories, or LOCAL_FILE_ROOT, one directory`
 - 3: exits non-zero with `mcp-gee-sweet: LOCAL_FILE_ROOTS entry '/no/such/dir' isn't an existing directory`
 - 4: starts; stderr has `LOCAL_FILE_ROOTS is set but ignored: it applies only when LOCAL_FILE_ACCESS=roots`
 - 5: starts; stderr has `LOCAL_FILE_ACCESS=off: not registering local-only tools named in ENABLED_TOOLS: sync_folder`, and an SDK `list_tools` returns only `get_sheet_data`
@@ -2164,18 +2165,18 @@ Step 1: a fresh 157286400-byte upload into `{TEST_FOLDER_ID}` succeeded (OAuth, 
 2. `uv run python scripts/qa_launch_mcpb.py dist/mcp-gee-sweet-<version>.mcpb --credentials <client.json> --home <scratch> --wait-for-consent`. Open the printed `accounts.google.com` link in a browser and approve it before the deadline in the message.
 3. `ls -l <scratch>/.mcp-gee-sweet-token.json`
 4. Repeat step 2's command with the same `--home`, without `--wait-for-consent`.
-5. Open `dist/mcp-gee-sweet-<version>.mcpb` in Claude Desktop (double-click, or drag it onto Settings → Customize). Pick `<client.json>` for **OAuth client file**, leave **Enabled tools** empty, and save. The extension stays **Disabled** after that: turn it on from its page under Settings → Customize.
-6. In a new chat, ask Claude to call `list_spreadsheets`. Open the consent link from the result, approve it, and ask again.
-7. Quit and reopen Claude Desktop, then ask Claude to call `list_spreadsheets` once more.
+5. Open `dist/mcp-gee-sweet-<version>.mcpb` in Claude Desktop (double-click, or drag it onto Settings → Customize). Pick `<client.json>` for **OAuth client file**, leave **Enabled tools**, **Local file access** and **Local file folder** as they are, and save. The extension stays **Disabled** after that: turn it on from its page under Settings → Customize.
+6. In a new chat, ask Claude to call `list_calendars`. Open the consent link from the result, approve it, and ask again.
+7. Quit and reopen Claude Desktop, then ask Claude to call `list_calendars` once more.
 
 **Checks**
 - 1: `mcpb pack` reports `Manifest schema validation passes!`, and the build ends with `smoke: bundle installs and imports as mcp-gee-sweet <version>` and the bundle's path. `unzip -l` lists `manifest.json`, `pyproject.toml`, `uv.lock`, `README.md`, `LICENSE`, `icon.png` and `src/mcp_gee_sweet/...` only: no `credentials.json`, `token.json`, `service_account.json`, `.env`, `.venv/` or `tests/`
-- 2: `env` shows `AUTH_METHOD` `oauth`, `TOKEN_PATH` `<scratch>/.mcp-gee-sweet-token.json` and `ENABLED_TOOLS` empty; `server:` and the full tool count print; `token file before the call: False`; the first call's error contains the consent link; after approval, `token file written, mode 0o600`, and a `retry N` line (at most 3) has `is_error=False` with the spreadsheet list
+- 2: `env` shows `AUTH_METHOD` `oauth`, `TOKEN_PATH` `<scratch>/.mcp-gee-sweet-token.json` and `ENABLED_TOOLS` empty; `server:` and the tool count print (the `default` group plus `search_tools`, `run_read_tool` and `run_tool`, the view this script's `mcp` client gets); `token file before the call: False`; the first call's error contains the consent link; after approval, `token file written, mode 0o600`, and a `retry N` line (at most 3) has `is_error=False` with the calendar list
 - 3: the file exists, mode `-rw-------`
 - 4: `token file before the call: True`, and the first call has `is_error=False`, with no consent link
-- 5: Claude Desktop installs the extension, shows its name, version and icon, asks for the OAuth client file before enabling it, and lists the server's tools
-- 6: the first result carries a Google consent link; after approval the second call returns the spreadsheet list, and `~/.mcp-gee-sweet-token.json` exists with mode `-rw-------`
-- 7: the call returns the spreadsheet list with no consent link
+- 5: Claude Desktop installs the extension, shows its name, version and icon, asks for the OAuth client file before enabling it, shows **Local file access** filled with `full` and **Local file folder** with a folder picker, and lists the server's tools
+- 6: the first result carries a Google consent link; after approval the second call returns the calendar list, and `~/.mcp-gee-sweet-token.json` exists with mode `-rw-------`
+- 7: the call returns the calendar list with no consent link
 
 **Cleanup:** delete `<scratch>`. After steps 5–7, uninstall the extension in Claude Desktop, delete `~/.mcp-gee-sweet-token.json`, and restore the backup from Setup. Revoke the test grants at https://myaccount.google.com/permissions if you don't keep them.
 
@@ -2446,30 +2447,36 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 ### TC-I77: the bundle's Local file access setting reaches the server, and `off` keeps `run_tool` away from local files (issue #1770)
 
-**Background:** Since tool search (#1750), a tool **Enabled tools** leaves out is hidden, not absent, and `run_tool` still runs it, so a bundle install had no way to turn local file access off. `manifest.json` now maps two optional `user_config` keys onto the policy: `local_file_access` (a string, default `full`, the access a stdio bundle always had) to `LOCAL_FILE_ACCESS`, and `local_file_folder` (one `directory`, default empty) to `LOCAL_FILE_ROOTS`. `scripts/qa_launch_mcpb.py` takes each as `--config KEY=VALUE`, substituted the way a host does, and prints `server://auth-status`'s `local_file_access`. A server with no token offers consent before `run_tool` reaches its refusal, so step 2 authorizes the scratch home first and every later step reuses it. `tests/test_mcpb_manifest.py` covers the substitution into the policy; this case runs the built bundle through uv.
+**Background:** Since tool search (#1750), a tool **Enabled tools** leaves out is hidden, not absent, and `run_tool` still runs it, so a bundle install had no way to turn local file access off. `manifest.json` now maps two optional `user_config` keys onto the policy: `local_file_access` (a string, default `full`, the access a stdio bundle always had) to `LOCAL_FILE_ACCESS`, and `local_file_folder` (one `directory`, default empty) to `LOCAL_FILE_ROOT`, a single root the server takes whole: unlike `LOCAL_FILE_ROOTS`, it isn't split on `:` or stripped, so a macOS folder named `Q1/Q2 reports` (the POSIX path `Q1:Q2 reports`) works. `scripts/qa_launch_mcpb.py` takes each as `--config KEY=VALUE`, substituted the way a host does, and prints `server://auth-status`'s `local_file_access`. A server with no token offers consent before `run_tool` reaches its refusal, so step 2 authorizes the scratch home first and every later step reuses it. `tests/test_mcpb_manifest.py` and `tests/test_local_files.py` cover the substitution into the policy; this case runs the built bundle through uv.
 
 **Setup**
-- This slot's OAuth client JSON, `<client.json>`.
-- An empty scratch directory, `<scratch>`, under `$CLAUDE_JOB_DIR/tmp`, with a subdirectory `<scratch>/folder` holding a file `a.txt` with the text `hello`.
-- Below, `launch` stands for `uv run python scripts/qa_launch_mcpb.py dist/mcp-gee-sweet-<version>.mcpb --credentials <client.json> --home <scratch>/home`.
+- This slot's OAuth client JSON, `<client.json>`, and `TEST_FOLDER_ID`, `<folder>` below.
+- An empty scratch directory, `<scratch>`, under `$CLAUDE_JOB_DIR/tmp`, with a subdirectory `<scratch>/folder` holding a file `a.txt` with the text `hello`, and an empty subdirectory `<scratch>/Q1:Q2 reports`.
+- Below, `launch` stands for `uv run python scripts/qa_launch_mcpb.py dist/mcp-gee-sweet-<version>.mcpb --credentials <client.json> --home <scratch>/home`, and `<upload a.txt>` for `--tool run_tool --tool-args '{"name": "upload_local_file", "arguments": {"local_path": "<scratch>/folder/a.txt", "parent_folder_id": "<folder>"}}'`.
 
 **Action**
 1. `uv run python scripts/build_mcpb.py --smoke`
 2. `launch --wait-for-consent`, and approve the printed link in a browser.
-3. `launch --tool run_tool --tool-args '{"name": "upload_local_file", "arguments": {"local_path": "<scratch>/folder/a.txt"}}'`, with no `--config`. Note the uploaded file's ID.
-4. `launch --config local_file_access=off --tool run_tool --tool-args '{"name": "upload_local_file", "arguments": {"local_path": "<scratch>/folder/a.txt"}}'`
-5. `launch --config local_file_access=off --config enabled_tools=all --tool get_cache_ttl`, then the same without `--config local_file_access=off`.
-6. `launch --config local_file_access=roots --config local_file_folder=<scratch>/folder --tool run_tool --tool-args '{"name": "upload_local_file", "arguments": {"local_path": "<scratch>/home/.mcp-gee-sweet-token.json"}}'`
-7. `launch --config local_file_access=roots`
+3. `launch <upload a.txt>`, with no `--config`. Note the uploaded file's ID.
+4. `launch --config local_file_access=off <upload a.txt>`
+5. `launch --config local_file_access=off --config enabled_tools=all`, then the same without `--config local_file_access=off`.
+6. `launch --config local_file_access=roots --config local_file_folder=<scratch>/folder --tool run_tool --tool-args '{"name": "upload_local_file", "arguments": {"local_path": "<scratch>/home/.mcp-gee-sweet-token.json", "parent_folder_id": "<folder>"}}'`
+7. `launch --config local_file_access=roots --config "local_file_folder=<scratch>/Q1:Q2 reports"`
+8. `launch --config local_file_access=roots`
+9. `launch --config local_file_folder=<scratch>/folder`, stderr captured.
+10. `launch --tool-args '[1]'`
 
 **Checks**
 - 1: `Manifest schema validation passes!` and the `smoke:` line
-- 2: `env` shows `LOCAL_FILE_ACCESS` `full` and `LOCAL_FILE_ROOTS` empty; after approval, a retry has `is_error=False`
+- 2: `env` shows `LOCAL_FILE_ACCESS` `full` and `LOCAL_FILE_ROOT` empty; the default call (`list_calendars`) returns the consent link, and after approval a retry has `is_error=False` with the calendar list
 - 3: `local_file_access` shows `mode` `full` and `explicit` `true`; `run_tool` has `is_error=False`, and its result names the uploaded file
 - 4: `env` shows `LOCAL_FILE_ACCESS` `off`, and `local_file_access` shows `mode` `off`; `run_tool` has `is_error=True` with `upload_local_file only works on files on the server's machine, and this server doesn't allow that (LOCAL_FILE_ACCESS=off).`, and nothing is uploaded
 - 5: with `off`, `unregistered_tools` lists the nine local-only tools (`create_doc_from_file`, `download_file`, `download_folder`, `import_csv_to_sheet`, `insert_local_images`, `sync_folder`, `update_doc_from_file`, `upload_local_file`, `upload_local_folder`), and `tools:` is nine lower than in the run without it
-- 6: `env` shows `LOCAL_FILE_ROOTS` `<scratch>/folder`; `local_file_access` shows `mode` `roots` and `roots` `["<scratch>/folder"]`; `run_tool` has `is_error=True` with an error that the path is outside this server's `LOCAL_FILE_ROOTS` (or is one of the server's own files), and the token isn't uploaded
-- 7: the server doesn't start: stderr has `mcp-gee-sweet: LOCAL_FILE_ACCESS=roots needs LOCAL_FILE_ROOTS, a ':'-separated list of directories`, and the script fails before `server:` prints
+- 6: `env` shows `LOCAL_FILE_ROOT` `<scratch>/folder`; `local_file_access` shows `mode` `roots` and `roots` `["<scratch>/folder"]`; `run_tool` has `is_error=True` with an error that the path is outside this server's `LOCAL_FILE_ROOTS` (or is one of the server's own files), and the token isn't uploaded
+- 7: the server starts; `local_file_access` shows `roots` `["<scratch>/Q1:Q2 reports"]`, the one folder as picked
+- 8: the server doesn't start: stderr has `mcp-gee-sweet: LOCAL_FILE_ACCESS=roots needs LOCAL_FILE_ROOTS, a ':'-separated list of directories, or LOCAL_FILE_ROOT, one directory`, and the script fails before `server:` prints
+- 9: the server starts in `full` mode, and stderr has `LOCAL_FILE_ROOT is set but ignored: it applies only when LOCAL_FILE_ACCESS=roots`, as the **Local file folder** description says
+- 10: the script exits at once with `argument --tool-args: must be a JSON object, not list`, before extracting or starting the bundle
 
 **Cleanup:** delete the file step 3 uploaded (`delete_file` with its ID), then `<scratch>`. The grant is this slot's own OAuth client; revoke it at https://myaccount.google.com/permissions if you don't keep it.
 

@@ -16,6 +16,7 @@
 | `TOOL_SEARCH` | `auto`: when `ENABLED_TOOLS` hides any tool, also register `search_tools`, `run_read_tool` and `run_tool` so the model can find and run them. `off`: never register them. `--tool-search` on the CLI. See [Reaching hidden tools](#reaching-hidden-tools) | `auto` |
 | `LOCAL_FILE_ACCESS` | Which local files tools may read and write: `full`, `roots`, or `off`. See [Local file access](#local-file-access) | `full` under stdio, `off` under SSE and streamable HTTP |
 | `LOCAL_FILE_ROOTS` | With `LOCAL_FILE_ACCESS=roots`, the directories tools may use, separated by `:` (`;` on Windows), like `PATH` | — |
+| `LOCAL_FILE_ROOT` | With `LOCAL_FILE_ACCESS=roots`, one more directory tools may use, taken whole: not split on `:` or `;` and not stripped of spaces, so it can name any folder. The [bundle](client-setup.md#install-as-a-bundle)'s **Local file folder** sets it | — |
 | `CACHE_DB_PATH` | Path to the SQLite cache database (`:memory:` for none) | `mcp-gee-sweet/cache.db` in the user's cache directory (see [Caching](#caching)) |
 | `CACHE_TTL` | Cache time-to-live in seconds. Also adjustable at runtime via the `set_cache_ttl` tool, no restart needed | `1800` (30 min) |
 | `CACHE_VALIDATE_MODIFIED_TIME` | Validate sheet/doc cache hits against Drive's `modifiedTime` before serving them, catching edits from other sessions without waiting out the TTL. Costs one extra Drive API call per cache lookup. `get_doc_as_markdown` checks the Docs API's `revisionId` instead, one extra Docs API call, since Drive's `modifiedTime` lags a Docs edit by minutes | `true` |
@@ -208,7 +209,7 @@ Some tools read or write files on the machine the server runs on: uploads, downl
 | Mode | What tools may use |
 |---|---|
 | `full` | Any local path the server process can open |
-| `roots` | Only paths under a directory listed in `LOCAL_FILE_ROOTS`. Paths are resolved first, symlinks included, so a link inside a root that points outside it is refused |
+| `roots` | Only paths under a directory listed in `LOCAL_FILE_ROOTS` or named by `LOCAL_FILE_ROOT`. Paths are resolved first, symlinks included, so a link inside a root that points outside it is refused |
 | `off` | No local files |
 
 **Default:** `full` under stdio, where the caller is the person running the server, and `off` under SSE and streamable HTTP, where it may not be. A network-facing server that should use local files needs `LOCAL_FILE_ACCESS` set explicitly.
@@ -235,7 +236,7 @@ docker run --rm -p 127.0.0.1:8000:8000 \
   mcp-gee-sweet
 ```
 
-An invalid `LOCAL_FILE_ACCESS` value, `roots` mode without `LOCAL_FILE_ROOTS`, or a root that isn't an existing directory stops the server at startup, before it serves. `mcp-gee-sweet auth` still runs, so a root that isn't mounted yet doesn't block re-authorization. Design: [local-file-access-policy.md](design/local-file-access-policy.md).
+An invalid `LOCAL_FILE_ACCESS` value, `roots` mode with neither `LOCAL_FILE_ROOTS` nor `LOCAL_FILE_ROOT`, or a root that isn't an existing directory stops the server at startup, before it serves. `mcp-gee-sweet auth` still runs, so a root that isn't mounted yet doesn't block re-authorization. Design: [local-file-access-policy.md](design/local-file-access-policy.md).
 
 ## Caching
 

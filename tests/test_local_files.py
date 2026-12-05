@@ -133,6 +133,53 @@ class TestConfigValidation:
         )
         assert [spelling for spelling, _ in policy.roots] == [str(a), str(b)]
 
+    def test_single_root_is_taken_whole(self, tmp_path):
+        # #1770: the bundle's folder picker can return a folder whose name holds
+        # os.pathsep or edge spaces (a macOS "a/b" folder is the POSIX path "a:b").
+        folder = tmp_path / f" Q1{os.pathsep}Q2 reports "
+        folder.mkdir()
+        policy = local_files.resolve_policy(
+            {"LOCAL_FILE_ACCESS": "roots", "LOCAL_FILE_ROOT": str(folder)}, ["x"]
+        )
+        assert policy.error is None
+        assert policy.roots == ((str(folder), os.path.realpath(folder)),)
+
+    def test_single_root_joins_the_list(self, tmp_path):
+        a, b = tmp_path / "a", tmp_path / "b"
+        a.mkdir()
+        b.mkdir()
+        policy = local_files.resolve_policy(
+            {"LOCAL_FILE_ACCESS": "roots", "LOCAL_FILE_ROOTS": str(a), "LOCAL_FILE_ROOT": str(b)},
+            ["x"],
+        )
+        assert [spelling for spelling, _ in policy.roots] == [str(a), str(b)]
+
+    def test_missing_single_root(self, monkeypatch, tmp_path):
+        missing = tmp_path / "nope"
+        self._invalid(
+            monkeypatch,
+            {"LOCAL_FILE_ACCESS": "roots", "LOCAL_FILE_ROOT": str(missing)},
+            f"LOCAL_FILE_ROOT {str(missing)!r} isn't an existing directory",
+        )
+
+    def test_roots_mode_message_names_both_settings(self, monkeypatch):
+        self._invalid(
+            monkeypatch,
+            {"LOCAL_FILE_ACCESS": "roots", "LOCAL_FILE_ROOT": ""},
+            "or LOCAL_FILE_ROOT, one directory",
+        )
+
+    def test_single_root_outside_roots_mode_warns_only(self, tmp_path, caplog):
+        with caplog.at_level(logging.WARNING, logger="mcp_gee_sweet.local_files"):
+            policy = local_files.resolve_policy(
+                {"LOCAL_FILE_ACCESS": "off", "LOCAL_FILE_ROOT": str(tmp_path)}, ["x"]
+            )
+        assert policy.mode is LocalFileAccess.OFF
+        assert policy.roots == ()
+        assert policy.error is None
+        assert "LOCAL_FILE_ROOT is set but ignored" in caplog.text
+        assert "LOCAL_FILE_ROOTS is set" not in caplog.text
+
     def test_roots_set_outside_roots_mode_warns_only(self, tmp_path, caplog):
         with caplog.at_level(logging.WARNING, logger="mcp_gee_sweet.local_files"):
             policy = local_files.resolve_policy(
