@@ -1577,6 +1577,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `format_cells(A1:D1, bold=True, background_color={0.8,0.9,1.0})` → `replies:[{}]`. Probe: A1:D1 `textFormat.bold:true`, backgroundColor light blue. Code builds `repeatCell` with fields `userEnteredFormat.textFormat`+`userEnteredFormat.backgroundColor` (structure.py:1480/1484). Playwright (tc-s33.png): header row bold on light blue.
 
+**Result (2026-12-05) ✅ PASS — PR #1771 QA round 1 (Kit), `mcp-gee-sweet-kit`** — First run under the per-property mask check (#1766); the Results above recorded the old whole-`textFormat` mask. `format_cells(sheet="Sales", range="A1:D1", bold=True, background_color={0.8,0.9,1})` → `replies:[{}]`. Read back: each cell `textFormat: {bold: true}`, light blue `backgroundColor`, and its existing `horizontalAlignment: LEFT` kept. The mask isn't visible live; the code builds `userEnteredFormat.textFormat.bold,userEnteredFormat.backgroundColor` from the keys it sets, and `TestFormatCells::test_text_option_names_only_its_own_property` pins it. Playwright (account check passed; `.playwright-mcp/tc-s33.png`): header row bold on light blue. Restored the row's format to `horizontalAlignment: LEFT` only, as before the run.
+
 ---
 
 ### TC-S34: Apply number format to a column ⚠️ destructive
@@ -1755,6 +1757,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 **Unit coverage:** `TestFormatCells::test_text_option_names_only_its_own_property` and `test_several_text_options_name_each_property` (`tests/sheets/test_structure.py`) check the `fields` mask for each text option.
 
 **Cleanup:** `delete_file(file_id=<scratch id>)`.
+
+**Result (2026-12-05) ✅ PASS — PR #1771 QA round 1 (Kit), `mcp-gee-sweet-kit`** — Every call returned `replies:[{}]`. After 1: A1 and B1 `textFormat` `{foregroundColor: {red: 1}, fontSize: 14, italic: true}`. After 2: A1 adds `bold: true` and keeps italic, 14pt and red; B1 unchanged. After 3: B1 `fontSize: 12`, still italic and red; A1 unchanged. Extra probe: with A1's `foregroundColorStyle` set to theme `ACCENT1`, `format_cells(range="A1", font_color={"blue": 1})` replaced both `foregroundColor` and `foregroundColorStyle` with blue and kept bold, italic and 14pt, as the code comment says. Scratch spreadsheet trashed.
 
 ---
 
