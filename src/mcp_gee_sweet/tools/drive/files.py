@@ -1084,10 +1084,13 @@ def register(tool):
             no fixed byte content and the Drive API omits the field for them, so
             it's None for those. Compare it to a local file's md5 to detect real
             content drift instead of inferring change from modifiedTime alone;
-            sync_folder(use_checksum=True) does that comparison itself (see its
-            docstring for the cases where modifiedTime misleads).
+            sync_folder(use_checksum=True) (if it isn't listed, through run_tool
+            where available and the server allows local files) does that
+            comparison itself (see its docstring for the cases where modifiedTime
+            misleads).
             Results are cached; call refresh_cache(folder_id=folder_id) to invalidate,
-            or refresh_cache() to clear all caches.
+            or refresh_cache() to clear all caches (refresh_cache if it isn't listed,
+            through run_read_tool where available).
         """
         lc = ctx.request_context.lifespan_context
         drive_service = lc.drive_service
@@ -1210,7 +1213,8 @@ def register(tool):
             starred. exhaustive is false when Drive has more matches than were
             returned or reports a partial search across drives; narrow the
             filters or raise max_results. Trashed files are excluded; to find one
-            to restore, use get_file_metadata or restore_file with its file ID.
+            to restore, use get_file_metadata or restore_file (if it isn't
+            listed, through run_tool where available) with its file ID.
             {"error": ...} if the search fails.
         """
         if modified_within_days is not None and not (
@@ -1390,9 +1394,10 @@ def register(tool):
             web_link, trashed, starred, and md5_checksum (None for Google
             Workspace files, which have no fixed byte content). Compare it to a local file's md5 to detect real content
             drift instead of inferring change from modifiedTime alone;
-            sync_folder(use_checksum=True) does that comparison itself (see its
-            docstring for the cases where modifiedTime misleads). starred is the
-            state star_file sets.
+            sync_folder(use_checksum=True) (if it isn't listed, through run_tool
+            where available and the server allows local files) does that
+            comparison itself (see its docstring for the cases where modifiedTime
+            misleads). starred is the state star_file sets.
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
 

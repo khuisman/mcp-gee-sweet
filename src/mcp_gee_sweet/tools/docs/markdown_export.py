@@ -396,7 +396,8 @@ def register(tool):
             text) — or {local_path, doc_id, title, bytes_written} if local_path
             is set. The document is cached, comments aside, which are read on
             every call; call refresh_cache(doc_id=doc_id) to invalidate, or
-            refresh_cache() to clear all caches.
+            refresh_cache() to clear all caches (refresh_cache if it isn't listed,
+            through run_read_tool where available).
             Raises ValueError if the response exceeds a safety cap (see
             MAX_TOOL_RESPONSE_CHARS in docs/configuration.md) and local_path is
             not set.

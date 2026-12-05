@@ -2196,7 +2196,8 @@ def register(tool):
             every list paragraph reports a level). Use this to detect a
             markdown-to-Doc conversion that flattened an intended nested list —
             sibling paragraphs that should differ in depth but share
-            the same nestingLevel — then fix it with create_paragraph_bullets.
+            the same nestingLevel — then fix it with create_paragraph_bullets
+            (if it isn't listed, through run_tool where available).
             Tables include rows, columns, and a cells list (each cell has row, col,
             startIndex, endIndex, paragraphStartIndex, text).
 
