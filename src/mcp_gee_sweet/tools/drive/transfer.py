@@ -3328,7 +3328,7 @@ def register(tool):
                      matter is left out of the Doc, as in the Docs tools.
 
         Returns:
-            fileId, name, webViewLink, and 'skipped' (True if skip_if_exists fired) on
+            fileId, name, web_link, and 'skipped' (True if skip_if_exists fired) on
             success, plus web_content_link (a direct download link) for a new
             non-converted upload. A skip on a stem match whose existing file carries no marker
             proving this tool converted it from this file (an earlier conversion
@@ -3768,8 +3768,7 @@ def register(tool):
         when one or more candidates (a Workspace export) has an unknown size.
 
         The structured `progress`/`total` fields default to file-count
-        (progress_unit='files'), for consistency with every other progress-reporting
-        tool in this file. Pass progress_unit='bytes' to report bytes transferred
+        (progress_unit='files'). Pass progress_unit='bytes' to report bytes transferred
         instead, for a client that renders a progress bar from the structured fields
         alone rather than parsing the message text — this only takes effect when
         every candidate's size is known upfront; otherwise it silently falls back
@@ -3791,8 +3790,8 @@ def register(tool):
                            every candidate's size is known upfront.
 
         Returns:
-            Summary with lists of 'downloaded', 'skipped', and 'failed' filenames,
-            plus total 'size_bytes' downloaded.
+            Summary with 'downloaded' and 'skipped' filenames, 'failed' entries as
+            {name, error}, plus total 'size_bytes' downloaded.
         """
         try:
             drive_service = ctx.request_context.lifespan_context.drive_service

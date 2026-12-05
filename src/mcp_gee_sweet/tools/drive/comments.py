@@ -221,7 +221,7 @@ def register(tool):
             - file_id: echoed back for reference
             - comments: list of comments, each with id, content, author
               (display_name, email_address), created_time, modified_time, resolved,
-              deleted, quoted_text (the anchored text, if any), and replies. Each
+              deleted, quoted_text (the text the comment quotes, if any), and replies. Each
               reply has id, content, author, created_time, modified_time, deleted,
               and action ("resolve" or "reopen", or None for an ordinary reply) —
               replies have no resolved or quoted_text field of their own; a
@@ -401,7 +401,7 @@ def register(tool):
         Returns:
             Dictionary with file_id and comment: the comment's id, content, author
             (display_name, email_address), created_time, modified_time, resolved,
-            deleted, quoted_text (the anchored text, if any), and replies, oldest
+            deleted, quoted_text (the text the comment quotes, if any), and replies, oldest
             first: every reply on the comment, however many, each with id,
             content, author, created_time, modified_time, deleted, and action
             ("resolve" or "reopen", or None for an ordinary reply).
@@ -603,7 +603,7 @@ def register(tool):
                            that is only whitespace or control characters isn't sent).
 
         Returns:
-            Dictionary with doc_id, comment_id, reply id, and action ("resolve").
+            Dictionary with doc_id, comment_id, reply_id, and action ("resolve").
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
 
