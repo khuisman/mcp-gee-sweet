@@ -83,9 +83,14 @@ _ISSUE_REF = re.compile(r"(?<![&#])#[1-9]\d{0,4}(?![0-9a-fA-F])")
 `#0.00` or `#000` is a format or a colour), and not running into a hex letter or a
 sixth digit (`#12ab34` and `#123456` are colours)."""
 
+_DOC_PATH = re.compile(r"(?:(?<![\w/])|(?<=\./))docs/[\w./-]*\w")
+"""A path into this repo's docs/ folder (#1762), which a calling model can't open.
+Case-sensitive, so "Google Docs/Drive" prose isn't read as one."""
+
 _OTHER_REF_PATTERNS = (
     re.compile(r"PR #"),
     re.compile(r"confirmed[- ]live", re.IGNORECASE),
+    _DOC_PATH,
 )
 
 
@@ -97,8 +102,8 @@ def _is_grey_shorthand(ref: str) -> bool:
 
 
 def _internal_refs(text: str) -> list[str]:
-    """Citations to this project's own issues and release notes that a calling model
-    has no way to act on.
+    """Citations to this project's own issues, release notes and repo docs that a
+    calling model has no way to act on.
 
     The bare-number pattern leaves alone what a caller can be shown with a `#` and
     digits: a colour (`#000000`, `#333`), a spreadsheet number format (`#,##0.00`),
@@ -165,6 +170,14 @@ class TestToolDocstringsCarryNoInternalRefs:
         assert _internal_refs("added in #7.") == ["#7"]
         assert _internal_refs("closes #1341") == ["#1341"]
         assert _internal_refs("(#99999)") == ["#99999"]
+        assert _internal_refs("see docs/configuration.md.") == ["docs/configuration.md"]
+        assert _internal_refs("(docs/design/x-y.md's notes)") == ["docs/design/x-y.md"]
+        assert _internal_refs("see ./docs/known-limitations.md") == ["docs/known-limitations.md"]
+        assert _internal_refs("see ../docs/design/x.md") == ["docs/design/x.md"]
+
+    def test_detector_ignores_docs_outside_a_repo_path(self):
+        assert _internal_refs("Google Docs/Drive and docs.google.com/document/d/x") == []
+        assert _internal_refs("a docs/ prefix alone, or mydocs/file") == []
 
     def test_detector_ignores_hex_colours_and_number_formats(self):
         assert _internal_refs("background #000000, foreground #ffffff") == []
@@ -254,7 +267,8 @@ class TestToolMetadataFitsClients:
         assert tools, "no tools registered — registration may be broken"
         assert _overlong_descriptions(tools) == [], (
             f"tool description(s) over {_MAX_DESCRIPTION_CHARS} characters: "
-            f"{_overlong_descriptions(tools)}. Move detail to docs/ and link to it."
+            f"{_overlong_descriptions(tools)}. Cut detail the caller doesn't need; a docs/ "
+            "path isn't an option, since the caller can't open it."
         )
 
     def test_every_read_prefixed_tool_is_read_only(self):

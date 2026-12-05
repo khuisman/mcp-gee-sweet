@@ -454,14 +454,49 @@ class TestFinderDeprecations:
         assert func.__doc__.startswith(f"Deprecated: use {replacement}")
 
     @pytest.mark.parametrize(
+        "tool_name",
+        [
+            "search_spreadsheets",
+            "list_shared_with_me",
+            "list_recent_files",
+            "list_spreadsheets",
+            "list_folders",
+        ],
+    )
+    def test_note_says_a_failed_search_is_an_error_dict(self, tool_name):
+        # PR #1773 QA round 2: search_files returns {"error"} where these returned
+        # [{"error"}] or raised, so code reading result["files"] needs to know.
+        note = _drive_tools[tool_name].__doc__.split("\n\n", 1)[0]
+        assert 'a failed search is `{"error"}`' in note
+
+    @pytest.mark.parametrize(
         ("tool_name", "needed"),
         [
             # PR #1558 QA round 1: following a note must give back what the old
             # default call returned: its count, its sort, and the renamed key.
-            ("list_folders", ("`order_by='name'`", "`max_results=100`")),
-            ("list_spreadsheets", ("`max_results=100`", "add `folder_id`")),
-            ("list_shared_with_me", ("`max_results=50`", "`mimeType`")),
-            ("list_recent_files", ("`mimeType`",)),
+            # #1760: and the folder default and result shape it changes.
+            # PR #1773 QA round 1: and every parameter it renames.
+            (
+                "list_folders",
+                (
+                    "`order_by='name'`",
+                    "`max_results=100`",
+                    "never defaults",
+                    "'root'",
+                    "`parent_folder_id` becomes `folder_id`",
+                    "omit `folder_id`",
+                ),
+            ),
+            (
+                "list_spreadsheets",
+                ("`max_results=100`", "pass `folder_id`", "never defaults", "`title`"),
+            ),
+            ("list_shared_with_me", ("`max_results=50`", "`mimeType`", "under `files`")),
+            (
+                "list_recent_files",
+                ("`mimeType`", "`days` becomes `modified_within_days`", "under `files`"),
+            ),
+            ("search_spreadsheets", ("under `files`",)),
         ],
     )
     def test_note_names_what_keeps_the_old_result(self, tool_name, needed):

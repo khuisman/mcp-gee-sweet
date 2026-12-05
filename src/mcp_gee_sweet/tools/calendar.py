@@ -218,7 +218,8 @@ def register(tool):
 
         Returns:
             List of calendars with id, summary, time_zone, access_role, and primary flag.
-            Results are cached; call refresh_cache(calendar_id=...) to invalidate.
+            Results are cached; call refresh_cache(calendar_id=...) to invalidate
+            (if it isn't listed, through run_read_tool where available).
         """
         lc = ctx.request_context.lifespan_context
         return await _get_cached_calendar_list(lc)
@@ -500,8 +501,8 @@ def register(tool):
             fails (or the page bound is hit), returns the rules already fetched
             followed by one final {"error": ..., "partial": True} entry, so a
             truncated list is never mistaken for a complete one.
-            Raises ValueError if the response exceeds the safety cap (see
-            MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured default).
+            Raises ValueError if the response exceeds the safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS).
         """
         lc = ctx.request_context.lifespan_context
         rules: list[dict[str, Any]] = []
@@ -1049,8 +1050,8 @@ def register(tool):
             If the calendar list itself fails to load and calendar_ids wasn't given
             (so there's no way to know what to query), returns a single top-level
             {"error": ...} instead of raising.
-            Raises ValueError if the response exceeds the safety cap (see
-            MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured default) —
+            Raises ValueError if the response exceeds the safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS) —
             narrow the time window, pass calendar_ids, or lower max_results_per_calendar.
         """
         lc = ctx.request_context.lifespan_context

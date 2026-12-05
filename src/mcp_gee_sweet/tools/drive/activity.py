@@ -87,8 +87,8 @@ def register(tool):
             - file_id: echoed back for reference
             - activities: list of activity entries (timestamp, action, actors)
             - next_page_token: present when more results are available
-            Raises ValueError if the response exceeds a safety cap (see
-            MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured default) —
+            Raises ValueError if the response exceeds a safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS) —
             lower page_size and paginate via next_page_token instead of raising the cap; a single activity's
             actors list can be large on files with many collaborators.
 

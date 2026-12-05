@@ -400,7 +400,9 @@ class TestGetSheetFormulas:
     def test_deprecated_for_get_sheet_data(self):
         deprecation = tool_deprecation(_data_tools["get_sheet_formulas"])
         assert deprecation is not None
-        assert deprecation.use == "`get_sheet_data` with `value_render='formula'`"
+        assert deprecation.use.startswith("`get_sheet_data` with `value_render='formula'`")
+        # #1760: the note says where the bare list this tool returned now lives.
+        assert "`valueRanges[0].values`" in deprecation.use
         assert _data_tools["get_sheet_formulas"].__doc__.startswith(
             "Deprecated: use `get_sheet_data`"
         )

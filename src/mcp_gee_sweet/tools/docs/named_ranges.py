@@ -78,10 +78,10 @@ def register(tool):
         …/edit?tab=t.0#heading=<headingId>, with the headingId from
         get_doc_structure.
 
-        A named range lets code that edits the doc through the Docs API reference
-        a section by name later (e.g. with a replaceNamedRangeContent request)
-        without tracking raw indices: the Docs API shifts the range's bounds as
-        content is inserted or deleted elsewhere in the doc.
+        No tool in this server reads or uses named ranges; they're for other
+        Docs API clients, which can find the range by name without tracking raw
+        indices: the Docs API shifts its bounds as content is inserted or
+        deleted elsewhere in the doc.
 
         Use get_doc_structure to find start/end indices for the target span.
 
@@ -97,8 +97,7 @@ def register(tool):
 
         Note:
             A link can target only a heading or a bookmark made in the Docs UI;
-            the Docs API has no request that creates a bookmark. A
-            single-character range won't appear in Insert > Bookmark either.
+            the Docs API has no request that creates a bookmark.
         """
         if end_index is None:
             end_index = start_index + 1
@@ -119,7 +118,11 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Create Bookmark", destructiveHint=True))
     @deprecated_tool(
-        use="`create_named_range` with `start_index` set to `index` and `end_index` omitted",
+        use=(
+            "`create_named_range` with `start_index` set to `index` and `end_index` "
+            "omitted (its result gives `startIndex` and `endIndex` where this tool's "
+            "gave `index`)"
+        ),
         removed_in="the next feature release",
     )
     async def create_bookmark(
@@ -133,9 +136,10 @@ def register(tool):
 
         The Docs API has no dedicated bookmark-creation endpoint (Docs UI bookmarks
         can only be inserted by hand). This is a convenience wrapper around
-        create_named_range that spans the single character at `index`, giving you a
-        named position you can look up later without hardcoding raw indices — the
-        range's bounds shift automatically as the API tracks surrounding edits.
+        create_named_range that spans the single character at `index`. No tool in
+        this server reads or uses named ranges; they're for other Docs API clients,
+        and the range's bounds shift automatically as the API tracks surrounding
+        edits.
 
         Use get_doc_structure to find a suitable index.
 

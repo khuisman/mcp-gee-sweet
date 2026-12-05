@@ -2810,9 +2810,11 @@ def register(tool):
         """
         Export or download a file from Google Drive.
 
-        **Prefer `download_file` when saving to disk** — this tool returns raw
-        base64-encoded bytes for binary formats (xlsx, pdf, docx, etc.) that require
-        manual decoding. Use `export_file` only when you need the file content in-memory.
+        **Prefer `download_file` when saving to disk** (if it isn't listed, through
+        run_tool where available and the server allows local files) — this tool
+        returns raw base64-encoded bytes for binary formats (xlsx, pdf, docx, etc.)
+        that require manual decoding. Use `export_file` only when you need the file
+        content in-memory.
 
         For Google Workspace files (Docs, Sheets, Slides) the file is converted to the
         requested format. For non-Google files the raw content is downloaded.
@@ -2832,11 +2834,12 @@ def register(tool):
             fileId, name, mime_type, format, encoding ('utf-8' or 'base64'), content.
             Text formats (txt, html, csv, rtf) are returned as plain strings; all others
             are base64-encoded bytes. Raises ValueError if the response exceeds a safety
-            cap (see MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured
-            default) — base64 encoding inflates raw file size by ~33%, so binary exports hit this
+            cap (set by the server's MAX_TOOL_RESPONSE_CHARS) — base64 encoding inflates raw file
+            size by ~33%, so binary exports hit this
             cap at a much smaller *file* size than text ones. Call download_file instead
-            for anything but small files; it writes raw bytes straight to disk with no
-            base64/JSON overhead.
+            for anything but small files (if it isn't listed, through run_tool where
+            available and the server allows local files); it writes raw bytes
+            straight to disk with no base64/JSON overhead.
         """
         _TEXT_MIME_PREFIXES = ("text/",)
 
@@ -3322,8 +3325,7 @@ def register(tool):
                      monospace box with a language label ('None' when it has no
                      recognized language), at the page margin even inside a list
                      item, quotes without a border, nested numbering '1.' rather
-                     than 'a.'. Full list:
-                     docs/known-limitations.md. To render a .md the way the Docs
+                     than 'a.'. To render a .md the way the Docs
                      tools do, use create_doc_from_file instead. Leading YAML front
                      matter is left out of the Doc, as in the Docs tools.
 
@@ -3405,8 +3407,7 @@ def register(tool):
                      a gray monospace box with a language label ('None' when it has
                      no recognized language), at the page margin even inside a list
                      item, quotes without a border, nested numbering '1.' rather
-                     than 'a.'. Full list: docs/known-limitations.md. Leading
-                     YAML front matter is left out of the Doc.
+                     than 'a.'. Leading YAML front matter is left out of the Doc.
 
         Returns:
             Summary with lists of 'uploaded', 'skipped', 'skipped_unverified', and

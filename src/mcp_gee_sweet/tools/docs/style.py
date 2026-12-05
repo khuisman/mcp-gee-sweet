@@ -1702,10 +1702,10 @@ def register(tool):
             ]
 
         For form-style column alignment (labels/values lined up without a visible
-        table, since tabStops is read-only), zero padding on every cell is
-        the confirmed part of the recipe; whether border_width: 0 also suppresses
-        a table's default visible border is not yet verified against the live API. See
-        docs/design/borderless-table-columns.md.
+        table, since the Docs API can't set tab stops), set padding_top,
+        padding_right, padding_bottom and padding_left all 0 on every cell of a
+        table from insert_doc_table; whether border_width: 0 also hides a table's
+        default visible border hasn't been checked.
         """
         lc = ctx.request_context.lifespan_context
         if not cells:
@@ -2277,12 +2277,12 @@ def register(tool):
         Most docs leave named styles at Google's defaults even when paragraphs look
         custom — because humans usually format text directly without updating named styles.
         In that case this tool returns Google's defaults (Arial/Roboto etc.), which may
-        not reflect the doc's actual appearance. Use get_doc_theme to read what the doc
-        actually looks like based on applied paragraph styles.
+        not reflect the doc's actual appearance.
 
-        Calling both tools and comparing results is useful: if they agree, named styles
-        are in sync with actual content; if they differ, styles were applied directly to
-        paragraphs without updating named style definitions.
+        To compare named styles with what the body actually uses, call
+        get_doc_theme(source="both"): if the two agree, named styles are in sync with
+        the content; if they differ, styles were applied directly to paragraphs without
+        updating the named style definitions.
 
         Args:
             doc_id: The Google Doc file ID.

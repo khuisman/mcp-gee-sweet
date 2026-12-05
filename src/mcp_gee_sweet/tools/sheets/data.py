@@ -138,8 +138,8 @@ def register(tool):
                 padded grid instead of just your data can produce a response large enough to break the
                 client connection.
                 Default is False (returns values only, more efficient).
-                Raises ValueError if the actual response size exceeds a safety cap (see
-                MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured default —
+                Raises ValueError if the actual response size exceeds a safety cap (set by the
+                server's MAX_TOOL_RESPONSE_CHARS —
                 raise it to match a higher MAX_MCP_OUTPUT_TOKENS in your MCP client) and
                 local_path is not set — narrow the range, retry, or pass local_path to
                 bypass the cap entirely.
@@ -270,7 +270,11 @@ def register(tool):
     # Out of `default`: get_sheet_data(value_render="formula") replaces it there (#1526).
     @tool(annotations=ToolAnnotations(title="Get Sheet Formulas", readOnlyHint=True))
     @deprecated_tool(
-        use="`get_sheet_data` with `value_render='formula'`",
+        use=(
+            "`get_sheet_data` with `value_render='formula'` (it returns "
+            "`{spreadsheetId, valueRanges: [{range, values}]}`, so the formulas this "
+            "tool returned are in its `valueRanges[0].values`)"
+        ),
         removed_in=_GET_SHEET_FORMULAS_REMOVED_IN,
     )
     async def get_sheet_formulas(
@@ -333,8 +337,8 @@ def register(tool):
         Returns:
             A list of dictionaries, each containing the original query parameters
             and the fetched 'data' or an 'error'. Raises ValueError if the response
-            exceeds a safety cap (see MAX_TOOL_RESPONSE_CHARS in docs/configuration.md
-            for the configured default) and local_path is not set — split into fewer queries per call,
+            exceeds a safety cap (set by the server's MAX_TOOL_RESPONSE_CHARS) and local_path is not
+            set — split into fewer queries per call,
             or pass local_path. If local_path is set, returns
             {local_path, query_count, bytes_written} instead.
         """
@@ -455,8 +459,8 @@ def register(tool):
             Includes spreadsheet title, sheet summaries (title, headers, first rows), or an error.
             Results are cached; call refresh_cache(spreadsheet_id=<id>) to invalidate,
             or refresh_cache() to clear all caches. Raises ValueError if the response
-            exceeds a safety cap (see MAX_TOOL_RESPONSE_CHARS in docs/configuration.md
-            for the configured default) and local_path is not set — summarize fewer spreadsheets per
+            exceeds a safety cap (set by the server's MAX_TOOL_RESPONSE_CHARS) and local_path is not
+            set — summarize fewer spreadsheets per
             call, lower rows_to_fetch, or pass local_path. If local_path is set, returns
             {local_path, spreadsheet_count, bytes_written} instead.
         """
@@ -664,8 +668,8 @@ def register(tool):
             List of found cells with their location (sheet, cell in A1 notation) and value.
             max_results bounds match count, not response size — matched cell values can
             still be large. Raises ValueError if the response exceeds a safety cap
-            (see MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured
-            default) and local_path is not set — lower max_results, or pass local_path. If local_path
+            (set by the server's MAX_TOOL_RESPONSE_CHARS) and local_path is not set — lower
+            max_results, or pass local_path. If local_path
             is set, returns {local_path, spreadsheet_id, query, match_count, bytes_written}
             instead.
         """

@@ -997,7 +997,8 @@ def register(tool):
         Returns:
             List of sheet names. Results are cached; call
             refresh_cache(spreadsheet_id=spreadsheet_id) to invalidate, or
-            refresh_cache() to clear all caches.
+            refresh_cache() to clear all caches (refresh_cache if it isn't listed,
+            through run_read_tool where available).
         """
         lc = ctx.request_context.lifespan_context
         sheets = await fetch_sheets(lc.sheets_service, spreadsheet_id, lc.cache, lc.drive_service)
@@ -1204,7 +1205,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Add Rows", destructiveHint=True))
     @deprecated_tool(
-        use="`add_rows_or_columns` with `dimension='rows'`",
+        use="`add_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def add_rows(
@@ -1239,7 +1240,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Add Columns", destructiveHint=True))
     @deprecated_tool(
-        use="`add_rows_or_columns` with `dimension='columns'`",
+        use="`add_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def add_columns(
@@ -1343,7 +1344,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Delete Rows", destructiveHint=True))
     @deprecated_tool(
-        use="`delete_rows_or_columns` with `dimension='rows'`",
+        use="`delete_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def delete_rows(
@@ -1380,7 +1381,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Delete Columns", destructiveHint=True))
     @deprecated_tool(
-        use="`delete_rows_or_columns` with `dimension='columns'`",
+        use="`delete_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def delete_columns(
@@ -1456,7 +1457,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Hide Rows", destructiveHint=True))
     @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='rows'`",
+        use="`hide_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def hide_rows(
@@ -1494,7 +1495,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Unhide Rows", destructiveHint=True))
     @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='rows', hidden=False`",
+        use="`hide_rows_or_columns` with `dimension='rows', hidden=False` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def unhide_rows(
@@ -1532,7 +1533,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Hide Columns", destructiveHint=True))
     @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='columns'`",
+        use="`hide_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def hide_columns(
@@ -1570,7 +1571,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Unhide Columns", destructiveHint=True))
     @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='columns', hidden=False`",
+        use="`hide_rows_or_columns` with `dimension='columns', hidden=False` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def unhide_columns(
@@ -1655,7 +1656,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Resize Rows", destructiveHint=True))
     @deprecated_tool(
-        use="`resize_rows_or_columns` with `dimension='rows'`",
+        use="`resize_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def resize_rows(
@@ -1683,7 +1684,8 @@ def register(tool):
         Returns:
             Result of the batchUpdate operation. Returns {"error": ...} without
             changing the sheet if start_row is negative, end_row precedes
-            start_row, or pixel_size isn't positive.
+            start_row, pixel_size isn't positive, or neither or both of
+            pixel_size and auto_resize are given.
         """
         return await _resize_dimension(
             ctx.request_context.lifespan_context,
@@ -1700,7 +1702,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Resize Columns", destructiveHint=True))
     @deprecated_tool(
-        use="`resize_rows_or_columns` with `dimension='columns'`",
+        use="`resize_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
     )
     async def resize_columns(
@@ -1728,7 +1730,8 @@ def register(tool):
         Returns:
             Result of the batchUpdate operation. Returns {"error": ...} without
             changing the sheet if start_column is negative, end_column precedes
-            start_column, or pixel_size isn't positive.
+            start_column, pixel_size isn't positive, or neither or both of
+            pixel_size and auto_resize are given.
         """
         return await _resize_dimension(
             ctx.request_context.lifespan_context,
