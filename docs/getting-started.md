@@ -218,7 +218,7 @@ open ~/Library/Logs/Claude/mcp-server-mcp-gee-sweet.log
 
 The error that stopped the server is near the end.
 
-**For more detail, turn on the server's own log.** Add `DEBUG_LEVEL` and `LOG_FILE` to the `env` block, so it reads like this, with your own home folder in place of `/Users/you`:
+**For more detail, turn on the server's own log.** Add `DEBUG_LEVEL` and `LOG_FILE` as two more lines at the end of the `env` block, so it reads like this, with your own home folder in place of `/Users/you`:
 
 ```json
       "env": {
@@ -230,7 +230,7 @@ The error that stopped the server is near the end.
       }
 ```
 
-Note the comma now at the end of the `ENABLED_TOOLS` line, and none after the last line. Restart Claude Desktop, then open `server.log` in the `mcp-gee-sweet` folder. When you're done, take the two lines out again, and the comma after `ENABLED_TOOLS`. [Logging](configuration.md#logging) describes the levels.
+Put a comma at the end of the line before the two new ones (here `ENABLED_TOOLS`; if you added `LOCAL_FILE_ACCESS`, that line instead), and none after the last line. Restart Claude Desktop, then open `server.log` in the `mcp-gee-sweet` folder. When you're done, take the two lines out again, and the comma you added before them. [Logging](configuration.md#logging) describes the levels.
 
 **Connected, but Google requests fail?** The server can start without being able to reach Google, for example if `token.json` is missing or Google has ended the sign-in. Then Claude's request returns an error with a sign-in link, as in [About the 7-day sign-in](#about-the-7-day-sign-in): open it, approve, and ask again. To see the server's view of things, attach its `server://auth-status` resource to a chat and ask Claude what it says. It reports how the server signed in to Google, which tools loaded, and anything it can't do.
 

@@ -830,8 +830,8 @@ uses only part of the list.
 Google Antigravity is reported to reject a server with more than 100 tools.
 
 **Why:** The caps are the clients' own. With `ENABLED_TOOLS` unset, every client but Claude Code lists
-the `default` tool group plus the three tool-search tools, which is under every current cap. It's exactly
-the 40 older Cursor builds allowed, so there it leaves no room for another server's tools. `all` registers
+the `default` tool group plus the three tool-search tools, which is under every current cap and at most
+the 40 older Cursor builds allowed ([Tool groups](configuration.md#tool-groups) gives the current count). `all` registers
 every tool, for clients without a cap.
 
 **Workaround:** Leave `ENABLED_TOOLS` unset, or set it (or `--include-tools`) to

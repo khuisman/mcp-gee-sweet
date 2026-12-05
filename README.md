@@ -99,7 +99,7 @@ command -v uvx    # e.g. /Users/you/.local/bin/uvx
 }
 ```
 
-If the file already has an `mcpServers` block, add the `"mcp-gee-sweet"` entry inside it instead of adding a second block. Write full paths: the server doesn't expand `~`. For a `develop` build, use `"args": ["--prerelease=allow", "mcp-gee-sweet"]`. `ENABLED_TOOLS` picks the tools: `default,local-files` is the everyday set plus the tools that work on files on your Mac, such as `create_doc_from_file` and `sync_folder` (see [Choosing which tools load](#choosing-which-tools-load)).
+If the file already has an `mcpServers` block, add the `"mcp-gee-sweet"` entry inside it instead of adding a second block. Write full paths: the server doesn't expand `~`. For a `develop` build, use `"args": ["--prerelease=allow", "mcp-gee-sweet"]`. `ENABLED_TOOLS` picks the tools Claude Desktop lists: `default,local-files` is the everyday set plus the tools that work on files on your Mac, such as `create_doc_from_file` and `sync_folder`. Leaving out `local-files` doesn't keep Claude away from your files; `LOCAL_FILE_ACCESS=off` does (see [Choosing which tools load](#choosing-which-tools-load)).
 
 **6. Restart Claude Desktop and try it.** Quit Claude Desktop completely (⌘Q, not just closing the window), reopen it, and ask something like "List my most recently modified Google Drive files."
 
