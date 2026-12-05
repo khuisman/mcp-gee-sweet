@@ -667,7 +667,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 **Added 2026-12-01** _(maintainer)_
 
 - [ ] docs: a "Getting started with Claude Desktop" page on the docs site. Documentation, Amy's ([#1695](https://github.com/khuisman/mcp-gee-sweet/issues/1695))
-- [ ] Release notes name a queued version by its codename, linked to the roadmap (`/release` step 5, prompt review); rename velociraptor's "Parity 1" theme; v1 is no longer named anywhere (no v1.0.0/v1.1.0+ rows, Tier 3 and 3.5 unversioned, labels renamed `tier-3`/`tier-3.5`). Release-gate: the ankylosaurus notes follow the new rule. Theme renamed to "Everyday actions" (maintainer, 2026-12-02); v1 removed rather than reworded (maintainer, 2026-12-02) ([#1725](https://github.com/khuisman/mcp-gee-sweet/issues/1725))
+- [x] Release notes name a queued version by its codename, linked to the roadmap (`/release` step 5, prompt review); rename velociraptor's "Parity 1" theme; v1 is no longer named anywhere (no v1.0.0/v1.1.0+ rows, Tier 3 and 3.5 unversioned, labels renamed `tier-3`/`tier-3.5`). Release-gate: the ankylosaurus notes follow the new rule. Theme renamed to "Everyday actions" (maintainer, 2026-12-02); v1 removed rather than reworded (maintainer, 2026-12-02) ([#1725](https://github.com/khuisman/mcp-gee-sweet/issues/1725)) (PR #1729)
 
 **Added 2026-12-02** _(maintainer)_
 
