@@ -512,7 +512,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 - [ ] docs: Sheets parameter descriptions: behavior a caller would get wrong. From the docstring sweep; placed in ankylosaurus by the maintainer 2026-12-05 ([#1764](https://github.com/khuisman/mcp-gee-sweet/issues/1764))
 - [x] `format_cells` sets only the text properties it's given, instead of replacing the cell's whole `textFormat`. Lane B; wrong/common, observed ([#1766](https://github.com/khuisman/mcp-gee-sweet/issues/1766)) (PR #1771)
 - [ ] Bundle: a local-file-access setting in the install dialog, mapped to `LOCAL_FILE_ACCESS` (default `full`). Lane B; regression since v0.9.6 (#1750) ([#1770](https://github.com/khuisman/mcp-gee-sweet/issues/1770))
-- [ ] `default` tools outside Gmail that point to hidden tools say how to reach them (`run_read_tool`/`run_tool`). Lane A; review follow-up of #1758, regression since v0.9.6 (#1751) ([#1768](https://github.com/khuisman/mcp-gee-sweet/issues/1768))
+- [x] `default` tools outside Gmail that point to hidden tools say how to reach them (`run_read_tool`/`run_tool`). Lane A; review follow-up of #1758, regression since v0.9.6 (#1751) ([#1768](https://github.com/khuisman/mcp-gee-sweet/issues/1768)) (PR #1772)
 
 **Feature set: comments** _(moved from ornithomimus 2026-10-24)_ — follows [`docs/decisions/decision-comments-first-class.md`](decisions/decision-comments-first-class.md) ([#661](https://github.com/khuisman/mcp-gee-sweet/issues/661)) and ships a breaking rename that the release notes must call out.
 
