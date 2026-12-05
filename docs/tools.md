@@ -65,7 +65,7 @@
 | `create_spreadsheet` | Create a new Google Spreadsheet. | `title`, `folder_id?` | `drive`, `sheets`, `default` |
 | `import_csv_to_sheet` | Create a new Google Spreadsheet populated from a local CSV file. Not available when the server runs with LOCAL_FILE_ACCESS=off. | `local_path`, `title`, `folder_id?`, `sheet_name?` | `drive`, `sheets`, `local-files` |
 | `list_spreadsheets` | Deprecated: use `search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` and `max_results=100` (it never defaults to the configured folder, so pass `folder_id` to search one folder; results come back under `files`, with `name` in place of `title`) instead. Removed in the next feature release. | `folder_id?`, `max_results?` | `drive`, `sheets` |
-| `search_spreadsheets` | Deprecated: use `search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` instead. Removed in the next feature release. | `query`, `max_results?` | `drive`, `sheets` |
+| `search_spreadsheets` | Deprecated: use `search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` (results come back under `files`, each also carrying `mimeType` and `parent`; a failed search is `{"error"}` rather than a list holding one) instead. Removed in the next feature release. | `query`, `max_results?` | `drive`, `sheets` |
 
 A service identity (a service account, or ADC that resolves to one) has no My Drive storage, so `create_spreadsheet` and `import_csv_to_sheet` can create a spreadsheet for it only in a Shared Drive. A user identity can use My Drive or a Shared Drive.
 
@@ -73,7 +73,7 @@ A service identity (a service account, or ADC that resolves to one) has no My Dr
 
 | Tool | Description | Key parameters | Groups |
 |---|---|---|---|
-| `list_folders` | Deprecated: use `search_files` with `mime_type='application/vnd.google-apps.folder'`, `order_by='name'`, `max_results=100`, and `folder_id` (pass the configured folder explicitly, since `search_files` never defaults to it; results come back under `files`, with `parent` None where this tool gave 'root') instead. Removed in the next feature release. | `parent_folder_id?`, `max_results?` | `drive` |
+| `list_folders` | Deprecated: use `search_files` with `mime_type='application/vnd.google-apps.folder'`, `order_by='name'` and `max_results=100` (`parent_folder_id` becomes `folder_id`. `search_files` never defaults to the configured folder: to repeat a call that gave no parent on a server with DRIVE_FOLDER_ID set, pass that folder as `folder_id`; with none set, omit `folder_id` to search every drive. Results come back under `files`, with `parent` None where this tool gave 'root') instead. Removed in the next feature release. | `parent_folder_id?`, `max_results?` | `drive` |
 | `list_drives` | List shared (Team) Drives accessible to the authenticated account. | `query?`, `max_results?` | `drive` |
 | `list_files` | List files in a Google Drive folder, optionally filtered by MIME type, sorted by name. | `folder_id`, `mime_type?`, `max_results?` | `drive`, `default` |
 | `search_files` | Find files and folders in Google Drive: by name or content, by type, in one folder, shared with you, or recently modified. Every filter is optional, and the ones given combine. With no folder_id and no shared_with_me, it searches 'My Drive' AND every shared drive the authenticated account can access (corpora='allDrives'). | `query?`, `mime_type?`, `folder_id?`, `max_results?`, `shared_with_me?`, `modified_within_days?`, `order_by?` | `drive`, `sheets`, `default` |
@@ -85,8 +85,8 @@ A service identity (a service account, or ADC that resolves to one) has no My Dr
 | `rename_file` | Rename a file or folder in Google Drive. | `file_id`, `new_name` | `drive`, `default` |
 | `star_file` | Star or unstar a file or folder in Google Drive. | `file_id`, `starred?` | `drive` |
 | `unstar_file` | Deprecated: use `star_file` with `starred=False` instead. Removed in the next feature release. | `file_id` | `drive` |
-| `list_shared_with_me` | Deprecated: use `search_files` (whose files carry `mimeType`, not `mime_type`) with `shared_with_me=True` and this tool's default `max_results=50` instead. Removed in the next feature release. | `mime_type?`, `max_results?` | `drive` |
-| `list_recent_files` | Deprecated: use `search_files` (newest first by default; its files carry `mimeType`, not `mime_type`) with `modified_within_days` instead. Removed in the next feature release. | `max_results?`, `days?`, `mime_type?` | `drive` |
+| `list_shared_with_me` | Deprecated: use `search_files` with `shared_with_me=True` and this tool's default `max_results=50` (results come back under `files`, whose entries carry `mimeType`, not `mime_type`) instead. Removed in the next feature release. | `mime_type?`, `max_results?` | `drive` |
+| `list_recent_files` | Deprecated: use `search_files` with `modified_within_days` (`days` becomes `modified_within_days`, which must be 1 or more: where this tool took `days=0` as no filter, omit it. Newest first by default; results come back under `files`, whose entries carry `mimeType`, not `mime_type`) instead. Removed in the next feature release. | `max_results?`, `days?`, `mime_type?` | `drive` |
 | `get_storage_quota` | Get Drive storage usage and limits for the authenticated account. | — | `drive` |
 | `delete_file` | Move a file to the trash or permanently delete it. | `file_id`, `permanent?` | `drive` |
 | `restore_file` | Restore a trashed file or folder back to its original location — undoes `delete_file` when it was called without `permanent=True`. Raises an API error (does not silently no-op) if the file was permanently deleted or otherwise no longer exists — permanent deletion can't be recovered from. | `file_id` | `drive` |
@@ -110,7 +110,7 @@ A service identity (a service account, or ADC that resolves to one) has no My Dr
 
 | Tool | Description | Key parameters | Groups |
 |---|---|---|---|
-| `share_spreadsheet` | Deprecated: use `share_file` with each recipient as `{'type': 'user', 'email_address': ..., 'role': ...}`, setting this tool's default `'role': 'writer'` explicitly (`share_file` defaults to 'reader'; its failure entries have no `email_address` of their own, the recipient is under `entry.email_address`) instead. Removed in the next feature release. | `spreadsheet_id`, `recipients`, `send_notification?` | `drive`, `sheets` |
+| `share_spreadsheet` | Deprecated: use `share_file` (`spreadsheet_id` becomes `file_id`, `recipients` becomes `permissions`) with each recipient as `{'type': 'user', 'email_address': ..., 'role': ...}`, setting this tool's default `'role': 'writer'` explicitly (`share_file` defaults to 'reader'; its failure entries have no `email_address` of their own, the recipient is under `entry.email_address`) instead. Removed in the next feature release. | `spreadsheet_id`, `recipients`, `send_notification?` | `drive`, `sheets` |
 | `list_permissions` | List all permissions on a file or folder in Google Drive. | `file_id` | `drive` |
 | `update_permission` | Change the role on an existing permission for a file or folder. | `file_id`, `permission_id`, `role` | `drive` |
 | `remove_permission` | Revoke a permission on a file or folder. | `file_id`, `permission_id` | `drive` |
@@ -139,7 +139,7 @@ Requires the `drive.activity.readonly` scope; uses the Drive Activity API v2.
 | `get_file_comment` | Get one comment on a Drive file, with every reply on it. | `file_id`, `comment_id`, `include_deleted?` | `drive`, `comments` |
 | `update_comment` | Replace the text of a comment on a Drive file, or of one reply to it. | `file_id`, `comment_id`, `content`, `reply_id?` | `drive`, `comments` |
 | `delete_comment` | Delete a comment on a Drive file, with its replies, or one reply to it. | `file_id`, `comment_id`, `reply_id?` | `drive`, `comments` |
-| `resolve_doc_comment` | Deprecated: use `reply_to_comment` with `action='resolve'` instead. Removed in the next feature release. | `doc_id`, `comment_id`, `reply_content?` | `drive`, `comments` |
+| `resolve_doc_comment` | Deprecated: use `reply_to_comment` with `action='resolve'` (`doc_id` becomes `file_id` and `reply_content` becomes `content`; in the result, `doc_id` becomes `file_id`) instead. Removed in the next feature release. | `doc_id`, `comment_id`, `reply_content?` | `drive`, `comments` |
 
 Comments on any Drive file that takes them: Docs, Sheets, Slides and other files, through the Drive `comments`/`replies` resource. Resolving and reopening a comment are replies with an `action`, so `reply_to_comment` does both.
 
@@ -176,8 +176,8 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 | `get_doc_named_styles` | Deprecated: use `get_doc_theme` with `source='named_styles'` instead. Removed in the next feature release. | `doc_id` | `docs` |
 | `apply_theme` | Apply a theme dict to a Google Doc by updating its named style definitions. | `doc_id`, `theme`, `overwrite?` | `docs` |
 | `create_header_or_footer` | Add a page header or footer to a Google Doc, shown on every page. | `doc_id`, `kind`, `content?` | `docs` |
-| `create_header` | Deprecated: use `create_header_or_footer` with `kind='header'` instead. Removed in the next feature release. | `doc_id`, `header_type?`, `content?` | `docs` |
-| `create_footer` | Deprecated: use `create_header_or_footer` with `kind='footer'` instead. Removed in the next feature release. | `doc_id`, `footer_type?`, `content?` | `docs` |
+| `create_header` | Deprecated: use `create_header_or_footer` with `kind='header'` (drop `header_type`: the new tool has no such parameter and always makes the default header) instead. Removed in the next feature release. | `doc_id`, `header_type?`, `content?` | `docs` |
+| `create_footer` | Deprecated: use `create_header_or_footer` with `kind='footer'` (drop `footer_type`: the new tool has no such parameter and always makes the default footer) instead. Removed in the next feature release. | `doc_id`, `footer_type?`, `content?` | `docs` |
 | `create_named_range` | Create a named range over a span of content in a Google Doc, or over the single character at start_index as a named anchor point. | `doc_id`, `name`, `start_index`, `end_index?` | `docs` |
 | `create_bookmark` | Deprecated: use `create_named_range` with `start_index` set to `index` and `end_index` omitted (its result gives `startIndex` and `endIndex` where this tool's gave `index`) instead. Removed in the next feature release. | `doc_id`, `name`, `index` | `docs` |
 | `get_doc_as_markdown` | Export a Google Doc's content as GitHub-flavored Markdown. | `doc_id`, `include_comments?`, `local_path?` | `docs`, `default` |

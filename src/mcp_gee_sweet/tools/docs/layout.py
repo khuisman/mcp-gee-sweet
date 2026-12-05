@@ -164,7 +164,10 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Create Document Header", destructiveHint=True))
     @deprecated_tool(
-        use="`create_header_or_footer` with `kind='header'`",
+        use=(
+            "`create_header_or_footer` with `kind='header'` (drop `header_type`: "
+            "the new tool has no such parameter and always makes the default header)"
+        ),
         removed_in=_HEADER_OR_FOOTER_REMOVED_IN,
     )
     async def create_header(
@@ -206,7 +209,10 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Create Document Footer", destructiveHint=True))
     @deprecated_tool(
-        use="`create_header_or_footer` with `kind='footer'`",
+        use=(
+            "`create_header_or_footer` with `kind='footer'` (drop `footer_type`: "
+            "the new tool has no such parameter and always makes the default footer)"
+        ),
         removed_in=_HEADER_OR_FOOTER_REMOVED_IN,
     )
     async def create_footer(

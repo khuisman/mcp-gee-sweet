@@ -584,7 +584,11 @@ def register(tool):
         groups=("comments",),
     )
     @deprecated_tool(
-        use="`reply_to_comment` with `action='resolve'`", removed_in=COMMENTS_RENAMED_IN
+        use=(
+            "`reply_to_comment` with `action='resolve'` (`doc_id` becomes `file_id` and "
+            "`reply_content` becomes `content`; in the result, `doc_id` becomes `file_id`)"
+        ),
+        removed_in=COMMENTS_RENAMED_IN,
     )
     async def resolve_doc_comment(
         doc_id: str,

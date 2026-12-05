@@ -938,9 +938,12 @@ def register(tool):
     @deprecated_tool(
         use=(
             "`search_files` with `mime_type='application/vnd.google-apps.folder'`, "
-            "`order_by='name'`, `max_results=100`, and `folder_id` (pass the configured "
-            "folder explicitly, since `search_files` never defaults to it; results come "
-            "back under `files`, with `parent` None where this tool gave 'root')"
+            "`order_by='name'` and `max_results=100` (`parent_folder_id` becomes "
+            "`folder_id`. `search_files` never defaults to the configured folder: to "
+            "repeat a call that gave no parent on a server with DRIVE_FOLDER_ID set, "
+            "pass that folder as `folder_id`; with none set, omit `folder_id` to search "
+            "every drive. Results come back under `files`, with `parent` None where "
+            "this tool gave 'root')"
         ),
         removed_in=_FINDER_REMOVED_IN,
     )
@@ -1316,7 +1319,11 @@ def register(tool):
         groups=("sheets",),
     )
     @deprecated_tool(
-        use="`search_files` with `mime_type='application/vnd.google-apps.spreadsheet'`",
+        use=(
+            "`search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` "
+            "(results come back under `files`, each also carrying `mimeType` and "
+            '`parent`; a failed search is `{"error"}` rather than a list holding one)'
+        ),
         removed_in=_FINDER_REMOVED_IN,
     )
     async def search_spreadsheets(
@@ -1756,8 +1763,9 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="List Shared With Me", readOnlyHint=True))
     @deprecated_tool(
         use=(
-            "`search_files` (whose files carry `mimeType`, not `mime_type`) with "
-            "`shared_with_me=True` and this tool's default `max_results=50`"
+            "`search_files` with `shared_with_me=True` and this tool's default "
+            "`max_results=50` (results come back under `files`, whose entries carry "
+            "`mimeType`, not `mime_type`)"
         ),
         removed_in=_FINDER_REMOVED_IN,
     )
@@ -1796,8 +1804,10 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="List Recent Files", readOnlyHint=True))
     @deprecated_tool(
         use=(
-            "`search_files` (newest first by default; its files carry `mimeType`, not "
-            "`mime_type`) with `modified_within_days`"
+            "`search_files` with `modified_within_days` (`days` becomes "
+            "`modified_within_days`, which must be 1 or more: where this tool took "
+            "`days=0` as no filter, omit it. Newest first by default; results come "
+            "back under `files`, whose entries carry `mimeType`, not `mime_type`)"
         ),
         removed_in=_FINDER_REMOVED_IN,
     )

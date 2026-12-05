@@ -459,16 +459,28 @@ class TestFinderDeprecations:
             # PR #1558 QA round 1: following a note must give back what the old
             # default call returned: its count, its sort, and the renamed key.
             # #1760: and the folder default and result shape it changes.
+            # PR #1773 QA round 1: and every parameter it renames.
             (
                 "list_folders",
-                ("`order_by='name'`", "`max_results=100`", "never defaults", "'root'"),
+                (
+                    "`order_by='name'`",
+                    "`max_results=100`",
+                    "never defaults",
+                    "'root'",
+                    "`parent_folder_id` becomes `folder_id`",
+                    "omit `folder_id`",
+                ),
             ),
             (
                 "list_spreadsheets",
                 ("`max_results=100`", "pass `folder_id`", "never defaults", "`title`"),
             ),
-            ("list_shared_with_me", ("`max_results=50`", "`mimeType`")),
-            ("list_recent_files", ("`mimeType`",)),
+            ("list_shared_with_me", ("`max_results=50`", "`mimeType`", "under `files`")),
+            (
+                "list_recent_files",
+                ("`mimeType`", "`days` becomes `modified_within_days`", "under `files`"),
+            ),
+            ("search_spreadsheets", ("under `files`",)),
         ],
     )
     def test_note_names_what_keeps_the_old_result(self, tool_name, needed):
