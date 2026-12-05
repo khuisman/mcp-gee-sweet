@@ -165,12 +165,9 @@ def _blocked_destination_error(
     """
     if _is_dangling_symlink(blocker):
         return ValueError(
-            f"{local_path_param} {local_path!r} has a symlink to a missing target "
-            f"at {str(blocker)!r}"
+            f'{local_path_param} "{local_path}" has a symlink to a missing target at "{blocker}"'
         )
-    message = (
-        f"{local_path_param} {local_path!r} has a non-directory path component at {str(blocker)!r}"
-    )
+    message = f'{local_path_param} "{local_path}" has a non-directory path component at "{blocker}"'
     if ending_made_dir:
         message += (
             f"; {local_path_param} ends in a path separator or '.', which makes it a "

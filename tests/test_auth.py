@@ -1563,9 +1563,19 @@ class TestLifespanDegradesOnConsentRequired:
             MagicMock(side_effect=Exception("adc.json was not found")),
         )
         assert ctx.unauthorized_message.startswith("run mcp-gee-sweet auth")
-        # The message shows the path as its repr, which doubles Windows' "\".
-        assert repr(missing_sa) in ctx.unauthorized_message
+        # The message shows the path as written: a repr would double Windows' "\" (#1747).
+        assert missing_sa in ctx.unauthorized_message
         assert "adc.json was not found" in ctx.unauthorized_message
+
+    def test_the_degraded_start_note_shows_a_windows_path_as_written(self, monkeypatch):
+        # #1747: repr() doubles Windows' "\", so the degraded-start message used to
+        # point Windows users at a path that doesn't exist. The path is shown as written.
+        monkeypatch.setattr(auth_module, "SERVICE_ACCOUNT_PATH", "C:\\Users\\me\\sa.json")
+        monkeypatch.setattr(auth_module, "SERVICE_ACCOUNT_PATH_EXPLICIT", True)
+        monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+        note = auth_module._unusable_fallbacks_note(Exception("ADC failed"))
+        assert '"C:\\Users\\me\\sa.json"' in note
+        assert "C:\\\\Users" not in note
 
     def test_degrading_turns_off_further_consent_attempts(self, monkeypatch):
         # PR #828 QA round 1: under SSE the lifespan runs per connection. After one
