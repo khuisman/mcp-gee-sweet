@@ -15,7 +15,7 @@ The server ships as an [MCP Bundle](https://github.com/modelcontextprotocol/mcpb
 | `.mcpbignore` | A backstop inside the staging directory, not the main guard (below). |
 | `src/mcp_gee_sweet/__main__.py` | `python -m mcp_gee_sweet`, the launch command, and the manifest's `entry_point`. |
 | `.github/workflows/mcpb.yml` | Builds and smoke-tests on a PR that touches the bundle's inputs; on a published release, attaches the bundle to it. |
-| `scripts/qa_launch_mcpb.py` | QA aid for TC-I68: runs the bundle's `mcp_config` the way a host does. |
+| `scripts/qa_launch_mcpb.py` | QA aid for TC-I68 and TC-I77: runs the bundle's `mcp_config` the way a host does, with `--config KEY=VALUE` for what a user enters in the dialog. |
 | `tests/test_mcpb_manifest.py` | Version stamping, identity, `user_config` wiring, the allowlist, and staging from `HEAD` (against a throwaway repo). |
 
 ## Decisions
@@ -36,7 +36,11 @@ The server ships as an [MCP Bundle](https://github.com/modelcontextprotocol/mcpb
 - `write_token_json` doesn't create a parent directory, so the path has to be one that exists. `${HOME}` does.
 - It's outside the extension directory, which an update replaces.
 
-**Optional settings need a default.** An unset `user_config` value with no default is left as the literal `${user_config.KEY}` text (`replaceVariables` keeps a variable it can't resolve). `ENABLED_TOOLS` therefore defaults to `""`, which the server reads as "every tool". `CACHE_TTL` isn't offered: MCPB has no integer type, `int()` of a decimal at import would stop the server, and `set_cache_ttl` changes it at runtime anyway.
+**Optional settings need a default.** An unset `user_config` value with no default is left as the literal `${user_config.KEY}` text (`replaceVariables` keeps a variable it can't resolve). `ENABLED_TOOLS` therefore defaults to `""`, which the server reads as unset: the tool set is chosen per client (#1751). `CACHE_TTL` isn't offered: MCPB has no integer type, `int()` of a decimal at import would stop the server, and `set_cache_ttl` changes it at runtime anyway.
+
+**Local file access is a setting (#1770).** Since tool search (#1750), a tool **Enabled tools** leaves out is hidden, not absent, and `run_tool` runs it, so leaving out `local-files` no longer kept the model away from local files, and a bundle install, which never set `LOCAL_FILE_ACCESS`, had no other way to. The dialog offers two optional keys:
+- `local_file_access`, a `string` mapped to `LOCAL_FILE_ACCESS`, default `full`: the access a stdio server always defaulted to, so an install that leaves it alone behaves as before. MCPB has no choice type (v0.4's `user_config` types are `string`, `number`, `boolean`, `directory`, `file`), so the modes are spelled out in its description; `test_local_file_access_names_exactly_the_modes` keeps that list matched to `LocalFileAccess`. A value the server doesn't know stops it at startup (`exit_if_invalid`), as it would in any config. The default is the explicit `full`, not `""`: under stdio the two give the same access, and the dialog then shows what's in effect.
+- `local_file_folder`, one `directory`, mapped to `LOCAL_FILE_ROOTS`, default `""` (ignored unless the mode is `roots`). Not `multiple`: an array value can't be substituted into an env string (`replaceVariables` warns and leaves the literal `${user_config.KEY}`, which `roots` mode then refuses as a root that isn't a directory, stopping the server). Several roots need the manual config.
 
 **Platforms.** `darwin` and `linux`, what's tested. `win32` waits for a Windows test. No `compatibility.claude_desktop` floor: the first Claude Desktop version with `uv`-type support isn't published (mcpb#291 says env passing was fixed in Claude Desktop, without a version).
 
