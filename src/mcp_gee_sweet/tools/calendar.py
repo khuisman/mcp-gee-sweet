@@ -210,6 +210,21 @@ def _shape_written_event(e: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _event_time_patch(value: str, timezone: str | None) -> dict[str, str | None]:
+    """An event start or end for events.patch: a 'YYYY-MM-DD' value is all-day, any
+    other a date-time. The other form's field is sent as null, since a patch merges
+    into the stored object, and a timed event patched with only a date (or the
+    reverse) keeps both and is refused with "Invalid start time." (PR #1774 QA
+    round 1)."""
+    if len(value) == 10:
+        obj: dict[str, str | None] = {"date": value, "dateTime": None}
+    else:
+        obj = {"dateTime": value, "date": None}
+    if timezone:
+        obj["timeZone"] = timezone
+    return obj
+
+
 def register(tool):
     @tool(annotations=ToolAnnotations(title="List Calendars", readOnlyHint=True), default=True)
     async def list_calendars(ctx: Context = None) -> list[dict[str, Any]]:
@@ -819,14 +834,18 @@ def register(tool):
                       master ID for all-occurrence changes).
             summary: New event title.
             start: New start datetime (RFC 3339) or date ('YYYY-MM-DD').
-            end: New end datetime (RFC 3339) or date ('YYYY-MM-DD').
+            end: New end datetime (RFC 3339) or date ('YYYY-MM-DD'). To switch an
+                 event between timed and all-day, pass both start and end in the
+                 new form.
             description: New description. Pass "" to clear it; omit it to leave
                          it unchanged.
             location: New location. Pass "" to clear it; omit it to leave it
                       unchanged.
             attendees: Replacement attendee list (full replacement, not append).
-            timezone: IANA timezone applied to the start and end passed in this
-                      call (ignored when neither is passed).
+            timezone: IANA timezone set on the start and end passed in this call
+                      (ignored when neither is passed). It's how a start or end
+                      written without an offset is read; an offset in the value
+                      wins.
             recurrence: RFC 5545 recurrence rules to replace the event's RRULE, e.g.
                         ["RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"]. Pass an empty list ([])
                         to remove recurrence and make the event a one-time occurrence.
@@ -849,18 +868,9 @@ def register(tool):
             patch["recurrence"] = recurrence
 
         if start is not None:
-            is_all_day = len(start) == 10
-            start_obj: dict[str, str] = {"date": start} if is_all_day else {"dateTime": start}
-            if timezone:
-                start_obj["timeZone"] = timezone
-            patch["start"] = start_obj
-
+            patch["start"] = _event_time_patch(start, timezone)
         if end is not None:
-            is_all_day = len(end) == 10
-            end_obj: dict[str, str] = {"date": end} if is_all_day else {"dateTime": end}
-            if timezone:
-                end_obj["timeZone"] = timezone
-            patch["end"] = end_obj
+            patch["end"] = _event_time_patch(end, timezone)
 
         # No cache invalidation: calendar_cache holds no event data (#1265).
         try:

@@ -244,7 +244,7 @@ Omit all parameters to flush the entire cache. See [Configuration](configuration
 
 ## Tool search
 
-These three register when `ENABLED_TOOLS` leaves tools out (any selection but `all`), or when it's unset, where only a client given the default view lists them (see [Default tool set per client](configuration.md#default-tool-set-per-client)). `TOOL_SEARCH=off` turns them off. No group or name in `ENABLED_TOOLS` selects them. They reach every hidden tool except those `LOCAL_FILE_ACCESS=off` leaves out; see [Reaching hidden tools](configuration.md#reaching-hidden-tools).
+These three register when the selection hides a tool they can reach, whether `ENABLED_TOOLS` leaves it out or is unset, where only a client given the default view lists them (see [Default tool set per client](configuration.md#default-tool-set-per-client)). Any `TOOL_SEARCH` value but `auto` turns them off. No group or name in `ENABLED_TOOLS` selects them. They reach every hidden tool except those `LOCAL_FILE_ACCESS=off` leaves out; see [Reaching hidden tools](configuration.md#reaching-hidden-tools).
 
 | Tool | Description | Key parameters | Annotations |
 |---|---|---|---|

@@ -1,9 +1,10 @@
 """Finding and running tools ENABLED_TOOLS hides (#1750).
 
-A tool left out of the selection isn't listed to the client. With `ENABLED_TOOLS`
-set it isn't registered at all; unset, every tool registers, and a client given the
-default view lists only `default` (#1751, `client_views.py`). When anything runnable
-is hidden, the server registers three more tools: `search_tools`
+With `ENABLED_TOOLS` set, a tool it leaves out isn't registered at all. Unset, every
+tool registers: a lazy-loading client (Claude Code) lists them all, and any other
+client is given the default view, which lists only `default` (#1751,
+`client_views.py`). When a tool the runners can reach is hidden and `TOOL_SEARCH` is
+`auto`, the server registers three more tools: `search_tools`
 finds hidden tools by keyword, `run_read_tool` runs a hidden read-only one, and
 `run_tool` runs any. Two runners, because a tool carries one set of annotations: a
 client that allows only reads can still use the first two, and a client's
