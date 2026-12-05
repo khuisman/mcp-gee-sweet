@@ -510,6 +510,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 - [ ] docs: Docs content docstrings: claims the code contradicts, and repo doc paths a client can't open. From the docstring sweep; placed in ankylosaurus by the maintainer 2026-12-05 ([#1762](https://github.com/khuisman/mcp-gee-sweet/issues/1762))
 - [ ] docs: Calendar, Gmail and tool-search descriptions: time bounds, send failure shape (`draft_id`), per-client default. From the docstring sweep; placed in ankylosaurus by the maintainer 2026-12-05 ([#1763](https://github.com/khuisman/mcp-gee-sweet/issues/1763))
 - [ ] docs: Sheets parameter descriptions: behavior a caller would get wrong. From the docstring sweep; placed in ankylosaurus by the maintainer 2026-12-05 ([#1764](https://github.com/khuisman/mcp-gee-sweet/issues/1764))
+- [ ] `format_cells` sets only the text properties it's given, instead of replacing the cell's whole `textFormat`. Lane A; wrong/common, observed ([#1766](https://github.com/khuisman/mcp-gee-sweet/issues/1766))
 
 **Feature set: comments** _(moved from ornithomimus 2026-10-24)_ — follows [`docs/decisions/decision-comments-first-class.md`](decisions/decision-comments-first-class.md) ([#661](https://github.com/khuisman/mcp-gee-sweet/issues/661)) and ships a breaking rename that the release notes must call out.
 
