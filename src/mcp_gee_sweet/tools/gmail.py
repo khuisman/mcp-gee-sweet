@@ -1904,7 +1904,9 @@ def register(tool):
             (each {flag, message, ...}: outside_organization, many_recipients,
             hidden_recipients, or outside_organization_unchecked), and a note
             saying the email is waiting in Gmail's Drafts folder. On failure,
-            {"error": "..."}.
+            {"error": "..."}; when the email was already saved as a draft, also
+            draft_id (check Drafts and Sent before retrying, since calling again
+            saves a second draft).
         """
         if unauthorized := get_gmail_unauthorized_message():
             return {"error": unauthorized}
@@ -2014,7 +2016,9 @@ def register(tool):
             Once sent: sent true, the sent message id, thread_id, and label_ids,
             plus (under confirm) draft_id and recipient_flags. If refused: sent
             false with the same reason, draft_id, message, recipient_flags, and
-            note fields as send_message. On failure, {"error": "..."}.
+            note fields as send_message. On failure, {"error": "..."}, plus
+            draft_id when the failure came while sending (check Sent before
+            retrying).
         """
         if unauthorized := get_gmail_unauthorized_message():
             return {"error": unauthorized}
@@ -2325,7 +2329,9 @@ def register(tool):
             thread_id, and label_ids, or sent false with the held draft. A
             reply_all, or a reply to your own sent message, also has a warning when
             your own addresses couldn't be fully looked up (so you may be among the
-            recipients). On failure, {"error": "..."}.
+            recipients). On failure, {"error": "..."}; when the reply was already
+            saved as a draft, also draft_id (check Drafts and Sent before retrying,
+            since calling again saves a second draft).
         """
         if unauthorized := get_gmail_unauthorized_message():
             return {"error": unauthorized}
