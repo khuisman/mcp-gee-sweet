@@ -480,10 +480,13 @@ def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
         "decides which Google scopes the server asks for: "
         "with no Gmail tool selected, it never asks for mailbox access.",
         "",
-        "A tool left out isn't lost. Unless `ENABLED_TOOLS` is `all`, the server also "
-        "registers `search_tools`, `run_read_tool` and `run_tool`, which find and run "
-        "the tools it doesn't list; see [Reaching hidden tools](#reaching-hidden-tools). "
-        "With `ENABLED_TOOLS` unset, only a client listing `default` lists them.",
+        "A tool left out isn't lost. Unless `ENABLED_TOOLS` is `all` or `TOOL_SEARCH=off` is "
+        "set, the server also registers `search_tools`, `run_read_tool` and `run_tool`, "
+        "which find and run the tools it doesn't list; see [Reaching hidden tools]"
+        "(#reaching-hidden-tools). With `ENABLED_TOOLS` unset, only a client listing "
+        "`default` lists them. So `ENABLED_TOOLS` decides what a client lists, not what "
+        "the model can run: to keep the model away from local files, set "
+        "`LOCAL_FILE_ACCESS=off` ([Local file access](#local-file-access)).",
         "",
         "### Tool groups",
         "",
@@ -506,7 +509,7 @@ def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
         "**What `default` leaves out.** It has no tool that only works on local files, "
         "so local upload, download and sync, CSV import, and the Markdown file tools ("
         + ", ".join(f"`{name}`" for name in DEFAULT_LEAVES_OUT)
-        + ", ...) need `local-files` or their "
+        + ", ...) are listed only with `local-files` or their "
         "own names. It also leaves out most structural tools: Sheets formatting and "
         "charts, Docs tables and themes, file comments, calendar management, and Drive "
         "trash. Add a service group, or the tool names, for those.",

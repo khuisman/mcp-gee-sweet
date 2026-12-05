@@ -64,7 +64,7 @@
     "enabled_tools": {
       "type": "string",
       "title": "Enabled tools",
-      "description": "Comma-separated tool names and tool groups to register. Groups: default, all, sheets, drive, docs, calendar, gmail, cache, local-files, comments. Empty loads `default`. Enter `default,local-files` to also create Docs from local Markdown files and upload, download or sync local folders, or `all` for every tool.",
+      "description": "Comma-separated tool names and tool groups to register. Groups: default, all, sheets, drive, docs, calendar, gmail, cache, local-files, comments. Empty lists `default`, and the model finds and runs the rest through search_tools, run_read_tool and run_tool. Enter `default,local-files` to also list the tools that create Docs from local Markdown files and upload, download or sync local folders, or `all` to list every tool.",
       "required": false,
       "default": ""
     }

@@ -14,7 +14,7 @@ mcp-gee-sweet gives AI clients deep, direct access to Google Sheets, Docs, Drive
 A few highlights:
 - **Caching** — repeated reads return in ~2ms from a local cache instead of a round-trip API call every time.
 - **Formula access** — reads raw `=VLOOKUP()`, `=SUM()`, and `=IF()` expressions, not just the values they produce.
-- **Local sync** — two-way sync between a local folder and Google Drive (add the `local-files` tool group to `ENABLED_TOOLS`; see [Choosing which tools load](#choosing-which-tools-load)).
+- **Local sync** — two-way sync between a local folder and Google Drive (the `local-files` tool group lists its tools; see [Choosing which tools load](#choosing-which-tools-load)).
 
 <img src="https://raw.githubusercontent.com/khuisman/mcp-gee-sweet/develop/docs/assets/readme-demo.png" alt="A Markdown file in an editor beside the Google Doc that create_doc_from_file produces from it, with the heading, table, nested list, quote, and code block intact" width="100%">
 
@@ -216,10 +216,12 @@ With `ENABLED_TOOLS` unset, the server chooses per client: Claude Code, whose to
 
 - `all`: every tool.
 - `default`: the default group, for every client, Claude Code included.
-- `default,local-files`: the default set plus the tools that work on local files: `create_doc_from_file` and `update_doc_from_file` for Markdown files, and local upload, download and `sync_folder`. `default` leaves these out.
+- `default,local-files`: the default set plus the tools that work on local files: `create_doc_from_file` and `update_doc_from_file` for Markdown files, and local upload, download and `sync_folder`. `default` doesn't list these.
 - A service group (`sheets`, `drive`, `docs`, `calendar`, `gmail`) for every tool of that service, e.g. `default,docs`.
 
 A tool left out stays within reach: whenever a client's list leaves tools out, the server also lists `search_tools`, `run_read_tool` and `run_tool`, which let the model find and run the tools it doesn't list, without a config change or a restart. `TOOL_SEARCH=off` turns them off ([Reaching hidden tools](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#reaching-hidden-tools)).
+
+So `ENABLED_TOOLS` decides what a client lists, not what the model can run. Leaving out `local-files` doesn't keep the model away from local files: to do that, set `LOCAL_FILE_ACCESS=off` ([Local file access](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#local-file-access)). To limit what the model can run beyond that, set `ENABLED_TOOLS` and `TOOL_SEARCH=off` together.
 
 The groups, their sizes and the [per-client settings](https://khuisman.github.io/mcp-gee-sweet/latest/client-setup/#choosing-tools-for-your-client) are in [Tool filtering](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#tool-filtering).
 
@@ -236,7 +238,7 @@ Some MCP clients cap how many tools they accept. The `default` group is under ea
 
 On Windsurf, Cursor and Antigravity, or on VS Code if you see that error, leave `ENABLED_TOOLS` unset or use [tool groups](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#tool-groups) and names whose total stays under your client's cap; every group but `all` is under 100 tools. [Clients with a tool limit](https://khuisman.github.io/mcp-gee-sweet/latest/client-setup/#clients-with-a-tool-limit) has a ready-to-paste config for VS Code, Cursor, and Windsurf.
 
-> **Changed in this release:** an unset `ENABLED_TOOLS` used to load every tool for every client. It still does for Claude Code, and now loads only the `default` group for any other client. To keep every tool everywhere, set `ENABLED_TOOLS=all`. To keep the local-file tools, add `local-files`.
+> **Changed in this release:** an unset `ENABLED_TOOLS` used to list every tool to every client. It still does for Claude Code. Any other client now lists only the `default` group, and reaches the rest through `search_tools`, `run_read_tool` and `run_tool`. To list every tool everywhere, set `ENABLED_TOOLS=all`. To list the local-file tools as well, add `local-files`.
 
 ---
 

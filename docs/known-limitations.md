@@ -829,8 +829,10 @@ Cursor's cap depends on the model and reports "Too many MCP tools are enabled fo
 uses only part of the list.
 Google Antigravity is reported to reject a server with more than 100 tools.
 
-**Why:** The caps are the clients' own. An unset `ENABLED_TOOLS` loads the `default` tool group,
-which is under every current cap (older Cursor builds allowed 40, which `default` doesn't exceed); `all` registers every tool, for clients without one.
+**Why:** The caps are the clients' own. With `ENABLED_TOOLS` unset, every client but Claude Code lists
+the `default` tool group plus the three tool-search tools, which is under every current cap. It's exactly
+the 40 older Cursor builds allowed, so there it leaves no room for another server's tools. `all` registers
+every tool, for clients without a cap.
 
 **Workaround:** Leave `ENABLED_TOOLS` unset, or set it (or `--include-tools`) to
 [tool groups](configuration.md#tool-groups) and names whose total stays under your client's cap.
@@ -892,7 +894,8 @@ what stops a client from swapping in another draft, so it isn't loosened.
 Calling `send_message` or `reply_to_message` again saves a second draft, so the tool docstrings
 tell the model to look for the held one first.
 
-**Workaround:** Find the draft in Gmail's Drafts folder (or with `list_drafts`) and send it from
+**Workaround:** Find the draft in Gmail's Drafts folder (or with `list_drafts`, through `run_read_tool` when
+the client doesn't list it) and send it from
 there, or call `send_draft` on it for a fresh confirmation.
 
 ### The changed-draft check has a short window before the send
