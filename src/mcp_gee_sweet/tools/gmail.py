@@ -1599,7 +1599,8 @@ def register(tool):
 
         Returns:
             Dictionary with messages (id, thread_id), optional next_page_token, and
-            result_size_estimate. Use get_message for headers/body. On API failure,
+            result_size_estimate. Use get_message for headers/body (through
+            run_read_tool when this server doesn't list it). On API failure,
             returns {"error": "..."}.
         """
         if unauthorized := get_gmail_unauthorized_message():
@@ -1760,7 +1761,9 @@ def register(tool):
         Fetch all messages in a conversation thread.
 
         Args:
-            thread_id: The Gmail thread ID (from list_threads or a message's thread_id).
+            thread_id: The Gmail thread ID: from list_threads (through
+                       run_read_tool when this server doesn't list it) or a
+                       message's thread_id.
             local_path: Optional local filesystem path (file or directory) to write the
                         thread JSON to instead of returning it inline. Bypasses the
                         response-size cap, for threads with very large bodies. A
@@ -1771,7 +1774,8 @@ def register(tool):
             include_body: When False, fetch only each message's metadata (Gmail's
                           format='metadata'): no body is downloaded, and body_plain,
                           body_html, and attachments are left out. Use it to list a
-                          thread too large to read whole, then get_message each ID.
+                          thread too large to read whole, then get_message each ID
+                          (through run_read_tool when this server doesn't list it).
 
         Returns:
             Thread with id, snippet, history_id, and messages (same shape as get_message,
@@ -1877,7 +1881,8 @@ def register(tool):
         draft in Gmail's Drafts folder. That error doesn't name the draft, and
         calling send_message again saves a second one: first find the held draft
         with list_drafts (query "subject:(<the subject>)"; through run_read_tool
-        when this server doesn't list it), then send_draft or delete_draft it.
+        when this server doesn't list it), then send_draft or delete_draft it
+        (delete_draft through run_tool when this server doesn't list it).
 
         Args:
             to: Recipient email address, or a list of addresses.
@@ -2000,9 +2005,10 @@ def register(tool):
         expired requestState" and leaves the draft unsent.
 
         Args:
-            draft_id: The draft ID: the id from list_drafts or create_draft, or
-                      the draft_id of a send_message or reply_to_message whose
-                      email was held as a draft.
+            draft_id: The draft ID: the id from list_drafts (through
+                      run_read_tool when this server doesn't list it) or
+                      create_draft, or the draft_id of a send_message or
+                      reply_to_message whose email was held as a draft.
 
         Returns:
             Once sent: sent true, the sent message id, thread_id, and label_ids,
