@@ -2812,8 +2812,9 @@ def register(tool):
 
         **Prefer `download_file` when saving to disk** (if it isn't listed, through
         run_tool where available and the server allows local files) — this tool
-        returns raw base64-encoded bytes for binary formats (xlsx, pdf, docx, etc.) that require manual decoding. Use
-        `export_file` only when you need the file content in-memory.
+        returns raw base64-encoded bytes for binary formats (xlsx, pdf, docx, etc.)
+        that require manual decoding. Use `export_file` only when you need the file
+        content in-memory.
 
         For Google Workspace files (Docs, Sheets, Slides) the file is converted to the
         requested format. For non-Google files the raw content is downloaded.

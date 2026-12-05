@@ -801,10 +801,11 @@ class TestDefaultDocstringsNameTheRunner:
                 f"Call save_widget ({_WRITE_NOTE} and the server allows local files).",
                 [f"lister -> save_widget (needs {_WRITE_NOTE!r})"],
             ),
-            # One note after two tools covers only the second.
+            # One note after two tools covers only the second, even when both need
+            # the same runner, so the note would be right for the first too.
             (
-                f"Use save_widget, then see get_widget ({_READ_NOTE}).",
-                [f"lister -> save_widget (needs {_WRITE_NOTE!r})"],
+                f"Use get_widget, then see list_widgets ({_READ_NOTE}).",
+                [f"lister -> get_widget (needs {_READ_NOTE!r})"],
             ),
             # A note may follow a second mention of the same tool.
             (f"Call get_widget(a), or get_widget() for all ({_READ_NOTE}).", []),
@@ -814,6 +815,7 @@ class TestDefaultDocstringsNameTheRunner:
     def test_the_check(self, doc, missing):
         hidden = {
             "get_widget": self._fake("get_widget", "", _READ),
+            "list_widgets": self._fake("list_widgets", "", _READ),
             "save_widget": self._fake("save_widget", "", _WRITE),
             "fetch_widget": self._fake("fetch_widget", "", _READ, local_only=True),
         }
