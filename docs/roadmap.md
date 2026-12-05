@@ -510,7 +510,7 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 - [ ] docs: Docs content docstrings: claims the code contradicts, and repo doc paths a client can't open. From the docstring sweep; placed in ankylosaurus by the maintainer 2026-12-05 ([#1762](https://github.com/khuisman/mcp-gee-sweet/issues/1762))
 - [ ] docs: Calendar, Gmail and tool-search descriptions: time bounds, send failure shape (`draft_id`), per-client default. From the docstring sweep; placed in ankylosaurus by the maintainer 2026-12-05 ([#1763](https://github.com/khuisman/mcp-gee-sweet/issues/1763))
 - [ ] docs: Sheets parameter descriptions: behavior a caller would get wrong. From the docstring sweep; placed in ankylosaurus by the maintainer 2026-12-05 ([#1764](https://github.com/khuisman/mcp-gee-sweet/issues/1764))
-- [ ] `format_cells` sets only the text properties it's given, instead of replacing the cell's whole `textFormat`. Lane A; wrong/common, observed ([#1766](https://github.com/khuisman/mcp-gee-sweet/issues/1766))
+- [ ] `format_cells` sets only the text properties it's given, instead of replacing the cell's whole `textFormat`. Lane B; wrong/common, observed ([#1766](https://github.com/khuisman/mcp-gee-sweet/issues/1766))
 - [ ] Bundle: a local-file-access setting in the install dialog, mapped to `LOCAL_FILE_ACCESS` (default `full`). Lane A; regression since v0.9.6 (#1750) ([#1770](https://github.com/khuisman/mcp-gee-sweet/issues/1770))
 - [ ] `default` tools outside Gmail that point to hidden tools say how to reach them (`run_read_tool`/`run_tool`). Lane A; review follow-up of #1758, regression since v0.9.6 (#1751) ([#1768](https://github.com/khuisman/mcp-gee-sweet/issues/1768))
 
