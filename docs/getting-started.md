@@ -15,7 +15,7 @@ The [README's Quick start](https://github.com/khuisman/mcp-gee-sweet#quick-start
 
 You need:
 
-- **A Mac.** These steps are tested on macOS. Windows isn't tested yet. The differences that are known are noted where they come up.
+- **A Mac.** These steps are tested on macOS. Windows isn't tested yet. The two differences that are known are noted where they come up.
 - **A Google account**, the one whose files you want Claude to work with. A personal Gmail account works, and so does a Google Workspace account from work or school, if your organization lets you create Google Cloud projects.
 - **Claude Desktop**, installed and signed in.
 - **The Terminal app.** It's in **Applications → Utilities**. You'll paste a few commands into it. You don't need to know any programming.
@@ -43,7 +43,7 @@ Go to **Menu → APIs & Services → Library**. Search for each API below, open 
 - Google Calendar API
 - Gmail API
 
-The server's everyday set of tools covers all five services, so turn them all on. If one is off, the tools for that service return an error that names the API.
+Turn on all six. The server's everyday set of tools covers Sheets, Drive, Docs, Calendar and Gmail. The Drive Activity API is for `list_file_activity`, a tool outside the everyday set, so you can skip it unless you'll turn that tool on. If an API is off, the tools that need it return an error that names it.
 
 ### Set up the consent screen
 
@@ -103,7 +103,7 @@ mkdir -p ~/mcp-gee-sweet
 mv ~/Downloads/client_secret_*.json ~/mcp-gee-sweet/credentials.json
 ```
 
-If `mv` says there's no such file, check the file's name in Downloads. Only one `client_secret_` file should be there.
+If `mv` says there's no such file, check the file's name in Downloads. If it says `credentials.json` **is not a directory**, there's more than one `client_secret_` file in Downloads, for example from an earlier try. Move the newest one by its full name instead, such as `mv ~/Downloads/client_secret_1234-abcd.apps.googleusercontent.com.json ~/mcp-gee-sweet/credentials.json`. Pressing Tab after typing `~/Downloads/client_secret_` lists them.
 
 ### Sign in to Google once
 
@@ -132,11 +132,11 @@ Claude Desktop doesn't look for commands where Terminal does, so you'll give it 
 command -v uvx    # e.g. /Users/you/.local/bin/uvx
 ```
 
-Copy what it prints.
+Copy what it prints. (On Windows, `where uvx` gives the path.)
 
 ### Add the server to Claude Desktop's config
 
-In Claude Desktop, open **Settings → Developer → Edit Config**. That shows you the config file, `~/Library/Application Support/Claude/claude_desktop_config.json`. Open it in a text editor, such as TextEdit. Add this, putting the path you copied in place of `/Users/you/.local/bin/uvx`, and your own home folder in place of `/Users/you` in the other two paths:
+In Claude Desktop, open **Settings → Developer → Edit Config**. That shows you the config file, `~/Library/Application Support/Claude/claude_desktop_config.json` (on Windows, `%APPDATA%\Claude\claude_desktop_config.json`). Open it in a text editor, such as TextEdit. Add this, putting the path you copied in place of `/Users/you/.local/bin/uvx`, and your own home folder in place of `/Users/you` in the other two paths:
 
 ```json
 {
@@ -194,11 +194,11 @@ Some more to try. Replace the names with your own files.
 - "Create a folder called Receipts 2026."
 - "Share the Budget spreadsheet with alex@example.com as a viewer."
 
-Claude can also read and add Calendar events and work with Gmail. Sending an email always asks you to confirm first: if Claude Desktop can't show that question, the email is saved as a draft for you to review instead. See [Gmail sending](configuration.md#gmail-sending).
+Claude can also read and add Calendar events and work with Gmail. **In Claude Desktop, an email Claude sends is saved as a draft, not sent.** The server sends only after you confirm in a form it shows you, and Claude Desktop doesn't show that form. Claude Desktop may ask its own permission question first, showing the recipient, subject and body: allowing it only saves the draft. Open Gmail's **Drafts** folder to review the email and send it yourself. See [Gmail sending](configuration.md#gmail-sending).
 
 ## If it doesn't connect
 
-Claude Desktop doesn't show the server's own error messages. When the server stops while starting up, all you see is that it isn't connected, or a note that its connection closed. Work through these in order.
+Claude Desktop doesn't show the server's own error messages in its window. When the server stops while starting up, all you see is that it isn't connected, or a note that its connection closed. Work through these in order.
 
 **Check the config file.** Most problems are here. Reopen `claude_desktop_config.json` and check that:
 
@@ -208,14 +208,27 @@ Claude Desktop doesn't show the server's own error messages. When the server sto
 
 After any change, quit with **⌘Q** and reopen Claude Desktop.
 
-**Turn on the server's log.** Add these two lines to the `env` block, next to `ENABLED_TOOLS`:
+**Read Claude Desktop's log of the server.** Claude Desktop writes everything the server prints to `~/Library/Logs/Claude/mcp-server-mcp-gee-sweet.log`, with no setup. Open it with:
 
-```json
-        "DEBUG_LEVEL": "INFO",
-        "LOG_FILE": "/Users/you/mcp-gee-sweet/server.log",
+```bash
+open ~/Library/Logs/Claude/mcp-server-mcp-gee-sweet.log
 ```
 
-Restart Claude Desktop, then open `server.log` in the `mcp-gee-sweet` folder. Errors from startup are at the end. When you're done, remove the two lines again. [Logging](configuration.md#logging) describes the levels.
+The error that stopped the server is near the end.
+
+**For more detail, turn on the server's own log.** Add `DEBUG_LEVEL` and `LOG_FILE` to the `env` block, so it reads like this, with your own home folder in place of `/Users/you`:
+
+```json
+      "env": {
+        "CREDENTIALS_PATH": "/Users/you/mcp-gee-sweet/credentials.json",
+        "TOKEN_PATH": "/Users/you/mcp-gee-sweet/token.json",
+        "ENABLED_TOOLS": "default,local-files",
+        "DEBUG_LEVEL": "INFO",
+        "LOG_FILE": "/Users/you/mcp-gee-sweet/server.log"
+      }
+```
+
+Note the comma now at the end of the `ENABLED_TOOLS` line, and none after the last line. Restart Claude Desktop, then open `server.log` in the `mcp-gee-sweet` folder. When you're done, take the two lines out again, and the comma after `ENABLED_TOOLS`. [Logging](configuration.md#logging) describes the levels.
 
 **Connected, but Google requests fail?** The server can start without being able to reach Google, for example if `token.json` is missing or Google has ended the sign-in. Then Claude's request returns an error with a sign-in link, as in [About the 7-day sign-in](#about-the-7-day-sign-in): open it, approve, and ask again. To see the server's view of things, attach its `server://auth-status` resource to a chat and ask Claude what it says. It reports how the server signed in to Google, which tools loaded, and anything it can't do.
 
