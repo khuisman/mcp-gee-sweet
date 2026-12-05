@@ -122,6 +122,28 @@ class TestMiddleware:
             "default tool group (4 tools)."
         ]
 
+    async def test_a_rejected_initialize_logs_nothing(self, caplog):
+        caplog.set_level(logging.INFO, logger=client_views.__name__)
+
+        async def call_next(ctx):
+            raise ValueError("unsupported protocol version")
+
+        ctx = _ctx("initialize", params={"clientInfo": {"name": "claude-code"}})
+        with pytest.raises(ValueError):
+            await ClientViewMiddleware(VIEWS)(ctx, call_next)
+        assert caplog.messages == []
+
+    async def test_logs_through_the_logger_it_is_given(self, caplog):
+        given = logging.getLogger("mcp_gee_sweet.test_given")
+        caplog.set_level(logging.INFO, logger=given.name)
+
+        async def call_next(ctx):
+            return {}
+
+        ctx = _ctx("initialize", params={"clientInfo": {"name": "cursor"}})
+        await ClientViewMiddleware(VIEWS, given)(ctx, call_next)
+        assert [r.name for r in caplog.records] == [given.name]
+
 
 class TestViewFilteredServer:
     async def test_a_tool_outside_the_view_is_unknown_before_validation(self):
@@ -170,7 +192,15 @@ async def view(target, mode, name):
         return out
 
 async def main():
-    out = {"instructions": server.mcp._lowlevel_server.instructions, "in_process": {}, "http": {}}
+    out = {
+        "instructions": server.mcp._lowlevel_server.instructions,
+        "schema_lookup": server.mcp._lowlevel_server.get_tool_input_schema is not None,
+        "selection": server._tool_selection_status(),
+        "registered": sorted(server._registered_tools),
+        "default": sorted(n for n, g in server._registered_tools.items() if "default" in g),
+        "in_process": {},
+        "http": {},
+    }
     for mode in ("legacy", "2026-07-28"):
         for name in ("claude-code", "cursor"):
             out["in_process"][f"{mode} {name}"] = await view(server.mcp, mode, name)
@@ -202,6 +232,10 @@ def _run(env: dict[str, str]) -> tuple[dict, str]:
         for k, v in os.environ.items()
         if k not in ("LOCAL_FILE_ACCESS", "ENABLED_TOOLS", "TOOL_SEARCH", "AUTH_METHOD")
     }
+    # As CI runs: no DEBUG_LEVEL, so only the always-on loggers write (PR #1756 QA
+    # round 1: the per-connection line was written only when DEBUG_LEVEL was set).
+    # Set empty rather than dropped, so a slot's .env can't set them either.
+    full_env.update({"DEBUG_LEVEL": "", "LOG_FILE": ""})
     full_env.update(env)
     proc = subprocess.run(
         [sys.executable, "-c", _SCRIPT], env=full_env, capture_output=True, text=True, timeout=180
@@ -210,12 +244,10 @@ def _run(env: dict[str, str]) -> tuple[dict, str]:
     return json.loads(proc.stdout.strip().splitlines()[-1]), proc.stderr
 
 
-def _registered_names() -> set[str]:
-    """Every tool the test process registered under ENABLED_TOOLS=all, aliases
-    aside: what an unset server registers for a lazy-loading client."""
-    from mcp_gee_sweet import tool_groups
-
-    return set(server._registered_tools) - set(tool_groups.RENAMED_TOOLS)
+def _registered_names(out: dict) -> set[str]:
+    """Every tool the subprocess registered, aliases aside (an unset server registers
+    none). Read there, not from this process, where other tests register their own."""
+    return set(out["registered"])
 
 
 @pytest.fixture(scope="module")
@@ -227,11 +259,11 @@ class TestUnsetEndToEnd:
     def test_claude_code_lists_every_tool_without_aliases_or_search(self, unset):
         out, _ = unset
         for mode in ("legacy", "2026-07-28"):
-            assert set(out["in_process"][f"{mode} claude-code"]["tools"]) == _registered_names()
+            assert set(out["in_process"][f"{mode} claude-code"]["tools"]) == _registered_names(out)
 
     def test_another_client_lists_default_plus_search(self, unset):
         out, _ = unset
-        default = {n for n, g in server._registered_tools.items() if "default" in g}
+        default = set(out["default"])
         for mode in ("legacy", "2026-07-28"):
             assert set(out["in_process"][f"{mode} cursor"]["tools"]) == default | set(SEARCH)
 
@@ -262,7 +294,7 @@ class TestUnsetEndToEnd:
         out, _ = unset
         for mode in ("legacy", "2026-07-28"):
             lists = out["http"][mode]
-            assert set(lists["claude-code"]) == _registered_names()
+            assert set(lists["claude-code"]) == _registered_names(out)
             assert "get_event" not in lists["cursor"]
             assert "search_tools" in lists["cursor"]
 
@@ -270,6 +302,25 @@ class TestUnsetEndToEnd:
         out, _ = unset
         assert out["instructions"] == server.PER_CLIENT_INSTRUCTIONS
         assert not any(ch.isdigit() for ch in out["instructions"])
+
+    def test_mcp_param_schemas_come_through_the_view(self, unset):
+        # The direct lookup runs before middleware; without it mcp reads the schema
+        # from a tools/list through the view filter (PR #1756 QA round 1).
+        out, _ = unset
+        assert out["schema_lookup"] is False
+
+    def test_auth_status_counts_both_views(self, unset):
+        out, _ = unset
+        selection = out["selection"]
+        every = len(_registered_names(out))
+        default = set(out["default"])
+        assert selection["registered_tools"] == every
+        assert selection["hidden_tools"] == every - len(default)
+        assert selection["per_client_views"] == {
+            "lazy_loading_clients": ["claude-code"],
+            "every_tool": every,
+            "default": len(default) + len(SEARCH),
+        }
 
     def test_each_connection_logs_its_view(self, unset):
         _, stderr = unset
@@ -286,3 +337,5 @@ def test_a_set_enabled_tools_gives_every_client_the_same_list(enabled):
     assert len({tuple(v) for v in lists.values()}) == 1
     assert out["http"]["legacy"]["claude-code"] == out["http"]["legacy"]["cursor"]
     assert "lazy-loading list" not in stderr
+    assert out["schema_lookup"] is True
+    assert "per_client_views" not in out["selection"]

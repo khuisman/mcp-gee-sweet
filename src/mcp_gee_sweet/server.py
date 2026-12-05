@@ -166,7 +166,9 @@ class ViewFilteredServer(MCPServer):
 
     A tool outside the view fails with the ToolError mcp's own ToolManager raises
     for an unregistered name, from inside `call_tool` as that one is, so the client
-    gets the same result, before any argument validation could tell the two apart."""
+    gets the same result, before any argument validation could tell the two apart.
+    The one lookup that runs before middleware, the Mcp-Param header check on
+    2026-07-28 HTTP, is sent through tools/list instead (CLIENT_VIEWS, below)."""
 
     async def list_tools(self):
         tools = await super().list_tools()
@@ -421,7 +423,9 @@ def tool(
     Every flag is set at the tool's own decorator so a rename can't drop it from a
     list. `local_only` marks a tool that can only work on local files, which
     LOCAL_FILE_ACCESS=off doesn't register, and puts it in `local-files`; `default`
-    puts it in the set an unset ENABLED_TOOLS loads; `groups` names any other group
+    puts it in `default`, the set a client off the lazy-loading list sees when
+    ENABLED_TOOLS is unset (#1751; set, a tool registers only when selected); `groups`
+    names any other group
     (tool_groups.DECLARED_GROUPS, or a second service group, #1511). Its own service
     group comes from its module (#1364)."""
 
@@ -533,7 +537,13 @@ def _client_views() -> client_views.ClientViews | None:
 
 CLIENT_VIEWS = _client_views()
 if CLIENT_VIEWS is not None:
-    mcp.middleware.append(client_views.ClientViewMiddleware(CLIENT_VIEWS))
+    # Logged through the always-on startup logger, which DEBUG_LEVEL doesn't gate.
+    mcp.middleware.append(client_views.ClientViewMiddleware(CLIENT_VIEWS, _version_logger))
+    # mcp's Mcp-Param header check on 2026-07-28 HTTP reads a tool's schema before
+    # middleware runs. Without this lookup it reads the schema from a tools/list run
+    # through serve_one, so through the middleware, and a tool outside the caller's
+    # view has none, as an unregistered one has none (PR #1756 QA round 1).
+    mcp._lowlevel_server.get_tool_input_schema = None
 
 
 def _local_only_tools_named(selection: tool_groups.Selection, dropped) -> list[str]:
@@ -602,8 +612,10 @@ mcp._lowlevel_server.instructions = (
 
 def _startup_tools_line(selection: tool_groups.Selection) -> str:
     """The startup log line: how many tools, from which entries, and how to get all."""
-    if not selection.configured and CLIENT_VIEWS is not None:
-        # No client exists yet: each connection's set is logged at initialize (#1751).
+    if not selection.configured:
+        # Unset always builds the per-client views (#1751). No client exists yet: each
+        # connection's set is logged when it connects.
+        assert CLIENT_VIEWS is not None, "an unset ENABLED_TOOLS builds the client views"
         line = (
             f"ENABLED_TOOLS is unset, so the tool set is chosen per client: every tool "
             f"({len(CLIENT_VIEWS.every_tool.tools)} of {len(_known_tools)}) for a client "
@@ -619,10 +631,7 @@ def _startup_tools_line(selection: tool_groups.Selection) -> str:
                 "(TOOL_SEARCH=off turns them off)."
             )
         return line
-    if selection.configured:
-        source = f"ENABLED_TOOLS={','.join(selection.entries)}"
-    else:
-        source = "the default tool group (ENABLED_TOOLS is unset)"
+    source = f"ENABLED_TOOLS={','.join(selection.entries)}"
     line = f"Registered {len(_registered_tools)} of {len(_known_tools)} tools"
     if _registered_aliases:
         line += f" plus {len(_registered_aliases)} deprecated aliases"
@@ -638,8 +647,12 @@ def _startup_tools_line(selection: tool_groups.Selection) -> str:
 
 
 def _tool_selection_status() -> dict:
-    """ENABLED_TOOLS as server://auth-status reports it (#1364)."""
-    return {
+    """ENABLED_TOOLS as server://auth-status reports it (#1364).
+
+    With ENABLED_TOOLS unset, `registered_tools` is every tool the process registered,
+    `hidden_tools` the ones hidden from the default view, and `per_client_views` what
+    each view lists (#1751). Which view this connection got is #1753's."""
+    status = {
         "entries": list(SELECTION.entries),
         "configured": SELECTION.configured,
         "registered_tools": len(_registered_tools),
@@ -649,6 +662,13 @@ def _tool_selection_status() -> dict:
         "tool_search_registered": TOOL_SEARCH_REGISTERED,
         "hidden_tools": len(tool_search.HIDDEN.tools),
     }
+    if CLIENT_VIEWS is not None:
+        status["per_client_views"] = {
+            "lazy_loading_clients": sorted(client_views.LAZY_LOADING_CLIENTS),
+            "every_tool": len(CLIENT_VIEWS.every_tool.tools),
+            "default": len(CLIENT_VIEWS.default.tools),
+        }
+    return status
 
 
 # Service-account restrictions fall into distinct failure classes with their own

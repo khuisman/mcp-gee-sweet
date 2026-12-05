@@ -388,19 +388,30 @@ class TestStartupToolsLine:
         info = MagicMock()
         monkeypatch.setattr(_version_logger, "info", info)
         main()
-        return [c.args[0] for c in info.call_args_list if "Registered" in c.args[0]]
+        return [
+            c.args[0]
+            for c in info.call_args_list
+            if "Registered" in c.args[0] or "ENABLED_TOOLS is unset" in c.args[0]
+        ]
 
-    def test_default_names_the_default_group_and_all(self, monkeypatch):
-        # The suite registers every alias; the default selection registers none.
-        monkeypatch.setattr(server, "_registered_aliases", [])
+    def _unset_views(self, monkeypatch):
+        """What an unset ENABLED_TOOLS builds at import (#1751); the suite runs
+        under `all`, which builds none."""
+        from mcp_gee_sweet import client_views
+
+        views = client_views.ClientViews.build(["a", "b", "c"], ["a"], ())
+        monkeypatch.setattr(server, "CLIENT_VIEWS", views)
+        monkeypatch.setattr(server, "TOOL_SEARCH_REGISTERED", False)
+
+    def test_unset_says_the_set_is_chosen_per_client(self, monkeypatch):
+        self._unset_views(monkeypatch)
         lines = self._lines(monkeypatch, ["mcp-gee-sweet"], _selection())
-        assert len(lines) == 1
-        total = len(server._known_tools)
-        registered = len(server._registered_tools)
-        assert lines[0] == (
-            f"Registered {registered} of {total} tools from the default tool group "
-            "(ENABLED_TOOLS is unset). Set ENABLED_TOOLS=all to register every tool."
-        )
+        assert lines == [
+            f"ENABLED_TOOLS is unset, so the tool set is chosen per client: every tool "
+            f"(3 of {len(server._known_tools)}) for a client that usually loads tools "
+            "lazily (claude-code), the default tool group for any other (1 listed). Set "
+            "ENABLED_TOOLS to give every client the same set."
+        ]
 
     def test_a_value_is_named(self, monkeypatch):
         lines = self._lines(monkeypatch, ["mcp-gee-sweet"], _selection("docs", "list_events"))
@@ -414,6 +425,7 @@ class TestStartupToolsLine:
     def test_the_smaller_default_warning_is_gone(self, monkeypatch):
         warning = MagicMock()
         monkeypatch.setattr(server.logger, "warning", warning)
+        self._unset_views(monkeypatch)
         self._lines(monkeypatch, ["mcp-gee-sweet"], _selection())
         assert not [c for c in warning.call_args_list if "smaller default" in str(c)]
 

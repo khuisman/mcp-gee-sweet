@@ -116,14 +116,14 @@ def client_name(ctx: Any) -> str | None:
     return _name_in(meta.get(CLIENT_INFO_META_KEY)) if isinstance(meta, Mapping) else None
 
 
-def _log_choice(name: str | None, view: View, *, handshake: bool) -> None:
+def _log_choice(log: logging.Logger, name: str | None, view: View, *, handshake: bool) -> None:
     """Log the view a client got: at every handshake, else once per client name."""
     if not handshake:
         if name in _logged_names or len(_logged_names) >= _LOGGED_NAMES_CAP:
             return
         _logged_names.add(name)
     matched = view.kind == EVERY_TOOL
-    logger.info(
+    log.info(
         "Client %s %s the lazy-loading list: listing %s (%d tools).",
         repr(name) if name is not None else "with no clientInfo",
         "is on" if matched else "isn't on",
@@ -133,21 +133,29 @@ def _log_choice(name: str | None, view: View, *, handshake: bool) -> None:
 
 
 class ClientViewMiddleware:
-    """Holds each request's view in `_CURRENT` for `ViewFilteredServer` to apply."""
+    """Holds each request's view in `_CURRENT` for `ViewFilteredServer` to apply,
+    and logs the view a client got through `log`.
 
-    def __init__(self, views: ClientViews):
+    `server.py` passes its always-on startup logger, so the line is written whatever
+    DEBUG_LEVEL says, as the startup line it pairs with is (PR #1756 QA round 1)."""
+
+    def __init__(self, views: ClientViews, log: logging.Logger = logger):
         self.views = views
+        self.log = log
 
     async def __call__(self, ctx: Any, call_next: Any) -> Any:
         name = client_name(ctx)
         view = self.views.for_client(name)
-        if ctx.method == "initialize":
-            _log_choice(name, view, handshake=True)
-        elif ctx.request_id is not None and ctx.protocol_version in MODERN_PROTOCOL_VERSIONS:
-            # A 2026-07-28 request: there's no initialize to log at.
-            _log_choice(name, view, handshake=False)
         token = _CURRENT.set(view)
         try:
-            return await call_next(ctx)
+            result = await call_next(ctx)
         finally:
             _CURRENT.reset(token)
+        # Only once the request succeeded: an initialize the chain rejects never
+        # gave the connection a list (PR #1756 QA round 1).
+        if ctx.method == "initialize":
+            _log_choice(self.log, name, view, handshake=True)
+        elif ctx.request_id is not None and ctx.protocol_version in MODERN_PROTOCOL_VERSIONS:
+            # A 2026-07-28 request: there's no initialize to log at.
+            _log_choice(self.log, name, view, handshake=False)
+        return result
