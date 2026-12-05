@@ -517,10 +517,15 @@ class TestLaunch:
         )
         assert set(names) == _members("docs")
 
-    def test_an_unknown_tool_search_value_warns_and_means_auto(self):
-        names, _, _, stderr = _launch({"ENABLED_TOOLS": "docs", "TOOL_SEARCH": "Off"})
-        assert set(names) >= SEARCH_TOOLS
-        assert "TOOL_SEARCH: ignoring 'Off', which is neither auto nor off" in stderr
+    def test_tool_search_case_is_ignored(self):
+        names, *_ = _launch({"ENABLED_TOOLS": "docs", "TOOL_SEARCH": "OFF"})
+        assert not set(names) & SEARCH_TOOLS
+
+    def test_an_unknown_tool_search_value_warns_and_fails_closed(self):
+        # A lock-down setting, so an invalid value is `off` (PR #1754 QA round 1).
+        names, _, _, stderr = _launch({"ENABLED_TOOLS": "docs", "TOOL_SEARCH": "no"})
+        assert not set(names) & SEARCH_TOOLS
+        assert "TOOL_SEARCH: 'no' is neither auto nor off; using off" in stderr
 
     def test_off_with_local_files_doesnt_claim_the_group(self):
         names, _, instructions, _ = _launch(

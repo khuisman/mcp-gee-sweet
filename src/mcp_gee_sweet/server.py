@@ -425,6 +425,7 @@ def tool(
                         annotations,
                         member_of,
                         deprecated=deprecated is not None,
+                        local_only=local_only,
                         old_names=tuple(
                             sorted(o for o, r in SELECTION.renamed_items if r.new == tool_name)
                         ),
@@ -444,6 +445,8 @@ def tool(
         for old_name in SELECTION.aliases_for(tool_name):
             _register(_alias_of(func, old_name, SELECTION.renamed[old_name]), annotations)
             _registered_aliases.append(old_name)
+            # Callable directly, so a runner says so (PR #1754 QA round 1).
+            tool_search.HIDDEN.registered.add(old_name)
         return _registered_mark(timed)
 
     return decorator
@@ -471,6 +474,7 @@ def _register_tool_search() -> bool:
         return False
     for func, annotations in tool_search.SEARCH_TOOLS:
         _register(func, annotations)
+        tool_search.HIDDEN.registered.add(func.__name__)
     return True
 
 

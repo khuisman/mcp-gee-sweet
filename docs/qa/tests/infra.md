@@ -2381,6 +2381,8 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 9. `run_tool` with `name="list_doc_comments"`, `arguments={"file_id": "<doc>"}`. Then `search_tools` with `query="list_doc_comments"`. Then `run_read_tool` with `name="create_doc"`, `arguments={"title": "x"}`.
 10. Restart with `ENABLED_TOOLS=docs` and `LOCAL_FILE_ACCESS=off`. `search_tools` with `query="sync folder"`, then `run_tool` with `name="sync_folder"`, `arguments={"local_path": "<scratch>", "folder_id": "<the QA folder>", "dry_run": true}`.
 11. Restart with `ENABLED_TOOLS=docs` and `TOOL_SEARCH=off`; then with `ENABLED_TOOLS=all` and `TOOL_SEARCH` unset; then with `ENABLED_TOOLS` unset. List the tools each time.
+12. Restart with `ENABLED_TOOLS=docs,list_doc_comments` and `LOCAL_FILE_ACCESS=full`. `search_tools` with `query="download"`. `run_read_tool` with `name="download_file"`, `arguments={"file_id": "<doc>", "local_path": "<scratch>", "export_format": "txt"}`, then list `<scratch>`. `run_tool` with `name="search_tools"`, `arguments={}`, then with `name="list_doc_comments"`, `arguments={"file_id": "<doc>"}`. `search_tools` with `query="get the revisions of a doc"`, then with `query="move a file to a folder"`.
+13. Restart with `ENABLED_TOOLS=docs` and `TOOL_SEARCH=OFF`, then with `TOOL_SEARCH=no`. List the tools each time, and read stderr.
 
 **Checks**
 - 1: `docs`'s count in `docs/configuration.md`'s group table plus 3. `search_tools` and `run_read_tool` have `readOnlyHint: true`; `run_tool` has `destructiveHint: true` and no `readOnlyHint: true`. `instructions` ends `Tools not listed here can be found with \`search_tools\`.` stderr's `Registered ...` line ends `(TOOL_SEARCH=off turns them off).`
@@ -2393,6 +2395,8 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - 9: the `run_tool` call is `isError` with `list_doc_comments was renamed list_file_comments`. The search returns `list_file_comments` first and no entry named `list_doc_comments`. The `create_doc` call is `isError` with `create_doc is already one of this server's tools: call it directly.`
 - 10: no `sync_folder` (or any of the nine local-only tools) in the search results. The run is `isError` with text saying `sync_folder` only works on files on the server's machine and naming `LOCAL_FILE_ACCESS=off`
 - 11: `TOOL_SEARCH=off`: exactly `docs`'s count, none of the three, and `instructions` doesn't mention `search_tools`. `all`: none of the three. Unset: 40 tools, `get_event` and `list_drafts` not listed, the three listed
+- 12: `download_file` and `download_folder` are listed with `run_with: "run_tool"` (their `annotations.readOnlyHint` still `true`). The `run_read_tool` call is `isError` with `download_file writes files on the server's machine, so run_read_tool won't run it. Use run_tool.`, and `<scratch>` is still empty. Both `run_tool` calls are `isError` with `<name> is already one of this server's tools: call it directly.`, for `search_tools` and for `list_doc_comments` alike. The first `list_revisions`, the second `move_file`
+- 13: neither server lists any of the three: exactly `docs`'s count. `OFF` logs no warning. `no` logs `TOOL_SEARCH: 'no' is neither auto nor off; using off, so no tool-search tools are registered.`
 
 **Cleanup:** `delete_file` with `file_id=<doc>`, `permanent=true` (on the step-1 server through `run_tool`, or the slot's own MCP server). Delete `<scratch>`.
 

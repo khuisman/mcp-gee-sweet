@@ -19,6 +19,7 @@ returns. Design: docs/design/tool-search.md.
 
 import functools
 import inspect
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Annotated, Any
@@ -48,16 +49,18 @@ NOT_ENABLED = "not_enabled"
 
 
 def parse_setting(value: str | None) -> tuple[str, str | None]:
-    """TOOL_SEARCH / --tool-search as (mode, problem). Unset or empty is `auto`; an
-    unrecognized value is `auto` too, with a problem for the startup warning, as an
-    unknown ENABLED_TOOLS entry is ignored rather than fatal."""
+    """TOOL_SEARCH / --tool-search as (mode, problem). Unset or empty is `auto`, and
+    case is ignored. Any other value is `off`, with a problem for the startup warning:
+    it's a lock-down setting, and the server's others fail closed too (an invalid
+    LOCAL_FILE_ACCESS is `off`, an invalid GMAIL_SEND `confirm`; PR #1754 QA round 1)."""
     text = (value or "").strip()
     if not text:
         return AUTO, None
-    if text in SETTINGS:
-        return text, None
-    return AUTO, (
-        f"TOOL_SEARCH: ignoring {text!r}, which is neither {AUTO} nor {OFF}; using {AUTO}."
+    if text.lower() in SETTINGS:
+        return text.lower(), None
+    return OFF, (
+        f"TOOL_SEARCH: {text!r} is neither {AUTO} nor {OFF}; using {OFF}, so no "
+        "tool-search tools are registered."
     )
 
 
@@ -70,6 +73,7 @@ class HiddenTool:
     groups: frozenset[str]
     deprecated: bool = False
     old_names: tuple[str, ...] = ()
+    local_only: bool = False
 
     @property
     def name(self) -> str:
@@ -81,7 +85,12 @@ class HiddenTool:
 
     @property
     def read_only(self) -> bool:
-        return bool(self.annotations and self.annotations.read_only_hint)
+        """Whether `run_read_tool` runs it: marked read-only, and not a tool that only
+        works on local files. `download_file` and `download_folder` are read-only to
+        Google but write files on the server's machine, and `default` leaves the
+        local-file tools out on purpose, so they go through `run_tool`'s prompt (PR
+        #1754 QA round 1)."""
+        return bool(self.annotations and self.annotations.read_only_hint) and not self.local_only
 
     @functools.cached_property
     def tool(self) -> Tool:
@@ -101,22 +110,21 @@ class HiddenTool:
         names = " ".join((self.name, *self.old_names))
         return name_words, names, (self.func.__doc__ or "").lower()
 
-    def score(self, words: list[str]) -> int:
-        """How well `words` (lowercased) match this tool: a whole word of its name (or
-        an old name's) counts most, then part of a name or a group, then its
+    def word_score(self, word: str) -> int:
+        """How well one query word (lowercased) matches this tool: a whole word of its
+        name (or an old name's) counts most, then part of a name or a group, then its
         description. Zero is no match."""
         name_words, names, description = self._search_text
+        forms = {word, word[:-1]} if len(word) > 3 and word.endswith("s") else {word}
         total = 0
-        for word in words:
-            forms = {word, word[:-1]} if len(word) > 3 and word.endswith("s") else {word}
-            if forms & name_words:
-                total += 3
-            elif any(form in names for form in forms):
-                total += 2
-            if forms & self.groups:
-                total += 2
-            if any(re.search(rf"\b{re.escape(form)}", description) for form in forms):
-                total += 1
+        if forms & name_words:
+            total += 3
+        elif any(form in names for form in forms):
+            total += 2
+        if forms & self.groups:
+            total += 2
+        if any(re.search(rf"\b{re.escape(form)}", description) for form in forms):
+            total += 1
         return total
 
 
@@ -190,6 +198,101 @@ def _describe(hidden: HiddenTool) -> dict[str, Any]:
     return entry
 
 
+# Words that say nothing about which tool is meant. A query of nothing else is
+# searched as written.
+_STOP_WORDS = frozenset(
+    [
+        "a",
+        "an",
+        "and",
+        "any",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "can",
+        "do",
+        "does",
+        "for",
+        "from",
+        "how",
+        "i",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "me",
+        "my",
+        "of",
+        "on",
+        "or",
+        "our",
+        "some",
+        "that",
+        "the",
+        "their",
+        "them",
+        "this",
+        "to",
+        "up",
+        "using",
+        "via",
+        "what",
+        "when",
+        "where",
+        "which",
+        "with",
+        "without",
+        "you",
+        "your",
+    ]
+)
+
+
+# Words that ask to read something. They say what kind of tool is wanted, not which
+# one, so they lift the read-only tools instead of matching names: as a keyword, `get`
+# matched `export_revision`'s description and put it ahead of `list_revisions` for
+# "get the revisions of a doc" (PR #1754 QA round 1).
+_READ_VERBS = frozenset(
+    ["check", "fetch", "find", "get", "list", "look", "read", "search", "see", "show", "view"]
+)
+# What a read verb adds to a read-only tool that matched another word: less than any
+# match on a word that names a tool, enough to settle a near tie.
+_READ_BONUS = 1.0
+
+
+def _query_words(words: list[str]) -> tuple[list[str], bool]:
+    """`words` without stop words, one-letter words and read verbs, unless that leaves
+    none, and whether the query asked to read."""
+    kept = [w for w in words if len(w) > 1 and w not in _STOP_WORDS]
+    wants_read = any(w in _READ_VERBS for w in kept)
+    keywords = [w for w in kept if w not in _READ_VERBS]
+    if keywords:
+        return keywords, wants_read
+    return (kept or words), False
+
+
+def _scores(words: list[str], candidates: list[HiddenTool], wants_read: bool = False):
+    """Each candidate with its score. A word matches with a weight by how rare it is
+    among the candidates, so a word most tools share (`doc`, `file`) can't outweigh
+    the word that names the tool (`revisions`; PR #1754 QA round 1)."""
+    per_word = {w: [t.word_score(w) for t in candidates] for w in dict.fromkeys(words)}
+    total = len(candidates)
+    # BM25's inverse document frequency: positive even when every candidate matches,
+    # so a word shared by all of a small group still counts.
+    weight = {}
+    for w, scores in per_word.items():
+        matched = sum(1 for s in scores if s)
+        weight[w] = math.log(1 + (total - matched + 0.5) / (matched + 0.5))
+    for i, tool in enumerate(candidates):
+        score = sum(scores[i] * weight[w] for w, scores in per_word.items())
+        if score and wants_read and tool.read_only:
+            score += _READ_BONUS
+        yield tool, score
+
+
 def search(query: str, group: str | None = None, hidden: HiddenTools | None = None) -> dict:
     """The body of `search_tools`, apart from its registration."""
     hidden = HIDDEN if hidden is None else hidden
@@ -202,8 +305,13 @@ def search(query: str, group: str | None = None, hidden: HiddenTools | None = No
     candidates = [
         t for t in hidden.searchable() if group in (None, tool_groups.ALL) or group in t.groups
     ]
-    scored = sorted(((t.score(words), t.name, t) for t in candidates), key=lambda s: (-s[0], s[1]))
-    matches = [t for score, _, t in scored if score > 0][:MAX_RESULTS]
+    keywords, wants_read = _query_words(words)
+    # Ties go to the tool that changes nothing, the safer one to suggest first.
+    scored = sorted(
+        ((round(score, 9), t) for t, score in _scores(keywords, candidates, wants_read)),
+        key=lambda s: (-s[0], not s[1].read_only, s[1].name),
+    )
+    matches = [t for score, t in scored if score > 0][:MAX_RESULTS]
     result: dict[str, Any] = {"tools": [_describe(t) for t in matches]}
     if not matches:
         result["note"] = (
@@ -242,10 +350,12 @@ async def run(
     reports them exactly as the tool's own wrapper would."""
     target = _hidden_tool(name, HIDDEN if hidden is None else hidden)
     if read_only and not target.read_only:
-        raise ToolError(
-            f"{name} can change data (it isn't marked read-only), so run_read_tool "
-            "won't run it. Use run_tool."
+        why = (
+            "writes files on the server's machine"
+            if target.local_only
+            else "can change data (it isn't marked read-only)"
         )
+        raise ToolError(f"{name} {why}, so run_read_tool won't run it. Use run_tool.")
     state, detail = availability(target)
     if state == NOT_ENABLED:
         raise ToolError(f"{name} can't run on this server. {detail}")

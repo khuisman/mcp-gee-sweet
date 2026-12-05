@@ -127,7 +127,7 @@ A tool `ENABLED_TOOLS` leaves out isn't registered, so the client never lists it
 | Tool | Annotations | What it does |
 |---|---|---|
 | `search_tools` | read-only | Finds tools the server doesn't list, by keyword, optionally within one [group](#tool-groups). Returns up to five, each with its description, input schema, annotations, availability, and which runner to call it through. |
-| `run_read_tool` | read-only | Runs a hidden tool that is itself read-only, and refuses any other. |
+| `run_read_tool` | read-only | Runs a hidden tool that is itself read-only, and refuses any other. It also refuses `download_file` and `download_folder`: read-only to Google, but they write files on the server's machine. |
 | `run_tool` | destructive | Runs any hidden tool. A client that asks before a write asks before this one. |
 
 There are two runners because a tool carries one set of annotations. A client that allows only read-only tools can still use `search_tools` and `run_read_tool`, and a client's confirmation before a write still comes up for a hidden write, in front of `run_tool`. The server's instructions to the client end with "Tools not listed here can be found with `search_tools`." when they're registered.
@@ -144,7 +144,7 @@ A hidden tool run this way behaves as it would registered: the same argument val
 
 **What's never reachable.** The tools `LOCAL_FILE_ACCESS=off` leaves out are absent, not hidden: search never returns them and the runners refuse them. Deprecated tools and the old names of renamed tools aren't searched; searching an old name finds the tool that replaced it.
 
-**Turning it off.** `TOOL_SEARCH=off` (or `--tool-search off`) keeps the tool list exactly what `ENABLED_TOOLS` selects. An unrecognized value is logged as a warning at startup and treated as `auto`.
+**Turning it off.** With tool search on, `ENABLED_TOOLS` decides what the client lists, not what the model can run: `run_tool` reaches every hidden tool, writes and deletes included. To limit what the model can run as well, set `TOOL_SEARCH=off` (or `--tool-search off`), which keeps the tool list exactly what `ENABLED_TOOLS` selects. Case doesn't matter. Any other value is logged as a warning at startup and treated as `off`, as an invalid `LOCAL_FILE_ACCESS` is.
 
 ## HTTP transport authentication
 

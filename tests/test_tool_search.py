@@ -78,10 +78,20 @@ class TestParseSetting:
     def test_off(self):
         assert tool_search.parse_setting(" off ") == ("off", None)
 
-    def test_an_unknown_value_is_auto_with_a_warning(self):
-        mode, problem = tool_search.parse_setting("OFF")
-        assert mode == "auto"
-        assert problem == "TOOL_SEARCH: ignoring 'OFF', which is neither auto nor off; using auto."
+    @pytest.mark.parametrize(("value", "mode"), [("OFF", "off"), ("Auto", "auto")])
+    def test_case_is_ignored(self, value, mode):
+        assert tool_search.parse_setting(value) == (mode, None)
+
+    @pytest.mark.parametrize("value", ["no", "false", "0", "auto,off"])
+    def test_an_unknown_value_fails_closed_with_a_warning(self, value):
+        # A lock-down setting: an invalid one turns tool search off, as an invalid
+        # LOCAL_FILE_ACCESS is `off` (PR #1754 QA round 1).
+        mode, problem = tool_search.parse_setting(value)
+        assert mode == "off"
+        assert problem == (
+            f"TOOL_SEARCH: {value!r} is neither auto nor off; using off, so no "
+            "tool-search tools are registered."
+        )
 
 
 class TestRegistration:
@@ -91,7 +101,13 @@ class TestRegistration:
         server.tool(_READ)(_tool("hidden"))
         assert _register_search(fresh) == {"shown", "search_tools", "run_read_tool", "run_tool"}
         assert set(tool_search.HIDDEN.tools) == {"hidden"}
-        assert tool_search.HIDDEN.registered == {"shown"}
+        # The three are callable directly too, so a runner says so.
+        assert tool_search.HIDDEN.registered == {
+            "shown",
+            "search_tools",
+            "run_read_tool",
+            "run_tool",
+        }
 
     def test_nothing_hidden_registers_none(self, monkeypatch, fresh):
         _select(monkeypatch, "all")
@@ -169,6 +185,45 @@ class TestSearch:
         assert top["run_with"] == "run_read_tool"
         assert top["description"].startswith("Count the widgets in a spreadsheet.\n\nArgs:")
         assert "availability_detail" not in top
+
+    def test_a_read_only_local_only_tool_names_run_tool(self, monkeypatch, fresh):
+        # download_file is read-only to Google but writes local files (PR #1754 QA
+        # round 1).
+        _select(monkeypatch, "shown")
+        fakes.use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
+        server.tool(_READ, local_only=True)(_tool("download_widgets"))
+        found = tool_search.search("download widgets")["tools"][0]
+        assert found["run_with"] == "run_tool"
+        assert found["annotations"]["readOnlyHint"] is True
+
+    @pytest.mark.parametrize(
+        ("query", "first"),
+        [
+            ("get the revisions of a doc", "list_revisions"),
+            ("move a file to a folder", "move_file"),
+            ("export a doc revision", "export_revision"),
+        ],
+    )
+    def test_the_word_that_names_the_tool_wins(self, query, first):
+        # Real tools: stop words, short words and read verbs mustn't outweigh the
+        # rarer word (PR #1754 QA round 1).
+        from mcp_gee_sweet.tools import register_all
+
+        hidden = tool_search.HiddenTools()
+
+        def capture(annotations=None, *, local_only=False, default=False, groups=()):
+            def decorator(func):
+                hidden.add(
+                    tool_search.HiddenTool(
+                        func, annotations, frozenset(groups), local_only=local_only
+                    )
+                )
+                return func
+
+            return decorator
+
+        register_all(capture)
+        assert tool_search.search(query, hidden=hidden)["tools"][0]["name"] == first
 
     def test_a_write_names_run_tool(self, monkeypatch, fresh):
         self._hide(monkeypatch, (_WRITE, _tool("delete_gadgets")))
@@ -366,6 +421,42 @@ class TestRunners:
             await fresh.call_tool(
                 "run_read_tool", {"name": "list_widgets", "arguments": {"value": 1}}, _ctx(fresh)
             )
+
+    async def test_run_read_tool_refuses_a_read_only_local_only_tool(self, monkeypatch, fresh):
+        _select(monkeypatch, "shown")
+        fakes.use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
+        called = []
+
+        async def download_widgets(ctx: Context = None) -> dict[str, Any]:
+            """Download widgets to a local folder."""
+            called.append(True)
+            return {}
+
+        download_widgets.__module__ = _SHEETS
+        server.tool(_READ, local_only=True)(download_widgets)
+        _register_search(fresh)
+        with pytest.raises(
+            ToolError, match=r"download_widgets writes files on the server's machine.*Use run_tool"
+        ):
+            await fresh.call_tool("run_read_tool", {"name": "download_widgets"}, _ctx(fresh))
+        assert called == []
+        result = await fresh.call_tool("run_tool", {"name": "download_widgets"}, _ctx(fresh))
+        assert called == [True] and not result.is_error
+
+    @pytest.mark.parametrize("name", ["search_tools", "run_read_tool", "run_tool"])
+    async def test_a_search_tool_is_called_directly(self, monkeypatch, fresh, name):
+        self._setup(monkeypatch, fresh, (_READ, _tool("other")))
+        with pytest.raises(ToolError, match=f"{name} is already one of this server's tools"):
+            await fresh.call_tool("run_tool", {"name": name}, _ctx(fresh))
+
+    async def test_a_registered_alias_is_called_directly(self, monkeypatch, fresh):
+        renamed = {"count_gizmos": Renamed("list_widgets", "v1.0")}
+        _select(monkeypatch, "count_gizmos", renamed=renamed)
+        server.tool(_READ)(_tool("list_widgets"))
+        server.tool(_READ)(_tool("other"))
+        _register_search(fresh)
+        with pytest.raises(ToolError, match="count_gizmos is already one of this server's tools"):
+            await fresh.call_tool("run_tool", {"name": "count_gizmos"}, _ctx(fresh))
 
     async def test_a_registered_tool_is_called_directly(self, monkeypatch, fresh):
         self._setup(monkeypatch, fresh, (_READ, _tool("shown")), (_READ, _tool("other")))
