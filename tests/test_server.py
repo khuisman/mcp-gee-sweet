@@ -26,7 +26,7 @@ from starlette.requests import Request
 from uvicorn.importer import import_from_string
 
 from mcp_gee_sweet import auth as auth_module
-from mcp_gee_sweet import local_files, server, tool_groups
+from mcp_gee_sweet import local_files, server, tool_groups, tool_search
 from mcp_gee_sweet.http_auth import BearerAuth
 from mcp_gee_sweet.server import (
     _auth_status_json,
@@ -1511,18 +1511,44 @@ class TestLocalOnlyRegistration:
         fake_mcp.tool.assert_not_called()
         assert dropped == ["sync_folder"]
 
-    def test_enabled_tools_filter_wins_before_the_policy(self, monkeypatch):
-        # A tool ENABLED_TOOLS already leaves out isn't one "the policy dropped".
+    @staticmethod
+    def _drop_outside_selection(monkeypatch, *, per_client: bool, tool_search_setting: str):
         use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="off")
         dropped: list[str] = []
         monkeypatch.setattr(server, "_unregistered_local_only_tools", dropped)
         monkeypatch.setattr(server, "SELECTION", _selection("get_sheet_data"))
+        monkeypatch.setattr(server, "PER_CLIENT_DEFAULT", per_client)
+        monkeypatch.setattr(server, "TOOL_SEARCH", tool_search_setting)
+        fake_mcp = MagicMock()
+        monkeypatch.setattr(server, "mcp", fake_mcp)
 
         async def sync_folder():
             pass
 
-        tool(local_only=True)(sync_folder)
+        assert tool(local_only=True)(sync_folder) is sync_folder
+        fake_mcp.tool.assert_not_called()
+        return dropped
+
+    def test_a_tool_nothing_could_reach_isnt_one_the_policy_dropped(self, monkeypatch):
+        # Outside the selection, with search off, the tool was out of reach anyway.
+        dropped = self._drop_outside_selection(
+            monkeypatch, per_client=False, tool_search_setting=tool_search.OFF
+        )
         assert dropped == []
+
+    def test_one_run_tool_could_have_run_is_reported(self, monkeypatch):
+        # #1778: outside the selection, run_tool would have run it.
+        dropped = self._drop_outside_selection(
+            monkeypatch, per_client=False, tool_search_setting=tool_search.AUTO
+        )
+        assert dropped == ["sync_folder"]
+
+    def test_one_the_per_client_default_would_have_listed_is_reported(self, monkeypatch):
+        # #1778: with ENABLED_TOOLS unset every tool registers, for the every-tool view.
+        dropped = self._drop_outside_selection(
+            monkeypatch, per_client=True, tool_search_setting=tool_search.OFF
+        )
+        assert dropped == ["sync_folder"]
 
     def test_full_mode_registers_every_local_only_tool(self):
         # The test process runs with the stdio default, full.
@@ -1549,6 +1575,60 @@ def _import_server_in_subprocess(argv: list[str], env: dict[str, str]):
     )
     assert proc.returncode == 0, proc.stderr
     return set(json.loads(proc.stdout.strip().splitlines()[-1])), proc.stderr
+
+
+def _unregistered_tools_in_subprocess(env: dict[str, str]) -> list[str]:
+    """server://auth-status's `local_file_access.unregistered_tools` from a fresh
+    interpreter launched under stdio with `env`, ENABLED_TOOLS and TOOL_SEARCH unset
+    unless `env` sets them."""
+    code = (
+        "import json, sys\n"
+        "sys.argv = ['mcp-gee-sweet']\n"
+        "from mcp_gee_sweet import server\n"
+        "print(json.dumps(server._local_file_access_status()['unregistered_tools']))\n"
+    )
+    full_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("LOCAL_FILE_ACCESS", "ENABLED_TOOLS", "TOOL_SEARCH")
+    }
+    full_env.update(env)
+    proc = subprocess.run(
+        [sys.executable, "-c", code], env=full_env, capture_output=True, text=True, timeout=120
+    )
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+class TestUnregisteredToolsAtImport:
+    """#1778: off mode reports every local-only tool it kept out of a caller's
+    reach, not only the ones the selection selects."""
+
+    @pytest.mark.parametrize(
+        "env",
+        [
+            {},
+            {"TOOL_SEARCH": "off"},
+            {"ENABLED_TOOLS": "default"},
+            {"ENABLED_TOOLS": "get_sheet_data"},
+            {"ENABLED_TOOLS": "all"},
+            {"ENABLED_TOOLS": "local-files"},
+        ],
+        ids=["unset", "unset-search-off", "default", "one-tool", "all", "local-files"],
+    )
+    def test_every_local_only_tool_is_reported(self, env):
+        reported = _unregistered_tools_in_subprocess({"LOCAL_FILE_ACCESS": "off", **env})
+        assert reported == sorted(_LOCAL_ONLY_TOOLS)
+
+    def test_none_when_nothing_could_have_reached_them(self):
+        # A selection without them and no runner: off changed nothing a caller sees.
+        reported = _unregistered_tools_in_subprocess(
+            {"LOCAL_FILE_ACCESS": "off", "ENABLED_TOOLS": "get_sheet_data", "TOOL_SEARCH": "off"}
+        )
+        assert reported == []
+
+    def test_none_outside_off_mode(self):
+        assert _unregistered_tools_in_subprocess({"LOCAL_FILE_ACCESS": "full"}) == []
 
 
 class TestLocalFilePolicyAtImport:

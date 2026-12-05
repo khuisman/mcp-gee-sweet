@@ -187,7 +187,7 @@ A model working in `roots` mode otherwise has to guess paths until one passes. T
   - `mode`: the resolved mode.
   - `explicit`: whether `LOCAL_FILE_ACCESS` was set (§2). A defaulted `full` over HTTP is refused per call by the tripwire. The resource is static and can't see the reading request's transport, so `explicit: false` with `mode: "full"` is the signal a client gets.
   - `roots`: the configured roots in `roots` mode; an empty list otherwise.
-  - `unregistered_tools`: in `off` mode, the local-only tools this policy kept from registering, i.e. those `ENABLED_TOOLS` would otherwise have allowed. Empty otherwise. This is separate from `limited_tools`/`limitations`, which describe registered tools that fail for auth reasons.
+  - `unregistered_tools`: in `off` mode, the local-only tools this policy kept out of a caller's reach: each one that would otherwise have registered (`ENABLED_TOOLS` selects it, or, with `ENABLED_TOOLS` unset, every tool registers for the every-tool client view) or been runnable through `run_tool` (`TOOL_SEARCH=auto`). With the default settings that's all of them; it's empty only when `ENABLED_TOOLS` leaves them out and `TOOL_SEARCH=off` (#1778). Empty in the other modes. This is separate from `limited_tools`/`limitations`, which describe registered tools that fail for auth reasons.
 
   The resource's docstring gains a sentence describing the field.
 
@@ -213,7 +213,7 @@ Unit tests only for the policy itself; it has no Google API surface.
   - The deny-list: a case variant (skip unless the filesystem is case-insensitive), a hardlink, a non-existent `TOKEN_PATH` as a write target, `.env`, the cache's `-wal` sidecar, `CLOUDSDK_CONFIG` overriding the ADC default, an unset `LOG_FILE` adding no entry.
   - The tripwire: defaulted `full` + HTTP request refuses; explicit `full` + HTTP request allows; stdio allows.
   - Identical refusal text for existing vs. missing paths outside a root, listing the configured roots.
-- `tests/test_server.py`, `server://auth-status`: `local_file_access` is present in all three `_auth_status_json` branches, with `roots` filled only in `roots` mode and `unregistered_tools` only in `off` mode (and narrowed by `ENABLED_TOOLS`). Extend `TestResourcesReadLifespanContext`'s pattern; `docs/qa/tests/infra.md` gets a TC next to TC-I27 for a live resource read.
+- `tests/test_server.py`, `server://auth-status`: `local_file_access` is present in all three `_auth_status_json` branches, with `roots` filled only in `roots` mode and `unregistered_tools` only in `off` mode (narrowed by `ENABLED_TOOLS` only when `TOOL_SEARCH=off` too, #1778). Extend `TestResourcesReadLifespanContext`'s pattern; `docs/qa/tests/infra.md` gets a TC next to TC-I27 for a live resource read.
 - `tests/test_server.py`: in `off` mode the nine tools aren't registered and the rest are; the `ENABLED_TOOLS` warning. Follow the existing `ENABLED_TOOLS` tests' `monkeypatch` of `sys.argv` and the module attribute rather than re-importing `server`.
 - One test per §5 choke point: in `off` mode the tool returns the refusal and the filesystem is untouched (no file created, no `mkdir`, no Drive call made).
 - `sync_folder` / `upload_local_folder` / `download_folder`: a walked directory with one symlink escaping the root. The other files transfer, and the escaping one is a `failed` / `local_read_fail` entry, under `dry_run` as well.

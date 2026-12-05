@@ -367,8 +367,11 @@ def _enforce_strict_tool_args(tool_name: str) -> None:
 # Modules that registered at least one tool, so auth can request a domain's scopes
 # only when that domain has a registered tool (#790).
 _registered_tool_modules: set[str] = set()
-# Local-only tools that LOCAL_FILE_ACCESS=off kept from registering, though
-# ENABLED_TOOLS would have allowed them (#796). Reported by server://auth-status.
+# Local-only tools LOCAL_FILE_ACCESS=off kept out that a caller could otherwise
+# have reached (#796, #1778): registered (the selection selects it, or
+# PER_CLIENT_DEFAULT registers every tool) or run through run_tool (TOOL_SEARCH
+# auto). Reported by server://auth-status; the startup warning names the ones the
+# selection asked for.
 _unregistered_local_only_tools: list[str] = []
 # Every tool the decorator saw, registered or not, with its groups (#1364): the
 # unknown-entry check and the counts in the startup log and `instructions` need it.
@@ -455,6 +458,11 @@ def tool(
             # LOCAL_FILE_ACCESS=off excludes is absent instead: never found or run.
             if excluded:
                 tool_search.HIDDEN.excluded_local_only.add(tool_name)
+                # Outside the selection it would still have been listed (every tool
+                # registers under PER_CLIENT_DEFAULT) or run through run_tool, so
+                # LOCAL_FILE_ACCESS=off is what keeps it out (#1778).
+                if PER_CLIENT_DEFAULT or TOOL_SEARCH == tool_search.AUTO:
+                    _unregistered_local_only_tools.append(tool_name)
             else:
                 tool_search.HIDDEN.add(
                     tool_search.HiddenTool(

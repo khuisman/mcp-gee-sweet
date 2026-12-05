@@ -2522,3 +2522,30 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-05) ✅ PASS — PR #1777 round 2 (Kit) @ 996320be, bundle built from the PR head, launched through `scripts/qa_launch_mcpb.py` with this slot's OAuth client and a fresh scratch home** — 1: `Manifest schema validation passes!`, `smoke: bundle installs and imports as mcp-gee-sweet 0.9.6`. 2: `env` `LOCAL_FILE_ACCESS` `full`, `LOCAL_FILE_ROOT` empty, `tools: 40`; the default `list_calendars` call returned the consent link; approved in this slot's browser, `token file written, mode 0o600`, `retry 1 of list_calendars: is_error=False`. 3: `mode` `full`, `explicit` `true`; `run_tool` `is_error=False`, result names `a.txt`. 4: `env` and `mode` `off`; `is_error=True` with exactly the check's message; a search afterwards found no second `a.txt`. 5: `off` 147 tools with the nine `unregistered_tools`; without it 156. 6: `env` `LOCAL_FILE_ROOT` the folder, `mode` `roots`, `roots` the folder; `is_error=True`, `... .mcp-gee-sweet-token.json is outside this server's LOCAL_FILE_ROOTS. Allowed directories: <scratch>/folder`. 7: server started, `roots` `["<scratch>/Q1:Q2 reports"]`, `list_calendars` `is_error=False`. 8: `mcp-gee-sweet: LOCAL_FILE_ACCESS=roots needs LOCAL_FILE_ROOTS, a ':'-separated list of directories, or LOCAL_FILE_ROOT, one directory`, no `server:` line, exit 1. 9: `mode` `full`, one `WARNING ... LOCAL_FILE_ROOT is set but ignored: it applies only when LOCAL_FILE_ACCESS=roots`. 10: `argument --tool-args: must be a JSON object, not list` in about a second, no home directory created. Extra probes: under `roots`, `run_tool` uploaded a file inside `<scratch>/Q1:Q2 reports` and one inside a folder named ` Edge sp ` (edge spaces), each picked as the folder. Cleanup: the three uploads trashed, scratch deleted; the grant is this slot's own client, kept.
 
 **Result (2026-12-05) ✅ PASS — PR #1777 round 3 (Kit) @ b5979f53, step 1 and step 6 re-run, bundle built from the PR head, scratch home holding a copy of this slot's token (so step 2's consent wasn't repeated)** — 1: `Manifest schema validation passes!`, `smoke: bundle installs and imports as mcp-gee-sweet 0.9.6`. 6: `env` `LOCAL_FILE_ROOT` the folder, `mode` `roots`; `run_tool` `is_error=True` with `<scratch>/home/.mcp-gee-sweet-token.json is outside the directories this server allows (LOCAL_FILE_ROOTS, LOCAL_FILE_ROOT): <scratch>/folder`. Steps 2–5 and 7–10 not re-run: the round's code change is that message only, and the `develop` merge leaves the PR's own diff unchanged. Cleanup: scratch deleted.
+
+---
+
+### TC-I78: with `LOCAL_FILE_ACCESS=off`, `server://auth-status` lists every local-only tool it kept out, whatever **Enabled tools** selects (issue #1778)
+
+**Background:** `local_file_access.unregistered_tools` used to list only the local-only tools the tool selection itself selected. With **Enabled tools** empty (the bundle's default, where every tool registers for a client that loads tools lazily) or set to `default` or a list without them, it showed `[]` although `off` had left out all nine, which `run_tool` also refuses. It now lists each one a caller could otherwise have reached: registered, or run through `run_tool` (tool search on, the default). It's empty in `off` mode only when the selection leaves them out *and* `TOOL_SEARCH=off`, which the bundle can't set; `tests/test_server.py::TestUnregisteredToolsAtImport` covers that case in a fresh interpreter.
+
+**Setup**
+- This slot's OAuth client JSON, `<client.json>`.
+- An empty scratch directory, `<scratch>`, under `$CLAUDE_JOB_DIR/tmp`.
+- `launch` stands for `uv run python scripts/qa_launch_mcpb.py dist/mcp-gee-sweet-<version>.mcpb --credentials <client.json> --home <scratch>/home`.
+
+**Action**
+1. `uv run python scripts/build_mcpb.py --smoke`
+2. `launch --wait-for-consent`, and approve the printed link in a browser (skip if `<scratch>/home` already holds this slot's token).
+3. `launch --config local_file_access=off`
+4. `launch --config local_file_access=off --config enabled_tools=default`
+5. `launch --config local_file_access=off --config enabled_tools=get_sheet_data`
+6. `launch --config local_file_access=off --config enabled_tools=all`
+7. `launch`, with no `--config`
+
+**Checks**
+- 1: `Manifest schema validation passes!` and the `smoke:` line
+- 3, 4, 5, 6: `local_file_access` shows `mode` `off` and `unregistered_tools` exactly `["create_doc_from_file", "download_file", "download_folder", "import_csv_to_sheet", "insert_local_images", "sync_folder", "update_doc_from_file", "upload_local_file", "upload_local_folder"]`
+- 7: `local_file_access` shows `mode` `full` and `unregistered_tools` `[]`
+
+**Cleanup:** delete `<scratch>`. The grant is this slot's own OAuth client; revoke it at https://myaccount.google.com/permissions if you don't keep it.
