@@ -1556,6 +1556,15 @@ class TestLocalOnlyRegistration:
         assert registered >= _LOCAL_ONLY_TOOLS
 
 
+# The settings a policy subprocess test controls, set empty rather than removed:
+# load_dotenv fills a removed key from a developer's src/mcp_gee_sweet/.env, never
+# one already set, and an empty value means unset to each of them (PR #1781 QA round 1).
+_UNSET_SELECTION_ENV = dict.fromkeys(
+    ("LOCAL_FILE_ACCESS", "LOCAL_FILE_ROOTS", "LOCAL_FILE_ROOT", "ENABLED_TOOLS", "TOOL_SEARCH"),
+    "",
+)
+
+
 def _import_server_in_subprocess(argv: list[str], env: dict[str, str]):
     """Import mcp_gee_sweet.server in a fresh interpreter, as a launch with `argv`
     would, and return (registered tool names, stderr). The policy and registration
@@ -1566,10 +1575,7 @@ def _import_server_in_subprocess(argv: list[str], env: dict[str, str]):
         "from mcp_gee_sweet import server\n"
         "print(json.dumps(sorted(t.name for t in server.mcp._tool_manager.list_tools())))\n"
     )
-    full_env = {
-        k: v for k, v in os.environ.items() if k not in ("LOCAL_FILE_ACCESS", "ENABLED_TOOLS")
-    }
-    full_env.update(env)
+    full_env = {**os.environ, **_UNSET_SELECTION_ENV, **env}
     proc = subprocess.run(
         [sys.executable, "-c", code], env=full_env, capture_output=True, text=True, timeout=120
     )
@@ -1579,20 +1585,15 @@ def _import_server_in_subprocess(argv: list[str], env: dict[str, str]):
 
 def _unregistered_tools_in_subprocess(env: dict[str, str]) -> list[str]:
     """server://auth-status's `local_file_access.unregistered_tools` from a fresh
-    interpreter launched under stdio with `env`, ENABLED_TOOLS and TOOL_SEARCH unset
-    unless `env` sets them."""
+    interpreter launched under stdio with `env`, every _UNSET_SELECTION_ENV setting
+    unset unless `env` sets it."""
     code = (
         "import json, sys\n"
         "sys.argv = ['mcp-gee-sweet']\n"
         "from mcp_gee_sweet import server\n"
         "print(json.dumps(server._local_file_access_status()['unregistered_tools']))\n"
     )
-    full_env = {
-        k: v
-        for k, v in os.environ.items()
-        if k not in ("LOCAL_FILE_ACCESS", "ENABLED_TOOLS", "TOOL_SEARCH")
-    }
-    full_env.update(env)
+    full_env = {**os.environ, **_UNSET_SELECTION_ENV, **env}
     proc = subprocess.run(
         [sys.executable, "-c", code], env=full_env, capture_output=True, text=True, timeout=120
     )
@@ -1798,8 +1799,7 @@ class TestInvalidPolicyOnlyStopsServing:
 
     @staticmethod
     def _run(code: str, env: dict[str, str]):
-        full_env = {k: v for k, v in os.environ.items() if not k.startswith("LOCAL_FILE")}
-        full_env.update(env)
+        full_env = {**os.environ, **_UNSET_SELECTION_ENV, **env}
         return subprocess.run(
             [sys.executable, "-c", code], env=full_env, capture_output=True, text=True, timeout=120
         )

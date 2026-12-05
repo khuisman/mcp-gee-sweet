@@ -882,7 +882,7 @@ def get_auth_status() -> str:
     restricted. Useful for deciding which tools to attempt before calling them.
     `local_file_access` gives the LOCAL_FILE_ACCESS policy: its mode, whether it
     was set explicitly, the allowed directories in roots mode, and the local-only
-    tools off mode left unregistered. `tool_selection` gives the ENABLED_TOOLS
+    tools off mode kept out of a caller's reach. `tool_selection` gives the ENABLED_TOOLS
     entries in effect (`default` when it's unset), whether it was set, and how many
     tools (aliases aside) and which deprecated aliases are registered.
     """
