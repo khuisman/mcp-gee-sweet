@@ -1085,9 +1085,11 @@ def register(tool):
             it's None for those. Compare it to a local file's md5 to detect real
             content drift instead of inferring change from modifiedTime alone;
             sync_folder(use_checksum=True) does that comparison itself (see its
-            docstring for the cases where modifiedTime misleads).
+            docstring for the cases where modifiedTime misleads; through run_tool
+            when this server doesn't list it).
             Results are cached; call refresh_cache(folder_id=folder_id) to invalidate,
-            or refresh_cache() to clear all caches.
+            or refresh_cache() to clear all caches (through run_read_tool when this
+            server doesn't list it).
         """
         lc = ctx.request_context.lifespan_context
         drive_service = lc.drive_service
@@ -1210,7 +1212,8 @@ def register(tool):
             starred. exhaustive is false when Drive has more matches than were
             returned or reports a partial search across drives; narrow the
             filters or raise max_results. Trashed files are excluded; to find one
-            to restore, use get_file_metadata or restore_file with its file ID.
+            to restore, use get_file_metadata or restore_file (through run_tool
+            when this server doesn't list it) with its file ID.
             {"error": ...} if the search fails.
         """
         if modified_within_days is not None and not (
@@ -1392,8 +1395,9 @@ def register(tool):
             for them. Compare it to a local file's md5 to detect real content
             drift instead of inferring change from modifiedTime alone;
             sync_folder(use_checksum=True) does that comparison itself (see its
-            docstring for the cases where modifiedTime misleads). starred is the
-            state star_file sets.
+            docstring for the cases where modifiedTime misleads; through run_tool
+            when this server doesn't list it). starred is the state star_file
+            sets.
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
 

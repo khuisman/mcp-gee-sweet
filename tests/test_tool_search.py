@@ -3,6 +3,7 @@ ENABLED_TOOLS hides (#1750)."""
 
 import json
 import os
+import re
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from mcp_gee_sweet import auth, server, tool_search
+from mcp_gee_sweet import auth, server, tool_groups, tool_search
 from mcp_gee_sweet.tool_groups import Renamed, Selection
 
 from . import fakes
@@ -626,3 +627,141 @@ class TestCli:
         else:
             monkeypatch.setenv("TOOL_SEARCH", env)
         assert server._configured_tool_search() == expected
+
+
+def _every_tool() -> dict[str, tool_search.HiddenTool]:
+    """Every tool as `server.tool()` sees it, from the decorator flags, so the runner
+    a tool needs comes from `HiddenTool.read_only` itself."""
+    from mcp_gee_sweet.tools import register_all
+
+    tools = {}
+
+    def capture(annotations=None, *, local_only=False, default=False, groups=()):
+        def decorator(func):
+            tools[func.__name__] = tool_search.HiddenTool(
+                func,
+                annotations,
+                tool_groups.tool_groups(
+                    func.__module__, default=default, local_only=local_only, groups=groups
+                ),
+                local_only=local_only,
+            )
+            return func
+
+        return decorator
+
+    register_all(capture)
+    return tools
+
+
+def _one_line(tool: tool_search.HiddenTool) -> str:
+    return re.sub(r"\s+", " ", tool.func.__doc__ or "")
+
+
+# How far past a mention its runner note may start: about the rest of its sentence.
+_NOTE_WINDOW = 160
+_NOTE = re.compile(r"through (run_read_tool|run_tool)\b")
+
+
+def _missing_runner_notes(
+    listed: dict[str, tool_search.HiddenTool],
+    hidden: dict[str, tool_search.HiddenTool],
+    descriptive: frozenset[tuple[str, str]],
+) -> list[str]:
+    """Each mention of a hidden tool in a listed tool's docstring whose next runner
+    note, within the window, is missing or names the wrong runner. A mention inside
+    one of the listed tool's `descriptive` phrases is skipped."""
+    missing = []
+    for name, tool in sorted(listed.items()):
+        text = _one_line(tool)
+        exempt = [
+            (m.start(), m.end())
+            for tool_name, phrase in descriptive
+            if tool_name == name
+            for m in re.finditer(re.escape(phrase), text)
+        ]
+        for target, target_tool in sorted(hidden.items()):
+            runner = "run_read_tool" if target_tool.read_only else "run_tool"
+            for m in re.finditer(rf"\b{target}\b", text):
+                if any(start <= m.start() < end for start, end in exempt):
+                    continue
+                note = _NOTE.search(text, m.end(), m.end() + _NOTE_WINDOW)
+                if note is None or note.group(1) != runner:
+                    missing.append(f"{name} -> {target} (needs {runner})")
+    return missing
+
+
+class TestDefaultDocstringsNameTheRunner:
+    """A `default` tool's docstring that sends the model to a tool the default view
+    hides says which runner reaches it (#1758, #1768): a client off the lazy-loading
+    list that calls the hidden tool by name gets "Unknown tool"."""
+
+    # Mentions of a hidden tool that describe something rather than send the model
+    # to it, so they need no runner note: (tool, the phrase holding the mention).
+    DESCRIPTIVE = frozenset(
+        {
+            ("find_in_doc", "Same caveat as download_file/download_folder"),
+            ("find_in_spreadsheet", "Same caveat as download_file/download_folder"),
+            ("get_sheet_data", "Same caveat as download_file/download_folder"),
+            ("find_free_slots", "the same per-calendar error shape list_all_events uses"),
+            ("get_doc_as_markdown", "the same Drive comments resource list_file_comments uses"),
+            ("get_file_metadata", "starred is the state star_file sets"),
+            ("send_draft", "(e.g. by update_draft)"),
+            ("get_thread", "same shape as get_message"),
+        }
+    )
+
+    def test_every_pointer_to_a_hidden_tool_names_its_runner(self):
+        tools = _every_tool()
+        listed = {n: t for n, t in tools.items() if tool_groups.DEFAULT in t.groups}
+        hidden = {n: t for n, t in tools.items() if n not in listed}
+        assert _missing_runner_notes(listed, hidden, self.DESCRIPTIVE) == []
+
+    def test_every_descriptive_phrase_is_still_there(self):
+        # A reworded phrase would leave its entry exempting nothing, and the
+        # mention under the new wording unchecked.
+        tools = _every_tool()
+        stale = [
+            (name, phrase)
+            for name, phrase in sorted(self.DESCRIPTIVE)
+            if name not in tools or phrase not in _one_line(tools[name])
+        ]
+        assert stale == []
+
+    @staticmethod
+    def _fake(name: str, doc: str, annotations=None, local_only=False):
+        async def fn():
+            pass
+
+        fn.__name__ = name
+        fn.__doc__ = doc
+        return tool_search.HiddenTool(fn, annotations, frozenset(), local_only=local_only)
+
+    @pytest.mark.parametrize(
+        ("doc", "missing"),
+        [
+            ("Call get_widget (through run_read_tool when this server doesn't list it).", []),
+            ("Call get_widget to read it.", ["lister -> get_widget (needs run_read_tool)"]),
+            # The wrong runner is caught, not just a missing one.
+            (
+                "Call get_widget (through run_tool when hidden).",
+                ["lister -> get_widget (needs run_read_tool)"],
+            ),
+            (
+                "Call save_widget (through run_read_tool when hidden).",
+                ["lister -> save_widget (needs run_tool)"],
+            ),
+            # A read-only tool that writes local files goes through run_tool.
+            ("Call fetch_widget (through run_tool when hidden).", []),
+            ("Same shape as get_widget.", []),
+        ],
+    )
+    def test_the_check(self, doc, missing):
+        hidden = {
+            "get_widget": self._fake("get_widget", "", _READ),
+            "save_widget": self._fake("save_widget", "", _WRITE),
+            "fetch_widget": self._fake("fetch_widget", "", _READ, local_only=True),
+        }
+        listed = {"lister": self._fake("lister", doc)}
+        descriptive = frozenset({("lister", "Same shape as get_widget")})
+        assert _missing_runner_notes(listed, hidden, descriptive) == missing

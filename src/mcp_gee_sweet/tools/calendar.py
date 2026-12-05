@@ -218,7 +218,8 @@ def register(tool):
 
         Returns:
             List of calendars with id, summary, time_zone, access_role, and primary flag.
-            Results are cached; call refresh_cache(calendar_id=...) to invalidate.
+            Results are cached; call refresh_cache(calendar_id=...) to invalidate
+            (through run_read_tool when this server doesn't list it).
         """
         lc = ctx.request_context.lifespan_context
         return await _get_cached_calendar_list(lc)
