@@ -99,7 +99,7 @@ The deny-list applies in `full` mode too. There it guards a local user against a
 **Refusal messages** name the setting. The only configured values they carry are the roots, so a caller can pick a valid path on the next try (§9):
 
 - `off`: `"local file access is disabled on this server (LOCAL_FILE_ACCESS=off)"`
-- `roots`: `"<path> is outside this server's LOCAL_FILE_ROOTS. Allowed directories: <root>, <root>"`. Each root is listed by its configured spelling, the one the containment test matches (§3).
+- `roots`: `"<path> is outside the directories this server allows (LOCAL_FILE_ROOTS, LOCAL_FILE_ROOT): <root>, <root>"`, naming both settings since a root can come from either (#1770). Each root is listed by its configured spelling, the one the containment test matches (§3).
 - deny-list: `"<path> is one of this server's own credential, config, cache, or log files and can't be read or written by a tool"`
 - tripwire: `"local file access is disabled for HTTP requests unless LOCAL_FILE_ACCESS is set explicitly"`
 

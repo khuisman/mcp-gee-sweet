@@ -1749,8 +1749,8 @@ Start `uv run mcp-gee-sweet --transport sse` with `HOST=127.0.0.1`, `PORT=<free 
 **Checks**
 - 1: all nine local-only tools are listed. `local_file_access` is `{"mode": "roots", "explicit": true, "roots": ["<root>"], "unregistered_tools": []}`
 - 2: succeeds, returning a `fileId`
-- 3, 4, 5: each fails with `<the path as passed> is outside this server's LOCAL_FILE_ROOTS. Allowed directories: <root>`, and no file is created in `QA_SCRATCH_FOLDER_ID` (check with `list_files`)
-- 6: `actions` has `escape.txt` with `action: "local_read_fail"` and a reason containing `outside this server's LOCAL_FILE_ROOTS`. `ok.txt` is planned normally
+- 3, 4, 5: each fails with `<the path as passed> is outside the directories this server allows (LOCAL_FILE_ROOTS, LOCAL_FILE_ROOT): <root>`, and no file is created in `QA_SCRATCH_FOLDER_ID` (check with `list_files`)
+- 6: `actions` has `escape.txt` with `action: "local_read_fail"` and a reason containing `outside the directories this server allows`. `ok.txt` is planned normally
 - 7: `uploaded` is `["ok.txt"]` and `failed` has one entry, `escape.txt`, with the same refusal text. `secret` never appears in Drive
 
 **Cleanup:** `delete_file` every file the case created in `QA_SCRATCH_FOLDER_ID`. SIGTERM the server. Remove `<root>` and `<outside>`.
@@ -2509,7 +2509,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - 3: `local_file_access` shows `mode` `full` and `explicit` `true`; `run_tool` has `is_error=False`, and its result names the uploaded file
 - 4: `env` shows `LOCAL_FILE_ACCESS` `off`, and `local_file_access` shows `mode` `off`; `run_tool` has `is_error=True` with `upload_local_file only works on files on the server's machine, and this server doesn't allow that (LOCAL_FILE_ACCESS=off).`, and nothing is uploaded
 - 5: with `off`, `unregistered_tools` lists the nine local-only tools (`create_doc_from_file`, `download_file`, `download_folder`, `import_csv_to_sheet`, `insert_local_images`, `sync_folder`, `update_doc_from_file`, `upload_local_file`, `upload_local_folder`), and `tools:` is nine lower than in the run without it
-- 6: `env` shows `LOCAL_FILE_ROOT` `<scratch>/folder`; `local_file_access` shows `mode` `roots` and `roots` `["<scratch>/folder"]`; `run_tool` has `is_error=True` with an error that the path is outside this server's `LOCAL_FILE_ROOTS` (or is one of the server's own files), and the token isn't uploaded
+- 6: `env` shows `LOCAL_FILE_ROOT` `<scratch>/folder`; `local_file_access` shows `mode` `roots` and `roots` `["<scratch>/folder"]`; `run_tool` has `is_error=True` with `<scratch>/home/.mcp-gee-sweet-token.json is outside the directories this server allows (LOCAL_FILE_ROOTS, LOCAL_FILE_ROOT): <scratch>/folder`, naming the setting the bundle sets, and the token isn't uploaded
 - 7: the server starts; `local_file_access` shows `roots` `["<scratch>/Q1:Q2 reports"]`, the one folder as picked
 - 8: the server doesn't start: stderr has `mcp-gee-sweet: LOCAL_FILE_ACCESS=roots needs LOCAL_FILE_ROOTS, a ':'-separated list of directories, or LOCAL_FILE_ROOT, one directory`, and the script fails before `server:` prints
 - 9: the server starts in `full` mode, and stderr has `LOCAL_FILE_ROOT is set but ignored: it applies only when LOCAL_FILE_ACCESS=roots`, as the **Local file folder** description says

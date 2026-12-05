@@ -341,7 +341,10 @@ def _check(path: str | os.PathLike, verb: str) -> Path:
     ):
         allowed = ", ".join(spelling for spelling, _ in POLICY.roots)
         raise LocalFileAccessError(
-            f"{shown} is outside this server's LOCAL_FILE_ROOTS. Allowed directories: {allowed}"
+            # Names both settings: a root can come from either, and the bundle sets
+            # only LOCAL_FILE_ROOT (#1770).
+            f"{shown} is outside the directories this server allows "
+            f"(LOCAL_FILE_ROOTS, LOCAL_FILE_ROOT): {allowed}"
         )
     if _is_denied(real):
         raise LocalFileAccessError(

@@ -366,9 +366,20 @@ class TestRootsMode:
         with pytest.raises(LocalFileAccessError) as exc:
             local_files.check_read(tmp_path / "other.txt")
         assert str(exc.value) == (
-            f"{tmp_path / 'other.txt'} is outside this server's LOCAL_FILE_ROOTS. "
-            f"Allowed directories: {root}"
+            f"{tmp_path / 'other.txt'} is outside the directories this server allows "
+            f"(LOCAL_FILE_ROOTS, LOCAL_FILE_ROOT): {root}"
         )
+
+    def test_refusal_under_single_root_names_it(self, monkeypatch, tmp_path):
+        # PR #1777 QA round 2: a bundle sets only LOCAL_FILE_ROOT, and the refusal
+        # named LOCAL_FILE_ROOTS alone, a setting the user never set.
+        picked = tmp_path / "picked"
+        picked.mkdir()
+        use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="roots", LOCAL_FILE_ROOT=str(picked))
+        with pytest.raises(LocalFileAccessError) as exc:
+            local_files.check_read(tmp_path / "other.txt")
+        assert "LOCAL_FILE_ROOT)" in str(exc.value)
+        assert str(exc.value).endswith(f": {picked}")
 
     def test_refusal_is_the_same_whether_or_not_the_path_exists(self, root, tmp_path):
         existing = tmp_path / "exists.txt"
@@ -382,7 +393,9 @@ class TestRootsMode:
 
     def test_dotdot_traversal_refused(self, root, tmp_path):
         (tmp_path / "outside.txt").write_text("x")
-        with pytest.raises(LocalFileAccessError, match="outside this server's LOCAL_FILE_ROOTS"):
+        with pytest.raises(
+            LocalFileAccessError, match="outside the directories this server allows"
+        ):
             local_files.check_read(f"{root}/../outside.txt")
 
     def test_sibling_with_root_as_prefix_refused(self, root, tmp_path):
@@ -397,7 +410,9 @@ class TestRootsMode:
         target = tmp_path / "outside.txt"
         target.write_text("secret")
         (root / "link.txt").symlink_to(target)
-        with pytest.raises(LocalFileAccessError, match="outside this server's LOCAL_FILE_ROOTS"):
+        with pytest.raises(
+            LocalFileAccessError, match="outside the directories this server allows"
+        ):
             local_files.check_read(root / "link.txt")
 
     @needs_symlinks
