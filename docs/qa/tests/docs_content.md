@@ -7980,6 +7980,8 @@ print(len(reqs), 'links set')
 
 **Result (2026-12-01) ✅ PASS — Kit, PR #1715 round 2 (`e570c4e`).** `mcp-gee-sweet-kit` (OAuth), run folder in the Shared Drive, checked with `get_doc_structure`. K1: one paragraph `a\vb\vc`. K2: one `HEADING_2` `Title\vSub\vmore`. K3: bullets `a` and `b` in one list, then unbulleted `c`. K4: bullets `a\vdesc` and `b` in one list. K5: seven paragraphs `a`–`g` (`c`–`g` not bold, as on `develop`; #1329). K6: bullet `x`, then unbulleted `a`, `b`, `y`. K7: six paragraphs `a`–`f`, `f` italic. K8: in one list, `[x]` as text, an empty bullet (recorded as #1229's trailing source line break, per the check), then `☐ task`. K9: numbered list, `a\vb` and `cd`. K10: one paragraph `a\vb\vc\vd\ve`, then `x`, then `HEADING_2` `h`, with no `yy` or `zz`. `end` is the last text paragraph. Indents weren't read: `get_doc_structure` doesn't report them. Doc and run folder trashed.
 
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 1 (`e09f57cb`).** `mcp-gee-sweet-sky` (OAuth), run folder in the Shared Drive, read raw with `documents().get()`. K1: one paragraph `a\vb\vc`. K2: one `HEADING_2` `Title\vSub\vmore`. K3: bullets `a` and `b` in one list, then unbulleted `c`. K4: bullets `a\vdesc` and `b` in one list. K5: seven paragraphs `a`–`g`. K6: bullet `x`, then unbulleted `a`, `b`, `y`. K7: six paragraphs `a`–`f`. K8: `[x]` as text and `☐ task` in one list, **no empty bullet between them**. K9: one numbered list, `a\vb` and `cd`. K10: one paragraph `a\vb\vc\vd\ve`, then `x`, then `HEADING_2` `h`, no `yy` or `zz`. `end` is the last text paragraph. Run folder trashed.
+
 ---
 
 ## Live coverage for merged PRs #1456, #1587 and #1625
@@ -8121,7 +8123,7 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 3. `get_doc_structure(doc_id=<id>)` for both docs, and the raw `documents().get()` for the link and the code block's font
 
 **Checks**
-- Step 2's doc: paragraphs `x`, `line1`, an empty paragraph, `line2`, and nothing after `line2`: no empty paragraph before `line1` or after `line2` (the blank line between them is the text's own)
+- Step 2's doc: paragraphs `x`, `line1`, an empty paragraph, `line2`, and nothing after `line2` but the closing empty paragraph every Doc keeps (the one after `end` in step 1's doc too): no empty paragraph before `line1` or added after `line2` (the blank line between them is the text's own)
 - Paragraphs `a`, `b`, `Hello`, `World` in that order, with no leading spaces and no empty paragraph between them
 - A Heading 1 `Title`, then a Heading 2 whose whole text is `link`, linked to `https://example.com`
 - Three bullets in one list: `one`, `[x]` (plain text, not a checkbox), and an unchecked checkbox item `task`, with no empty bullet among them
@@ -8131,3 +8133,5 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 - No other empty paragraph or bullet anywhere in the doc
 
 **Cleanup:** `delete_file` both docs
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 1 (`e09f57cb`).** `mcp-gee-sweet-sky` (OAuth), run folder in the Shared Drive, read raw with `documents().get()`. Step 2's doc: `x`, `line1`, an empty paragraph, `line2`, then only the Doc's own closing paragraph (the AST ends at `line2`). Step 1's doc: `a`, `b`, `Hello`, `World` with no leading spaces or empty paragraphs; `HEADING_1` `Title`; `HEADING_2` `link`, linked to `https://example.com`; one bulleted list `one`, `[x]`, `☐ task`; quoted `quoted`; `before spacer`, one empty paragraph, ` x`; Courier New `  code` with two leading spaces and no empty line before it; `end`, then only the Doc's closing paragraph. Run folder trashed.
