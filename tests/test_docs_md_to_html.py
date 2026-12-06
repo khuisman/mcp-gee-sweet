@@ -1964,6 +1964,29 @@ class TestBlockEdgeLineBreaks:
     @pytest.mark.parametrize(
         ("html", "inserted"),
         [
+            # PR #1799 QA round 2: a CR inside the text never became a line break, and
+            # the Docs API drops a "\r", so its two sides merged ("ab"). html_to_ast
+            # normalizes CRLF and CR to LF first, as a browser's input preprocessing
+            # does: a soft break in a block, a paragraph break in bare text, the
+            # code's own break in a <pre>.
+            ("<p>a\rb</p>", "a b\n"),
+            ("<p>a\r\nb</p>", "a b\n"),
+            ("a\rb", "a\nb\n"),
+            ("<pre>a\rb</pre>", "a\vb\n"),
+            ("<pre>\r\ra</pre>", "\va\n"),
+        ],
+    )
+    def test_a_carriage_return_inside_the_text_is_a_line_break(self, html, inserted):
+        assert _html_inserted_text(html) == inserted
+
+    def test_a_cr_reference_is_not_normalized(self):
+        # The normalization is the input stream's, before references decode, so a
+        # "&#13;" stays a CR, as in a browser.
+        assert _text(html_to_ast("<p>a&#13;b</p>")[0]) == "a\rb"
+
+    @pytest.mark.parametrize(
+        ("html", "inserted"),
+        [
             # Tagless text is plain lines, not HTML to reflow (PR #1356 QA round 1):
             # a line break inside it, a blank line included, stays a paragraph break.
             ("hello\nworld", "hello\nworld\n"),

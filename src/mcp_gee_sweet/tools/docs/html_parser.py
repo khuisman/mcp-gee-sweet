@@ -66,17 +66,13 @@ _PRE_ALIASES = {"listing": "pre", "xmp": "pre", "plaintext": "pre"}
 # The tags after whose start tag a browser's parser ignores one line break (the HTML
 # spec's "in body" rules for "pre" and "listing"); <xmp> and <plaintext> keep it.
 _SKIPS_FIRST_NEWLINE = frozenset({"pre", "listing"})
-# A source line break, as a browser's parser normalizes it: CRLF, LF or a lone CR.
-_LINE_BREAKS = ("\r\n", "\n", "\r")
 
 
 def _without_first_line_break(text: str) -> str:
-    """`text` without one line break (CRLF, LF or CR) at its start, if it opens with
-    one: the line break a browser's parser ignores right after <pre> (#1229)."""
-    for newline in _LINE_BREAKS:
-        if text.startswith(newline):
-            return text[len(newline) :]
-    return text
+    """`text` without one line break at its start, if it opens with one: the line break
+    a browser's parser ignores right after <pre> (#1229). html_to_ast has already made
+    every CRLF and CR an LF."""
+    return text[1:] if text.startswith("\n") else text
 
 
 # The block tag of a paragraph opened for text directly inside a container. Never a
@@ -545,7 +541,7 @@ def _without_line_break_edges(
     whitespace holds a line break (#1229): pretty-printed HTML writes `<p>\\n  Hello\\n</p>`,
     a browser shows "Hello", and each "\\n" left in a block's text reaches the Docs API
     as a paragraph break, an empty paragraph (a bulleted one in an `<li>`). A line break
-    is LF, CR or CRLF, as a browser's parser normalizes it. Each edge is read across
+    is "\\n": html_to_ast normalizes CRLF and CR to it first. Each edge is read across
     runs, since an inline tag flushes the text before it into a run of its own
     (`<h2>\\n  <a>link</a>\\n</h2>`), and goes whole, its spaces with its line break.
     With keep_indent (bare text, whose lines are paragraphs) the leading edge goes only
@@ -562,8 +558,8 @@ def _without_line_break_edges(
 
 
 def _last_line_break_end(text: str) -> int:
-    """The offset just past the last line break (LF or CR) in `text`, or -1 if none."""
-    last = max(text.rfind("\n"), text.rfind("\r"))
+    """The offset just past the last line break in `text`, or -1 if none."""
+    last = text.rfind("\n")
     return last + 1 if last != -1 else -1
 
 
@@ -3951,6 +3947,11 @@ class _TableBuilder:
 def html_to_ast(html: str) -> list[DocNode]:
     """Parse an HTML string into a list of DocNode objects."""
     parser = _AstParser()
-    parser.feed(html)
+    # A browser normalizes every CRLF and lone CR in its input to LF before it
+    # tokenizes (the HTML spec's input-stream preprocessing), so the parser reads one
+    # line break, "\n", everywhere: block edges, soft breaks, bare text's lines, a
+    # <pre>'s code (PR #1799 QA rounds 1 and 2). A "&#13;" reference decodes to CR
+    # after this, as in a browser, where it's whitespace, not a line break.
+    parser.feed(html.replace("\r\n", "\n").replace("\r", "\n"))
     parser._finalize()
     return parser._nodes
