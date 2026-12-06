@@ -1396,6 +1396,8 @@ Raw reads from a fresh interpreter, each paragraph's `namedStyleType` included. 
 5. `apply_theme(doc_id={DOC}, theme={"HEADING_1": {"font_size": 30}, "table": {"border_width": 0}})`
 6. Raw read.
 7. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 0, "column_index": 0, "border_color": {"red": 0, "green": 0, "blue": 1}, "border_width": 0, "padding_top": 0, "padding_right": 0, "padding_bottom": 0, "padding_left": 0}])`; raw read
+8. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 1, "column_index": 1, "border_color": null, "border_width": 3}])`, then `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 1, "column_index": 1, "border_color": {"red": 0, "green": 0, "blue": 1}, "border_width": null}])`, then `apply_theme(doc_id={DOC}, theme={"table": {"border_color": null, "border_width": 1}})` (added in PR #1794 QA round 1: a null value counts as left out)
+9. Raw read.
 
 **Checks**
 - Step 2: the result is `{"error"}` alone, starting `cells[0]: the top, right, bottom and left borders would be sent with no color: give border_color`, with no "make its width 0" text.
@@ -1404,6 +1406,8 @@ Raw reads from a fresh interpreter, each paragraph's `namedStyleType` included. 
 - Step 5: the result is `{"error"}` alone, starting `theme['table']: ` and naming `border_color`.
 - Step 6: the raw read matches step 1's: no cell's `tableCellStyle` changed (step 3's valid first cell wasn't sent either), and HEADING_1's named style has no 30pt font size.
 - Step 7: no `error`, `requests: 1`. Cell [0,0] has all four borders at width 0 in blue: each reads `"width": {"unit": "PT"}` (Docs leaves out a 0 magnitude) and `rgbColor` `{"blue": 1}`. Its four paddings read 0 the same way.
+- Step 8: each call returns `{"error"}` alone: the first naming `with no color: give border_color`, the second `with no width: give border_width`, the third `theme['table']: ` and `with no color: give border_color`.
+- Step 9: every cell reads as at step 7: cell [1,1] has no borders (none black, none at width 0), and no other cell's borders changed.
 
 **Cleanup:** `delete_file` the doc.
 

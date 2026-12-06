@@ -718,15 +718,22 @@ def _cell_border_styles(spec: dict, label: str) -> dict[str, dict] | str:
     the caller to "make its width 0", and one with no width as "Unsupported dimension
     unit" (both checked live, #1789). Neither names what's missing, so an edge that
     would go without either is refused here, before any call, naming the keys.
+
+    A key whose value is null counts as left out, in the uniform keys and in a
+    `border_<side>` dict: sent as given, a null color stored a black border and a
+    null width a 0-width one (checked live, PR #1794 QA round 1).
     """
+    color = spec.get("border_color")
+    width = spec.get("border_width")
+    dash_style = spec.get("border_dash_style")
     uniform: dict | None = None
-    if any(k in spec for k in ("border_color", "border_width", "border_dash_style")):
+    if color is not None or width is not None or dash_style is not None:
         uniform = {}
-        if "border_color" in spec:
-            uniform["color"] = {"color": {"rgbColor": spec["border_color"]}}
-        if "border_width" in spec:
-            uniform["width"] = {"magnitude": spec["border_width"], "unit": "PT"}
-        uniform["dashStyle"] = spec.get("border_dash_style", "SOLID")
+        if color is not None:
+            uniform["color"] = {"color": {"rgbColor": color}}
+        if width is not None:
+            uniform["width"] = {"magnitude": width, "unit": "PT"}
+        uniform["dashStyle"] = dash_style if dash_style is not None else "SOLID"
 
     borders: dict[str, dict] = {}
     for side in _BORDER_SIDES:
@@ -742,15 +749,15 @@ def _cell_border_styles(spec: dict, label: str) -> dict[str, dict] | str:
                 f"'color'/'width'/'dash_style' keys, got {type(edge_spec).__name__}"
             )
         border: dict = {}
-        if "color" in edge_spec:
+        if edge_spec.get("color") is not None:
             border["color"] = {"color": {"rgbColor": edge_spec["color"]}}
         elif uniform is not None and "color" in uniform:
             border["color"] = uniform["color"]
-        if "width" in edge_spec:
+        if edge_spec.get("width") is not None:
             border["width"] = {"magnitude": edge_spec["width"], "unit": "PT"}
         elif uniform is not None and "width" in uniform:
             border["width"] = uniform["width"]
-        if "dash_style" in edge_spec:
+        if edge_spec.get("dash_style") is not None:
             border["dashStyle"] = edge_spec["dash_style"]
         elif uniform is not None:
             border["dashStyle"] = uniform["dashStyle"]
@@ -1745,8 +1752,9 @@ def register(tool):
                     if given; with neither, that edge's border is left untouched.
                     Every border set needs both a color and a width, from its own
                     dict or the uniform keys, even a hidden one at width 0: a call
-                    that leaves either out returns {"error"} naming the edge and the
-                    key, before any request.
+                    that leaves either out (a null value counts as left out)
+                    returns {"error"} naming the edge and the key, before any
+                    request.
                 row_span (int): default 1
                 column_span (int): default 1
 
@@ -2399,8 +2407,8 @@ def register(tool):
               no border_<side> key falls back entirely to the uniform border_color/
               border_width/border_dash_style, if given. Every border set needs both a
               color and a width, even a hidden one at width 0: a theme that leaves
-              either out returns {"error"} naming the edge and the key, before any
-              request.
+              either out (a null value counts as left out) returns {"error"} naming
+              the edge and the key, before any request.
           cell_padding (float, points — all four sides),
           header_background (dict) — first row only
 

@@ -2814,6 +2814,83 @@ class TestStyleDocTableCellsTool:
         assert "the left border would be sent with no width" in error
         assert "no color" not in error
 
+    # PR #1794 QA round 1: a null value counts as left out. Sent as given, a null
+    # color stored a black border and a null width a 0-width one (checked live).
+
+    async def test_null_border_color_is_refused(self):
+        error = await self._refused(
+            [{"row_index": 1, "column_index": 1, "border_color": None, "border_width": 3}]
+        )
+        assert "borders would be sent with no color: give border_color" in error
+        assert "with no width" not in error
+
+    async def test_null_border_width_is_refused(self):
+        error = await self._refused(
+            [
+                {
+                    "row_index": 0,
+                    "column_index": 0,
+                    "border_color": {"red": 0, "green": 0, "blue": 1},
+                    "border_width": None,
+                }
+            ]
+        )
+        assert "borders would be sent with no width: give border_width" in error
+        assert "no color" not in error
+
+    async def test_null_edge_color_and_width_are_refused(self):
+        error = await self._refused(
+            [
+                {
+                    "row_index": 0,
+                    "column_index": 0,
+                    "border_top": {"color": None, "width": 1.0},
+                    "border_left": {"color": {"red": 1, "green": 0, "blue": 0}, "width": None},
+                }
+            ]
+        )
+        assert "the top border would be sent with no color" in error
+        assert "the left border would be sent with no width" in error
+
+    async def test_null_edge_fields_fall_back_to_uniform(self):
+        black = {"red": 0, "green": 0, "blue": 0}
+        result, style, _ = await self._call(
+            [
+                {
+                    "row_index": 0,
+                    "column_index": 0,
+                    "border_color": black,
+                    "border_width": 1.0,
+                    "border_dash_style": None,
+                    "border_bottom": {"color": None, "width": None, "dash_style": None},
+                }
+            ]
+        )
+        assert "error" not in result
+        assert style["borderBottom"] == {
+            "color": {"color": {"rgbColor": black}},
+            "width": {"magnitude": 1.0, "unit": "PT"},
+            "dashStyle": "SOLID",
+        }
+        assert style["borderTop"]["dashStyle"] == "SOLID"
+
+    async def test_only_null_border_keys_send_no_border(self):
+        result, style, fields = await self._call(
+            [
+                {
+                    "row_index": 0,
+                    "column_index": 0,
+                    "padding_top": 1,
+                    "border_color": None,
+                    "border_width": None,
+                    "border_dash_style": None,
+                }
+            ]
+        )
+        assert "error" not in result
+        assert fields == ["paddingTop"]
+        assert not any(key.startswith("border") for key in style)
+
     async def test_later_cell_refused_sends_nothing_for_earlier_cells(self):
         error = await self._refused(
             [
@@ -3142,6 +3219,14 @@ class TestApplyThemeTool:
     async def test_apply_theme_table_edge_width_only_without_color_is_refused(self):
         error = await self._theme_refused({"table": {"border_bottom": {"width": 1.0}}})
         assert "the bottom border would be sent with no color" in error
+
+    async def test_apply_theme_null_table_border_color_is_refused(self):
+        error = await self._theme_refused(
+            {"table": {"border_color": None, "border_width": 1, "border_bottom": {"width": None}}}
+        )
+        assert "top, right, bottom and left borders would be sent with no color" in error
+        # The bottom edge's null width falls back to the uniform width.
+        assert "with no width" not in error
 
     async def test_apply_theme_non_dict_table_is_refused(self):
         error = await self._theme_refused({"table": ["border_width", 0]})
