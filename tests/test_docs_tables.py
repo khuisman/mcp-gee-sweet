@@ -2010,7 +2010,8 @@ class TestCellImageParser:
 
     async def test_cell_block_content_and_pre_keep_their_line_breaks(self):
         # PR #1215 QA round 2: collapsing every line break merged these. A <pre>'s
-        # whitespace is never trimmed, even at an edge.
+        # whitespace is never trimmed, even at an edge, except the one line break a
+        # browser's parser ignores right after its start tag (PR #1799 QA round 1).
         nodes = html_to_ast(
             "<table><tr><td><p>a</p>\n<p>b</p></td><td><pre>x\n  y</pre></td>"
             "<td><a href='http://u'>x\n</a>y</td><td><pre>\n  code\n</pre></td></tr></table>"
@@ -2019,7 +2020,7 @@ class TestCellImageParser:
         assert self._linked_text(cells[0]) == [("a\nb", None)]
         assert self._linked_text(cells[1]) == [("x\n  y", None)]
         assert self._linked_text(cells[2]) == [("x\n", "http://u"), ("y", None)]
-        assert self._linked_text(cells[3]) == [("\n  code\n", None)]
+        assert self._linked_text(cells[3]) == [("  code\n", None)]
 
     async def test_pre_in_a_cell_is_styled_as_code(self):
         # #1417: a <pre> inside a cell kept its line breaks (#1215) but read as

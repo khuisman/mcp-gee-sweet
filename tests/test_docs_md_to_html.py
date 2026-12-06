@@ -1908,14 +1908,58 @@ class TestBlockEdgeLineBreaks:
             ("<pre>&#10;code</pre>", "code"),
             # Only one: a second is the code's own empty line.
             ("<pre>\n\ncode</pre>", "\ncode"),
-            # Only when it's the next token: a tag or comment first keeps it.
+            # Only when it's the next token: a tag, comment, processing instruction
+            # or declaration first keeps it (PR #1799 QA round 1).
             ("<pre><code>\ncode</code></pre>", "\ncode"),
             ("<pre><!-- c -->\ncode</pre>", "\ncode"),
+            ("<pre><?x?>\ncode</pre>", "\ncode"),
+            ("<pre><!DOCTYPE x>\ncode</pre>", "\ncode"),
+            ("<pre><![CDATA[x]]>\ncode</pre>", "\ncode"),
+            # <listing> takes the rule too; <xmp> and <plaintext> parse as <pre>
+            # but keep the line break, as a browser does (PR #1799 QA round 1).
+            ("<listing>\ncode</listing>", "code"),
+            ("<xmp>\ncode</xmp>", "\ncode"),
+            ("<plaintext>\ncode", "\ncode"),
         ],
     )
     def test_pre_drops_the_line_break_right_after_its_start_tag(self, html, text):
         assert _text(html_to_ast(html)[0]) == text
         assert _html_inserted_text(html) == text.replace("\n", "\v") + "\n"
+
+    @pytest.mark.parametrize(
+        ("html", "text"),
+        [
+            ("<pre>\ncode</pre>", "code"),
+            ("<pre>\r\ncode</pre>", "code"),
+            ("<pre>\n\ncode</pre>", "\ncode"),
+            ("<xmp>\ncode</xmp>", "\ncode"),
+            ("<pre><b>\ncode</b></pre>", "\ncode"),
+        ],
+    )
+    def test_a_cells_pre_drops_it_too(self, html, text):
+        # PR #1799 QA round 1: the body and caption <pre> dropped it, a cell's kept it.
+        table = html_to_ast(f"<table><tr><td>{html}</td></tr></table>")[0]
+        cell = table.rows[0].cells[0]
+        assert "".join(r.text for r in cell.children if isinstance(r, Run)) == text
+
+    @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
+    def test_a_captions_pre_drops_any_line_break_after_it(self, newline):
+        # PR #1799 QA round 1: the caption path checked only "\n", so CRLF left "\v".
+        html = f"<table><caption><pre>{newline}code</pre></caption><tr><td>x</td></tr></table>"
+        assert _text(html_to_ast(html)[0]) == "code"
+
+    @pytest.mark.parametrize(
+        ("html", "text"),
+        [
+            ("<p>\r  Hello\r</p>", "Hello"),
+            ("<p>\r\n  Hello\r\n</p>", "Hello"),
+            ("<ul><li>a\r</li></ul>", "a"),
+        ],
+    )
+    def test_a_carriage_return_is_a_line_break_at_an_edge(self, html, text):
+        # PR #1799 QA round 1: a lone CR, which a browser's parser reads as a line
+        # break, was kept with the edge around it.
+        assert _text(html_to_ast(html)[0]) == text
 
     @pytest.mark.parametrize(
         ("html", "inserted"),
@@ -1928,6 +1972,10 @@ class TestBlockEdgeLineBreaks:
             ("line1\nline2\n", "line1\nline2\n"),
             ("\n\nhello", "hello\n"),
             ("<p>x</p>\nhello\n<p>y</p>", "x\nhello\ny\n"),
+            # Only through the edge's last line break: the first line keeps its
+            # indentation, as the others do (PR #1799 QA round 1).
+            ("<p>x</p>\n  line1\n  line2", "x\n  line1\n  line2\n"),
+            ("\n\n  a\n  b\n", "  a\n  b\n"),
         ],
     )
     def test_bare_text_keeps_its_lines_but_not_its_edges(self, html, inserted):
@@ -1937,6 +1985,12 @@ class TestBlockEdgeLineBreaks:
         runs: list = [Run(text="\n a"), Run(text="b \n", bold=True)]
         assert [r.text for r in _without_line_break_edges(runs)] == ["a", "b"]
         assert [r.text for r in runs] == ["\n a", "b \n"]
+
+    def test_keep_indent_cuts_at_the_last_line_break_across_runs(self):
+        runs: list = [Run(text=" \n"), Run(text="\n  ", bold=True), Run(text="  a\n")]
+        kept = _without_line_break_edges(runs, keep_indent=True)
+        assert [(r.text, r.bold) for r in kept] == [("  ", True), ("  a", None)]
+        assert [r.text for r in _without_line_break_edges(runs)] == ["a"]
 
     def test_whitespace_only_runs(self):
         assert _without_line_break_edges([Run(text=" \n"), Run(text=" ")]) == []

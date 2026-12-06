@@ -8120,7 +8120,8 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Steps**
 1. `create_doc(title="TC-DOC300", folder_id={FOLDER_ID}, content=...)` with this HTML (each `\n` a real newline): `<p>a\n</p><p>b</p><p>\n  Hello\n</p>\n<p>World</p><h1>\n  Title\n</h1><h2>\n  <a href="https://example.com">link</a>\n</h2><ul>\n  <li>\n    one\n  </li>\n  <li>[x]\n</li>\n  <li>[ ]\ntask</li>\n</ul><blockquote>\n  <p>\n    quoted\n  </p>\n</blockquote><p>before spacer</p><p>\n</p><p>\n&nbsp;x\n</p><pre>\n  code\n</pre><p>end</p>`
 2. `create_doc(title="TC-DOC300 bare", folder_id={FOLDER_ID}, content=...)` with `<p>x</p>\nline1\n\nline2\n` (tagless text after a tag, ending in a newline)
-3. `get_doc_structure(doc_id=<id>)` for both docs, and the raw `documents().get()` for the link and the code block's font
+3. `create_doc(title="TC-DOC300 round 1", folder_id={FOLDER_ID}, content=...)` with this HTML (each `\n` a newline, each `\r` a lone carriage return): `<xmp>\nxcode</xmp><table><tr><td><pre>\ncell code</pre></td></tr></table><p>\r  cr\r</p><p>x</p>\n  line1\n  line2` (PR #1799 QA round 1)
+4. `get_doc_structure(doc_id=<id>)` for all three docs, and the raw `documents().get()` for the link, the code blocks' font and the table cell
 
 **Checks**
 - Step 2's doc: paragraphs `x`, `line1`, an empty paragraph, `line2`, and nothing after `line2` but the closing empty paragraph every Doc keeps (the one after `end` in step 1's doc too): no empty paragraph before `line1` or added after `line2` (the blank line between them is the text's own)
@@ -8131,7 +8132,8 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 - After `before spacer`, exactly one empty paragraph, then a paragraph whose text is a no-break space then `x` (` x`)
 - A Courier New paragraph `  code` (two leading spaces kept, no empty line before it), then `end` as the last paragraph
 - No other empty paragraph or bullet anywhere in the doc
+- Step 3's doc: a Courier New paragraph that opens with a line break, `\u000bxcode` (`<xmp>` keeps the line break after it, as a browser does; only `<pre>` and `<listing>` drop it); a table whose cell text is Courier New `cell code` with no line break before it; a paragraph `cr` with no empty paragraph around it; then `x`, `  line1` and `  line2`, each line keeping its two leading spaces
 
-**Cleanup:** `delete_file` both docs
+**Cleanup:** `delete_file` all three docs
 
 **Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 1 (`e09f57cb`).** `mcp-gee-sweet-sky` (OAuth), run folder in the Shared Drive, read raw with `documents().get()`. Step 2's doc: `x`, `line1`, an empty paragraph, `line2`, then only the Doc's own closing paragraph (the AST ends at `line2`). Step 1's doc: `a`, `b`, `Hello`, `World` with no leading spaces or empty paragraphs; `HEADING_1` `Title`; `HEADING_2` `link`, linked to `https://example.com`; one bulleted list `one`, `[x]`, `☐ task`; quoted `quoted`; `before spacer`, one empty paragraph, ` x`; Courier New `  code` with two leading spaces and no empty line before it; `end`, then only the Doc's closing paragraph. Run folder trashed.
