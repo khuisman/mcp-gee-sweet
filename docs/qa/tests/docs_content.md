@@ -7982,6 +7982,8 @@ print(len(reqs), 'links set')
 
 **Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 1 (`e09f57cb`).** `mcp-gee-sweet-sky` (OAuth), run folder in the Shared Drive, read raw with `documents().get()`. K1: one paragraph `a\vb\vc`. K2: one `HEADING_2` `Title\vSub\vmore`. K3: bullets `a` and `b` in one list, then unbulleted `c`. K4: bullets `a\vdesc` and `b` in one list. K5: seven paragraphs `a`–`g`. K6: bullet `x`, then unbulleted `a`, `b`, `y`. K7: six paragraphs `a`–`f`. K8: `[x]` as text and `☐ task` in one list, **no empty bullet between them**. K9: one numbered list, `a\vb` and `cd`. K10: one paragraph `a\vb\vc\vd\ve`, then `x`, then `HEADING_2` `h`, no `yy` or `zz`. `end` is the last text paragraph. Run folder trashed.
 
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 2 (`7cde4891`).** Same setup and reads as round 1, and the same result for every group: K8 is `[x]` and `☐ task` in one list with no empty bullet; K1–K7, K9 and K10 match their checks; `end` is the last text paragraph. Run folder trashed.
+
 ---
 
 ## Live coverage for merged PRs #1456, #1587 and #1625
@@ -8137,3 +8139,5 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Cleanup:** `delete_file` all three docs
 
 **Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 1 (`e09f57cb`).** `mcp-gee-sweet-sky` (OAuth), run folder in the Shared Drive, read raw with `documents().get()`. Step 2's doc: `x`, `line1`, an empty paragraph, `line2`, then only the Doc's own closing paragraph (the AST ends at `line2`). Step 1's doc: `a`, `b`, `Hello`, `World` with no leading spaces or empty paragraphs; `HEADING_1` `Title`; `HEADING_2` `link`, linked to `https://example.com`; one bulleted list `one`, `[x]`, `☐ task`; quoted `quoted`; `before spacer`, one empty paragraph, ` x`; Courier New `  code` with two leading spaces and no empty line before it; `end`, then only the Doc's closing paragraph. Run folder trashed.
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 2 (`7cde4891`).** `mcp-gee-sweet-sky` (OAuth), run folder in the Shared Drive, read raw with `documents().get()`. Steps 1 and 2 match round 1 exactly. Step 3's doc, created through a stdio session of the same server so the lone CRs arrive as written: Courier New `\u000bxcode`; then the empty paragraph the emitter always keeps before a table; a table whose one cell is Courier New `cell code` with no line break before it; `cr` with no empty paragraph around it; `x`, `  line1`, `  line2`, each with its two leading spaces; then only the Doc's closing paragraph. Separate probe, outside this case: a lone CR *inside* a block's text (`<p>a\rb</p>`) reached the Doc as `ab`. That was sent back in this round. Run folder trashed.
