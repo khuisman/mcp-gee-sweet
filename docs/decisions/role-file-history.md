@@ -346,7 +346,7 @@ PR #1374, Amy's contributor-docs change, touches `README.md`, `CONTRIBUTING.md`,
 
 ### Release notes count as docs (2026-12-06)
 
-PR #1788 was Amy's release-notes PR, and it touched only root `CHANGELOG.md` and files under `changelog.d/`. Neither path was on `rio.md`'s docs-only list, so `qa-kickoff.md` asked for a full `/code-review` and Rio applied `qa-approved`. `merge-pr.md`, though, requires `docs-qa-approved` on a `docs/amy/` branch. A release note is prose checked against its source, the case #1374 settled for `README.md` and `CONTRIBUTING.md`, so both lists now name the two changelog paths. The `/code-review` on #1788 found its three send-backs by comparing each note with the `v0.9.6` tag's code: two notes described a fix to behavior no release had shipped. So `qa-kickoff.md`'s claim check now has QA compare a release note with the last tag's code too.
+PR #1788 was Amy's release-notes PR, and it touched only root `CHANGELOG.md` and files under `changelog.d/`. Neither path was on `rio.md`'s docs-only list, so `qa-kickoff.md` asked for a full `/code-review` and Rio applied `qa-approved`. `merge-pr.md`, though, requires `docs-qa-approved` on a `docs/amy/` branch. A release note is prose checked against its source, the case #1374 settled for `README.md` and `CONTRIBUTING.md`, so both lists now name the two changelog paths. The `/code-review` on #1788 sent back three notes; two of them it found by comparing the note with the `v0.9.6` tag's code, since they described a fix to behavior no release had shipped. So `qa-kickoff.md`'s claim check now has QA compare a release note with the last stable tag's code too.
 
 ### A fix pushed by a session the branch doesn't name (2026-11-20)
 
