@@ -995,3 +995,28 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-14) ✅ PASS — PR #1492 round 2 (Kit) @ 29d6297c, OAuth on `mcp-gee-sweet-kit`, scratch spreadsheet on the Shared Drive** — re-run after the `invalidating`/`execute_in_thread` change. Both script steps printed the same sequence as round 1 on their first run, ending `writes sent: 1; landed: 1`. Step 3: `A1` = `INFLIGHT1265`; `list_sheets` → `["Sheet1", "TC-1265 sheet"]`. Scratch spreadsheet trashed.
 
+---
+
+## Tab names
+
+### TC-W46: clear_values on a tab named like a cell reference clears that tab, not a cell of the first sheet (#1792)
+
+**Background:** Before #1792, `clear_values(sheet="Q1")` with no `range` sent the bare range `Q1`, which Sheets reads as cell `Q1` of the first sheet: it returned `clearedRange: "Sheet1!Q1"`, erased that cell, and left the `Q1` tab untouched. Every tab name is now sent quoted.
+
+**Setup:**
+1. `create_spreadsheet(title="TC-W46", folder_id={FOLDER_ID})`. Record `spreadsheetId` as `{SCRATCH}`. Its one tab is `Sheet1`.
+2. `create_sheet(spreadsheet_id={SCRATCH}, title="Q1")`
+3. `update_cells(spreadsheet_id={SCRATCH}, sheet="Q1", range="A1:B2", data=[["q1-a", "q1-b"], ["q1-c", "q1-d"]])`
+4. `update_cells(spreadsheet_id={SCRATCH}, sheet="Sheet1", range="Q1", data=[["marker-Sheet1-Q1"]])` (the cell a bare `Q1` names)
+
+**Steps**
+1. `clear_values(spreadsheet_id={SCRATCH}, sheet="Q1")`
+2. `get_sheet_data(spreadsheet_id={SCRATCH}, sheet="Q1", range="A1:B2")`
+3. `get_sheet_data(spreadsheet_id={SCRATCH}, sheet="Sheet1", range="Q1")`
+
+**Checks**
+- 1 returns `clearedRange` `'Q1'!A1:Z1000`, not `Sheet1!Q1`
+- 2 returns no values: the `Q1` tab was cleared
+- 3 still returns `[["marker-Sheet1-Q1"]]`: the first sheet's cell was not touched
+
+**Cleanup:** `delete_file(file_id={SCRATCH})`.

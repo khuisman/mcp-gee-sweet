@@ -1165,6 +1165,33 @@ PR #1544 QA round 1 found a `formula` dump and a `formatted` dump of one sheet w
 **Result (2026-11-19) ✅ PASS — PR #1544 round 2, Sky on `mcp-gee-sweet-sky` @ 5d470631** — `<dir>` under `$CLAUDE_JOB_DIR/tmp`. 1 → `<dir>/Sales_data.json`, `value_render` `formatted`. 2 → `<dir>/Sales_formula_data.json`, `value_render` `formula`; its Totals row is `=SUM(B2:B5)`, `=SUM(C2:C5)`, `=SUM(D2:D5)` while step 1's file still holds `650`, `670`, `705`. 3 → `<dir>/grid/Sales_data.json`, range `Sales!A1:B2`, no `value_render` key. Dir removed.
 
 ---
+
+### TC-R48: A tab named like a cell reference is read as the tab, not as that cell of the first sheet (#1792)
+
+**Background:** A bare range such as `Q1` or `R1C1` is a cell reference to Sheets, so before #1792 a read of a tab with that name and no `range` returned cell `Q1` (or `A1`) of the first sheet instead of the tab. Every tab name is now sent quoted.
+
+**Setup:**
+1. `create_spreadsheet(title="TC-R48", folder_id={FOLDER_ID})`. Record `spreadsheetId` as `{SCRATCH}`. Its one tab is `Sheet1`.
+2. `create_sheet(spreadsheet_id={SCRATCH}, title="Q1")` and `create_sheet(spreadsheet_id={SCRATCH}, title="R1C1")`
+3. `update_cells(spreadsheet_id={SCRATCH}, sheet="Q1", range="A1:B2", data=[["q1-a", "q1-b"], ["q1-c", "q1-d"]])`
+4. `update_cells(spreadsheet_id={SCRATCH}, sheet="R1C1", range="A1:B1", data=[["r1c1-a", "r1c1-b"]])`
+5. `update_cells(spreadsheet_id={SCRATCH}, sheet="Sheet1", range="Q1", data=[["marker-Sheet1-Q1"]])` (the cell a bare `Q1` names)
+
+**Steps**
+1. `get_sheet_data(spreadsheet_id={SCRATCH}, sheet="Q1")`
+2. `get_sheet_data(spreadsheet_id={SCRATCH}, sheet="R1C1")`
+3. `get_multiple_sheet_data(queries=[{"spreadsheet_id": "{SCRATCH}", "sheet": "Q1"}, {"spreadsheet_id": "{SCRATCH}", "sheet": "R1C1"}])`
+4. `find_in_spreadsheet(spreadsheet_id={SCRATCH}, query="q1-c", sheet="Q1")`
+
+**Checks**
+- 1 returns `valueRanges[0].range` `'Q1'` and values `[["q1-a", "q1-b"], ["q1-c", "q1-d"]]`, not `[["marker-Sheet1-Q1"]]`
+- 2 returns `valueRanges[0].range` `'R1C1'` and values `[["r1c1-a", "r1c1-b"]]`, not an empty `Sheet1!A1`
+- 3 returns the same two tabs' values as 1 and 2
+- 4 returns one match: `{"sheet": "Q1", "cell": "A2", "value": "q1-c"}`
+
+**Cleanup:** `delete_file(file_id={SCRATCH})`.
+
+---
 Cleanup: run folder QA-orn-S5-2026-11-08 trashed (it held the fixture copy; the two QA-Summary-183 throwaways were trashed first). Nothing kept. Remaining local scratch: small grid JSONs r03/r03b/r31–r33 in tmp/S5 (≤21 KB each).
 Counts: 48 cases — 47 PASS, 0 FAIL, 0 PARTIAL, 1 SKIP (TC-R03e).
 Filed as #1430 (cosmetic): get_sheet_data(include_grid_data=True) cap error reads "Narrow the range, or Pass local_path …" (capital P mid-sentence; `tools/sheets/data.py` hint + `enforce_response_size_cap` text).
