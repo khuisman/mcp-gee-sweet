@@ -822,9 +822,10 @@ class TestBlockInsideListItemAst:
         # PR #1301 QA round 1: </h1> after the nested list fell through to the inline
         # end-tag path and decremented _tag_depth, so the <hr> in the <p> after the
         # list, still inside the <span>, read as one with no inline tag open and split
-        # the <p> with a rule. (Before #1795 the signal was bare "z<hr>" in the span,
-        # dropped; text there now opens the implicit paragraph, where the rule is
-        # drawn either way.)
+        # the <p> with a rule. With the depth right the rule stays out of the <p>,
+        # leaving the line break a dropped rule draws (PR #1802). (Before #1795 the
+        # signal was bare "z<hr>" in the span, dropped; text there now opens the
+        # parser's own paragraph, where the rule is drawn either way.)
         interrupted = html_to_ast(
             "<span><ul><li><h1>T<ul><li>x</li></ul></h1>a</li></ul><p>q<hr>s</p></span>"
         )
@@ -833,13 +834,13 @@ class TestBlockInsideListItemAst:
             (BulletItem, "T"),
             (BulletItem, "x"),
             (Paragraph, "a"),
-            (Paragraph, "qs"),
+            (Paragraph, "q\vs"),
         ]
         assert interrupted[0].heading_level == 1
         assert [(type(n), _text(n)) for n in plain] == [
             (BulletItem, "T"),
             (Paragraph, "a"),
-            (Paragraph, "qs"),
+            (Paragraph, "q\vs"),
         ]
 
     def test_block_loose_in_a_nested_list_belongs_to_no_item(self):
@@ -940,6 +941,56 @@ class TestUnsupportedConstructPreservesParagraphBoundary:
         implicit = html_to_ast(f"<b>x</b><p>p</p>{tag}<p>e</p>")
         assert ["".join(r.text for r in n.runs) for n in implicit] == ["x", "p", "e"]
 
+    def test_a_docs_export_blank_line_stays_a_blank_line(self):
+        # PR #1802 QA round 1: Google Docs' HTML export writes a blank line as a <p>
+        # holding only an empty <span>. A fresh block that held any element keeps
+        # #401's boundary, as on develop; only a resumed segment reads the tag.
+        export = (
+            '<p>a</p><p style="margin-top:0pt;height:11pt">'
+            '<span style="font-size:11pt;font-family:Arial"></span></p><p>b</p>'
+        )
+        nodes = html_to_ast(export)
+        assert [_text(n) for n in nodes] == ["a", "", "b"]
+        heading = html_to_ast("<p>a</p><h3><span></span></h3><p>b</p>")
+        assert [type(n) for n in heading] == [Paragraph, Heading, Paragraph]
+
+    @pytest.mark.parametrize(
+        "tag",
+        [
+            "<progress></progress>",
+            "<meter></meter>",
+            "<textarea></textarea>",
+            "<button></button>",
+            "<select><option>A</option></select>",
+        ],
+    )
+    def test_a_dropped_form_control_keeps_its_boundary(self, tag):
+        # PR #1802 QA round 1: a browser draws each as a widget of its own.
+        item = html_to_ast(f"<ul><li>a<ul><li>b</li></ul>{tag}</li></ul>")
+        assert [type(n) for n in item] == [BulletItem, BulletItem, Paragraph]
+        assert item[2].runs == []
+
+    def test_text_a_browser_never_draws_stays_out(self):
+        # PR #1802 QA round 1: an inline icon's SVG description, MathML's annotation
+        # and a <select>'s option list reached the Doc as paragraphs.
+        assert [
+            _text(n)
+            for n in html_to_ast(
+                '<svg><desc>icon of a cat</desc><metadata>m</metadata><path d=""/></svg><p>x</p>'
+            )
+        ] == ["x"]
+        assert [
+            _text(n)
+            for n in html_to_ast(
+                "<math><semantics><mi>x</mi><annotation>TeX x</annotation>"
+                "<annotation-xml>X</annotation-xml></semantics></math>"
+            )
+        ] == ["x"]
+        assert html_to_ast("<select><option>A</option><option>B</option></select>") == []
+        assert [
+            _text(n) for n in html_to_ast("<p>pick <select><option>A</option></select> now</p>")
+        ] == ["pick  now"]
+
     @pytest.mark.parametrize("tag", ["<canvas></canvas>", "<input>", "<svg></svg>"])
     def test_a_dropped_element_that_draws_keeps_its_boundary(self, tag):
         # What a browser draws a box for keeps #401's empty-paragraph boundary.
@@ -984,7 +1035,8 @@ class TestUnsupportedConstructPreservesParagraphBoundary:
         # A tag opened inside a real <p> keeps its style on the live counters, even in
         # the anonymous continuation a container split leaves (#1551). A boundary at
         # the <hr> would reset them, so "c" lost its bold and its link: the rule stays
-        # out there, as in "<p>a<span><hr></span>b</p>".
+        # out there, as in "<p>a<span><hr></span>b</p>", leaving a line break where it
+        # was, so "b" and "c" stay on lines of their own (PR #1802 QA round 1).
         for html, field, value in (
             ("<p><b>a<div>x</div>b<hr>c</b></p>", "bold", True),
             (
@@ -997,8 +1049,19 @@ class TestUnsupportedConstructPreservesParagraphBoundary:
             assert not any(n.rule for n in nodes)
             assert [(r.text, getattr(r, field)) for r in nodes[-1].runs] == [
                 ("b", value),
-                ("c", value),
+                ("\vc", value),
             ]
+
+    def test_a_dropped_rule_in_a_real_block_leaves_a_line_break(self):
+        # PR #1802 QA round 1: "<p>a<span><hr></span>b</p>" wrote "ab". The rule
+        # can't interrupt a real block with an inline tag open, but the text on
+        # either side of it keeps to lines of its own, as a browser draws them.
+        assert [_text(n) for n in html_to_ast("<p>a<span><hr></span>b</p>")] == ["a\vb"]
+        # Only beside text: at the block's start or end it draws no extra line.
+        assert [_text(n) for n in html_to_ast("<p><span><hr></span>b</p>")] == ["b"]
+        assert [_text(n) for n in html_to_ast("<p>a<span><hr></span></p>")] == ["a"]
+        # Inside <pre> the text is literal: no break goes in.
+        assert [_text(n) for n in html_to_ast("<pre>a<span><hr></span>b</pre>")] == ["ab"]
 
     def test_hr_wrapped_in_inline_tag_with_no_block_ancestor_is_a_rule(self):
         # PR #406 kept "<span><hr></span>" a no-op to match the policy that

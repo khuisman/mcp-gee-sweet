@@ -793,15 +793,52 @@ class TestBareTopLevelText:
             (" after", None),
         ]
 
-    async def test_text_in_a_leading_inline_tag_reads_as_bare_text(self):
-        # The implicit paragraph is the one bare text opens, so its source line
-        # breaks are paragraph breaks there as well, and a list or table after
-        # it ends it.
+    async def test_text_in_a_leading_inline_tag_reads_as_html(self):
+        # PR #1802 QA round 1: text inside a top-level inline tag is HTML, not plain
+        # lines, so it opens the anonymous paragraph a container's text opens: a
+        # source line break is a space and the formatting whitespace at its edges
+        # goes, as a browser draws it. Only text with no tag around it keeps its
+        # lines (the implicit paragraph). A list after it still ends it.
         def texts(html):
-            return [[r.text for r in n.runs] for n in html_to_ast(html)]
+            return ["".join(r.text for r in n.runs) for n in html_to_ast(html)]
 
-        assert texts("<i>a\nb</i>") == texts("a\nb")
-        assert texts("<b>a</b><ul><li>i</li></ul>tail") == [["a"], ["i"], ["tail"]]
+        assert texts("<i>a\nb</i>") == ["a b"]
+        assert texts("a\nb") == ["a\nb"]
+        assert texts("<b>\n  Note:\n</b>\nthe rest") == ["Note: the rest"]
+        assert texts('<a href="https://e.test">\n  Click here\n</a>') == ["Click here"]
+        assert texts("<span>Hello\n  world</span>") == ["Hello world"]
+        assert texts("<b>a</b><ul><li>i</li></ul>tail") == ["a", "i", "tail"]
+
+    async def test_nbsp_in_a_top_level_inline_tag_is_text(self):
+        # PR #1802 QA round 1: an "&nbsp;" is authored content, as a container's
+        # own text tests it, where `str.strip()` read it as nothing.
+        assert [_node_text(n) for n in html_to_ast("<span>&nbsp;</span>")] == ["\xa0"]
+        assert [_node_text(n) for n in html_to_ast("&nbsp;<span>a</span>")] == ["\xa0a"]
+        assert html_to_ast("<span> \n </span>") == []
+
+    async def test_a_top_level_br_draws_its_line(self):
+        # PR #1802 QA round 1: "<span><br><br>x" is two empty lines, then x, in a
+        # browser; the paragraph opened only at text, so the <br>s were dropped.
+        assert [_node_text(n) for n in html_to_ast("<span><br><br>x</span>")] == ["\v\vx"]
+        nodes = html_to_ast("<p>a</p><br><p>b</p>")
+        assert [_node_text(n) for n in nodes] == ["a", "", "b"]
+
+    async def test_text_after_a_top_level_image_joins_its_line(self):
+        # PR #1802 QA round 1: "<b><img> caption</b>" is one line in a browser.
+        for html, field, value in (
+            ('<b><img src="https://e.test/i.png"> caption</b>', "bold", True),
+            ('<a href="https://e.test"><img src="https://e.test/i.png"></a> caption', None, None),
+        ):
+            nodes = html_to_ast(html)
+            assert len(nodes) == 1
+            image, text = nodes[0].runs
+            assert isinstance(image, Image)
+            assert text.text == " caption"
+            if field:
+                assert getattr(image, field) is value and getattr(text, field) is value
+        linked = html_to_ast('<a href="https://e.test"><img src="https://e.test/i.png"></a> x')
+        assert linked[0].runs[0].link_url == "https://e.test"
+        assert linked[0].runs[1].link_url is None
 
     async def test_bare_text_with_inline_formatting_preserves_it(self):
         nodes = html_to_ast("hello <b>world</b> foo")
@@ -868,17 +905,17 @@ class TestBareTopLevelText:
     async def test_bare_img_before_trailing_text_preserves_boundary(self):
         # #333: a bare top-level <img> (no wrapping <p> — only reachable via
         # raw HTML, since markdown's own "![]()" always renders wrapped in a
-        # <p>) now gets the same boundary-preserving treatment <hr> already
-        # has (sibling test below): its own Paragraph node, with the trailing
-        # text becoming a second node rather than folding into one.
+        # <p>) is kept, and so is the text after it: an <img> is void, so it
+        # never holds _tag_depth up (#343). Since PR #1802 QA round 1 the image
+        # opens the paragraph top-level text opens, and the text joins its line,
+        # as a browser draws an inline image; it was a node of its own, which
+        # split the two onto separate lines.
         nodes = html_to_ast('<img src="x.png">hello world')
-        assert len(nodes) == 2
+        assert len(nodes) == 1
         assert isinstance(nodes[0], Paragraph)
-        assert len(nodes[0].runs) == 1
         assert isinstance(nodes[0].runs[0], Image)
         assert nodes[0].runs[0].src == "x.png"
-        assert isinstance(nodes[1], Paragraph)
-        assert "".join(r.text for r in nodes[1].runs) == "hello world"
+        assert "".join(r.text for r in nodes[0].runs[1:]) == "hello world"
 
     async def test_bare_hr_before_trailing_text_preserves_boundary_and_tag_depth(self):
         # Same #343 tag_depth regression guard as above, but for bare <hr>: since
@@ -1265,12 +1302,14 @@ class TestContainerText:
         table = html_to_ast("<table><tr><td><div>c</div></td></tr></table>")[0]
         assert table.rows[0].cells[0].children[0].text == "c"
 
-    def test_span_with_no_block_around_it_is_bare_text_not_a_container(self):
-        # The containers are an allowlist: a <span> with no block around it opens
-        # the implicit paragraph bare text does (#1795), whose source line breaks
-        # are paragraph breaks, not a container's anonymous one, which collapses them.
-        assert _para_texts("<span>a\nb</span>") == ["a\nb"]
+    def test_span_with_no_block_around_it_keeps_its_text(self):
+        # The containers are an allowlist, but a <span> with no block around it keeps
+        # its text too (#1795): the parser's anonymous paragraph, as a <div>'s text
+        # gets, where the <span> is still no boundary of its own.
+        assert _para_texts("<span>a\nb</span>") == ["a b"]
         assert _para_texts("<div>a\nb</div>") == ["a b"]
+        assert _para_texts("<span>a</span><span>b</span>") == ["ab"]
+        assert _para_texts("<div>a</div><div>b</div>") == ["a", "b"]
 
     @pytest.mark.parametrize("tag", sorted(html_parser._HIDDEN_TAGS))
     def test_hidden_text_stays_hidden_in_a_container(self, tag):
@@ -1798,16 +1837,11 @@ class TestContainerInOpenBlockBreaksItsText:
         assert [type(n).__name__ for n in nodes] == ["BulletItem"]
         assert nodes[0].heading_level == 3
         assert _node_text(nodes[0]) == "T"
-        # The container is transparent here too (#1795): it drops nothing, so the
-        # item is the styled block it wraps, as #1414 reads the item without the
-        # <div>. Before #1795 the <div>'s start tag counted as dropped content,
-        # which left an empty bullet above the block.
-        bare = html_to_ast('<ul><li><p data-style="title">S</p></li></ul>')
         nodes = html_to_ast('<ul><li><div><p data-style="title">S</p></div></li></ul>')
-        assert nodes == bare
-        assert [type(n).__name__ for n in nodes] == ["NamedBlock"]
-        assert nodes[0].style_type == "TITLE"
-        assert _node_text(nodes[0]) == "S"
+        assert [type(n).__name__ for n in nodes] == ["BulletItem", "NamedBlock"]
+        assert _node_text(nodes[0]) == ""
+        assert nodes[1].style_type == "TITLE"
+        assert _node_text(nodes[1]) == "S"
         # With text before it the container still keeps the block local —
         # the break it draws is the boundary, as the pinned tests above read.
         nodes = html_to_ast("<ul><li>a<div><h3>T</h3></div>c</li></ul>")
@@ -1967,16 +2001,17 @@ class TestContainerInBlockRegressions:
         # PR #1715 QA round 1: the split mark went to the innermost open <p>, a
         # local one inside the kept-open outer <p>'s container. Its end tag never
         # uncounted it, so the split state stayed on for the rest of the input
-        # (inline-only "yy" and "zz" became split continuations, whose source
-        # line breaks collapse), and the outer <p>'s </p> missed the split path.
-        # The outer <p>, kept open, takes every later container's text, as #1587
-        # keeps it. Since #1795 inline-only text is kept either way, as the
-        # implicit paragraph bare text opens, which keeps each line its own.
+        # (inline-only "yy" and "zz" became split continuations), and the outer
+        # <p>'s </p> missed the split path. The outer <p>, kept open, takes every
+        # later container's text, as #1587 keeps it. Since #1795 inline-only text
+        # is kept either way, so the signal is tagless text: the implicit paragraph
+        # keeps "y\ny"'s line, where a stuck split's continuation collapsed it to
+        # "y y". Text in an inline tag is HTML either way ("z z", PR #1802).
         nodes = html_to_ast(
-            "<p><div>a<p>b<div>c</div>d</div>e</p><p>x</p><span>y\ny</span><h2>h</h2><b>z\nz</b>"
+            "<p><div>a<p>b<div>c</div>d</div>e</p><p>x</p>y\ny<h2>h</h2><b>z\nz</b>"
         )
         assert [type(n) for n in nodes] == [Paragraph, Paragraph, Paragraph, Heading, Paragraph]
-        assert [_node_text(n) for n in nodes] == ["a\vb\vc\vd\ve", "x", "y\ny", "h", "z\nz"]
+        assert [_node_text(n) for n in nodes] == ["a\vb\vc\vd\ve", "x", "y\ny", "h", "z z"]
 
     def test_an_unclosed_div_doesnt_join_two_items(self):
         nodes = html_to_ast("<ul><li>a<div>desc<li>b</ul>")

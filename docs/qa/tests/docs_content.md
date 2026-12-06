@@ -8163,7 +8163,7 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 
 ### TC-DOC301: Text in a leading inline tag with no block around it reaches the Doc with its style (#1795) ⚠️ destructive
 
-**Purpose:** HTML whose text starts inside an inline tag with no block around it lost that text: `<b>Note:</b> the rest` became a Doc reading ` the rest`, with no error. Bare text got an implicit paragraph, but text inside only an inline tag didn't. It now gets the same implicit paragraph, keeping the tag's style or link, and a `<hr>` inside such a tag is a rule. An inline tag with no text adds nothing. Separately, a tag that draws nothing of its own (an empty `<span>`, an `<a id>` anchor) no longer adds an empty paragraph where a list item or the implicit paragraph resumes after a block.
+**Purpose:** HTML whose text starts inside an inline tag with no block around it lost that text: `<b>Note:</b> the rest` became a Doc reading ` the rest`, with no error. Bare text got an implicit paragraph, but text inside only an inline tag didn't. It now gets the same implicit paragraph, keeping the tag's style or link, and a `<hr>` inside such a tag is a rule. An inline tag with no text adds nothing. Separately, a tag that draws nothing of its own (an empty `<span>`, an `<a id>` anchor) no longer adds an empty paragraph where a list item or the implicit paragraph resumes after a block. Round 1 (PR #1802): text inside a top-level inline tag reads as HTML (a source line break is a space, the edges' indentation goes), a top-level `<br>` and `<img>` open the paragraph too (the image's caption joins its line), a Google Docs export blank line (`<p>` holding an empty `<span>`) stays a blank line, a dropped rule leaves a line break, and an SVG `<desc>` or a `<select>`'s options never reach the Doc.
 
 **Playwright: required**
 
@@ -8171,15 +8171,18 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 1. `create_doc(title="TC-DOC301 main", folder_id={FOLDER_ID}, content='<b>Note:</b> the rest<p>p1</p><a href="https://example.com">link</a> after<p>p2</p><span><i>styled</i></span><p>p3</p><span></span><span hidden>hidden</span><a id="anchor"></a><p>end</p>')` → `{MAIN}`
 2. `create_doc(title="TC-DOC301 rule", folder_id={FOLDER_ID}, content="<span><hr></span><p>after rule</p><b>Lead</b><p>p</p><span><hr></span><p>end</p>")` → `{RULE}`
 3. `create_doc(title="TC-DOC301 item", folder_id={FOLDER_ID}, content="<ul><li>a<ul><li>b</li></ul><span></span></li></ul><p>end</p>")` → `{ITEM}`
-4. Raw `documents().get()` for all three docs
+4. `create_doc(title="TC-DOC301 html", folder_id={FOLDER_ID}, content='<b>\n  Note:\n</b>\nthe rest<p>a</p><p style="height:11pt"><span style="font-size:11pt"></span></p><p>b</p><span><br><br>x</span><p>c</p><b><img src="https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png" alt="logo"> caption</b><p>q<span><hr></span>r</p><svg><desc>icon desc</desc></svg><p>pick <select><option>A</option><option>B</option></select> now</p>')` (each `\n` a real line break in the string) → `{HTML}`
+5. Raw `documents().get()` for all four docs
 
 **Checks**
 - Steps 1–3 each return a `docId` with no `error`
 - `{MAIN}`: paragraphs `Note: the rest`, `p1`, `link after`, `p2`, `styled`, `p3`, `end`, in that order, then only the Doc's closing paragraph. `Note:` is bold and ` the rest` isn't. `link` links to `https://example.com` and ` after` has no link. `styled` is italic. No empty paragraph anywhere, and `hidden` appears nowhere
 - `{RULE}`: a rule (an empty paragraph with a bottom border), `after rule`, `Lead` (bold), `p`, a second rule, then `end`, with no other empty paragraph
 - `{ITEM}`: bullet `a` at level 0, bullet `b` at level 1, then `end`, with no empty paragraph between `b` and `end`
+- `{HTML}`: paragraphs `Note: the rest` (`Note: ` bold, one space, no line break or indentation), `a`, an empty paragraph, `b`, then `\v\vx` (two line breaks then `x`, one paragraph), `c`, then one paragraph holding the inline image followed by ` caption` (both bold), then `q\vr` (`q`, a line break, `r`, no rule), then `pick  now`, then only the closing paragraph. `icon desc`, `A` and `B` appear nowhere
+- 🔍 On screen in `{HTML}`: a blank line between `a` and `b`, two blank lines above `x`, the logo with `caption` beside it on the same line, `q` and `r` on separate lines
 - 🔍 On screen in `{MAIN}`: `Note:` shows bold, `link` shows as a link, `styled` italic, and no blank line sits between any two paragraphs
 
-**Cleanup:** `delete_file` all three docs
+**Cleanup:** `delete_file` all four docs
 
 **Result (2026-12-06) ✅ PASS — Sky, PR #1802 round 1 (`dfae6885`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, in the Shared Drive default folder. Steps 1–3 each returned a `docId` with no `error`. Raw `documents().get()`: `{MAIN}` reads `Note:` (bold) + ` the rest`, `p1`, `link` (linked to `https://example.com`) + ` after` (no link), `p2`, `styled` (italic), `p3`, `end`, then only the closing paragraph. No empty paragraph, and no `hidden`. `{RULE}` reads rule, `after rule`, `Lead` (bold), `p`, rule, `end`, closing paragraph. `{ITEM}` reads bullet `a` L0, bullet `b` L1, `end`, closing paragraph. On screen (`{MAIN}`, URL-verified, `.playwright-mcp/pr1802-tc-doc301-main.png`): `Note:` bold, `link` shown as a link, `styled` italic, no blank lines. The case passes, but the round was sent back for inputs it does not cover: pretty-printed inline-tag text, a Docs-export blank line `<p><span></span></p>`, and form controls/SVG `<desc>` (see the PR comment). Docs trashed.

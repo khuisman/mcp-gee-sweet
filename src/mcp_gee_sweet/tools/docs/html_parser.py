@@ -87,9 +87,18 @@ _ANONYMOUS_BLOCK = "div"
 # play or draw one, so its fallback content is what a reader can get, and one left
 # unclosed in Markdown would otherwise hide the rest of the document (PR #1400 QA
 # round 2).
+#
+# SVG's <desc> and <metadata> and MathML's <annotation> and <annotation-xml> describe
+# the drawing or formula and are never drawn (PR #1802 QA round 1: an inline icon's
+# "<svg><desc>icon of a cat</desc>…" wrote its description as a paragraph). An
+# unclosed one in HTML input still ends with the <svg> or <math> around it (#1391).
 _HIDDEN_TAGS = {
+    "annotation",
+    "annotation-xml",
     "datalist",
+    "desc",
     "iframe",
+    "metadata",
     "noembed",
     "noframes",
     "noscript",
@@ -98,6 +107,12 @@ _HIDDEN_TAGS = {
     "template",
     "title",
 }
+# A form control a browser draws as a widget whose text is no paragraph of its own:
+# a <select> shows one option in a closed box, and listing every option's text
+# ("AB" for two options, PR #1802 QA round 1) reads as content that isn't there. Its
+# content is hidden like a _HIDDEN_TAGS element's, but the control itself is a box a
+# Doc can't hold, so dropping it keeps #401's boundary (_draws_its_own_box).
+_HIDDEN_CONTENT_CONTROLS = {"select"}
 # An end tag outside the table structure never closes past an open table or cell, as in
 # a browser: a </div> inside a cell can't close a <div> around the table.
 _TABLE_SCOPE_TAGS = {"table", "td", "th"}
@@ -342,8 +357,9 @@ class _OpenElement:
 _MARK_RGB = (1.0, 1.0, 0.0)
 # Every inline tag that styles its text: the Run/Image field it sets and the value.
 # The one mapping: the tag sets below, which handle_starttag/handle_endtag use, are
-# derived from it, and so is a bare top-level <img>'s style (_bare_character_style,
-# #1475), so a tag added here styles both. <del> strikes too (#1077). <sub>/<sup> set
+# derived from it, and so is the style an inline tag opened with no block around it
+# records on its element (#1404), which a bare top-level <img> takes too (#1475,
+# through _run_style since PR #1802), so a tag added here styles both. <del> strikes too (#1077). <sub>/<sup> set
 # baselineOffset, and the innermost open one wins (#1119). <code> is code-styled
 # outside <pre>.
 _INLINE_CHARACTER_STYLES: dict[str, tuple[str, object]] = {
@@ -444,13 +460,17 @@ _VOID_TAGS = {
 
 # The tags whose element draws something of its own in a browser, so dropping one
 # leaves a gap a Doc keeps as an empty paragraph (_block_had_unsupported_content,
-# #401): the HTML spec's "embedded content" category, a rule, and a form field. Any
-# other tag draws nothing itself: a <span> or a custom element only holds content
-# this parser reads on its own, and <wbr>, <meta> or <link> draw nothing at all, so
-# one in a resumed segment ("<li>a<ul>…</ul><span></span></li>", the implicit
-# paragraph after a block) added an empty paragraph (#1795).
+# #401): the HTML spec's "embedded content" category, a rule, and the form controls
+# a browser draws as a widget (<input>, <button>, <select>, <textarea>, <progress>,
+# <meter>; PR #1802 QA round 1). Any other tag draws nothing itself: a <span> or a
+# custom element only holds content this parser reads on its own, and <wbr>, <meta>
+# or <link> draw nothing at all, so one in a resumed segment
+# ("<li>a<ul>…</ul><span></span></li>", the implicit paragraph after a block) added an
+# empty paragraph (#1795). Only a resumed segment reads this; a fresh block keeps any
+# dropped element as its boundary (the start-tag fallthrough).
 _DRAWS_ITS_OWN_BOX = {
     "audio",
+    "button",
     "canvas",
     "embed",
     "hr",
@@ -458,9 +478,13 @@ _DRAWS_ITS_OWN_BOX = {
     "img",
     "input",
     "math",
+    "meter",
     "object",
     "picture",
+    "progress",
+    "select",
     "svg",
+    "textarea",
     "video",
 }
 
@@ -1419,20 +1443,6 @@ class _AstParser(HTMLParser):
         self._pending_visible += _visible_len(text)
         self._buffer_visible = 0
 
-    def _bare_character_style(self) -> dict:
-        """_character_style for a bare top-level <img>, wrapped only in inline tags
-        (`<b><img></b>`). No block was open when those tags started, so they raised no
-        style depth; read the same mapping from the open-element stack instead, as the
-        bare link is kept apart (_bare_link_url). Outermost first, so the innermost
-        open <sub>/<sup> wins, as in a block."""
-        style: dict = dict.fromkeys(self._character_style())
-        for element in self._open_elements:
-            if not element.inert and element.tag in _INLINE_CHARACTER_STYLES:
-                field_name, value = _INLINE_CHARACTER_STYLES[element.tag]
-                # A copy, so no two nodes share the one RGBColor in the mapping.
-                style[field_name] = copy.copy(value)
-        return style
-
     def _character_style(self) -> dict:
         """The character style of the inline tags open right now, as the Run/Image
         fields they share: a run of text takes it, and so does an image in the same
@@ -1772,6 +1782,49 @@ class _AstParser(HTMLParser):
             and not self._hidden_depth
             and (self._p_splits_open > 0 or bool(self._container_depth or self._blockquote_ids))
         )
+
+    def _can_open_top_level_paragraph(self) -> bool:
+        """True where content with no block of its own, and no container, quote or
+        split <p> around it either (_can_open_anonymous_block), opens a paragraph
+        of the parser's own: at the top level, outside any table (#343, #1795)."""
+        return self._block_tag is None and self._table_depth == 0 and not self._hidden_depth
+
+    def _open_top_level_paragraph(self) -> None:
+        """Open the paragraph for top-level content with no block of its own (#1795).
+
+        Inside an inline tag ("<b>Note:</b> the rest", "<span><br>x</span>") the
+        content is HTML: it's the anonymous paragraph a container's own content gets
+        (#1391), whose source line breaks are soft breaks and whose edges' formatting
+        whitespace goes, as a browser draws it, and as create_doc's docstring says
+        ("In HTML, a line break inside a tag's text is a space"). Only text with no
+        tag around it at all gets the implicit paragraph (#343), which keeps its source
+        lines as paragraphs, since text sent with no tags is plain lines (PR #1356 QA
+        round 1; PR #1802 QA round 1). Either way an inline tag open here stays
+        bare-side, its style on its element (#1404)."""
+        if self._tag_depth:
+            self._open_block(_ANONYMOUS_BLOCK, resumed=False, named_style=None, anonymous=True)
+        else:
+            self._open_block("p", resumed=False, named_style=None, implicit=True)
+
+    def _collapse_tagged_soft_breaks(self, data: str) -> str:
+        """`data`, text inside an inline tag in the implicit paragraph, with each source
+        line break written as a browser draws it, as _collapse_soft_breaks writes a
+        block's at its close: the formatting whitespace around it becomes one space, or
+        nothing where it opens a line (the segment's start, or right after a <br>). The
+        implicit paragraph skips that collapse, since tagless text keeps its lines, so
+        the tagged text is collapsed here, as it's buffered. Linear (_soft_break_spans)."""
+        spans = _soft_break_spans(data)
+        if not spans:
+            return data
+        opens_line = self._tail_kind() != "text"
+        pieces = []
+        last = 0
+        for start, end in spans:
+            pieces.append(data[last:start])
+            pieces.append("" if start == 0 and opens_line else " ")
+            last = end
+        pieces.append(data[last:])
+        return "".join(pieces)
 
     def _tail_kind(self) -> str:
         """What ends the open segment's content (#1403): "text" for characters a
@@ -2423,6 +2476,12 @@ class _AstParser(HTMLParser):
         # A hidden element, and everything inside one, is tracked and nothing else: no
         # node, no image, no empty block or table, and no #401 boundary.
         hidden = _is_hidden(tag, attr_dict)
+        if not self._hidden_depth and not hidden and tag in _HIDDEN_CONTENT_CONTROLS:
+            # A <select>: its options are hidden, but the box it draws is dropped
+            # content, the boundary the start-tag fallthrough below keeps for one.
+            if self._block_tag and self._table_depth == 0:
+                self._block_had_unsupported_content = True
+            hidden = True
         if self._hidden_depth or hidden:
             if tag not in _VOID_TAGS:
                 self._push_element(_OpenElement(tag, inert=True, hidden=hidden))
@@ -2796,20 +2855,13 @@ class _AstParser(HTMLParser):
         # text after it joins it, as text before it would (PR #1400 QA round 1).
         if tag == "img" and _image_src(attr_dict) and self._can_open_anonymous_block():
             self._open_block(_ANONYMOUS_BLOCK, resumed=False, named_style=None, anonymous=True)
-        if tag == "img" and self._block_tag is None and self._table_depth == 0:
-            src = _image_src(attr_dict)
-            if src:
-                link_url = self._bare_link_url[-1] if self._bare_link_url else None
-                self._nodes.append(
-                    Paragraph(
-                        runs=[_make_image(attr_dict, src, link_url, self._bare_character_style())],
-                        **self._blockquote_fields(),
-                        **self._list_item_fields(),
-                    )
-                )
-                return
-            # No src — nothing to embed; fall through to the generic
-            # unrecognized-tag handling below (a no-op at depth 0).
+        # At the top level it opens the paragraph top-level text opens, the image going
+        # in through the block's own image path below with the style and bare link of
+        # the inline tags around it, so text after it joins its line, as a browser
+        # draws `<b><img> caption</b>` (PR #1802 QA round 1). No src: nothing to embed,
+        # and the generic unrecognized-tag handling below is a no-op at depth 0.
+        if tag == "img" and _image_src(attr_dict) and self._can_open_top_level_paragraph():
+            self._open_top_level_paragraph()
 
         # --- a block tag inside a caption (#1550) ---
         # A <p> or an <hr> can't open a block at table scope, so inside a caption it
@@ -2829,6 +2881,10 @@ class _AstParser(HTMLParser):
         if (tag not in _VOID_TAGS or tag == "br") and self._can_open_anonymous_block():
             # Opened before the tag's own handling below, so <div><b>x</b></div> is bold.
             self._open_block(_ANONYMOUS_BLOCK, resumed=False, named_style=None, anonymous=True)
+        elif tag == "br" and self._can_open_top_level_paragraph():
+            # A <br> draws a line at the top level as it does anywhere: "<span><br><br>x"
+            # is two empty lines, then x (PR #1802 QA round 1).
+            self._open_top_level_paragraph()
         in_cell = (
             self._table_depth >= 1 and bool(self._table_stack) and self._table_stack[-1].in_cell
         )
@@ -2942,13 +2998,35 @@ class _AstParser(HTMLParser):
                     self._note_content()
                 elif self._block_tag:
                     self._block_had_unsupported_content = True
-            elif self._block_tag and _draws_its_own_box(tag, attr_dict):
-                # Anything else reaching this fallthrough that a browser draws (an
-                # <hr> inside <pre> or an inline tag, an <img> inside <pre>, a
-                # <canvas>) is silently dropped rather than contributing a run — see
-                # self._block_had_unsupported_content. A tag that draws nothing of
-                # its own, a <span> or <wbr> say, drops nothing (#1795).
-                self._block_had_unsupported_content = True
+            elif self._block_tag:
+                # Anything else reaching this fallthrough (an <hr> inside <pre> or an
+                # inline tag, an <img> inside <pre>, a <canvas>, or any other tag this
+                # parser doesn't specially recognize) is silently dropped rather than
+                # contributing a run — see self._block_had_unsupported_content. In a
+                # fresh block that keeps the block as a boundary even when it's empty,
+                # as #401 has it: a Google Docs HTML export writes a blank line as
+                # `<p style="height:11pt"><span …></span></p>` (PR #1802 QA round 1).
+                # A resumed segment keeps that boundary only for a tag that draws
+                # something of its own (_draws_its_own_box): a <span> or <wbr> there,
+                # after a list in an item or after a block in the implicit paragraph,
+                # added an empty paragraph where a browser draws nothing (#1795).
+                if not self._block_resumed or _draws_its_own_box(tag, attr_dict):
+                    self._block_had_unsupported_content = True
+                if (
+                    tag == "hr"
+                    and not self._in_pre
+                    and self._tail_kind() == "text"
+                    and not self._segment_is_only_a_task_list_marker()
+                ):
+                    # An <hr> in an inline tag in a real block can't interrupt the
+                    # block (see the <hr> branches above), but a browser draws it on
+                    # a line of its own, so the text on either side of it stays
+                    # apart: a line break where the rule was, beside text only, as a
+                    # container inside a block draws one (#1403). A rule that ends
+                    # the block leaves none, since a final <br> draws no line.
+                    self._run_buf.append(_LineBreak("\v"))
+                    self._ends_with_line_break = True
+                    self._segment_head = "other"
         elif tag == "a":
             href = attr_dict.get("href", "") if self._table_depth == 0 else ""
             if href:
@@ -3762,6 +3840,12 @@ class _AstParser(HTMLParser):
                 data = _without_line_break_edge(data, leading=True)
                 if not data:
                     return
+            if self._block_implicit and self._tag_depth and not self._in_pre:
+                # Text inside an inline tag in the implicit paragraph ("x <b>a\nb</b>")
+                # is HTML, not the plain lines tagless text is (PR #1802 QA round 1).
+                data = self._collapse_tagged_soft_breaks(data)
+                if not data:
+                    return
             if self._block_implicit and self._ends_with_line_break:
                 head, newline, _ = data.partition("\n")
                 if newline and all(c in _ASCII_FORMATTING_WHITESPACE for c in head):
@@ -3775,15 +3859,17 @@ class _AstParser(HTMLParser):
                 self._ends_with_line_break = False
             self._note_text(data)
             self._run_buf.append(data)
-        elif self._table_depth == 0 and data.strip():
+        elif self._table_depth == 0 and data and not _is_formatting_whitespace(data):
             # Text with no block of its own (#343): bare top-level text, or text
             # inside only inline tags ("<b>Note:</b> rest", #1795), which a
-            # browser draws as a line of its own. Implicitly open a paragraph so
-            # it isn't silently dropped. Opened here, at the text, never at the
-            # inline tag's start: an inline tag with no text ("<span></span>")
-            # draws nothing, and the tag's style still reaches the run, since a
-            # formatting tag or <a> opened with no block around it records its
-            # style on its open element (#1404), which _run_style reads.
+            # browser draws as a line of its own. Open a paragraph so it isn't
+            # silently dropped (_open_top_level_paragraph). Opened here, at the
+            # text, never at an inline tag's start: an inline tag with no text
+            # ("<span></span>") draws nothing, and the tag's style still reaches
+            # the run, since a formatting tag or <a> opened with no block around
+            # it records its style on its open element (#1404), which _run_style
+            # reads. Source whitespace alone opens nothing, but an "&nbsp;" is
+            # text, as a container's own text tests it (PR #1802 QA round 1).
             if self._p_splits_open:
                 # The text after a container that closed a <p> is that
                 # paragraph's continuation (#1551 review), not bare text: it
@@ -3798,7 +3884,13 @@ class _AstParser(HTMLParser):
                     return
                 self._open_block(_ANONYMOUS_BLOCK, resumed=False, named_style=None)
             else:
-                self._open_block("p", resumed=False, named_style=None, implicit=True)
+                self._open_top_level_paragraph()
+                if self._block_anonymous:
+                    # The line break that pretty-printed HTML puts right after the
+                    # tag ("<b>\n  Note:") is source layout, as at a container's.
+                    data = _without_line_break_edge(data, leading=True)
+                    if not data:
+                        return
             self._note_text(data)
             self._run_buf.append(data)
 
