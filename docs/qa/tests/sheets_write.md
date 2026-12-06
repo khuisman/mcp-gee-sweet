@@ -1022,3 +1022,5 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 **Cleanup:** `delete_file(file_id={SCRATCH})`.
 
 **Result (2026-12-06) ✅ PASS — PR #1798 round 1 (Kit) @ 61501329, OAuth on `mcp-gee-sweet-kit`** — run on TC-R48's scratch spreadsheet, which already held this case's setup state. 1 → `clearedRange` `'Q1'!A1:Z1000`. 2 → `values: []`. 3 → `[["marker-Sheet1-Q1"]]`. Scratch spreadsheet trashed.
+
+**Result (2026-12-06) ✅ PASS — PR #1798 round 2 (Kit) @ 9049ad3a, OAuth on `mcp-gee-sweet-kit`** — run on TC-R48's scratch spreadsheet. 1 → `clearedRange` `'Q1'!A1:Z1000`. 2 → `values: []`. 3 → range `Sheet1!Q1`, `[["marker-Sheet1-Q1"]]`. Scratch spreadsheet trashed.
