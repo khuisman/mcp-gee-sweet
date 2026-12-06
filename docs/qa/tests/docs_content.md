@@ -3247,6 +3247,9 @@ Run 2 (ash).
 ---
 
 ### TC-DOC132: An inline tag with no block ancestor still produces no content (regression guard) ⚠️ destructive
+
+**Superseded by #1795 (TC-DOC301): don't run.** Text inside only an inline tag with no block around it now gets the implicit paragraph bare text gets, as a browser draws it, so `<span>no blocks</span>` writes the paragraph `no blocks`. The Results below record the old behavior.
+
 **Prompt**
 > "Write this HTML to doc {DOC_ID}: `<span>no blocks</span>`"
 
@@ -3399,6 +3402,8 @@ Run 2 (ash).
 **Background:** TC-DOC136's own review round (QA pass 2) found a second, unrelated gap in the *original* #401 fix (not introduced by TC-DOC136's own change): the bare-`<hr>`-with-no-open-block check (`html_parser.py`, added by #401) tested `self._block_tag is None and self._table_depth == 0` but omitted `self._tag_depth == 0` — the condition `handle_data`'s sibling bare-text check uses (#343) to distinguish genuinely bare top-level content from content that's merely wrapped in an inline tag with no block ancestor. An `<hr>` wrapped only in an inline tag (e.g. `<span><hr></span>`) was therefore treated as a bare top-level thematic break and injected a spurious empty-paragraph boundary — contradicting the existing, tested policy (`test_span_wrapped_text_still_dropped`, TC-DOC132) that inline-only content with no block ancestor is a deliberate no-op. Only reachable via hand-authored HTML through `create_doc_from_file`'s `.html` path — python-markdown never emits `<hr>` wrapped in an inline tag, only as a bare top-level sibling.
 
 ### TC-DOC137: An `<hr>` wrapped only in an inline tag with no block ancestor stays a no-op, matching the existing bare-text policy ⚠️ requires-oauth ⚠️ destructive
+
+**Superseded by #1795 (TC-DOC301): don't run.** The policy this case matched is gone: content inside only an inline tag with no block around it is kept, so `<span><hr></span>` is a rule, as a browser draws it, and this fixture's doc reads "Before", a rule, "After". The Results below record the old behavior.
 
 **Setup:** use `docs/qa/fixtures/tc-doc137-inline-hr-no-block-ancestor.html` — a paragraph, a `<span>` wrapping only an `<hr>` with no block ancestor, and another paragraph.
 
@@ -7162,7 +7167,7 @@ Live on `mcp-gee-sweet-sky` at 5619ff36, after `/mcp reconnect` (OAuth, Shared D
 **Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard C2 on `jay`** — Steps 1, 2 and 6 returned `docId`s with no `error`. Playwright, step 1 (`.playwright-mcp/C2/2026-11-08-tc-doc248-md.png`): "One quote" has one unbroken bar from the first line beside the V/W table to the last line, with the table's left border on the quote text; V/3 left, W/4 right. First quote / T|U / Third quote have three bars with gaps. Outer's bar at level 1; Inner line and N/M share one bar at level 2, table aligned with Inner line. Quote in item + A/B share one bar inside Item one, Item two is the next bullet; C/D sits under Quoted item with a bar, then Quoted item two. Step 2 (`…-html.png`): bar beside "Sized quote" and the table; table narrow (~120/60pt), "merged" spans both columns. Step 3: V/W inside the same quote joined by `>` lines; three separate quotes for First/T|U/Third; N/M lines `> > `; A/B indented under `- Item one` with `  > ` (joined by `  >`); C/D `>   | `; Plain/Table no `>`; no `nested table omitted`. Step 5 (`insert_table_row(table_start_index=29, row_index=1)`, P=28): no error, V/W gains an empty third row `> |  |  |`, still in the quote. Step 6 (`…-edges.png`): a/b + c/d one unbroken bar, tables not touching; Before/After paragraph and List item after have the usual gap around the table quotes; i/j and k/l two bars with a gap. Step 7: a/b and c/d joined by `>`; i/j and k/l split by blank lines with no `>`. **Not run:** the on-screen check that the Plain/Table table has no bar and sits at the margin. It was below the viewport, and the one scroll attempt (`browser_run_code_unsafe` with a mouse wheel) hung the Playwright server for 30 min. Indirect evidence: the export has no `>`, and the HTML export shows the last table with no `margin-left`. Cosmetic note: the export writes the N/M quote's blank line as `>>` rather than `> >` (still valid CommonMark).
 
 ### TC-DOC249: Text directly inside a div, section, dl or other block container reaches the Doc, and hidden text stays out (#1391) ⚠️ requires-oauth
-**Purpose:** `create_doc` with its default HTML format reported success while dropping any text not in a `<p>`, heading or list item: `html_parser` kept text only with no tag around it at all. Text directly inside a tag a browser draws as a block is now its own paragraph, inline-only content included, in a `<blockquote>` too. A `<script>`, `<style>` or `<title>`'s text stays out, and a `<span>` with no block around it stays a no-op.
+**Purpose:** `create_doc` with its default HTML format reported success while dropping any text not in a `<p>`, heading or list item: `html_parser` kept text only with no tag around it at all. Text directly inside a tag a browser draws as a block is now its own paragraph, inline-only content included, in a `<blockquote>` too. A `<script>`, `<style>` or `<title>`'s text stays out, and a `<span>` with no block around it stays a no-op (superseded by #1795: its text is now the implicit paragraph bare text gets, see TC-DOC301).
 
 **Steps**
 1. `create_doc(title="TC-DOC249 issue", folder_id={FOLDER_ID}, content="<div>first in a div</div><section>second in a section</section><dl><dt>term</dt><dd>definition</dd></dl><p>only this paragraph</p><blockquote><div>quoted in a div</div></blockquote>")` → record `docId` as `{ISSUE}`
@@ -8011,7 +8016,7 @@ Run on 2026-11-30 in an isolated service-account sandbox on a Shared Drive, agai
 - A5: `Intro` plain, `x` bold, separate paragraphs
 - A6: neither `Hello` nor `World` is bold
 - A7: `Title` bold, then the bullet `x` bold, with no empty paragraph between them
-- R1: `Cap` bold above the table. R2: the cell's `x` plain. R3: `after` plain
+- R1: `Cap` bold above the table. R2: the cell's `x` plain. R3: a paragraph `bold` (bold) then ` ` (plain), then a separate paragraph `after`, plain. Before #1795 `bold` was dropped (see this case's 2026-11-30 Result and TC-DOC301)
 - 🔍 On screen: the same styles and links show in the Docs UI
 
 **Cleanup:** `delete_file` all four docs
@@ -8153,3 +8158,24 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 4 (`26111866`).** Same setup and reads as round 3. Steps 3 and 4 were created through a stdio session of the same server. Steps 1–4 match round 3 exactly. Step 5: `create_doc` succeeded with no `error`, giving `a b`, Courier New `c d`, `end`, then only the Doc's closing paragraph. Separate probe, outside this case: `<img alt="a&#13;b">` with an unreachable src wrote the fallback text `a b`. A link `href="https://example.com/a&#13;b"` was stored with the CR (`https://example.com/a\rb`). That's harmless, since a browser strips a CR from a URL when the link is followed. Run folder trashed.
 
 **Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 3 (`599f905f`).** Same setup and reads as round 2. Steps 3 and 4 were created through a stdio session of the same server. Steps 1–3 match round 2 exactly. Step 4's doc: `a b`, Courier New `c\u000bd`, `x`, `e`, `f`, then only the Doc's closing paragraph. Separate probe, outside this case: a `&#13;` reference still reaches the Docs API as a CR. `<p>a&#13;b</p>` gave `ab` and `<pre>c&#13;d</pre>` gave `cd`. With both in one doc, plus a following `<p>end</p>`, `create_doc` failed with a 400 (`deleteParagraphBullets: Index 12 must be less than the end index`) and left an empty doc. That was sent back in this round. Run folder trashed.
+
+### TC-DOC301: Text in a leading inline tag with no block around it reaches the Doc with its style (#1795) ⚠️ destructive
+
+**Purpose:** HTML whose text starts inside an inline tag with no block around it lost that text: `<b>Note:</b> the rest` became a Doc reading ` the rest`, with no error. Bare text got an implicit paragraph, but text inside only an inline tag didn't. It now gets the same implicit paragraph, keeping the tag's style or link, and a `<hr>` inside such a tag is a rule. An inline tag with no text adds nothing. Separately, a tag that draws nothing of its own (an empty `<span>`, an `<a id>` anchor) no longer adds an empty paragraph where a list item or the implicit paragraph resumes after a block.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC301 main", folder_id={FOLDER_ID}, content='<b>Note:</b> the rest<p>p1</p><a href="https://example.com">link</a> after<p>p2</p><span><i>styled</i></span><p>p3</p><span></span><span hidden>hidden</span><a id="anchor"></a><p>end</p>')` → `{MAIN}`
+2. `create_doc(title="TC-DOC301 rule", folder_id={FOLDER_ID}, content="<span><hr></span><p>after rule</p><b>Lead</b><p>p</p><span><hr></span><p>end</p>")` → `{RULE}`
+3. `create_doc(title="TC-DOC301 item", folder_id={FOLDER_ID}, content="<ul><li>a<ul><li>b</li></ul><span></span></li></ul><p>end</p>")` → `{ITEM}`
+4. Raw `documents().get()` for all three docs
+
+**Checks**
+- Steps 1–3 each return a `docId` with no `error`
+- `{MAIN}`: paragraphs `Note: the rest`, `p1`, `link after`, `p2`, `styled`, `p3`, `end`, in that order, then only the Doc's closing paragraph. `Note:` is bold and ` the rest` isn't. `link` links to `https://example.com` and ` after` has no link. `styled` is italic. No empty paragraph anywhere, and `hidden` appears nowhere
+- `{RULE}`: a rule (an empty paragraph with a bottom border), `after rule`, `Lead` (bold), `p`, a second rule, then `end`, with no other empty paragraph
+- `{ITEM}`: bullet `a` at level 0, bullet `b` at level 1, then `end`, with no empty paragraph between `b` and `end`
+- 🔍 On screen in `{MAIN}`: `Note:` shows bold, `link` shows as a link, `styled` italic, and no blank line sits between any two paragraphs
+
+**Cleanup:** `delete_file` all three docs

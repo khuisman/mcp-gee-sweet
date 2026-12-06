@@ -55,6 +55,11 @@ def _cell(text: str, colspan: int = 1, rowspan: int = 1) -> Cell:
     return Cell(children=[Run(text)], colspan=colspan, rowspan=rowspan)
 
 
+def _text(node) -> str:
+    """A node's run text, joined."""
+    return "".join(r.text for r in node.runs if isinstance(r, Run))
+
+
 def _row(*cells: Cell) -> Row:
     return Row(cells=list(cells))
 
@@ -815,19 +820,27 @@ class TestBlockInsideListItemAst:
 
     def test_heading_item_interrupted_before_its_close_tag(self):
         # PR #1301 QA round 1: </h1> after the nested list fell through to the inline
-        # end-tag path and decremented _tag_depth, so the later bare "z" and <hr>
-        # became paragraphs inside the <span>.
+        # end-tag path and decremented _tag_depth, so the <hr> in the <p> after the
+        # list, still inside the <span>, read as one with no inline tag open and split
+        # the <p> with a rule. (Before #1795 the signal was bare "z<hr>" in the span,
+        # dropped; text there now opens the implicit paragraph, where the rule is
+        # drawn either way.)
         interrupted = html_to_ast(
-            "<span><ul><li><h1>T<ul><li>x</li></ul></h1>a</li></ul>z<hr></span>"
+            "<span><ul><li><h1>T<ul><li>x</li></ul></h1>a</li></ul><p>q<hr>s</p></span>"
         )
-        plain = html_to_ast("<span><ul><li><h1>T</h1>a</li></ul>z<hr></span>")
-        assert [(type(n), n.runs[0].text) for n in interrupted] == [
+        plain = html_to_ast("<span><ul><li><h1>T</h1>a</li></ul><p>q<hr>s</p></span>")
+        assert [(type(n), _text(n)) for n in interrupted] == [
             (BulletItem, "T"),
             (BulletItem, "x"),
             (Paragraph, "a"),
+            (Paragraph, "qs"),
         ]
         assert interrupted[0].heading_level == 1
-        assert [type(n) for n in plain] == [BulletItem, Paragraph]
+        assert [(type(n), _text(n)) for n in plain] == [
+            (BulletItem, "T"),
+            (Paragraph, "a"),
+            (Paragraph, "qs"),
+        ]
 
     def test_block_loose_in_a_nested_list_belongs_to_no_item(self):
         # Not inside the outer item's own content: a list opened since.
@@ -905,15 +918,96 @@ class TestUnsupportedConstructPreservesParagraphBoundary:
         assert nodes[1].runs == []
         assert nodes[1].rule
 
-    def test_hr_wrapped_in_inline_tag_with_no_block_ancestor_still_dropped(self):
-        # PR #406 QA pass 2: the bare-<hr> check omitted the _tag_depth == 0
-        # condition that handle_data's sibling bare-text check uses (#343),
-        # so an <hr> wrapped only in an inline tag with no block ancestor
-        # (e.g. "<span><hr></span>") spuriously injected a paragraph
-        # boundary — contradicting the existing, tested policy that
-        # inline-only content with no block ancestor is a deliberate no-op
-        # (see test_span_wrapped_text_still_dropped in test_docs_content.py).
-        assert html_to_ast("<span><hr></span>") == []
+    @pytest.mark.parametrize(
+        "tag",
+        [
+            "<span></span>",
+            "<a id='x'></a>",
+            "<wbr>",
+            "<meta>",
+            "<x-el></x-el>",
+            "<input type='Hidden'>",
+            "<div></div>",
+        ],
+    )
+    def test_a_tag_that_draws_nothing_leaves_no_paragraph_in_a_resumed_segment(self, tag):
+        # #1795: every tag reaching the start-tag fallthrough counted as dropped
+        # content, so one in a resumed segment kept that otherwise-empty segment
+        # as an empty paragraph. The implicit paragraph a leading inline tag now
+        # opens resumes after every later block, so this hit any such document.
+        item = html_to_ast(f"<ul><li>a<ul><li>b</li></ul>{tag}</li></ul>")
+        assert [type(n) for n in item] == [BulletItem, BulletItem]
+        implicit = html_to_ast(f"<b>x</b><p>p</p>{tag}<p>e</p>")
+        assert ["".join(r.text for r in n.runs) for n in implicit] == ["x", "p", "e"]
+
+    @pytest.mark.parametrize("tag", ["<canvas></canvas>", "<input>", "<svg></svg>"])
+    def test_a_dropped_element_that_draws_keeps_its_boundary(self, tag):
+        # What a browser draws a box for keeps #401's empty-paragraph boundary.
+        item = html_to_ast(f"<ul><li>a<ul><li>b</li></ul>{tag}</li></ul>")
+        assert [type(n) for n in item] == [BulletItem, BulletItem, Paragraph]
+        assert item[2].runs == []
+
+    def test_hr_in_an_inline_tag_inside_the_parsers_own_paragraph_is_a_rule(self):
+        # #1795: the implicit paragraph a leading inline tag opens resumes after each
+        # later block, so the <span> around this <hr> sits in an open block. Every
+        # inline tag open there keeps its style on its element, so the rule goes in
+        # and the style carries across it.
+        def shape(html):
+            return [
+                ("rule" if n.rule else [(r.text, r.bold, r.italic, r.link_url) for r in n.runs])
+                for n in html_to_ast(html)
+            ]
+
+        assert shape("<b>x</b><p>p</p><span><hr></span><p>e</p>") == [
+            [("x", True, None, None)],
+            [("p", None, None, None)],
+            "rule",
+            [("e", None, None, None)],
+        ]
+        assert shape("<b>a<hr>b</b>") == [
+            [("a", True, None, None)],
+            "rule",
+            [("b", True, None, None)],
+        ]
+        assert shape("<div><i>a<hr>b</i></div>") == [
+            [("a", None, True, None)],
+            "rule",
+            [("b", None, True, None)],
+        ]
+        assert shape('<a href="https://x.test">a<hr>b</a>') == [
+            [("a", None, None, "https://x.test")],
+            "rule",
+            [("b", None, None, "https://x.test")],
+        ]
+
+    def test_hr_in_an_inline_tag_with_a_live_style_keeps_the_style_not_the_rule(self):
+        # A tag opened inside a real <p> keeps its style on the live counters, even in
+        # the anonymous continuation a container split leaves (#1551). A boundary at
+        # the <hr> would reset them, so "c" lost its bold and its link: the rule stays
+        # out there, as in "<p>a<span><hr></span>b</p>".
+        for html, field, value in (
+            ("<p><b>a<div>x</div>b<hr>c</b></p>", "bold", True),
+            (
+                '<p><a href="https://x.test">a<div>x</div>b<hr>c</a></p>',
+                "link_url",
+                "https://x.test",
+            ),
+        ):
+            nodes = html_to_ast(html)
+            assert not any(n.rule for n in nodes)
+            assert [(r.text, getattr(r, field)) for r in nodes[-1].runs] == [
+                ("b", value),
+                ("c", value),
+            ]
+
+    def test_hr_wrapped_in_inline_tag_with_no_block_ancestor_is_a_rule(self):
+        # PR #406 kept "<span><hr></span>" a no-op to match the policy that
+        # inline-only content with no block ancestor was dropped. #1795 keeps
+        # that content, text and rule alike, as a browser draws it.
+        nodes = html_to_ast("<span><hr></span>")
+        assert len(nodes) == 1
+        assert nodes[0].runs == []
+        assert nodes[0].rule
 
     def test_whitespace_only_paragraph_preserved(self):
         # #402: unlike the runs=[] case above (gated on preserve_if_empty),

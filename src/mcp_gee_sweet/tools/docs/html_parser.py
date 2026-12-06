@@ -29,7 +29,8 @@ _HEADING_TAGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 # spec's display:block elements (Rendering, "Flow content" and "Sections and headings",
 # plus details, summary and fieldset), less those handled by name (p, pre, headings,
 # lists, blockquote, table). Text directly inside one is its own paragraph. An allowlist
-# rather than "any unknown tag": an inline tag with no block around it stays a no-op.
+# rather than "any unknown tag": an inline tag with no block around it opens no block of
+# its own, and its text gets the implicit paragraph bare text gets (#1795).
 _CONTAINER_TAGS = {
     "address",
     "article",
@@ -422,8 +423,8 @@ def _resets_own_style(tag: str, attr_dict: dict) -> bool:
 # since HTMLParser has no built-in HTML5 void-element awareness. Excluded from
 # _tag_depth tracking below — otherwise one of these written without a
 # trailing slash (e.g. "<img src=\"x\">", plain "<hr>") would increment the
-# depth counter with nothing to ever decrement it, permanently breaking the
-# depth-0 "genuinely bare text" check in handle_data for the rest of the
+# depth counter with nothing to ever decrement it, permanently breaking every
+# depth-0 check (the <hr> in an open block below) for the rest of the
 # document (#343 follow-up).
 _VOID_TAGS = {
     "area",
@@ -440,6 +441,38 @@ _VOID_TAGS = {
     "track",
     "wbr",
 }
+
+# The tags whose element draws something of its own in a browser, so dropping one
+# leaves a gap a Doc keeps as an empty paragraph (_block_had_unsupported_content,
+# #401): the HTML spec's "embedded content" category, a rule, and a form field. Any
+# other tag draws nothing itself: a <span> or a custom element only holds content
+# this parser reads on its own, and <wbr>, <meta> or <link> draw nothing at all, so
+# one in a resumed segment ("<li>a<ul>…</ul><span></span></li>", the implicit
+# paragraph after a block) added an empty paragraph (#1795).
+_DRAWS_ITS_OWN_BOX = {
+    "audio",
+    "canvas",
+    "embed",
+    "hr",
+    "iframe",
+    "img",
+    "input",
+    "math",
+    "object",
+    "picture",
+    "svg",
+    "video",
+}
+
+
+def _draws_its_own_box(tag: str, attr_dict: dict) -> bool:
+    """Whether dropping this element loses something a browser draws (_DRAWS_ITS_OWN_BOX):
+    an <input type="hidden"> draws nothing, whatever the type's case (a browser
+    matches the keyword ignoring ASCII case, without trimming it)."""
+    if tag == "input" and (attr_dict.get("type") or "").lower() == "hidden":
+        return False
+    return tag in _DRAWS_ITS_OWN_BOX
+
 
 # The literal whitespace characters a markup pretty-printer/renderer can
 # actually emit as structural formatting noise: source indentation (a run of
@@ -1958,6 +1991,22 @@ class _AstParser(HTMLParser):
             return {}
         return {"list_depth": len(ordered) - 1, "list_path": path}
 
+    def _block_side_inline_open(self) -> bool:
+        """Whether any block-side inline state is open: what
+        _close_dangling_inline_formatting resets at a block boundary. With none
+        open, every open inline tag keeps its style on its element (#1404), so a
+        boundary drawn now loses no style (#1795)."""
+        return bool(
+            self._bold_depth
+            or self._italic_depth
+            or self._underline_depth
+            or self._strike_depth
+            or self._mark_depth
+            or self._baseline_stack
+            or self._code_depth
+            or self._link_url
+        )
+
     def _close_dangling_inline_formatting(self):
         """A block boundary is starting while inline formatting tags may still
         be open (e.g. an unclosed <b> before a nested list/table/pre/etc). Real
@@ -2691,19 +2740,11 @@ class _AstParser(HTMLParser):
         # boundary between the surrounding content (#401). It's a rule paragraph,
         # which the emitter draws as a horizontal line (#1096). Scoped to <hr>
         # specifically rather than every void tag: it's the only one that's a
-        # genuine block-level CommonMark construct in its own right. Also
-        # requires _tag_depth == 0, matching handle_data's sibling bare-text
-        # check below (#343): an <hr> wrapped only in an inline tag with no
-        # block ancestor (e.g. "<span><hr></span>") is inline-only content
-        # with no block ancestor, same as bare text in that position, and
-        # must stay a no-op rather than injecting a spurious paragraph
-        # boundary — see test_span_wrapped_text_still_dropped.
-        if (
-            tag == "hr"
-            and self._block_tag is None
-            and self._table_depth == 0
-            and self._tag_depth == 0
-        ):
+        # genuine block-level CommonMark construct in its own right. An <hr>
+        # wrapped only in inline tags with no block open ("<span><hr></span>")
+        # is a rule too, as a browser draws it: content inside a top-level
+        # inline tag is kept, as handle_data keeps its text (#1795).
+        if tag == "hr" and self._block_tag is None and self._table_depth == 0:
             self._nodes.append(self._rule_paragraph())
             return
         # An <hr> in an open block is a block of its own, as a browser shows it: end
@@ -2717,11 +2758,25 @@ class _AstParser(HTMLParser):
         # <blockquote> there. A fresh block with no text before the rule ("<p><hr>")
         # emits nothing for its empty first segment, so it's the rule alone (#1096);
         # before rules were drawn, it was a dropped construct keeping a boundary (#401).
+        # With an inline tag open, only in the parser's own paragraphs (the implicit
+        # one bare text opens, a container's anonymous one) and only while no inline
+        # tag has its style on the live counters: then every open inline tag keeps its
+        # style on its element (#1404), which the interruption doesn't reset, so
+        # "<b>x</b><p>p</p><span><hr></span>" draws its rule as "<span><hr></span>"
+        # alone does (#1795). A tag opened inside a real block (a <p> a container
+        # split, #1551, whose continuation is anonymous) is on the counters, which
+        # the boundary would reset, losing its style after the rule.
         if (
             tag == "hr"
             and self._block_tag is not None
             and self._table_depth == 0
-            and self._tag_depth == 0
+            and (
+                self._tag_depth == 0
+                or (
+                    (self._block_implicit or self._block_anonymous)
+                    and not self._block_side_inline_open()
+                )
+            )
             and not self._in_pre
         ):
             self._interrupt_open_block("hr")
@@ -2887,12 +2942,12 @@ class _AstParser(HTMLParser):
                     self._note_content()
                 elif self._block_tag:
                     self._block_had_unsupported_content = True
-            elif self._block_tag:
-                # Anything else reaching this fallthrough (an <hr> inside <pre>
-                # or an inline tag, an <img> inside <pre>, or any
-                # other tag this parser doesn't specially recognize) is
-                # silently dropped rather than contributing a run — see
-                # self._block_had_unsupported_content.
+            elif self._block_tag and _draws_its_own_box(tag, attr_dict):
+                # Anything else reaching this fallthrough that a browser draws (an
+                # <hr> inside <pre> or an inline tag, an <img> inside <pre>, a
+                # <canvas>) is silently dropped rather than contributing a run — see
+                # self._block_had_unsupported_content. A tag that draws nothing of
+                # its own, a <span> or <wbr> say, drops nothing (#1795).
                 self._block_had_unsupported_content = True
         elif tag == "a":
             href = attr_dict.get("href", "") if self._table_depth == 0 else ""
@@ -2905,8 +2960,8 @@ class _AstParser(HTMLParser):
             # reset them (#1404). The element does the scoping instead: a stray
             # close names nothing open and is ignored, and an unclosed tag ends
             # with the outer element that contains it (#1391), so nothing leaks
-            # past the element's own scope. Text with no block of its own at all
-            # still stays dropped (#343), since nothing flushes outside a block.
+            # past the element's own scope. Text inside it with no block of its own
+            # opens the implicit paragraph (handle_data, #1795), which reads it.
             self._open_elements[-1].bare_side = True
             if not _resets_own_style(tag, attr_dict):
                 self._record_bare_formatting(_formatting_of(tag))
@@ -3720,15 +3775,15 @@ class _AstParser(HTMLParser):
                 self._ends_with_line_break = False
             self._note_text(data)
             self._run_buf.append(data)
-        elif (
-            self._table_depth == 0
-            and (self._tag_depth == 0 or self._p_splits_open)
-            and data.strip()
-        ):
-            # Genuinely bare text — no wrapping block tag, no enclosing tag of
-            # any kind (#343). Implicitly open a paragraph so it isn't
-            # silently dropped the way inline-only content
-            # (e.g. "<span>no blocks</span>") intentionally is.
+        elif self._table_depth == 0 and data.strip():
+            # Text with no block of its own (#343): bare top-level text, or text
+            # inside only inline tags ("<b>Note:</b> rest", #1795), which a
+            # browser draws as a line of its own. Implicitly open a paragraph so
+            # it isn't silently dropped. Opened here, at the text, never at the
+            # inline tag's start: an inline tag with no text ("<span></span>")
+            # draws nothing, and the tag's style still reaches the run, since a
+            # formatting tag or <a> opened with no block around it records its
+            # style on its open element (#1404), which _run_style reads.
             if self._p_splits_open:
                 # The text after a container that closed a <p> is that
                 # paragraph's continuation (#1551 review), not bare text: it

@@ -156,12 +156,25 @@ class TestCreateDoc:
         await _docs_tools["create_doc"](title="Doc", content=None, ctx=ctx)
         assert not docs_svc.documents.return_value.batchUpdate.called
 
-    async def test_inline_only_html_skips_batchupdate(self):
-        """Tags with no block-level elements produce no requests; batchUpdate should not fire."""
+    async def test_empty_inline_html_skips_batchupdate(self):
+        """An inline tag with no text draws nothing, so batchUpdate should not fire."""
+        drive_svc, docs_svc = self._make_services()
+        ctx = self._ctx(drive_svc, docs_svc)
+        await _docs_tools["create_doc"](title="Doc", content="<span> </span>", ctx=ctx)
+        assert not docs_svc.documents.return_value.batchUpdate.called
+
+    async def test_inline_only_html_writes_content(self):
+        """#1795: text inside only an inline tag, with no block around it, is
+        written, as a browser draws it: it was dropped, leaving an empty doc."""
         drive_svc, docs_svc = self._make_services()
         ctx = self._ctx(drive_svc, docs_svc)
         await _docs_tools["create_doc"](title="Doc", content="<span>no blocks</span>", ctx=ctx)
-        assert not docs_svc.documents.return_value.batchUpdate.called
+        inserts = [
+            r["insertText"]["text"]
+            for r in self._batchupdate_requests(docs_svc)
+            if "insertText" in r
+        ]
+        assert any("no blocks" in text for text in inserts)
 
     async def test_bare_text_with_no_wrapping_tag_still_writes_content(self):
         """#343: plain text with no wrapping tag must not silently produce an
@@ -737,9 +750,8 @@ class TestMismatchedListTags:
 
 class TestBareTopLevelText:
     """#343: text with no wrapping block tag at all must not be silently
-    dropped, while text merely wrapped in a non-block tag (e.g. <span>) with
-    no block ancestor keeps its existing intentional drop behavior — see
-    test_inline_only_html_skips_batchupdate."""
+    dropped, and neither must text inside only inline tags with no block
+    around it (#1795): a browser draws both."""
 
     async def test_bare_text_gets_implicit_paragraph(self):
         nodes = html_to_ast("hello world")
@@ -747,11 +759,49 @@ class TestBareTopLevelText:
         assert isinstance(nodes[0], Paragraph)
         assert "".join(r.text for r in nodes[0].runs) == "hello world"
 
-    async def test_span_wrapped_text_still_dropped(self):
-        # Regression guard: an inline tag with no block ancestor is a
-        # deliberate choice by the caller and stays dropped, unlike
-        # genuinely bare text.
-        assert html_to_ast("<span>no blocks</span>") == []
+    async def test_span_wrapped_text_gets_implicit_paragraph(self):
+        nodes = html_to_ast("<span>no blocks</span>")
+        assert len(nodes) == 1
+        assert isinstance(nodes[0], Paragraph)
+        assert "".join(r.text for r in nodes[0].runs) == "no blocks"
+
+    async def test_empty_or_hidden_inline_tag_draws_nothing(self):
+        # The paragraph opens at the text, not at the tag: an inline tag with
+        # no visible text has nothing a browser draws.
+        assert html_to_ast("<span></span>") == []
+        assert html_to_ast("<b>  \n </b>") == []
+        assert html_to_ast("<span hidden>x</span>") == []
+
+    async def test_leading_inline_tag_keeps_its_text_and_style(self):
+        # #1795's cases: each lost the text inside the leading inline tag.
+        def texts(html):
+            return [[(r.text, r.bold) for r in n.runs] for n in html_to_ast(html)]
+
+        assert texts("<b>Note:</b> the rest") == [[("Note:", True), (" the rest", None)]]
+        assert texts("<b>bold</b>") == [[("bold", True)]]
+        assert texts("<b>bold</b> <div>after</div>") == [
+            [("bold", True), (" ", None)],
+            [("after", None)],
+        ]
+        assert texts("<span>x</span><p>y</p>") == [[("x", None)], [("y", None)]]
+        assert texts("<span><b>x</b></span>") == [[("x", True)]]
+
+    async def test_leading_link_keeps_its_url(self):
+        nodes = html_to_ast('<a href="https://x.test">link</a> after')
+        assert [(r.text, r.link_url) for r in nodes[0].runs] == [
+            ("link", "https://x.test"),
+            (" after", None),
+        ]
+
+    async def test_text_in_a_leading_inline_tag_reads_as_bare_text(self):
+        # The implicit paragraph is the one bare text opens, so its source line
+        # breaks are paragraph breaks there as well, and a list or table after
+        # it ends it.
+        def texts(html):
+            return [[r.text for r in n.runs] for n in html_to_ast(html)]
+
+        assert texts("<i>a\nb</i>") == texts("a\nb")
+        assert texts("<b>a</b><ul><li>i</li></ul>tail") == [["a"], ["i"], ["tail"]]
 
     async def test_bare_text_with_inline_formatting_preserves_it(self):
         nodes = html_to_ast("hello <b>world</b> foo")
@@ -1215,9 +1265,12 @@ class TestContainerText:
         table = html_to_ast("<table><tr><td><div>c</div></td></tr></table>")[0]
         assert table.rows[0].cells[0].children[0].text == "c"
 
-    def test_span_with_no_block_around_it_is_still_dropped(self):
-        # The containers are an allowlist: #343's policy for inline tags is unchanged.
-        assert html_to_ast("<span>no blocks</span>") == []
+    def test_span_with_no_block_around_it_is_bare_text_not_a_container(self):
+        # The containers are an allowlist: a <span> with no block around it opens
+        # the implicit paragraph bare text does (#1795), whose source line breaks
+        # are paragraph breaks, not a container's anonymous one, which collapses them.
+        assert _para_texts("<span>a\nb</span>") == ["a\nb"]
+        assert _para_texts("<div>a\nb</div>") == ["a b"]
 
     @pytest.mark.parametrize("tag", sorted(html_parser._HIDDEN_TAGS))
     def test_hidden_text_stays_hidden_in_a_container(self, tag):
@@ -1745,11 +1798,16 @@ class TestContainerInOpenBlockBreaksItsText:
         assert [type(n).__name__ for n in nodes] == ["BulletItem"]
         assert nodes[0].heading_level == 3
         assert _node_text(nodes[0]) == "T"
+        # The container is transparent here too (#1795): it drops nothing, so the
+        # item is the styled block it wraps, as #1414 reads the item without the
+        # <div>. Before #1795 the <div>'s start tag counted as dropped content,
+        # which left an empty bullet above the block.
+        bare = html_to_ast('<ul><li><p data-style="title">S</p></li></ul>')
         nodes = html_to_ast('<ul><li><div><p data-style="title">S</p></div></li></ul>')
-        assert [type(n).__name__ for n in nodes] == ["BulletItem", "NamedBlock"]
-        assert _node_text(nodes[0]) == ""
-        assert nodes[1].style_type == "TITLE"
-        assert _node_text(nodes[1]) == "S"
+        assert nodes == bare
+        assert [type(n).__name__ for n in nodes] == ["NamedBlock"]
+        assert nodes[0].style_type == "TITLE"
+        assert _node_text(nodes[0]) == "S"
         # With text before it the container still keeps the block local —
         # the break it draws is the boundary, as the pinned tests above read.
         nodes = html_to_ast("<ul><li>a<div><h3>T</h3></div>c</li></ul>")
@@ -1909,14 +1967,16 @@ class TestContainerInBlockRegressions:
         # PR #1715 QA round 1: the split mark went to the innermost open <p>, a
         # local one inside the kept-open outer <p>'s container. Its end tag never
         # uncounted it, so the split state stayed on for the rest of the input
-        # (inline-only "yy" and "zz" became paragraphs), and the outer <p>'s
-        # </p> missed the split path. The outer <p>, kept open, takes every later
-        # container's text, as #1587 keeps it.
+        # (inline-only "yy" and "zz" became split continuations, whose source
+        # line breaks collapse), and the outer <p>'s </p> missed the split path.
+        # The outer <p>, kept open, takes every later container's text, as #1587
+        # keeps it. Since #1795 inline-only text is kept either way, as the
+        # implicit paragraph bare text opens, which keeps each line its own.
         nodes = html_to_ast(
-            "<p><div>a<p>b<div>c</div>d</div>e</p><p>x</p><span>yy</span><h2>h</h2><b>zz</b>"
+            "<p><div>a<p>b<div>c</div>d</div>e</p><p>x</p><span>y\ny</span><h2>h</h2><b>z\nz</b>"
         )
-        assert [type(n) for n in nodes] == [Paragraph, Paragraph, Heading]
-        assert [_node_text(n) for n in nodes] == ["a\vb\vc\vd\ve", "x", "h"]
+        assert [type(n) for n in nodes] == [Paragraph, Paragraph, Paragraph, Heading, Paragraph]
+        assert [_node_text(n) for n in nodes] == ["a\vb\vc\vd\ve", "x", "y\ny", "h", "z\nz"]
 
     def test_an_unclosed_div_doesnt_join_two_items(self):
         nodes = html_to_ast("<ul><li>a<div>desc<li>b</ul>")
