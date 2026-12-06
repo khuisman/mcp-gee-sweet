@@ -8021,6 +8021,8 @@ Run on 2026-11-30 in an isolated service-account sandbox on a Shared Drive, agai
 
 **Cleanup:** `delete_file` all four docs
 
+**Result (2026-12-06) ✅ PASS (R3 only) — Sky, PR #1802 round 1 (`dfae6885`).** Only R3's expectation changed in this PR, so only R3 was run. Raw read: `bold` (bold) then ` \n` (plain), then a separate paragraph `after\n`, plain, then the Doc's closing paragraph. On screen (URL-verified, `.playwright-mcp/pr1802-tc-doc295-r3.png`): `bold` in bold, `after` plain on the next line. Doc trashed.
+
 **Result (2026-11-30) ✅ PASS (API); on-screen check not run — no browser in this session**
 Raw read: A1 `l1\n` and `l2\n`, both bold. A2 `Title` and `Sub` each linked to `https://example.com` (underlined), as separate paragraphs; A3 `Title` linked. A4 bullet `a` at level 0 and `b` at level 1, both italic. A5 `Intro \n` plain, then `x\n` bold. A6 `Hello\n` and `World\n`, neither bold. A7 `Title\n` bold, then a bullet `x` bold, nothing between. R1 `Cap\n` bold, the spacer, then the table with `c`. R2 the spacer, then the table with `x` plain. R3 is `after\n` only, plain: `bold` is dropped because an inline tag with no block ancestor writes nothing (TC-DOC132), and `html_to_ast` at the PR's first parent gives the same single `after` paragraph, so that's unchanged. Docs trashed.
 
@@ -8179,3 +8181,5 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 - 🔍 On screen in `{MAIN}`: `Note:` shows bold, `link` shows as a link, `styled` italic, and no blank line sits between any two paragraphs
 
 **Cleanup:** `delete_file` all three docs
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1802 round 1 (`dfae6885`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, in the Shared Drive default folder. Steps 1–3 each returned a `docId` with no `error`. Raw `documents().get()`: `{MAIN}` reads `Note:` (bold) + ` the rest`, `p1`, `link` (linked to `https://example.com`) + ` after` (no link), `p2`, `styled` (italic), `p3`, `end`, then only the closing paragraph. No empty paragraph, and no `hidden`. `{RULE}` reads rule, `after rule`, `Lead` (bold), `p`, rule, `end`, closing paragraph. `{ITEM}` reads bullet `a` L0, bullet `b` L1, `end`, closing paragraph. On screen (`{MAIN}`, URL-verified, `.playwright-mcp/pr1802-tc-doc301-main.png`): `Note:` bold, `link` shown as a link, `styled` italic, no blank lines. The case passes, but the round was sent back for inputs it does not cover: pretty-printed inline-tag text, a Docs-export blank line `<p><span></span></p>`, and form controls/SVG `<desc>` (see the PR comment). Docs trashed.
