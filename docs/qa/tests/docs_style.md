@@ -1379,3 +1379,30 @@ Read text styles from a fresh interpreter with a raw `documents().get()`. Set th
 **Result (2026-11-29) ✅ PASS — Kit, QA round 3 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `220d9b72`, reconnected after the reset**
 
 Raw reads from a fresh interpreter, each paragraph's `namedStyleType` included. Step 2: each "Bold" has `bold: true` and each "Semi" `{Georgia, 600}`, all three paragraphs HEADING_3. Step 3 (`requests: 4`): the paragraph is HEADING_4; "Bold" is `{Lora, 400}` with `bold: true`; "Semi" is `{Lora, 600}`. Step 4: the paragraph is HEADING_5; `XO` is `{Courier New, 400}` with `bold: true`; "Bold" keeps `bold: true` and "Semi" `{Georgia, 600}`. Step 5: the paragraph stays HEADING_3; "Bold" and " Semi end" have no text style of their own, and `XS` is `{Courier New, 400}` with no `bold`. On screen (Playwright, account check passed, URL-verified, title "TC-DOC293"): in the HEADING_4 line "Bold" is bold and "Semi" visibly heavier than "end". A first run against the server before its reconnect (still round 2's code) was discarded and its doc trashed. Doc trashed.
+
+---
+
+## A table cell border needs a color and a width (#1789)
+
+### TC-DOC300: `style_doc_table_cells` and `apply_theme` refuse a border with no color or no width, naming the key; the borderless recipe still applies ⚠️ destructive
+
+**Background:** #1789. Docs refuses a table cell border with no color as "transparent" ("To hide a table cell border, make its width 0"), even at width 0, and one with no width as "Unsupported dimension unit:UNIT_UNSPECIFIED" (both checked live). Neither error names the key that's missing. Both tools now refuse such a border before any request, naming the edges and the key. Read cell styles from a fresh interpreter with a raw `documents().get()`.
+
+**Steps**
+1. `create_doc(title="TC-DOC300", folder_id={FOLDER_ID}, content="<p>x</p>")` → `{DOC}`; `insert_doc_table(doc_id={DOC}, index=2, rows=2, columns=2)` → `{T}` (its `tableStartIndex`). Raw read.
+2. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 0, "column_index": 0, "border_width": 0, "padding_top": 0, "padding_right": 0, "padding_bottom": 0, "padding_left": 0}])`
+3. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 0, "column_index": 0, "border_color": {"red": 0, "green": 0, "blue": 1}, "border_width": 1}, {"row_index": 1, "column_index": 0, "border_color": {"red": 0, "green": 0, "blue": 1}}])`
+4. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 0, "column_index": 0, "border_bottom": {"width": 2}}])`
+5. `apply_theme(doc_id={DOC}, theme={"HEADING_1": {"font_size": 30}, "table": {"border_width": 0}})`
+6. Raw read.
+7. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 0, "column_index": 0, "border_color": {"red": 0, "green": 0, "blue": 1}, "border_width": 0, "padding_top": 0, "padding_right": 0, "padding_bottom": 0, "padding_left": 0}])`; raw read
+
+**Checks**
+- Step 2: the result is `{"error"}` alone, starting `cells[0]: the top, right, bottom and left borders would be sent with no color: give border_color`, with no "make its width 0" text.
+- Step 3: the result is `{"error"}` alone, starting `cells[1]: ` and naming `no width: give border_width`.
+- Step 4: the result is `{"error"}` alone, naming `the bottom border would be sent with no color`.
+- Step 5: the result is `{"error"}` alone, starting `theme['table']: ` and naming `border_color`.
+- Step 6: the raw read matches step 1's: no cell's `tableCellStyle` changed (step 3's valid first cell wasn't sent either), and HEADING_1's named style has no 30pt font size.
+- Step 7: no `error`, `requests: 1`. Cell [0,0] has all four borders at width 0 in blue: each reads `"width": {"unit": "PT"}` (Docs leaves out a 0 magnitude) and `rgbColor` `{"blue": 1}`. Its four paddings read 0 the same way.
+
+**Cleanup:** `delete_file` the doc.

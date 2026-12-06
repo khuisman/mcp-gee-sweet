@@ -2738,6 +2738,115 @@ class TestStyleDocTableCellsTool:
         )
         assert "error" in result
 
+    # #1789: Docs refuses a border with no color ("cannot be transparent. To hide a
+    # table cell border, make its width 0", even at width 0) and one with no width
+    # ("Unsupported dimension unit"), both checked live. Neither names the missing
+    # key, so the tool refuses first, naming it, and sends nothing.
+
+    async def _refused(self, cells):
+        tools = self._setup()
+        mock_docs = MagicMock()
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["style_doc_table_cells"](
+            doc_id="doc123", table_start_index=5, cells=cells, ctx=ctx
+        )
+        mock_docs.documents().batchUpdate.assert_not_called()
+        assert set(result) == {"error"}
+        return result["error"]
+
+    async def test_border_width_zero_without_color_is_refused(self):
+        # The issue's own call: the borderless recipe with the color left out.
+        error = await self._refused(
+            [
+                {
+                    "row_index": 0,
+                    "column_index": 0,
+                    "border_width": 0,
+                    "padding_top": 0,
+                    "padding_right": 0,
+                    "padding_bottom": 0,
+                    "padding_left": 0,
+                }
+            ]
+        )
+        assert error.startswith("cells[0]: ")
+        assert "top, right, bottom and left borders would be sent with no color" in error
+        assert "give border_color" in error
+        assert "with no width" not in error
+
+    async def test_dash_style_alone_is_refused_naming_color_and_width(self):
+        error = await self._refused(
+            [{"row_index": 0, "column_index": 0, "border_dash_style": "DOT"}]
+        )
+        assert "with no color: give border_color" in error
+        assert "with no width: give border_width" in error
+
+    async def test_color_without_width_is_refused(self):
+        error = await self._refused(
+            [
+                {
+                    "row_index": 0,
+                    "column_index": 0,
+                    "border_color": {"red": 0, "green": 0, "blue": 0},
+                }
+            ]
+        )
+        assert "with no width: give border_width" in error
+        assert "no color" not in error
+
+    async def test_edge_width_only_without_any_color_is_refused(self):
+        error = await self._refused(
+            [{"row_index": 0, "column_index": 0, "border_bottom": {"width": 1.0}}]
+        )
+        assert "the bottom border would be sent with no color" in error
+        assert "'color' in border_<side>" in error
+
+    async def test_edge_color_only_without_any_width_is_refused(self):
+        error = await self._refused(
+            [
+                {
+                    "row_index": 0,
+                    "column_index": 0,
+                    "border_left": {"color": {"red": 1, "green": 0, "blue": 0}},
+                }
+            ]
+        )
+        assert "the left border would be sent with no width" in error
+        assert "no color" not in error
+
+    async def test_later_cell_refused_sends_nothing_for_earlier_cells(self):
+        error = await self._refused(
+            [
+                {
+                    "row_index": 0,
+                    "column_index": 0,
+                    "border_color": {"red": 0, "green": 0, "blue": 0},
+                    "border_width": 0,
+                },
+                {"row_index": 0, "column_index": 1, "border_width": 0},
+            ]
+        )
+        assert error.startswith("cells[1]: ")
+
+    async def test_borderless_recipe_with_color_is_sent(self):
+        result, style, fields = await self._call(
+            [
+                {
+                    "row_index": 0,
+                    "column_index": 0,
+                    "border_color": {"red": 0, "green": 0, "blue": 0},
+                    "border_width": 0,
+                }
+            ]
+        )
+        assert "error" not in result
+        assert set(fields) == {"borderTop", "borderRight", "borderBottom", "borderLeft"}
+        for side in ("borderTop", "borderRight", "borderBottom", "borderLeft"):
+            assert style[side]["width"] == {"magnitude": 0, "unit": "PT"}
+            assert style[side]["color"] == {
+                "color": {"rgbColor": {"red": 0, "green": 0, "blue": 0}}
+            }
+
 
 # ---------------------------------------------------------------------------
 # apply_theme / get_doc_theme tools
@@ -2881,7 +2990,13 @@ class TestApplyThemeTool:
 
         result = await tools["apply_theme"](
             doc_id="doc123",
-            theme={"table": {"border_width": 0.5, "cell_padding": 3.6}},
+            theme={
+                "table": {
+                    "border_color": {"red": 0, "green": 0, "blue": 0},
+                    "border_width": 0.5,
+                    "cell_padding": 3.6,
+                }
+            },
             ctx=ctx,
         )
         mock_docs.documents().get.assert_called_with(documentId="doc123")
@@ -2930,6 +3045,7 @@ class TestApplyThemeTool:
             doc_id="doc123",
             theme={
                 "table": {
+                    "border_color": {"red": 0, "green": 0, "blue": 0},
                     "border_width": 0.5,
                     "border_bottom": {"width": 2.0},
                 }
@@ -2997,6 +3113,39 @@ class TestApplyThemeTool:
             ctx=ctx,
         )
         assert "error" in result
+
+    async def _theme_refused(self, theme):
+        # #1789: refused before the doc is even read, so nothing is sent.
+        tools = self._setup()
+        mock_docs = MagicMock()
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["apply_theme"](doc_id="doc123", theme=theme, ctx=ctx)
+        mock_docs.documents().get.assert_not_called()
+        mock_docs.documents().batchUpdate.assert_not_called()
+        assert set(result) == {"error"}
+        return result["error"]
+
+    async def test_apply_theme_table_border_without_color_is_refused(self):
+        error = await self._theme_refused(
+            {"HEADING_1": {"font_family": "Georgia"}, "table": {"border_width": 0}}
+        )
+        assert error.startswith("theme['table']: ")
+        assert "top, right, bottom and left borders would be sent with no color" in error
+        assert "give border_color" in error
+
+    async def test_apply_theme_table_border_without_width_is_refused(self):
+        error = await self._theme_refused(
+            {"table": {"border_color": {"red": 0, "green": 0, "blue": 0}, "cell_padding": 2}}
+        )
+        assert "with no width: give border_width" in error
+
+    async def test_apply_theme_table_edge_width_only_without_color_is_refused(self):
+        error = await self._theme_refused({"table": {"border_bottom": {"width": 1.0}}})
+        assert "the bottom border would be sent with no color" in error
+
+    async def test_apply_theme_non_dict_table_is_refused(self):
+        error = await self._theme_refused({"table": ["border_width", 0]})
+        assert error == "theme['table'] must be a dict, got list"
 
     async def test_apply_theme_default_succeeds_without_matching_paragraphs(self):
         # Default mode (overwrite=False) updates named style definitions regardless of
