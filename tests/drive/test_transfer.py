@@ -1,7 +1,9 @@
 """Tests for tools/drive/transfer.py (upload_file, _xlsx_range_values, etc.)."""
 
+import asyncio
 import io
 import json
+import logging
 import os
 import threading
 import time
@@ -2145,6 +2147,188 @@ class TestUploadLocalFolder:
         drive_svc = MagicMock()
         with pytest.raises(ValueError, match="No directory found"):
             await self._tool()(str(tmp_path / "missing"), "folder1", ctx=self._ctx(drive_svc))
+
+
+class TestUploadLocalFolderConcurrency:
+    """#1416: a 1,005-file folder uploaded one file at a time ran past the
+    client's timeout with no progress, and a failed file left no log line."""
+
+    def _tool(self):
+        return _transfer_tools["upload_local_folder"]
+
+    def _ctx(self, drive_svc):
+        ctx = _make_ctx(drive_service=drive_svc, drive_folder_cache=MagicMock())
+        ctx.report_progress = AsyncMock()
+        return ctx
+
+    def _drive(self):
+        drive_svc = MagicMock()
+        drive_svc.files.return_value.list.return_value.execute.return_value = {"files": []}
+        return drive_svc
+
+    async def test_uploads_run_concurrently(self, tmp_path):
+        # The barrier sits in execute(), which runs on worker threads: one
+        # upload at a time would leave it waiting and break it on timeout.
+        for n in ("a", "b", "c"):
+            (tmp_path / f"{n}.txt").write_text(n)
+        drive_svc = self._drive()
+        barrier = threading.Barrier(3, timeout=5)
+
+        def _create_execute(*args, **kwargs):
+            barrier.wait()
+            return {"id": "fid", "name": "x"}
+
+        drive_svc.files.return_value.create.return_value.execute.side_effect = _create_execute
+
+        result = await self._tool()(str(tmp_path), "folder1", ctx=self._ctx(drive_svc))
+
+        assert result["failed"] == []
+        assert result["uploaded"] == ["a.txt", "b.txt", "c.txt"]
+
+    async def test_uploads_in_flight_never_exceed_the_bound(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(transfer_module, "_UPLOAD_FOLDER_CONCURRENCY", 2)
+        for i in range(6):
+            (tmp_path / f"f{i}.txt").write_text(str(i))
+        drive_svc = self._drive()
+        lock = threading.Lock()
+        in_flight = [0]
+        peak = [0]
+
+        def _create_execute(*args, **kwargs):
+            with lock:
+                in_flight[0] += 1
+                peak[0] = max(peak[0], in_flight[0])
+            time.sleep(0.05)
+            with lock:
+                in_flight[0] -= 1
+            return {"id": "fid", "name": "x"}
+
+        drive_svc.files.return_value.create.return_value.execute.side_effect = _create_execute
+
+        result = await self._tool()(str(tmp_path), "folder1", ctx=self._ctx(drive_svc))
+
+        assert len(result["uploaded"]) == 6
+        assert peak[0] == 2
+
+    async def test_results_keep_sorted_order_whatever_finishes_first(self, tmp_path):
+        for n in ("a", "b", "c"):
+            (tmp_path / f"{n}.txt").write_text(n)
+        drive_svc = self._drive()
+        delays = {"a.txt": 0.2, "b.txt": 0.1, "c.txt": 0.0}
+
+        def _create(*args, body=None, **kwargs):
+            req = MagicMock()
+
+            def _execute(*a, **k):
+                time.sleep(delays[body["name"]])
+                return {"id": "fid", "name": body["name"]}
+
+            req.execute.side_effect = _execute
+            return req
+
+        drive_svc.files.return_value.create.side_effect = _create
+
+        result = await self._tool()(str(tmp_path), "folder1", ctx=self._ctx(drive_svc))
+
+        assert result["uploaded"] == ["a.txt", "b.txt", "c.txt"]
+
+    async def test_reports_progress_per_file_with_total(self, tmp_path):
+        (tmp_path / "a.txt").write_text("a")
+        (tmp_path / "b.txt").write_text("b")
+        (tmp_path / "skip.txt").write_text("s")
+        drive_svc = self._drive()
+        drive_svc.files.return_value.list.return_value.execute.return_value = {
+            "files": [{"id": "e", "name": "skip.txt", "mimeType": "text/plain"}]
+        }
+
+        def _create(*args, body=None, **kwargs):
+            req = MagicMock()
+            if body["name"] == "b.txt":
+                req.execute.side_effect = RuntimeError("boom")
+            else:
+                req.execute.return_value = {"id": "fid", "name": body["name"]}
+            return req
+
+        drive_svc.files.return_value.create.side_effect = _create
+        ctx = self._ctx(drive_svc)
+
+        await self._tool()(str(tmp_path), "folder1", ctx=ctx)
+
+        calls = ctx.report_progress.await_args_list
+        assert sorted(c.args[0] for c in calls) == [1, 2]
+        # The total is the files to upload: a skipped file isn't one.
+        assert {c.args[1] for c in calls} == {2}
+        assert sorted(c.args[2] for c in calls) == ["a.txt: uploaded", "b.txt: failed"]
+
+    async def test_progress_failure_does_not_change_the_result(self, tmp_path):
+        (tmp_path / "a.txt").write_text("a")
+        drive_svc = self._drive()
+        drive_svc.files.return_value.create.return_value.execute.return_value = {
+            "id": "fid",
+            "name": "a.txt",
+        }
+        ctx = self._ctx(drive_svc)
+        ctx.report_progress.side_effect = RuntimeError("session gone")
+
+        result = await self._tool()(str(tmp_path), "folder1", ctx=ctx)
+
+        assert result["uploaded"] == ["a.txt"]
+        assert result["failed"] == []
+
+    async def test_every_failure_is_logged_and_listed(self, tmp_path, monkeypatch, caplog):
+        for n in ("a", "b", "c"):
+            (tmp_path / f"{n}.txt").write_text(n)
+        drive_svc = self._drive()
+        real_upload = transfer_module._upload_local_file
+
+        async def _flaky(drive_service, local_path, *args, **kwargs):
+            if local_path.endswith("c.txt"):
+                raise ValueError("vanished")
+            return await real_upload(drive_service, local_path, *args, **kwargs)
+
+        monkeypatch.setattr(transfer_module, "_upload_local_file", _flaky)
+
+        def _create(*args, body=None, **kwargs):
+            req = MagicMock()
+            if body["name"] == "b.txt":
+                req.execute.side_effect = RuntimeError("boom")
+            else:
+                req.execute.return_value = {"id": "fid", "name": body["name"]}
+            return req
+
+        drive_svc.files.return_value.create.side_effect = _create
+
+        with caplog.at_level(logging.WARNING, logger="mcp_gee_sweet.tools.drive.transfer"):
+            result = await self._tool()(str(tmp_path), "folder1", ctx=self._ctx(drive_svc))
+
+        assert result["uploaded"] == ["a.txt"]
+        assert result["failed"] == [
+            {"name": "b.txt", "error": "boom"},
+            {"name": "c.txt", "error": "vanished"},
+        ]
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert any("b.txt" in m and "boom" in m for m in warnings)
+        assert any("c.txt" in m and "vanished" in m for m in warnings)
+
+    async def test_cancelled_upload_is_failed_and_marks_folder_dirty(self, tmp_path, monkeypatch):
+        # A per-file task cancelled on its own comes back from the gather as a
+        # CancelledError: its request may have landed, so the folder is dirty.
+        (tmp_path / "a.txt").write_text("a")
+        drive_svc = self._drive()
+
+        async def _cancelled(*args, **kwargs):
+            raise asyncio.CancelledError()
+
+        monkeypatch.setattr(transfer_module, "_upload_local_file", _cancelled)
+        ctx = self._ctx(drive_svc)
+
+        result = await self._tool()(str(tmp_path), "folder1", ctx=ctx)
+
+        assert result["uploaded"] == []
+        assert [f["name"] for f in result["failed"]] == ["a.txt"]
+        ctx.request_context.lifespan_context.drive_folder_cache.mark_dirty.assert_called_once_with(
+            "folder1"
+        )
 
 
 class TestXlsxRangeValues:

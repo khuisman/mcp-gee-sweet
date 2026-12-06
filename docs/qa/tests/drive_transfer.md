@@ -3770,7 +3770,7 @@ Create a scratch Drive folder `{FOLDER_ID}` on the Shared Drive (a service accou
 4. Run calls 1 to 3 twice more, each time into a fresh `{FOLDER_ID}`.
 
 **Checks**
-- Call 1: all 24 names in `uploaded`; `failed` and `skipped_unverified` are empty. `upload_local_folder` uploads one file at a time, about 6 s per converted file under OAuth, so the call takes two to three minutes and the MCP client may move it to the background. The wait for each import adds up to about a second per file on top of that (about 0.2 s on average, measured in PR #1648 QA round 1), never 15 seconds per file.
+- Call 1: all 24 names in `uploaded`; `failed` and `skipped_unverified` are empty. Since #1416 `upload_local_folder` uploads up to 8 files at once, so at about 6 s per converted file under OAuth the call takes roughly 20 to 30 seconds (it took two to three minutes when files went one at a time). The wait for each import adds up to about a second per file on top of that (about 0.2 s on average, measured in PR #1648 QA round 1), never 15 seconds per file.
 - Call 2: 24 Google Sheets, each named without `.csv`, and every one's `modified_time` is the local mtime in UTC (`2023-01-01T08:00:00.000Z` on a machine in Pacific time). None is today's date. Before the fix, some of them were.
 - Call 3: 24 `actions`, every one `skip` with reason "in sync". None is `download` ("drive newer by …") or `conflict`.
 - All three runs pass: 72 Sheets, none drifted.
@@ -3783,3 +3783,26 @@ Trash each `{FOLDER_ID}` with its contents, then `rm -rf /tmp/qa-304`.
 **Result (2026-11-27) ✅ PASS — PR #1648 QA round 2, head `16d465a1`, via `mcp-gee-sweet-sky` (OAuth) in `TEST_FOLDER_ID` on the Shared Drive.** One run after the shielded-restamp fix: call 1 uploaded all 24 with `failed` and `skipped_unverified` empty; call 3 planned all 24 `skip` "in sync". Not part of this case: a fresh interpreter running this head's `_upload_local_file(convert=True)` was cancelled while `_await_import_write` ran. The call raised its cancellation after 6.7 s, once the shielded wait and restamp finished, and the Sheet read `2023-01-01T08:00:00.000Z` at +60 s.
 
 **Result (2026-11-27) ✅ PASS (happy path only) — PR #1648 QA round 3, head `6fe1d92e`, via `mcp-gee-sweet-sky` (OAuth) on the Shared Drive.** The fix touches only the poll's error path (a rate-limit 403 keeps polling), so this round ran one converted upload instead of the 24-file batch: `upload_local_file(convert=True)` of a 2023-01-01 CSV gave a Sheet whose `modified_time` was `2023-01-01T08:00:00.000Z`, and `sync_folder(export_format="csv", dry_run=True)` planned it "in sync". A live rate-limit 403 can't be produced on demand, so the new path is covered by `TestRestampWaitsForImportWrite::test_rate_limit_403_keeps_polling` and `tests/test_http_errors.py::TestIsRateLimit403`.
+
+### TC-D331: A large `upload_local_folder` finishes through the client, and a failed file is logged (#1416) ⚠️ local-filesystem
+
+**Background:** TC-D300's call 1 failed in the ornithomimus release pass: under a service account on the Shared Drive, `upload_local_folder` uploaded 1,005 files one at a time at about 2 s each and sent no progress notifications, so Claude Code gave up after 1800 s, and the server finished at about 1990 s. One file wasn't uploaded, and the server log had no line for it, so its `failed` entry was lost with the response. Uploads now run up to 8 at once, each sends a progress notification as it finishes, and each failed file is logged as a warning.
+
+**Setup**
+1. Use the service account server (`kai-sa`, or the lane's server configured for the service account): that's where the failure was found. The server must log to a file: `DEBUG_LEVEL` and `LOG_FILE` set in its `.env`. Call that file `{LOG}`.
+2. `rm -rf /tmp/qa-331 && mkdir -p /tmp/qa-331/src && for i in $(seq -w 1 1005); do printf x > /tmp/qa-331/src/f$i.txt; done`
+3. `printf x > /tmp/qa-331/src/zz-unreadable.txt && chmod 000 /tmp/qa-331/src/zz-unreadable.txt` (one file the server can't read; skip this step, and the checks on it, if the server runs as root).
+4. `create_folder(name="qa-331-concurrency", parent_folder_id="{FOLDER_ID}")`; call the returned ID `{P}`.
+
+**Tool calls**
+1. `upload_local_folder(local_path="/tmp/qa-331/src", parent_folder_id="{P}")`. Note how long it takes.
+2. `grep "upload_local_folder: zz-unreadable.txt failed" {LOG}`
+3. `search_files(folder_id="{P}")` with page tokens until done, or `sync_folder(folder_id="{P}", local_path="/tmp/qa-331/src", direction="upload", dry_run=True, result_local_path="/tmp/qa-331-sync.json")`.
+
+**Checks**
+- Call 1 returns to the client: no 1800 s timeout. 1,005 entries in `uploaded`, in sorted order (`f0001.txt` first, `f1005.txt` last), and `failed` holds exactly one entry, `zz-unreadable.txt`, with a permission error. Under a service account it takes a few minutes, not half an hour (a fresh-interpreter run of this change uploaded 1,005 in 230 s, against about 1,990 s one at a time). If the client shows progress, it counts up to 1006.
+- Step 2: one `WARNING` line naming `zz-unreadable.txt` and its error.
+- Call 3: exactly 1,005 files in `{P}`, no duplicate names. With `sync_folder`, every `f*.txt` is planned `skip` "in sync"; `zz-unreadable.txt` is `upload` or `local_read_fail`, either is fine.
+
+**Teardown**
+`chmod 600 /tmp/qa-331/src/zz-unreadable.txt`, trash `{P}` with its contents, then `rm -rf /tmp/qa-331 /tmp/qa-331-sync.json`.
