@@ -968,6 +968,10 @@ class _BlockFrame:
     # The interrupted block's _block_anonymous, so a resumed anonymous paragraph
     # still counts as "no block of its own" for a later inline tag (#1404 review).
     anonymous: bool = False
+    # The interrupted block was the parser's own top-level paragraph
+    # (_open_top_level_paragraph), so its resumed segment picks its kind from its own
+    # first text, as a fresh one does (PR #1802 QA round 2).
+    top_level: bool = False
 
 
 def _px_to_pt(value: str) -> float | None:
@@ -1111,6 +1115,8 @@ class _AstParser(HTMLParser):
         self._block_resumed = False
         self._block_implicit = False  # see _open_block
         self._block_anonymous = False  # see _open_block
+        self._block_top_level = False  # see _open_top_level_paragraph
+        self._block_kind_pending = False  # see _resume_interrupted_block
         # True while the last content of the current segment is a <br>: only then does
         # _emit_block_node drop a final "\v", so an authored "\v" character stays
         # (PR #772). Per-segment, reset by _open_block.
@@ -1617,6 +1623,9 @@ class _AstParser(HTMLParser):
         # as the parser's own construct, so an inline tag opened in it is bare-side
         # (#1404 review).
         self._block_anonymous = anonymous
+        # Set by _open_top_level_paragraph and _resume_interrupted_block after this.
+        self._block_top_level = False
+        self._block_kind_pending = False
         self._ends_with_line_break = False
         self._segment_had_line_break = False
         self._block_had_unsupported_content = False
@@ -1805,6 +1814,17 @@ class _AstParser(HTMLParser):
             self._open_block(_ANONYMOUS_BLOCK, resumed=False, named_style=None, anonymous=True)
         else:
             self._open_block("p", resumed=False, named_style=None, implicit=True)
+        self._block_top_level = True
+
+    def _settle_top_level_kind(self) -> None:
+        """At a resumed top-level segment's first text, give it the kind a fresh one
+        opened there would have (_open_top_level_paragraph): anonymous inside an inline
+        tag, else implicit. The segment's tag stays as it was; only the kind, which
+        decides whether source line breaks collapse, follows the text (PR #1802 QA
+        round 2)."""
+        self._block_kind_pending = False
+        self._block_anonymous = bool(self._tag_depth)
+        self._block_implicit = not self._tag_depth
 
     def _collapse_tagged_soft_breaks(self, data: str) -> str:
         """`data`, text inside an inline tag in the implicit paragraph, with each source
@@ -2343,6 +2363,7 @@ class _AstParser(HTMLParser):
                 lists=self._block_lists,
                 implicit=self._block_implicit,
                 anonymous=self._block_anonymous,
+                top_level=self._block_top_level,
             )
         )
         self._block_tag = None
@@ -2450,6 +2471,17 @@ class _AstParser(HTMLParser):
             resumes = True
         self._block_stack.pop()
         if not resumes:
+            return
+        if frame.top_level:
+            # The parser's own top-level paragraph: its kind went with the content its
+            # first segment opened at, so the resumed segment reopens the same way
+            # whatever that was, and its kind is decided again at its own first text
+            # (_settle_top_level_kind). Tagless text after a block keeps its lines, and
+            # a dropped element there keeps its boundary, whatever opened the paragraph
+            # before it (PR #1802 QA round 2).
+            self._open_block("p", resumed=True, named_style=None, implicit=True)
+            self._block_top_level = True
+            self._block_kind_pending = True
             return
         self._open_block(
             frame.outer_tag,
@@ -3840,6 +3872,8 @@ class _AstParser(HTMLParser):
                 data = _without_line_break_edge(data, leading=True)
                 if not data:
                     return
+            if self._block_kind_pending and not _is_formatting_whitespace(data):
+                self._settle_top_level_kind()
             if self._block_implicit and self._tag_depth and not self._in_pre:
                 # Text inside an inline tag in the implicit paragraph ("x <b>a\nb</b>")
                 # is HTML, not the plain lines tagless text is (PR #1802 QA round 1).

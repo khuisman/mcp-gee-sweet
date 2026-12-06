@@ -809,6 +809,27 @@ class TestBareTopLevelText:
         assert texts("<span>Hello\n  world</span>") == ["Hello world"]
         assert texts("<b>a</b><ul><li>i</li></ul>tail") == ["a", "i", "tail"]
 
+    async def test_a_resumed_top_level_segment_takes_its_kind_from_its_own_text(self):
+        # PR #1802 QA round 2: the resumed segment kept the kind the paragraph's
+        # first segment opened with, so tagless lines after a block collapsed once
+        # an inline tag or an image had opened the document's first paragraph.
+        def texts(html):
+            return ["".join(getattr(r, "text", "") for r in n.runs) for n in html_to_ast(html)]
+
+        tagless = "<p>p</p>\nbare after\nline"
+        for opener in ("", "x", "<i>i</i>", '<span><img src="https://e.test/i.png"></span>\n'):
+            assert texts(opener + tagless)[-1] == "bare after\nline", opener
+        # Tagged text there is HTML, whatever opened the paragraph before it.
+        for opener in ("x", "<i>i</i>"):
+            assert texts(opener + "<p>p</p><b>\n  a\nb\n</b>")[-1] == "a b", opener
+        # A dropped element that draws keeps its boundary either way.
+        for opener in ("x", "<i>i</i>"):
+            nodes = html_to_ast(opener + "<p>p</p><canvas></canvas>")
+            assert len(nodes) == 3 and nodes[2].runs == [], opener
+        # An inline tag still open across the block keeps its style in the resumed text.
+        nodes = html_to_ast("<b>a<p>p</p>b\nc</b>")
+        assert [(r.text, r.bold) for r in nodes[-1].runs] == [("b c", True)]
+
     async def test_nbsp_in_a_top_level_inline_tag_is_text(self):
         # PR #1802 QA round 1: an "&nbsp;" is authored content, as a container's
         # own text tests it, where `str.strip()` read it as nothing.
