@@ -516,6 +516,8 @@ Fill candidates moved from v0.9.3 and the decision-needed backlog on 2026-10-18.
 - [x] docs: `insert_doc_table`'s borderless-table recipe matches `style_doc_table_cells`' live-checked one (`border_width` 0 with a `border_color`, zero padding). From the docstring re-sweep; regression since v0.9.6 (#1779) ([#1782](https://github.com/khuisman/mcp-gee-sweet/issues/1782)) (PR #1786)
 - [ ] Release notes for the 22 changes since v0.9.6 that have none, and a decision on 15 more. From release QA's changelog audit; release QA's sign-off waits on it ([#1787](https://github.com/khuisman/mcp-gee-sweet/issues/1787))
 - [ ] `style_doc_table_cells`: a border with no `border_color` gets Docs' misleading "make its width 0" error. Lane A; review follow-up of #1782, observed live ([#1789](https://github.com/khuisman/mcp-gee-sweet/issues/1789))
+- [ ] `upload_local_folder` on a large folder: no progress, uploads one at a time, and a failed file isn't logged — observed, TC-D300. Lane B; blocks the ankylosaurus sign-off (user's call in release QA) ([#1416](https://github.com/khuisman/mcp-gee-sweet/issues/1416))
+- [ ] HTML input: source line breaks at a block's start or end become empty paragraphs (pretty-printed HTML). `wrong/narrow`, not observed; found in PR #1228, grouped with #1221. Lane A, after #1789; blocks the ankylosaurus sign-off (user's call in release QA, TC-DOC294) ([#1229](https://github.com/khuisman/mcp-gee-sweet/issues/1229))
 - [x] `default` tools outside Gmail that point to hidden tools say how to reach them (`run_read_tool`/`run_tool`). Lane A; review follow-up of #1758, regression since v0.9.6 (#1751) ([#1768](https://github.com/khuisman/mcp-gee-sweet/issues/1768)) (PR #1772)
 
 **Feature set: comments** _(moved from ornithomimus 2026-10-24)_ — follows [`docs/decisions/decision-comments-first-class.md`](decisions/decision-comments-first-class.md) ([#661](https://github.com/khuisman/mcp-gee-sweet/issues/661)) and ships a breaking rename that the release notes must call out.
@@ -723,7 +725,6 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 - [ ] Hidden-block trim follow-ups from community PR #1625's review: mostly hygiene, a few unobserved `wrong/rare` edges. Behind #1329, as #1700 (maintainer, 2026-12-01) ([#1704](https://github.com/khuisman/mcp-gee-sweet/issues/1704))
 - [ ] HTML: pin and document that an unclosed top-level inline tag runs to the end of input (#1456's accepted behavior change). Behind #1329, as #1700 (maintainer, 2026-12-01) ([#1713](https://github.com/khuisman/mcp-gee-sweet/issues/1713))
 - [ ] HTML table cells: source newlines become paragraph breaks instead of collapsing like a browser. Enhancement; whether a cell newline should collapse was left open in PR #1215 ([#1221](https://github.com/khuisman/mcp-gee-sweet/issues/1221))
-- [ ] HTML input: source line breaks at a block's start or end become empty paragraphs (pretty-printed HTML). `wrong/narrow`, not observed; found in PR #1228, grouped with #1221 ([#1229](https://github.com/khuisman/mcp-gee-sweet/issues/1229))
 - [ ] An `<hr>` inside a table cell is dropped (raw HTML only; a cell has no paragraph to carry the rule). `wrong/rare`; from PR #1326 ([#1327](https://github.com/khuisman/mcp-gee-sweet/issues/1327))
 - [ ] HTML: inline text with no block around it is silently dropped — `wrong/common`; #1391 follow-up, `decision-needed` (reverses #343's policy) ([#1401](https://github.com/khuisman/mcp-gee-sweet/issues/1401))
 - [ ] HTML input: leading/trailing spacing at block edges beyond #1418, follow-ups from PR #1448's review ([#1467](https://github.com/khuisman/mcp-gee-sweet/issues/1467))
@@ -739,7 +740,6 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 - [ ] Markdown: a loose list's items sit as tight as a tight list's — `wrong/uncommon` (as filed); #1389 follow-up ([#1407](https://github.com/khuisman/mcp-gee-sweet/issues/1407))
 - [ ] Markdown D1: also move a fence or paragraph indented beside a moved sub-list marker. Enhancement. Decided 2026-11-01: option A, content at the marker's original indent moves with it; add a test-plan entry ([#1243](https://github.com/khuisman/mcp-gee-sweet/issues/1243))
 - [ ] Markdown D2 table check, follow-ups from community PR #1624's review: a header row starting with NBSP, U+3000 or U+2000–U+200A gets no blank line under a list item; a `- ` delimiter cell is accepted; quote-path and U+001C–U+001E tests — `wrong/rare`, item 1 observed ([#1671](https://github.com/khuisman/mcp-gee-sweet/issues/1671))
-- [ ] `upload_local_folder` on a large folder: no progress, uploads one at a time, and a failed file isn't logged — observed, TC-D300 ([#1416](https://github.com/khuisman/mcp-gee-sweet/issues/1416))
 
 **Moved from ankylosaurus at the lock, 2026-11-26** _(maintainer)_
 
@@ -774,6 +774,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 - [ ] `apply_theme(overwrite=True)` skips paragraphs inside table cells, so cell text keeps its old font, size and spacing. `wrong/narrow, observed` (Kit, TC-DOC291 step 5); from PR #1681's review, after the ankylosaurus fill locked ([#1682](https://github.com/khuisman/mcp-gee-sweet/issues/1682))
 - [ ] Add pyright (basic mode, `src/`) as a CI gate: clear the three systemic patterns behind most of today's errors, triage the rest to zero, pin `pyright[nodejs]`. Infrastructure, from #379's decision (option C, PR #1650); `solo-only`, since it changes the injected `ctx` in every tool module, so it goes right after ankylosaurus ships, before velociraptor's lanes start. Placed in velociraptor by the maintainer 2026-11-27 ([#1652](https://github.com/khuisman/mcp-gee-sweet/issues/1652))
 - [ ] `server://auth-status` reports which default tool set the connection got. Split from ankylosaurus's #1751 when its scope was trimmed; depends on #1751. Enhancement; placed by the maintainer 2026-12-04 ([#1753](https://github.com/khuisman/mcp-gee-sweet/issues/1753))
+- [ ] Design: route Drive's Markdown import paths (EP-5 to EP-7) through our converter — Joy design; EP-5 to EP-7 stay on Drive's engine in v0.9.3; moved to velociraptor in ankylosaurus release QA ([#1113](https://github.com/khuisman/mcp-gee-sweet/issues/1113))
 
 ### Tier 3 — Advanced / occasionally needed _(label [`tier-3`](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3Atier-3); no assigned version)_
 
@@ -847,7 +848,6 @@ Moved out of ankylosaurus on 2026-11-01 (maintainer): no release depends on thes
 
 - [x] Heading anchors after community PR #1693: document the uppercase ASCII behavior change, workaround example, a dead clause. Docs and tests. Claimed by community PR #1721; kept out of the lanes (2026-12-02) ([#1701](https://github.com/khuisman/mcp-gee-sweet/issues/1701)) (PR #1721)
 - [x] `insert_softbreak_paragraph` helpers: carry a missing startIndex the same way everywhere (`hygiene`, from community PR #1618's review). Claimed by community PR #1722; kept out of the lanes (2026-12-02) ([#1636](https://github.com/khuisman/mcp-gee-sweet/issues/1636)) (PR #1722)
-- [ ] Design: route Drive's Markdown import paths (EP-5 to EP-7) through our converter — Joy design; EP-5 to EP-7 stay on Drive's engine in v0.9.3 ([#1113](https://github.com/khuisman/mcp-gee-sweet/issues/1113))
 - [ ] Investigate other MCP clients' response-overflow handling for platform-specific `MAX_TOOL_RESPONSE_CHARS` guidance ([#555](https://github.com/khuisman/mcp-gee-sweet/issues/555))
 - [ ] Split `tools/sheets/structure.py` by domain (1865 lines, 25 tools) ([#376](https://github.com/khuisman/mcp-gee-sweet/issues/376))
 - [ ] Domain and public sharing tests (TC-D135–D139) — decision landed 2026-09-02: provision a real non-Google test email for external-share coverage; the `type=anyone` public-link tests stay unresolved (exposure risk not yet accepted) ([#49](https://github.com/khuisman/mcp-gee-sweet/issues/49))
