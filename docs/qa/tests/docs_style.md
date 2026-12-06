@@ -1406,3 +1406,7 @@ Raw reads from a fresh interpreter, each paragraph's `namedStyleType` included. 
 - Step 7: no `error`, `requests: 1`. Cell [0,0] has all four borders at width 0 in blue: each reads `"width": {"unit": "PT"}` (Docs leaves out a 0 magnitude) and `rgbColor` `{"blue": 1}`. Its four paddings read 0 the same way.
 
 **Cleanup:** `delete_file` the doc.
+
+**Result (2026-12-06) ✅ PASS — Sky, QA round 1 of PR #1794, on `mcp-gee-sweet-sky` (Shared Drive test folder) at `6e3a352e`, reconnected after the reset**
+
+Steps 2–5 each returned `{"error"}` alone with the expected wording: step 2 `cells[0]: the top, right, bottom and left borders would be sent with no color: give border_color, ...`, step 3 `cells[1]: ... with no width: give border_width, ...`, step 4 `cells[0]: the bottom border would be sent with no color ...`, step 5 `theme['table']: ... with no color ...`; none carried Docs' "make its width 0" text. Step 6: every cell's `tableCellStyle` matched step 1's (5pt paddings, no borders) and HEADING_1 stayed 20pt. Step 7: `requests: 1`; cell [0,0] read four blue borders at `"width": {"unit": "PT"}` and four paddings at `{"unit": "PT"}`. Outside the case: `border_color: null` with `border_width: 3` was accepted (`requests: 1`) and stored four black borders (`rgbColor: {}`), and `border_width: null` stored width 0; both sent back in the round's comment. Doc trashed.
