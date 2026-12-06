@@ -281,7 +281,7 @@ def _missing_scopes_message(missing: list[str]) -> str:
         else ""
     )
     return (
-        f"The OAuth token at {TOKEN_PATH!r} wasn't authorized for scope(s) the "
+        f'The OAuth token at "{TOKEN_PATH}" wasn\'t authorized for scope(s) the '
         f"enabled tools require: {', '.join(missing)}. {reauthorize_instructions()}"
         f"{gmail_hint}"
     )
@@ -299,8 +299,8 @@ def reauthorize_instructions(restart: bool = True, lead: str = "To authorize, ru
     )
     return (
         f"{lead} `mcp-gee-sweet auth` in a terminal (`uvx mcp-gee-sweet auth` for a PyPI "
-        f"install) with the same TOKEN_PATH ({TOKEN_PATH!r}), CREDENTIALS_PATH "
-        f"({CREDENTIALS_PATH!r}) and ENABLED_TOOLS as this server, {after}"
+        f'install) with the same TOKEN_PATH ("{TOKEN_PATH}"), CREDENTIALS_PATH '
+        f'("{CREDENTIALS_PATH}") and ENABLED_TOOLS as this server, {after}'
     )
 
 
@@ -405,7 +405,7 @@ def _oauth_creds(*, defer_consent: bool = False, record_gmail: bool = True) -> C
 
 def _consent_off_error() -> OAuthConsentRequiredError:
     return OAuthConsentRequiredError(
-        f"No usable OAuth token at {TOKEN_PATH!r}, and "
+        f'No usable OAuth token at "{TOKEN_PATH}", and '
         f"{_interactive_consent_off_reason}. {reauthorize_instructions(restart=False)}"
     )
 
@@ -437,7 +437,7 @@ async def _load_token() -> Credentials:
     return await _await_unless_shutdown(
         loading,
         f"No usable OAuth token yet: the server shut down while loading the token at "
-        f"{TOKEN_PATH!r}.",
+        f'"{TOKEN_PATH}".',
     )
 
 
@@ -461,7 +461,7 @@ def _run_server_consent(
         raise
     except WSGITimeoutError as e:
         raise OAuthConsentRequiredError(
-            f"No usable OAuth token at {TOKEN_PATH!r}, and the browser consent wasn't "
+            f'No usable OAuth token at "{TOKEN_PATH}", and the browser consent wasn\'t '
             f"completed within {_CONSENT_TIMEOUT_SECONDS}s. "
             f"{reauthorize_instructions(restart=False)}"
         ) from e
@@ -470,7 +470,7 @@ def _run_server_consent(
         # request consuming the one callback, an unwritable TOKEN_PATH: all leave
         # the server exactly where a timeout does.
         raise OAuthConsentRequiredError(
-            f"No usable OAuth token at {TOKEN_PATH!r}, and the browser consent "
+            f'No usable OAuth token at "{TOKEN_PATH}", and the browser consent '
             f"failed ({type(e).__name__}: {e}). {reauthorize_instructions(restart=False)}"
         ) from e
     logger.debug("OAuth flow completed successfully")
@@ -857,7 +857,7 @@ async def _await_server_consent(scopes: list[str]) -> Credentials:
         # don't wait on it: start without access, and this connection's first tool
         # call offers the same link. Nor turn consent off (QA round 1 of PR #925).
         raise OAuthConsentRequiredError(
-            f"No usable OAuth token at {TOKEN_PATH!r}, and a re-authorization link a "
+            f'No usable OAuth token at "{TOKEN_PATH}", and a re-authorization link a '
             "tool call offered is still open: call any tool to get it. "
             f"{reauthorize_instructions(restart=False, lead='Or run')}",
             disables_consent=False,
@@ -873,7 +873,7 @@ async def _await_server_consent(scopes: list[str]) -> Credentials:
     try:
         return await _await_unless_shutdown(
             attempt.future,
-            f"No usable OAuth token at {TOKEN_PATH!r}, and the server shut down "
+            f'No usable OAuth token at "{TOKEN_PATH}", and the server shut down '
             f"before the browser consent completed. {reauthorize_instructions(restart=False)}",
         )
     finally:
@@ -1117,7 +1117,7 @@ async def ensure_cache_principal(context: SpreadsheetContext, in_lifespan: bool 
 def _check_client_secrets() -> None:
     if not os.path.exists(CREDENTIALS_PATH):
         raise RuntimeError(
-            f"{CREDENTIALS_PATH!r} not found. Set CREDENTIALS_PATH or provide credentials.json."
+            f'"{CREDENTIALS_PATH}" not found. Set CREDENTIALS_PATH or provide credentials.json.'
         )
 
 
@@ -1127,11 +1127,11 @@ def _check_token_writable() -> None:
     parent = os.path.dirname(os.path.abspath(TOKEN_PATH))
     if not os.path.isdir(parent):
         raise RuntimeError(
-            f"The directory for TOKEN_PATH ({TOKEN_PATH!r}) doesn't exist. Create it first."
+            f'The directory for TOKEN_PATH ("{TOKEN_PATH}") doesn\'t exist. Create it first.'
         )
     target = TOKEN_PATH if os.path.exists(TOKEN_PATH) else parent
     if not os.access(target, os.W_OK):
-        raise RuntimeError(f"TOKEN_PATH ({TOKEN_PATH!r}) isn't writable.")
+        raise RuntimeError(f'TOKEN_PATH ("{TOKEN_PATH}") isn\'t writable.')
 
 
 def write_token_json(token_json: str) -> None:
@@ -1247,7 +1247,7 @@ def _unusable_fallbacks_note(adc_error: Exception) -> str:
     notes = []
     if SERVICE_ACCOUNT_PATH_EXPLICIT and not os.path.exists(SERVICE_ACCOUNT_PATH):
         notes.append(
-            f"no service account key file at SERVICE_ACCOUNT_PATH ({SERVICE_ACCOUNT_PATH!r})"
+            f'no service account key file at SERVICE_ACCOUNT_PATH ("{SERVICE_ACCOUNT_PATH}")'
         )
     if os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"):
         notes.append(f"ADC failed ({adc_error})")
