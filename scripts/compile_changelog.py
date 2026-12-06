@@ -6,9 +6,12 @@ Each PR adds its entry as a fragment file under changelog.d/ named
 below and the file's content is the entry's text without its leading "- " —
 the issue reference at the end included, exactly as the entry will read. At
 a release this script dates the [Unreleased] section, folds the fragments
-in under their headings, reopens an empty [Unreleased] above it, and deletes
-the fragments it compiled. Two PRs then never write the same file, so their
-entries can't conflict (#1497).
+in under their headings — closing the dated section with the `---` separator
+the older releases carry — reopens an empty [Unreleased] above it, and
+deletes the fragment files it read before writing the changelog, so a run
+that fails anywhere dates nothing. A version the changelog already carries
+is refused, so a rerun can't date a release twice. Two PRs then never write
+the same file, so their entries can't conflict (#1497).
 
 Usage: python3 scripts/compile_changelog.py <X.Y.Z> <YYYY-MM-DD>
        [--changelog PATH] [--fragments DIR]
@@ -55,6 +58,10 @@ _SUBHEADING = re.compile(r"^### (.*)$")
 _VERSION = re.compile(r"^\d+\.\d+(\.\d+)?$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _RECOGNIZED_META = {"README.md"}
+# The section headings the fold places headings and fragments relative to,
+# lowercased for the matching: a heading the section carries in another case
+# is where a fragment folds, not a heading a second copy of it opens (#1741).
+_KNOWN_HEADINGS = frozenset(heading.lower() for heading in SECTION_ORDER)
 
 
 class CompileError(Exception):
@@ -143,12 +150,24 @@ def _fold_entries(body: list[str], entries_by_heading: dict[str, list[str]]) -> 
     it."""
     if not entries_by_heading:
         return list(body)
+    seen: set[str] = set()
+    for line in body:
+        match = _SUBHEADING.match(line)
+        if match:
+            heading_text = match.group(1).strip()
+            if heading_text.lower() in seen:
+                raise CompileError(
+                    f"'### {heading_text}' appears twice under [Unreleased]; the fold "
+                    "can't tell which one its fragments belong to"
+                )
+            seen.add(heading_text.lower())
     result = list(body)
     for heading in sorted(entries_by_heading, key=SECTION_ORDER.index):
         bullets = _render_bullets(entries_by_heading[heading])
         spans = _heading_spans(result)
-        if heading in spans:
-            start, end = spans[heading]
+        existing = next((name for name in spans if name.lower() == heading.lower()), None)
+        if existing is not None:
+            start, end = spans[existing]
             insert_at = end
             while insert_at > start + 1 and not result[insert_at - 1].strip():
                 # a heading the section keeps going past ends on the blank
@@ -170,6 +189,13 @@ def _fold_entries(body: list[str], entries_by_heading: dict[str, list[str]]) -> 
                     block.insert(0, "")
             result[insert_at:insert_at] = block
             continue
+        for other in spans:
+            if other.lower() not in _KNOWN_HEADINGS:
+                raise CompileError(
+                    f"### {other} is not a changelog section heading this script knows, "
+                    f"so it can't place the new ### {heading} around it "
+                    f"(known: {', '.join(SECTION_ORDER)})"
+                )
         later = [
             start
             for other, (start, _end) in spans.items()
@@ -190,9 +216,16 @@ def _fold_entries(body: list[str], entries_by_heading: dict[str, list[str]]) -> 
 def compile_changelog(
     text: str, version: str, date: str, entries_by_heading: dict[str, list[str]]
 ) -> str:
-    """Date the [Unreleased] section, fold the entries in, and reopen an empty
-    [Unreleased] above it. Returns the new CHANGELOG.md text."""
+    """Date the [Unreleased] section, fold the entries in, reopen an empty
+    [Unreleased] above it, and close the dated section with the `---`
+    separator the releases 0.9.5 and older carry. Refuses a version the
+    changelog already dates — a second run for the same cut would date the
+    release twice (#1741). Returns the new CHANGELOG.md text."""
     lines = text.split("\n")
+    if any(line.startswith(f"## [{version}] —") for line in lines):
+        raise CompileError(
+            f"CHANGELOG.md already has a '## [{version}]' section; a version is dated once"
+        )
     unreleased = [i for i, line in enumerate(lines) if line == "## [Unreleased]"]
     if not unreleased:
         raise CompileError("CHANGELOG.md has no '## [Unreleased]' section to date")
@@ -210,7 +243,9 @@ def compile_changelog(
     if dated:
         section += ["", *dated]
     if end < len(lines):
-        section.append("")
+        # the separator every release before 0.9.6 carries before the one
+        # below it — the compile emits it, so the cut restores the format
+        section += ["", "---", ""]
     return "\n".join(lines[:start] + section + lines[end:])
 
 
@@ -241,10 +276,14 @@ def main(argv: list[str] | None = None) -> int:
         entries = parse_fragments(fragments_dir)
         text = changelog.read_text(encoding="utf-8")
         new_text = compile_changelog(text, args.version, args.date, entries)
-        changelog.write_text(new_text, encoding="utf-8")
+        # the fragment files go before the changelog is written and only the
+        # ones parse_fragments read — a file, never a directory named like
+        # one — so a failure anywhere dates nothing and a rerun can't double-
+        # date the release (#1741)
         for path in sorted(fragments_dir.iterdir()):
-            if _FRAGMENT_NAME.match(path.name):
+            if path.is_file() and _FRAGMENT_NAME.match(path.name):
                 path.unlink()
+        changelog.write_text(new_text, encoding="utf-8")
     except (CompileError, OSError) as error:
         print(f"compile_changelog: {error}", file=sys.stderr)
         return 1

@@ -52,6 +52,8 @@ class TestCompileChangelog:
 
 - Old entry — #1600
 
+---
+
 ## [0.9.6] — 2026-11-11
 
 ### Bug fixes
@@ -76,6 +78,8 @@ class TestCompileChangelog:
 - Old entry — #1600
 - Fixed the walk — #1728
 - Fixed the hint — #1730
+
+---
 
 """
         )
@@ -111,6 +115,8 @@ class TestCompileChangelog:
 
 - Old tool — #1600
 
+---
+
 """
         )
 
@@ -133,6 +139,8 @@ class TestCompileChangelog:
 
 - A fix — #1728
 
+---
+
 """
         )
 
@@ -149,6 +157,8 @@ class TestCompileChangelog:
 
 - First line of the entry
   second line of the entry — #1728
+
+---
 
 """
         )
@@ -172,6 +182,109 @@ class TestCompileChangelog:
         )
         dated = compiled.split("## [0.9.7] — 2026-12-03")[1].split("## [0.9.6]")[0]
         assert dated.index("Upcoming change") < dated.index("A fix — #1728")
+
+    def test_folds_into_an_empty_heading_the_section_keeps_going_past(self):
+        # #1741 (review): an empty heading in the middle of a section takes
+        # the blank line after it as the folded entries' separator, so the
+        # fold reads as the heading's own list instead of joining the one
+        # below it.
+        compiled = compile_changelog(
+            _changelog("### New features", "", "### Bug fixes", "", "- Old entry — #1600"),
+            "0.9.7",
+            "2026-12-03",
+            {"New features": ["A feature — #1733"]},
+        )
+        assert (
+            compiled.split("## [0.9.7] — 2026-12-03")[1].split("## [0.9.6]")[0]
+            == """
+
+### New features
+
+- A feature — #1733
+
+### Bug fixes
+
+- Old entry — #1600
+
+---
+
+"""
+        )
+
+    def test_a_version_the_changelog_already_carries_is_refused(self):
+        # #1741 (review): running the compile again for a version that's
+        # already dated would open a second ## [X.Y.Z] heading; a rerun has
+        # to refuse instead.
+        compiled = compile_changelog(_changelog("### Bug fixes"), "0.9.7", "2026-12-03", {})
+        try:
+            compile_changelog(compiled, "0.9.7", "2026-12-04", {})
+        except CompileError as error:
+            assert "0.9.7" in str(error)
+        else:
+            raise AssertionError("a second cut of the same version compiled")
+
+    def test_a_subheading_the_script_does_not_know_is_refused(self):
+        # #1741 (review): a ### heading that isn't in SECTION_ORDER used to
+        # escape as a raw ValueError traceback the moment a fragment needed a
+        # heading placed past it; it's a CompileError naming the heading now.
+        try:
+            compile_changelog(
+                _changelog(
+                    "### Notes",
+                    "",
+                    "- A hand-added note",
+                    "",
+                    "### Bug fixes",
+                    "",
+                    "- Old entry — #1600",
+                ),
+                "0.9.7",
+                "2026-12-03",
+                {"New tools": ["A tool — #1729"]},
+            )
+        except CompileError as error:
+            assert "Notes" in str(error)
+        else:
+            raise AssertionError("an unknown subheading compiled")
+
+    def test_a_heading_in_another_case_takes_the_fragment(self):
+        # #1741 (review): a near-miss like '### Bug Fixes' is where a fix
+        # fragment folds, not a heading a second, case-correct copy of it
+        # opens below it.
+        compiled = compile_changelog(
+            _changelog("### Bug Fixes", "", "- Old entry — #1600"),
+            "0.9.7",
+            "2026-12-03",
+            {"Bug fixes": ["A fix — #1728"]},
+        )
+        dated = compiled.split("## [0.9.7] — 2026-12-03")[1].split("## [0.9.6]")[0]
+        assert dated.lower().count("### bug fixes") == 1
+        assert "### Bug Fixes" in dated
+        assert "- Old entry — #1600\n- A fix — #1728" in dated
+
+    def test_a_duplicate_subheading_is_refused(self):
+        # #1741 (review): _heading_spans keeps the first of a duplicated
+        # heading, so a fold split its entries between the two; the compile
+        # refuses a section that carries one twice.
+        try:
+            compile_changelog(
+                _changelog(
+                    "### Bug fixes",
+                    "",
+                    "- Old entry — #1600",
+                    "",
+                    "### Bug fixes",
+                    "",
+                    "- Another old entry — #1601",
+                ),
+                "0.9.7",
+                "2026-12-03",
+                {"Bug fixes": ["A fix — #1728"]},
+            )
+        except CompileError as error:
+            assert "twice" in str(error)
+        else:
+            raise AssertionError("a duplicated subheading compiled")
 
     def test_a_changelog_without_an_unreleased_section_is_refused(self):
         try:
@@ -214,6 +327,12 @@ class TestParseFragments:
             },
         )
         assert parse_fragments(fragments) == {"Bug fixes": ["A fix — #1728"]}
+
+    def test_the_repos_own_fragments_parse(self):
+        # #1741 (review): a wrong name, type or an empty or bullet-carrying
+        # fragment under the repo's own changelog.d/ fails here, in its own
+        # PR, instead of at the release cut.
+        parse_fragments(Path(__file__).resolve().parent.parent / "changelog.d")
 
     def test_a_wrongly_named_file_is_refused(self, tmp_path):
         fragments = self._dir(tmp_path, **{"my-fix.md": "A fix — #1728"})
@@ -289,6 +408,51 @@ class TestMain:
         assert code == 1
         assert text == original
 
+    def test_a_directory_named_like_a_fragment_never_fails_the_compile(self, tmp_path):
+        # #1741 (review): a directory named like a fragment isn't one — the
+        # compile deletes only the files it read, so its unlink can't raise
+        # after the changelog was already dated.
+        changelog = tmp_path / "CHANGELOG.md"
+        changelog.write_text(_changelog("### Bug fixes"), encoding="utf-8")
+        fragments = tmp_path / "changelog.d"
+        fragments.mkdir()
+        (fragments / "1728.fix.md").write_text("Fixed the walk — #1728", encoding="utf-8")
+        (fragments / "123.fix.md").mkdir()
+        code = main(
+            ["0.9.7", "2026-12-03", "--changelog", str(changelog), "--fragments", str(fragments)]
+        )
+        assert code == 0
+        assert (fragments / "123.fix.md").is_dir()
+        assert "## [0.9.7] — 2026-12-03" in changelog.read_text(encoding="utf-8")
+        assert sorted(p.name for p in fragments.iterdir()) == ["123.fix.md"]
+
+    def test_a_fragment_that_cannot_be_deleted_leaves_the_changelog_undated(self, tmp_path):
+        # #1741 (review): the fragments go before the changelog is written,
+        # so a run whose unlink fails dates nothing instead of leaving a
+        # dated changelog behind that a rerun would date twice.
+        original = _changelog("### Bug fixes")
+        changelog = tmp_path / "CHANGELOG.md"
+        changelog.write_text(original, encoding="utf-8")
+        fragments = tmp_path / "changelog.d"
+        fragments.mkdir()
+        (fragments / "1728.fix.md").write_text("Fixed the walk — #1728", encoding="utf-8")
+        fragments.chmod(0o555)
+        try:
+            code = main(
+                [
+                    "0.9.7",
+                    "2026-12-03",
+                    "--changelog",
+                    str(changelog),
+                    "--fragments",
+                    str(fragments),
+                ]
+            )
+        finally:
+            fragments.chmod(0o755)
+        assert code == 1
+        assert changelog.read_text(encoding="utf-8") == original
+
     def test_a_bad_version_or_date_is_refused(self, tmp_path):
         code, text, _remaining = self._run(
             tmp_path, _changelog("### Bug fixes"), **{"1728.fix.md": "A fix — #1728"}
@@ -323,3 +487,4 @@ class TestMain:
             == 1
         )
         assert "## [Unreleased]" in changelog.read_text(encoding="utf-8")
+        assert changelog.read_text(encoding="utf-8") == _changelog("### Bug fixes")
