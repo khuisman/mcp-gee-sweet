@@ -3818,7 +3818,9 @@ class TestRunLooks:
     def test_an_indexless_table_trusts_a_row_and_cell_start_index(self):
         # #1728: a row's or cell's own startIndex is trusted where present,
         # the same way an item's is; the reconstruction only fills the gaps
-        # the API leaves.
+        # the API leaves. #1740 (review): the row and cell values differ from
+        # what the walk would rebuild — an ignored own index lands the
+        # paragraphs at 4 and 7, so the asserts prove the walk read them.
 
         def cell(text: str, start: int) -> dict:
             return {
@@ -3833,17 +3835,57 @@ class TestRunLooks:
                 "table": {
                     "tableRows": [
                         {
-                            "startIndex": 2,
-                            "tableCells": [cell("A\n", 3), cell("B\n", 6)],
+                            "startIndex": 5,
+                            "tableCells": [cell("A\n", 7), cell("B\n", 12)],
                         }
                     ]
                 }
             }
         )
         looks = _RunLooks.from_document(doc)
-        assert looks.within(1, 20) == [_Look(4, 6), _Look(7, 9)]
+        assert looks.within(1, 30) == [_Look(8, 10), _Look(13, 15)]
+        assert _is_paragraph_start(doc, 8)
+        assert _is_paragraph_start(doc, 13)
+        assert not _is_paragraph_start(doc, 4)
+        assert not _is_paragraph_start(doc, 7)
+
+    def test_an_indexless_table_trusts_a_row_and_cell_end_index(self):
+        # #1740 (review): the walk read a row's or cell's own startIndex but
+        # never its endIndex; an own endIndex now advances the walk the way an
+        # item's does, so the cell after one that overhangs its content and
+        # the row after one that overhangs its cells start where their own
+        # endIndex puts them, not where the content happened to end.
+
+        def cell(text: str) -> dict:
+            return {
+                "content": [
+                    {"paragraph": {"elements": [{"textRun": {"content": text, "textStyle": {}}}]}}
+                ]
+            }
+
+        doc = _font_doc(
+            {
+                "table": {
+                    "tableRows": [
+                        {
+                            "startIndex": 2,
+                            "endIndex": 25,
+                            "tableCells": [{"endIndex": 15, **cell("A\n")}, cell("B\n")],
+                        },
+                        {"tableCells": [cell("C\n")]},
+                    ]
+                }
+            }
+        )
+        looks = _RunLooks.from_document(doc)
+        # A ends at 6, but its own endIndex 15 is where B starts; row 1 ends
+        # at B's end, but its own endIndex 25 is where row 2 starts.
+        assert looks.within(1, 40) == [_Look(4, 6), _Look(16, 18), _Look(27, 29)]
         assert _is_paragraph_start(doc, 4)
-        assert _is_paragraph_start(doc, 7)
+        assert _is_paragraph_start(doc, 16)
+        assert _is_paragraph_start(doc, 27)
+        assert not _is_paragraph_start(doc, 7)
+        assert not _is_paragraph_start(doc, 20)
 
     def test_an_indexless_table_closes_with_its_own_marker(self):
         # #1730 (review): the table's own endIndex is one past its last
@@ -3929,15 +3971,18 @@ class TestRunLooks:
         # #1728: both old walks read the paragraph with a truthiness check;
         # the unified walk's `is not None` made an empty {"paragraph": {}}
         # count as a paragraph start and a one-index NORMAL_TEXT span.
+        # #1740 (review): empty means no elements — {"elements": []} is the
+        # same empty — and the item still advances the walk by its marker.
 
         def item(text: str) -> dict:
             return {"paragraph": {"elements": [{"textRun": {"content": text, "textStyle": {}}}]}}
 
-        doc = _font_doc({"paragraph": {}}, item("Tail\n"))
+        doc = _font_doc({"paragraph": {}}, {"paragraph": {"elements": []}}, item("Tail\n"))
         looks = _RunLooks.from_document(doc)
-        assert looks.within(1, 20) == [_Look(2, 7)]
+        assert looks.within(1, 20) == [_Look(3, 8)]
         assert not _is_paragraph_start(doc, 1)
-        assert _is_paragraph_start(doc, 2)
+        assert not _is_paragraph_start(doc, 2)
+        assert _is_paragraph_start(doc, 3)
 
     def test_set_bold_splits_looks(self):
         looks = _RunLooks([_Look(1, 5, weight=300), _Look(5, 8)], [])
