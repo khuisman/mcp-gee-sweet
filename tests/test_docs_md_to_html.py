@@ -11,7 +11,11 @@ from mcp_gee_sweet.tools.docs.ast import BulletItem, Heading, Image, Paragraph, 
 from mcp_gee_sweet.tools.docs.ast_to_markdown import ast_to_markdown
 from mcp_gee_sweet.tools.docs.doc_to_ast import document_to_ast
 from mcp_gee_sweet.tools.docs.emitter import ast_to_requests
-from mcp_gee_sweet.tools.docs.html_parser import _collapse_soft_breaks, html_to_ast
+from mcp_gee_sweet.tools.docs.html_parser import (
+    _collapse_soft_breaks,
+    _without_line_break_edges,
+    html_to_ast,
+)
 from mcp_gee_sweet.tools.docs.md_to_html import (
     _gfm_autolink_matches,
     _md_to_html,
@@ -1165,14 +1169,15 @@ class TestHiddenBlockAfterItemText:
         # spacer paragraph on develop, as <p> </p> is — ended up empty and
         # wasn't emitted. The trim stands aside when it would empty a freshly-
         # closed <p> (#402's blank-line-spacer rule), and the paragraph keeps
-        # its whitespace: a space either side of the comment, and the source
-        # line breaks around one too.
+        # its whitespace: a space either side of the comment. Source line breaks
+        # around one are the block's edges (#1229): the spacer stays, as one
+        # empty paragraph rather than three.
         nodes = html_to_ast("<p> <!-- spacer --> </p>")
         assert [type(n).__name__ for n in nodes] == ["Paragraph"]
         assert _text(nodes[0]) == "  "
         nodes = html_to_ast("<p>\n<!-- x -->\n</p>")
         assert [type(n).__name__ for n in nodes] == ["Paragraph"]
-        assert _text(nodes[0]) == "\n\n"
+        assert _text(nodes[0]) == ""
         # The pop still trims a fresh <p>'s padding when the paragraph has
         # real content before it.
         nodes = html_to_ast("<p>a\n<!-- x -->\n</p>")
@@ -1569,9 +1574,8 @@ class TestLineBreaks:
     def test_inline_code_soft_break_is_a_space(self):
         assert _text(html_to_ast("<p><code>a\nb</code></p>")[0]) == "a b"
 
-    def test_block_edges_and_cells_are_left_alone(self):
-        # #1229 and #1221 own these.
-        assert _text(html_to_ast("<p>a\n</p>")[0]) == "a\n"
+    def test_cells_are_left_alone(self):
+        # #1221 owns these; a block's own edges are #1229's (TestBlockEdgeLineBreaks).
         table = html_to_ast("<table><tr><td>a\nb</td></tr></table>")[0]
         cell_runs = [r for r in table.rows[0].cells[0].children if isinstance(r, Run)]
         assert "".join(r.text for r in cell_runs) == "a\nb"
@@ -1631,7 +1635,7 @@ class TestLineBreakQaRound1:
         ("html", "text"),
         [
             ("<p>text<br></p>", "text"),
-            ("<p>text<br>\n</p>", "text\n"),  # the edge "\n" is #1229's
+            ("<p>text<br>\n</p>", "text"),  # and the source edge after it (#1229)
             ("<h1>Title<br></h1>", "Title"),
             ("<ul><li>item<br></li></ul>", "item"),
             ("<p>a<br><br></p>", "a\v"),
@@ -1800,3 +1804,141 @@ class TestMarkdownItPy43:
         # for markdown-it (Python's \S said no), so D2 separates it as one.
         md = "- item\n\x85| a | b\n|-|-|-|\n| c | d |\n"
         assert _outline(md) == [("UL", 0, "item"), ("TABLE", 2, "")]
+
+
+class TestBlockEdgeLineBreaks:
+    """#1229: a source line break at a block's start or end, with the indentation
+    around it, is layout a browser doesn't show; left in the block's text, each one
+    reached the Docs API as a paragraph break, an empty paragraph."""
+
+    @pytest.mark.parametrize(
+        ("html", "inserted"),
+        [
+            # The issue's three rows.
+            ("<p>a\n</p><p>b</p>", "a\nb\n"),
+            ("<p>\n  Hello\n</p>\n<p>World</p>", "Hello\nWorld\n"),
+            ("<h1>\n  Title\n</h1>", "Title\n"),
+            # A list item's edge was an empty bullet (seen live on PR #1715's QA).
+            ("<ul><li>a\n</li></ul>", "a\n"),
+            ("<ul>\n  <li>\n    a\n  </li>\n  <li>\n    b\n  </li>\n</ul>", "a\nb\n"),
+            ("<ol>\n<li>\n<p>a</p>\n</li>\n</ol>", "a\n"),
+            # A quote and a named-style block.
+            ("<blockquote>\n  <p>\n    q\n  </p>\n</blockquote>", "q\n"),
+            ('<p data-style="TITLE">\n  T\n</p>', "T\n"),
+            # A resumed segment's end: the text after a nested list.
+            ("<ul><li>a<ul><li>b</li></ul>\n  tail\n</li></ul>", "a\n\tb\ntail\n"),
+        ],
+    )
+    def test_edge_line_breaks_insert_no_empty_paragraph(self, html, inserted):
+        assert _html_inserted_text(html) == inserted
+
+    def test_kits_task_list_row(self):
+        # The issue comment's row: "[x]" with nothing after it is literal text, as
+        # #1699 reads it, and its trailing line break no longer adds a bullet.
+        nodes = html_to_ast("<ul><li>[x]\n</li><li>[ ]\ntask</li></ul>")
+        assert [(type(n).__name__, _text(n)) for n in nodes] == [
+            ("BulletItem", "[x]"),
+            ("BulletItem", "task"),
+        ]
+        assert nodes[1].checked is False
+
+    def test_an_empty_task_item_keeps_its_marker(self):
+        # The marker is read before the edges go, so "[ ] \n" is still an empty
+        # unchecked item, not the literal text "[ ]".
+        nodes = html_to_ast("<ul><li>[ ] \n</li></ul>")
+        assert len(nodes) == 1 and nodes[0].checked is False and _text(nodes[0]) == ""
+
+    def test_an_edge_spanning_inline_tags_goes_whole(self):
+        # An inline tag flushes the text before it into a run of its own, so the
+        # edge is read across runs.
+        nodes = html_to_ast("<h2>\n  <a href='https://x.test'>link</a>\n</h2>")
+        assert [(r.text, r.link_url) for r in nodes[0].runs] == [("link", "https://x.test")]
+        nodes = html_to_ast("<p>a\n<b>\n bold\n</b>\n</p>")
+        assert [(r.text, r.bold) for r in nodes[0].runs] == [("a ", None), ("bold", True)]
+
+    def test_an_image_is_content(self):
+        nodes = html_to_ast("<p>\n <img src='https://x.test/a.png'>\n</p>")
+        assert [type(r).__name__ for r in nodes[0].runs] == ["Image"]
+
+    def test_a_final_br_and_the_source_line_break_after_it_both_go(self):
+        assert _html_inserted_text("<p>a<br>\n</p>") == "a\n"
+
+    def test_a_leading_br_stays(self):
+        # A <br> first in a block draws a line in a browser; only the source line
+        # break before it goes.
+        assert _text(html_to_ast("<p>\n<br>a</p>")[0]) == "\va"
+
+    @pytest.mark.parametrize(
+        ("html", "text"),
+        [
+            # An edge holding no line break is the author's.
+            ("<p> a </p>", " a "),
+            # "&nbsp;" isn't formatting whitespace (#402, #444).
+            ("<p>\n&nbsp;x&nbsp;\n</p>", "\xa0x\xa0"),
+            ("<p>&nbsp;</p>", "\xa0"),
+            ("<p>\n&nbsp;\n</p>", "\xa0"),
+        ],
+    )
+    def test_authored_edges_stay(self, html, text):
+        assert _text(html_to_ast(html)[0]) == text
+
+    def test_a_resumed_segments_authored_nbsp_stays(self):
+        # #444: an "&nbsp;" after a nested list is the author's, line breaks or not.
+        nodes = html_to_ast("<ul><li>a<ul><li>b</li></ul>\n&nbsp;\n</li></ul>")
+        assert _text(nodes[-1]) == "\xa0"
+
+    def test_a_whitespace_only_paragraph_is_one_spacer(self):
+        # A fresh <p> holding only whitespace is a spacer (#402): `<p>\n</p>` reads
+        # as `<p> </p>` does, one empty line, where its "\n" made two.
+        assert _html_inserted_text("<p>a</p><p>\n</p><p>b</p>") == "a\n\nb\n"
+        # An empty heading or resumed segment is still dropped.
+        assert _html_inserted_text("<p>a</p><h1>\n</h1><p>b</p>") == "a\nb\n"
+
+    def test_pre_text_keeps_its_whitespace(self):
+        assert _text(html_to_ast("<pre>a\n  b\n</pre>")[0]) == "a\n  b"
+        assert _text(html_to_ast("<pre>  code\n\n  more</pre>")[0]) == "  code\n\n  more"
+
+    @pytest.mark.parametrize(
+        ("html", "text"),
+        [
+            # A browser's parser ignores one line break right after <pre>, so
+            # pretty-printed code has no empty first line.
+            ("<pre>\n  code\n</pre>", "  code"),
+            ("<pre>\r\n  code</pre>", "  code"),
+            ("<pre>&#10;code</pre>", "code"),
+            # Only one: a second is the code's own empty line.
+            ("<pre>\n\ncode</pre>", "\ncode"),
+            # Only when it's the next token: a tag or comment first keeps it.
+            ("<pre><code>\ncode</code></pre>", "\ncode"),
+            ("<pre><!-- c -->\ncode</pre>", "\ncode"),
+        ],
+    )
+    def test_pre_drops_the_line_break_right_after_its_start_tag(self, html, text):
+        assert _text(html_to_ast(html)[0]) == text
+        assert _html_inserted_text(html) == text.replace("\n", "\v") + "\n"
+
+    @pytest.mark.parametrize(
+        ("html", "inserted"),
+        [
+            # Tagless text is plain lines, not HTML to reflow (PR #1356 QA round 1):
+            # a line break inside it, a blank line included, stays a paragraph break.
+            ("hello\nworld", "hello\nworld\n"),
+            ("a\n\nb", "a\n\nb\n"),
+            # Its edges don't: a final line's end, and the break after a tag.
+            ("line1\nline2\n", "line1\nline2\n"),
+            ("\n\nhello", "hello\n"),
+            ("<p>x</p>\nhello\n<p>y</p>", "x\nhello\ny\n"),
+        ],
+    )
+    def test_bare_text_keeps_its_lines_but_not_its_edges(self, html, inserted):
+        assert _html_inserted_text(html) == inserted
+
+    def test_input_runs_are_not_changed(self):
+        runs: list = [Run(text="\n a"), Run(text="b \n", bold=True)]
+        assert [r.text for r in _without_line_break_edges(runs)] == ["a", "b"]
+        assert [r.text for r in runs] == ["\n a", "b \n"]
+
+    def test_whitespace_only_runs(self):
+        assert _without_line_break_edges([Run(text=" \n"), Run(text=" ")]) == []
+        runs: list = [Run(text="  ")]
+        assert _without_line_break_edges(runs) == runs

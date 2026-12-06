@@ -7969,7 +7969,7 @@ print(len(reqs), 'links set')
 - K5: seven paragraphs, `a` through `g`, one letter each. `g` is present
 - K6: a bullet `x`, then `a`, `b` and `y` as unbulleted paragraphs indented under it (inside the item). `y` has the same indent as `a` and `b`
 - K7: six paragraphs, `a` through `f`. `f` is present
-- K8: a bullet whose text is `[x]` (not a checkbox), and a checkbox bullet `task`, unchecked, in one list. An empty bullet between them is the `[x]` item's trailing source line break, #1229's open defect (`<li>a` + a newline + `</li>` does the same on `develop`): record it, don't fail on it
+- K8: a bullet whose text is `[x]` (not a checkbox), and a checkbox bullet `task`, unchecked, in one list, with no empty bullet between them (the `[x]` item's trailing source line break, dropped since #1229)
 - K9: two items in one numbered list, `a\vb` and `cd`
 - K10: one paragraph `a\vb\vc\vd\ve`, then `x`, then a `HEADING_2` `h`, and no `yy` or `zz` paragraph
 - No group's text is missing, and `end` is the last paragraph
@@ -8110,3 +8110,24 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 bullets `item`, `z`. C3 bullets 
 
 **Result (2026-12-02) ✅ PASS** (Kit, PR #1726 @ 99eab2d2)
 Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 one bullet `☐ task`. C5 bullets `bold` (bold: true), `z`. C6 bullets `\u000bx`, `z`. No empty bullet in any group. HTML doc: one bullet `a ` + Courier New `b`, then Heading 2 `x`, then `after`, no empty paragraph between. Docs trashed.
+
+### TC-DOC300: Source line breaks at a block's start or end add no empty paragraph or bullet (#1229) ⚠️ destructive
+
+**Purpose:** HTML with source line breaks just inside a block's tags, as pretty-printed HTML writes it, kept them as text. Each one reached the Docs API as a paragraph break, so `<p>\n  Hello\n</p>` added empty paragraphs around `Hello` and indented it with spaces, and `<li>a\n</li>` added an empty bullet. A `<pre>` likewise kept the line break right after its start tag as an empty first line of the code. Whitespace holding a line break at a block's start or end is now dropped, and so is that one line break after `<pre>`, as a browser renders both. An `&nbsp;`, the rest of a `<pre>`'s text, and tagless text keep theirs.
+
+**Steps**
+1. `create_doc(title="TC-DOC300", folder_id={FOLDER_ID}, content=...)` with this HTML (each `\n` a real newline): `<p>a\n</p><p>b</p><p>\n  Hello\n</p>\n<p>World</p><h1>\n  Title\n</h1><h2>\n  <a href="https://example.com">link</a>\n</h2><ul>\n  <li>\n    one\n  </li>\n  <li>[x]\n</li>\n  <li>[ ]\ntask</li>\n</ul><blockquote>\n  <p>\n    quoted\n  </p>\n</blockquote><p>before spacer</p><p>\n</p><p>\n&nbsp;x\n</p><pre>\n  code\n</pre><p>end</p>`
+2. `create_doc(title="TC-DOC300 bare", folder_id={FOLDER_ID}, content=...)` with `<p>x</p>\nline1\n\nline2\n` (tagless text after a tag, ending in a newline)
+3. `get_doc_structure(doc_id=<id>)` for both docs, and the raw `documents().get()` for the link and the code block's font
+
+**Checks**
+- Step 2's doc: paragraphs `x`, `line1`, an empty paragraph, `line2`, and nothing after `line2`: no empty paragraph before `line1` or after `line2` (the blank line between them is the text's own)
+- Paragraphs `a`, `b`, `Hello`, `World` in that order, with no leading spaces and no empty paragraph between them
+- A Heading 1 `Title`, then a Heading 2 whose whole text is `link`, linked to `https://example.com`
+- Three bullets in one list: `one`, `[x]` (plain text, not a checkbox), and an unchecked checkbox item `task`, with no empty bullet among them
+- A quoted paragraph `quoted`, with no empty paragraph before or after it
+- After `before spacer`, exactly one empty paragraph, then a paragraph whose text is a no-break space then `x` (` x`)
+- A Courier New paragraph `  code` (two leading spaces kept, no empty line before it), then `end` as the last paragraph
+- No other empty paragraph or bullet anywhere in the doc
+
+**Cleanup:** `delete_file` both docs
