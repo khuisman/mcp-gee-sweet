@@ -83,9 +83,12 @@ _SYNC_HASH_CONCURRENCY = 8
 
 # upload_local_folder's uploads in flight at once (#1416). One at a time took
 # about 2 s a file, so a 1,005-file folder ran past a client's 30-minute
-# timeout. Kept below the default executor's thread count, which every
-# execute_in_thread call shares.
-_UPLOAD_FOLDER_CONCURRENCY = 8
+# timeout. Each upload holds a thread of the default executor, which every
+# execute_in_thread call shares and which has min(32, cpu + 4) threads: 5 on a
+# 1-CPU host. Kept below that, as files.py's _CSV_WRITE_CONCURRENCY is, so
+# another tool call on the same server doesn't queue behind a folder upload
+# (PR #1800 QA round 1).
+_UPLOAD_FOLDER_CONCURRENCY = 4
 
 # Custom Drive file property set on a Google Doc created via convert_markdown's
 # native import conversion, recording the exact local filename it was created
@@ -3396,7 +3399,7 @@ def register(tool):
         Upload all files in a local directory (non-recursive) to a Google Drive folder.
         Not available when the server runs with LOCAL_FILE_ACCESS=off.
 
-        Up to 8 files upload at once. A progress notification is sent as each
+        Several files upload at once. A progress notification is sent as each
         file finishes, counting against the number of files to upload (those not
         skipped), so a large folder doesn't look idle to the client. Every
         failed file is logged as a warning on the server, as well as listed in
@@ -3578,9 +3581,18 @@ def register(tool):
 
                 total = len(to_upload)
                 done = [0]
-                sem = asyncio.Semaphore(_UPLOAD_FOLDER_CONCURRENCY)
+                sem = anyio.Semaphore(_UPLOAD_FOLDER_CONCURRENCY)
+                outcomes: list[dict[str, Any] | Exception | None] = [None] * total
 
-                async def _upload_one(p: Path) -> dict[str, Any]:
+                async def _upload_one(i: int, p: Path) -> None:
+                    try:
+                        outcomes[i] = await _upload_and_report(p)
+                    except Exception as e:
+                        # Anything _upload_and_report doesn't turn into a result:
+                        # kept per file, so it can't cancel the other uploads.
+                        outcomes[i] = e
+
+                async def _upload_and_report(p: Path) -> dict[str, Any]:
                     async with sem:
                         # skip_if_exists=False: existence was already decided above
                         # from the single bulk list() call, so _upload_local_file
@@ -3622,14 +3634,20 @@ def register(tool):
                         logger.debug("report_progress failed for %s", p.name, exc_info=True)
                     return result
 
-                # return_exceptions=True lets every in-flight upload finish before
-                # an unexpected exception is reported, instead of orphaning them.
-                outcomes = await asyncio.gather(
-                    *(_upload_one(p) for p in to_upload), return_exceptions=True
-                )
+                # An anyio task group, never asyncio.gather: gather cancels its
+                # children with a native task.cancel(), which an anyio shield
+                # doesn't hold against, so a cancelled call could skip a converted
+                # file's restamp (_restamp_modified_time, #1415). Through a task
+                # group the request's anyio cancellation reaches each upload as
+                # the only kind, as it did when they ran in the host task (PR
+                # #1800 QA round 1).
+                async with anyio.create_task_group() as tg:
+                    for i, p in enumerate(to_upload):
+                        tg.start_soon(_upload_one, i, p)
 
                 for p, result in zip(to_upload, outcomes, strict=True):
-                    if isinstance(result, BaseException):
+                    assert result is not None  # every task stored its outcome
+                    if isinstance(result, Exception):
                         # Whatever the upload was sending may have landed (#1030).
                         may_have_changed = True
                         logger.warning("upload_local_folder: %s failed: %s", p.name, result)

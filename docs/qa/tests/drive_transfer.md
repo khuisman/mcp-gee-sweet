@@ -3770,7 +3770,7 @@ Create a scratch Drive folder `{FOLDER_ID}` on the Shared Drive (a service accou
 4. Run calls 1 to 3 twice more, each time into a fresh `{FOLDER_ID}`.
 
 **Checks**
-- Call 1: all 24 names in `uploaded`; `failed` and `skipped_unverified` are empty. Since #1416 `upload_local_folder` uploads up to 8 files at once, so at about 6 s per converted file under OAuth the call takes roughly 20 to 30 seconds (it took two to three minutes when files went one at a time). The wait for each import adds up to about a second per file on top of that (about 0.2 s on average, measured in PR #1648 QA round 1), never 15 seconds per file.
+- Call 1: all 24 names in `uploaded`; `failed` and `skipped_unverified` are empty. Since #1416 `upload_local_folder` uploads several files at once (`_UPLOAD_FOLDER_CONCURRENCY`), so at about 6 s per converted file under OAuth the call takes well under a minute (it took two to three minutes when files went one at a time). The wait for each import adds up to about a second per file on top of that (about 0.2 s on average, measured in PR #1648 QA round 1), never 15 seconds per file.
 - Call 2: 24 Google Sheets, each named without `.csv`, and every one's `modified_time` is the local mtime in UTC (`2023-01-01T08:00:00.000Z` on a machine in Pacific time). None is today's date. Before the fix, some of them were.
 - Call 3: 24 `actions`, every one `skip` with reason "in sync". None is `download` ("drive newer by …") or `conflict`.
 - All three runs pass: 72 Sheets, none drifted.
@@ -3788,7 +3788,7 @@ Trash each `{FOLDER_ID}` with its contents, then `rm -rf /tmp/qa-304`.
 
 ### TC-D331: A large `upload_local_folder` finishes through the client, and a failed file is logged (#1416) ⚠️ local-filesystem
 
-**Background:** TC-D300's call 1 failed in the ornithomimus release pass: under a service account on the Shared Drive, `upload_local_folder` uploaded 1,005 files one at a time at about 2 s each and sent no progress notifications, so Claude Code gave up after 1800 s, and the server finished at about 1990 s. One file wasn't uploaded, and the server log had no line for it, so its `failed` entry was lost with the response. Uploads now run up to 8 at once, each sends a progress notification as it finishes, and each failed file is logged as a warning.
+**Background:** TC-D300's call 1 failed in the ornithomimus release pass: under a service account on the Shared Drive, `upload_local_folder` uploaded 1,005 files one at a time at about 2 s each and sent no progress notifications, so Claude Code gave up after 1800 s, and the server finished at about 1990 s. One file wasn't uploaded, and the server log had no line for it, so its `failed` entry was lost with the response. Several uploads now run at once (`_UPLOAD_FOLDER_CONCURRENCY`), each sends a progress notification as it finishes, and each failed file is logged as a warning.
 
 **Setup**
 1. Use the service account server (`kai-sa`, or the lane's server configured for the service account): that's where the failure was found. The server must log to a file: `DEBUG_LEVEL` and `LOG_FILE` set in its `.env`. Call that file `{LOG}`.
@@ -3802,7 +3802,7 @@ Trash each `{FOLDER_ID}` with its contents, then `rm -rf /tmp/qa-304`.
 3. `sync_folder(folder_id="{P}", local_path="/tmp/qa-331/src", direction="upload", dry_run=True, result_local_path="/tmp/qa-331-sync.json")`. (Not `search_files`: it has no page token and returns at most 1,000 files.)
 
 **Checks**
-- Call 1 returns to the client: no 1800 s timeout. 1,005 entries in `uploaded`, in sorted order (`f0001.txt` first, `f1005.txt` last), and `failed` holds exactly one entry, `zz-unreadable.txt`, with a permission error. Under a service account it takes a few minutes, not half an hour (a fresh-interpreter run of this change uploaded 1,005 in 230 s, against about 1,990 s one at a time). If the client shows progress, it counts up to 1006.
+- Call 1 returns to the client: no 1800 s timeout. 1,005 entries in `uploaded`, in sorted order (`f0001.txt` first, `f1005.txt` last), and `failed` holds exactly one entry, `zz-unreadable.txt`, with a permission error. Under a service account it takes a few minutes, not half an hour (a fresh-interpreter run of this change uploaded 1,005 in 466 s four at a time, against about 1,990 s one at a time). If the client shows progress, it counts up to 1006.
 - Step 2: one `WARNING` line naming `zz-unreadable.txt` and its error.
 - Call 3: every `f*.txt` (1,005) is planned `skip` "in sync", none `conflict` (a duplicate name would be a `collision`); `zz-unreadable.txt` is `upload` or `local_read_fail`, either is fine.
 

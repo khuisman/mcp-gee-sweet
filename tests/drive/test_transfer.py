@@ -1,6 +1,5 @@
 """Tests for tools/drive/transfer.py (upload_file, _xlsx_range_values, etc.)."""
 
-import asyncio
 import io
 import json
 import logging
@@ -2310,22 +2309,75 @@ class TestUploadLocalFolderConcurrency:
         assert any("b.txt" in m and "boom" in m for m in warnings)
         assert any("c.txt" in m and "vanished" in m for m in warnings)
 
-    async def test_cancelled_upload_is_failed_and_marks_folder_dirty(self, tmp_path, monkeypatch):
-        # A per-file task cancelled on its own comes back from the gather as a
-        # CancelledError: its request may have landed, so the folder is dirty.
+    async def test_cancel_mid_upload_lets_shielded_work_finish(self, tmp_path, monkeypatch):
+        # PR #1800 QA round 1: under asyncio.gather a cancelled call reached
+        # each upload as a native task.cancel(), which an anyio shield doesn't
+        # hold against, so _restamp_modified_time's shielded restamp could be
+        # skipped. The uploads run in an anyio task group, so the shield holds.
+        (tmp_path / "a.csv").write_text("a")
+        (tmp_path / "b.csv").write_text("b")
+        started = anyio.Event()
+        finished: list[str] = []
+
+        async def _shielded_upload(drive_service, local_path, *args, **kwargs):
+            with anyio.CancelScope(shield=True):
+                started.set()
+                await anyio.sleep(0.2)
+                finished.append(Path(local_path).name)
+            return {"fileId": "fid", "name": Path(local_path).name}
+
+        monkeypatch.setattr(transfer_module, "_upload_local_file", _shielded_upload)
+        ctx = self._ctx(self._drive())
+
+        async with anyio.create_task_group() as tg:
+
+            async def _call():
+                await self._tool()(str(tmp_path), "folder1", ctx=ctx)
+
+            tg.start_soon(_call)
+            await started.wait()
+            tg.cancel_scope.cancel()
+
+        assert sorted(finished) == ["a.csv", "b.csv"]
+        # The cancelled call's uploads may have landed (#1030).
+        ctx.request_context.lifespan_context.drive_folder_cache.mark_dirty.assert_called_with(
+            "folder1"
+        )
+
+    async def test_unexpected_exception_fails_only_its_file(self, tmp_path, monkeypatch):
+        # Anything that escapes one upload is that file's failure; it doesn't
+        # cancel the other uploads in the task group.
         (tmp_path / "a.txt").write_text("a")
-        drive_svc = self._drive()
+        (tmp_path / "b.txt").write_text("b")
 
-        async def _cancelled(*args, **kwargs):
-            raise asyncio.CancelledError()
+        async def _upload(drive_service, local_path, *args, **kwargs):
+            if local_path.endswith("a.txt"):
+                await anyio.sleep(0.05)
+            return {"fileId": "fid", "name": Path(local_path).name}
 
-        monkeypatch.setattr(transfer_module, "_upload_local_file", _cancelled)
-        ctx = self._ctx(drive_svc)
+        monkeypatch.setattr(transfer_module, "_upload_local_file", _upload)
+        ctx = self._ctx(self._drive())
+
+        async def _progress(done, total, message):
+            if message.startswith("a.txt"):
+                raise KeyError("escapes")
+
+        ctx.report_progress = _progress
+        real_debug = transfer_module.logger.debug
+
+        def _debug(msg, *args, **kwargs):
+            # The report_progress guard's own log call raises, so the error
+            # escapes _upload_and_report.
+            if msg.startswith("report_progress failed"):
+                raise RuntimeError("log handler broke")
+            return real_debug(msg, *args, **kwargs)
+
+        monkeypatch.setattr(transfer_module.logger, "debug", _debug)
 
         result = await self._tool()(str(tmp_path), "folder1", ctx=ctx)
 
-        assert result["uploaded"] == []
-        assert [f["name"] for f in result["failed"]] == ["a.txt"]
+        assert result["uploaded"] == ["b.txt"]
+        assert result["failed"] == [{"name": "a.txt", "error": "log handler broke"}]
         ctx.request_context.lifespan_context.drive_folder_cache.mark_dirty.assert_called_once_with(
             "folder1"
         )
@@ -8185,6 +8237,10 @@ class _ImportingDrive(_FakeDriveFS):
         self.create_fields: list[str] = []
         self.get_polls = 0
         self.events: list[str] = []
+        # Per file ID, since upload_local_folder runs several at once (#1416):
+        # each file's import moves on after its own polls.
+        self.polls_by_file: dict[str, int] = {}
+        self.events_by_file: dict[str, list[str]] = {}
         self.svc.files.return_value.get.side_effect = self._get
 
     def _create(self, **kwargs):
@@ -8208,16 +8264,20 @@ class _ImportingDrive(_FakeDriveFS):
             resp.execute.side_effect = self.get_error
             return resp
         self.get_polls += 1
-        moved = self.writes_after is not None and self.get_polls > self.writes_after
+        file_id = kwargs.get("fileId")
+        polls = self.polls_by_file[file_id] = self.polls_by_file.get(file_id, 0) + 1
+        moved = self.writes_after is not None and polls > self.writes_after
         created = int(self.created_version or 0)
         version = str(created + 1 if moved else created)
         self.events.append(f"get:{version}")
+        self.events_by_file.setdefault(file_id, []).append(f"get:{version}")
         resp.execute.return_value = {"version": version}
         return resp
 
     def _update(self, **kwargs):
         if "media_body" not in kwargs:
             self.events.append("restamp")
+            self.events_by_file.setdefault(kwargs.get("fileId"), []).append("restamp")
         return super()._update(**kwargs)
 
 
@@ -8439,10 +8499,11 @@ class TestRestampWaitsForImportWrite:
 
         assert sorted(result["uploaded"]) == ["a.csv", "b.csv"]
         assert fs.events.count("restamp") == 2
-        # Each restamp follows a poll that saw the version move.
-        for i, event in enumerate(fs.events):
-            if event == "restamp":
-                assert fs.events[i - 1] == "get:5"
+        # Each file's restamp follows its own poll that saw its version move;
+        # the two files' events interleave, since they upload at once (#1416).
+        assert len(fs.events_by_file) == 2
+        for events in fs.events_by_file.values():
+            assert events == ["get:4", "get:5", "restamp"]
 
     async def test_sync_folder_convert_markdown_restamps_after_the_version_moves(self, tmp_path):
         (tmp_path / "notes.md").write_text("# Heading")
