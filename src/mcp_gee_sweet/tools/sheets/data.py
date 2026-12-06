@@ -165,9 +165,14 @@ def register(tool):
 
         Returns:
             Grid data structure with either full metadata or just values from Google Sheets API,
-            depending on include_grid_data parameter. If local_path is set, returns
+            depending on include_grid_data parameter. Without include_grid_data,
+            valueRanges[0].range is the range Sheets read, as Sheets writes it: a
+            plain tab name bare (Sales!A1:Z1000), one that needs quotes quoted
+            ('Q1'!A1:Z1000, 'My Data'!A1:B2). If local_path is set, returns
             {local_path, spreadsheet_id, sheet, range, bytes_written} instead, plus
-            value_render when include_grid_data is False.
+            value_render when include_grid_data is False; range there is that same
+            range, or with include_grid_data the range requested, its tab name
+            always quoted.
         """
         if local_path:
             # Before any fetch, so a refused destination costs no API call (#796).
@@ -242,6 +247,10 @@ def register(tool):
             )
             if error:
                 return error
+            # Echo the range Sheets says it read, not the one sent: every tab name
+            # goes out quoted (#1792), and Sheets writes a plain one bare
+            # (`Sales!A1:B2`), as update_cells and clear_values report it.
+            full_range = values_result.get("range", full_range)
             result = {
                 "spreadsheetId": spreadsheet_id,
                 "valueRanges": [{"range": full_range, "values": values_result.get("values", [])}],

@@ -272,6 +272,24 @@ class TestGetSheetData:
         call_kwargs = svc.spreadsheets.return_value.values.return_value.get.call_args.kwargs
         assert call_kwargs["range"] == "'S28'"
 
+    @pytest.mark.parametrize(
+        ("sheet", "sheets_range"),
+        [("Sheet1", "Sheet1!A1:Z1000"), ("Q1", "'Q1'!A1:Z1000")],
+    )
+    async def test_range_echoed_is_the_one_sheets_reports(self, sheet, sheets_range, tmp_path):
+        # Every tab goes out quoted (#1792); the result reports the range as Sheets
+        # writes it, a plain name bare, like update_cells and clear_values do.
+        svc = self._service(values=[["a"]])
+        get = svc.spreadsheets.return_value.values.return_value.get.return_value
+        get.execute.return_value = {"range": sheets_range, "values": [["a"]]}
+        ctx = _make_ctx(sheets_service=svc)
+        result = await _data_tools["get_sheet_data"](spreadsheet_id="ss1", sheet=sheet, ctx=ctx)
+        assert result["valueRanges"][0]["range"] == sheets_range
+        manifest = await _data_tools["get_sheet_data"](
+            spreadsheet_id="ss1", sheet=sheet, local_path=str(tmp_path) + "/", ctx=ctx
+        )
+        assert manifest["range"] == sheets_range
+
     async def test_without_grid_data_range_is_optional_and_scoped_when_given(self):
         svc = self._service(values=[["a", "b"]])
         ctx = _make_ctx(sheets_service=svc)
@@ -334,7 +352,8 @@ class TestGetSheetDataValueRender:
     def _service(self, values=None):
         mock = MagicMock()
         mock.spreadsheets.return_value.values.return_value.get.return_value.execute.return_value = {
-            "values": values or []
+            "range": "Sheet1!A1",
+            "values": values or [],
         }
         mock.spreadsheets.return_value.get.return_value.execute.return_value = {}
         return mock
@@ -367,7 +386,7 @@ class TestGetSheetDataValueRender:
         assert self._values_kwargs(svc)["valueRenderOption"] == option
         assert result == {
             "spreadsheetId": "ss1",
-            "valueRanges": [{"range": "'Sheet1'!A1", "values": [["=SUM(A1:A2)"]]}],
+            "valueRanges": [{"range": "Sheet1!A1", "values": [["=SUM(A1:A2)"]]}],
         }
 
     async def test_formula_sends_get_sheet_formulas_request(self):
@@ -894,7 +913,7 @@ class TestUpdateCells:
     def _service(self, sheet_id=0, batch_replies=None, values_batch_result=None):
         mock = MagicMock()
         mock.spreadsheets.return_value.values.return_value.update.return_value.execute.return_value = {
-            "updatedRange": "'Sheet1'!A1:A1",
+            "updatedRange": "Sheet1!A1:A1",
             "updatedCells": 1,
         }
         mock.spreadsheets.return_value.values.return_value.batchUpdate.return_value.execute.return_value = (
@@ -916,7 +935,7 @@ class TestUpdateCells:
         )
         svc.spreadsheets.return_value.values.return_value.update.assert_called_once()
         svc.spreadsheets.return_value.batchUpdate.assert_not_called()
-        assert result == {"updatedRange": "'Sheet1'!A1:A1", "updatedCells": 1}
+        assert result == {"updatedRange": "Sheet1!A1:A1", "updatedCells": 1}
 
     async def test_rich_text_cell_builds_text_format_runs(self):
         svc = self._service(sheet_id=42)
@@ -995,7 +1014,7 @@ class TestUpdateCells:
         result = await _data_tools["update_cells"](
             spreadsheet_id="ss1",
             sheet="Sheet1",
-            range="'Sheet1'!A1:B1",
+            range="Sheet1!A1:B1",
             data=[["plain", runs]],
             ctx=ctx,
         )
@@ -1008,7 +1027,7 @@ class TestUpdateCells:
         ctx = _make_ctx(sheets_service=svc, cache=None, sheet_data_cache=MagicMock())
         runs = [{"text": "See "}, {"text": "docs", "hyperlink": "https://example.com"}]
         result = await _data_tools["update_cells"](
-            spreadsheet_id="ss1", sheet="Sheet1", range="'Sheet1'!A1", data=[[runs]], ctx=ctx
+            spreadsheet_id="ss1", sheet="Sheet1", range="Sheet1!A1", data=[[runs]], ctx=ctx
         )
         assert "error" in result
         svc.spreadsheets.return_value.batchUpdate.assert_not_called()
@@ -1156,7 +1175,7 @@ class TestClearValues:
         mock = MagicMock()
         mock.spreadsheets.return_value.values.return_value.clear.return_value.execute.return_value = {
             "spreadsheetId": "ss1",
-            "clearedRange": "'Sheet1'!A1:Z1000",
+            "clearedRange": "Sheet1!A1:Z1000",
         }
         return mock
 
