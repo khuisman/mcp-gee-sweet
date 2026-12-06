@@ -1979,10 +1979,29 @@ class TestBlockEdgeLineBreaks:
     def test_a_carriage_return_inside_the_text_is_a_line_break(self, html, inserted):
         assert _html_inserted_text(html) == inserted
 
-    def test_a_cr_reference_is_not_normalized(self):
-        # The normalization is the input stream's, before references decode, so a
-        # "&#13;" stays a CR, as in a browser.
-        assert _text(html_to_ast("<p>a&#13;b</p>")[0]) == "a\rb"
+    @pytest.mark.parametrize(
+        ("html", "inserted"),
+        [
+            ("<p>a&#13;b</p>", "a b\n"),
+            ("<p>a&#x0D;b</p>", "a b\n"),
+            ("<pre>c&#13;d</pre>", "c d\n"),
+            # Not the line break right after <pre>: a CR token isn't one.
+            ("<pre>&#13;x</pre>", " x\n"),
+            # Two of them failed the whole create_doc with a 400: every position
+            # after a CR counted a character the Doc doesn't hold.
+            ("<p>a&#13;b</p><pre>c&#13;d</pre><p>end</p>", "a b\nc d\nend\n"),
+        ],
+    )
+    def test_a_cr_reference_is_a_space(self, html, inserted):
+        # PR #1799 QA round 3: the input normalization runs before references
+        # decode, so a "&#13;" still made a CR, which the Docs API drops. A browser
+        # draws it as a space (CSS Text), in <pre> too.
+        assert _html_inserted_text(html) == inserted
+
+    def test_a_cr_reference_in_a_cell_is_a_space(self):
+        table = html_to_ast("<table><tr><td>a&#13;b</td></tr></table>")[0]
+        cell = table.rows[0].cells[0]
+        assert "".join(r.text for r in cell.children if isinstance(r, Run)) == "a b"
 
     @pytest.mark.parametrize(
         ("html", "inserted"),

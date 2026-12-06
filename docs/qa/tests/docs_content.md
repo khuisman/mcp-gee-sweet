@@ -8126,7 +8126,8 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 2. `create_doc(title="TC-DOC300 bare", folder_id={FOLDER_ID}, content=...)` with `<p>x</p>\nline1\n\nline2\n` (tagless text after a tag, ending in a newline)
 3. `create_doc(title="TC-DOC300 round 1", folder_id={FOLDER_ID}, content=...)` with this HTML (each `\n` a newline, each `\r` a lone carriage return): `<xmp>\nxcode</xmp><table><tr><td><pre>\ncell code</pre></td></tr></table><p>\r  cr\r</p><p>x</p>\n  line1\n  line2` (PR #1799 QA round 1)
 4. `create_doc(title="TC-DOC300 round 2", folder_id={FOLDER_ID}, content=...)` with this HTML (each `\r` a lone carriage return), through a client that sends the lone CRs as written: `<p>a\rb</p><pre>c\rd</pre><p>x</p>\re\rf` (PR #1799 QA round 2)
-5. `get_doc_structure(doc_id=<id>)` for all four docs, and the raw `documents().get()` for the link, the code blocks' font and the table cell
+5. `create_doc(title="TC-DOC300 round 3", folder_id={FOLDER_ID}, content="<p>a&#13;b</p><pre>c&#13;d</pre><p>end</p>")` (each `&#13;` the literal character reference; PR #1799 QA round 3)
+6. `get_doc_structure(doc_id=<id>)` for all five docs, and the raw `documents().get()` for the link, the code blocks' font and the table cell
 
 **Checks**
 - Step 2's doc: paragraphs `x`, `line1`, an empty paragraph, `line2`, and nothing after `line2` but the closing empty paragraph every Doc keeps (the one after `end` in step 1's doc too): no empty paragraph before `line1` or added after `line2` (the blank line between them is the text's own)
@@ -8139,8 +8140,9 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 - No other empty paragraph or bullet anywhere in the doc
 - Step 3's doc: a Courier New paragraph that opens with a line break, `\u000bxcode` (`<xmp>` keeps the line break after it, as a browser does; only `<pre>` and `<listing>` drop it); a table whose cell text is Courier New `cell code` with no line break before it; a paragraph `cr` with no empty paragraph around it; then `x`, `  line1` and `  line2`, each line keeping its two leading spaces
 - Step 4's doc: a paragraph `a b` (the CR read as a soft break, a space, not `ab`); a Courier New paragraph `c\u000bd` (the code's own line break); `x`; then two paragraphs `e` and `f` (tagless text's line break is a paragraph break)
+- Step 5: `create_doc` succeeds (no `error`); the doc reads `a b`, a Courier New `c d`, then `end` (each `&#13;` a space, as a browser draws it, not dropped)
 
-**Cleanup:** `delete_file` all four docs
+**Cleanup:** `delete_file` all five docs
 
 **Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 1 (`e09f57cb`).** `mcp-gee-sweet-sky` (OAuth), run folder in the Shared Drive, read raw with `documents().get()`. Step 2's doc: `x`, `line1`, an empty paragraph, `line2`, then only the Doc's own closing paragraph (the AST ends at `line2`). Step 1's doc: `a`, `b`, `Hello`, `World` with no leading spaces or empty paragraphs; `HEADING_1` `Title`; `HEADING_2` `link`, linked to `https://example.com`; one bulleted list `one`, `[x]`, `☐ task`; quoted `quoted`; `before spacer`, one empty paragraph, ` x`; Courier New `  code` with two leading spaces and no empty line before it; `end`, then only the Doc's closing paragraph. Run folder trashed.
 

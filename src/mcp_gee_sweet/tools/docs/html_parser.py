@@ -3621,6 +3621,12 @@ class _AstParser(HTMLParser):
     def handle_data(self, data):
         if self._hidden_depth:
             return
+        # html_to_ast made every source CR an LF, so a CR here came from a "&#13;"
+        # reference. A browser draws it as a space, in <pre> too (CSS Text treats a CR
+        # like a space), and the Docs API drops it: left in, the words beside it
+        # joined, and every request position after it counted a character the Doc
+        # doesn't hold, which failed the batch (PR #1799 QA round 3).
+        data = data.replace("\r", " ")
         if self._pre_fresh:
             # The one line break a browser's parser ignores right after <pre> or
             # <listing>, in the body, a cell or a caption; any other is the code's.
@@ -3951,7 +3957,8 @@ def html_to_ast(html: str) -> list[DocNode]:
     # tokenizes (the HTML spec's input-stream preprocessing), so the parser reads one
     # line break, "\n", everywhere: block edges, soft breaks, bare text's lines, a
     # <pre>'s code (PR #1799 QA rounds 1 and 2). A "&#13;" reference decodes to CR
-    # after this, as in a browser, where it's whitespace, not a line break.
+    # after this, as in a browser, where it's drawn as a space, not a line break;
+    # handle_data makes it one (round 3).
     parser.feed(html.replace("\r\n", "\n").replace("\r", "\n"))
     parser._finalize()
     return parser._nodes
