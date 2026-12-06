@@ -1191,6 +1191,8 @@ PR #1544 QA round 1 found a `formula` dump and a `formatted` dump of one sheet w
 
 **Cleanup:** `delete_file(file_id={SCRATCH})`.
 
+**Result (2026-12-06) ✅ PASS — PR #1798 round 1 (Kit) @ 61501329, OAuth on `mcp-gee-sweet-kit`, scratch spreadsheet in the Shared Drive default folder** — 1 → range `'Q1'`, `[["q1-a","q1-b"],["q1-c","q1-d"]]`. 2 → range `'R1C1'`, `[["r1c1-a","r1c1-b"]]`. 3 → the same two tabs' values. 4 → `[{"sheet":"Q1","cell":"A2","value":"q1-c"}]`. TC-W46 ran next on this same spreadsheet before cleanup. Also checked: `import_csv_to_sheet(sheet_name="Q1")` wrote 2 rows, and `get_sheet_data(sheet="Q1")` read them back. Noted: setup step 5's `update_cells` reply carried Sheets' own `updatedRange` `Sheet1!Q1`, unquoted, while `get_sheet_data(sheet="Sheet1", range="Q1")` now echoes `'Sheet1'!Q1`. Scratch spreadsheets trashed.
+
 ---
 Cleanup: run folder QA-orn-S5-2026-11-08 trashed (it held the fixture copy; the two QA-Summary-183 throwaways were trashed first). Nothing kept. Remaining local scratch: small grid JSONs r03/r03b/r31–r33 in tmp/S5 (≤21 KB each).
 Counts: 48 cases — 47 PASS, 0 FAIL, 0 PARTIAL, 1 SKIP (TC-R03e).
