@@ -143,6 +143,54 @@ class TestCollectDocParagraphs:
         result = list(_collect_doc_paragraphs(doc["body"]["content"]))
         assert result == [("cell one\n", list(range(3, 12)))]
 
+    def test_an_indexless_cell_paragraph_sits_at_the_running_offset(self):
+        # #1740 (review): the collector used to place an index-less cell
+        # paragraph at 1 — the first-element default — while
+        # style._walk_body_items placed it at the running offset, where #1728's
+        # real first-element table had its paragraphs (4 and 7 in the 1x2
+        # case); the two agree now, so find_in_doc offsets on such a table
+        # are the offsets the walk and style_doc_range work with.
+        doc = {
+            "body": {
+                "content": [
+                    {
+                        "table": {
+                            "tableRows": [
+                                {
+                                    "tableCells": [
+                                        {
+                                            "content": [
+                                                {
+                                                    "paragraph": {
+                                                        "elements": [
+                                                            {"textRun": {"content": "A\n"}}
+                                                        ]
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "content": [
+                                                {
+                                                    "paragraph": {
+                                                        "elements": [
+                                                            {"textRun": {"content": "B\n"}}
+                                                        ]
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        }
+        result = list(_collect_doc_paragraphs(doc["body"]["content"]))
+        assert result == [("A\n", [4, 5]), ("B\n", [7, 8])]
+
     def test_skips_non_text_paragraph_elements(self):
         doc = {
             "body": {

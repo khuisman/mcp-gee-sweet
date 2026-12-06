@@ -95,7 +95,22 @@ def element_spans(para: dict[str, Any], para_start: int) -> Iterator[tuple[int, 
         yield start, end, element
 
 
-def _collect_doc_paragraphs(content: list[dict[str, Any]]) -> Iterator[tuple[str, list[int]]]:
+def _paragraph_end(para: dict[str, Any], para_start: int) -> int:
+    """The end of a paragraph item that carries no endIndex of its own: its
+    last element's end — element_spans, the one place element offsets are
+    worked out, so a run with no endIndex is its text's UTF-16 length — or one
+    past the start for a paragraph with no elements, which is still its
+    newline. A paragraph's last run includes the newline that ends it, so the
+    last element's end is the paragraph's end too (#1636)."""
+    end = None
+    for _start, element_end, _element in element_spans(para, para_start):
+        end = element_end
+    return end if end is not None else para_start + 1
+
+
+def _collect_doc_paragraphs(
+    content: list[dict[str, Any]], start: int = 1
+) -> Iterator[tuple[str, list[int]]]:
     """Walk document body content, recursing into table cells, yielding each
     paragraph's text paired with a parallel list of document character indices
     (one per Python character in the text, in UTF-16 code units) — lets a
@@ -106,26 +121,51 @@ def _collect_doc_paragraphs(content: list[dict[str, Any]]) -> Iterator[tuple[str
     can stop pulling early without walking the rest of a large document.
 
     Element offsets come from element_spans, so a missing startIndex carries the
-    offset forward instead of dropping that element's text."""
+    offset forward instead of dropping that element's text. A missing item
+    startIndex carries the running offset forward — the same reconstruction
+    style._walk_body_items makes — and a table's rows and cells each take one
+    index for their own structural marker, with their own startIndex and
+    endIndex trusted where present, so an index-less cell paragraph sits at the
+    running offset instead of 1 (#1740): real output only ever lacks indices on
+    a document's first element, and #1728's first element was a table. A table
+    of contents' entries are not walked; find_in_doc reads a document's text,
+    not its generated TOC. Returns the offset after the last item walked, so
+    the recursive cell walk can carry it forward (yield from binds it)."""
+    offset = start
     for elem in content:
-        if "paragraph" in elem:
-            # Google Docs body content is never index 0 — a missing startIndex
-            # here only happens on the document's very first element, which
-            # implicitly starts at 1 (same convention as tables.py/emitter.py).
+        item_start = elem.get("startIndex", offset)
+        item_end = elem.get("endIndex")
+        para = elem.get("paragraph")
+        if para is not None:
             text_parts: list[str] = []
             indices: list[int] = []
-            for start, _end, pe in element_spans(elem["paragraph"], elem.get("startIndex", 1)):
+            for element_start, _end, pe in element_spans(para, item_start):
                 tr = pe.get("textRun")
                 if tr and tr.get("content"):
                     run_text = decode_code_run_text(tr["content"], tr.get("textStyle", {}))
                     text_parts.append(run_text)
-                    offset = start
+                    position = element_start
                     for ch in run_text:
-                        indices.append(offset)
-                        offset += utf16_len(ch)
+                        indices.append(position)
+                        position += utf16_len(ch)
             if text_parts:
                 yield "".join(text_parts), indices
+            if item_end is None:
+                item_end = _paragraph_end(para, item_start)
         elif "table" in elem:
-            for row in elem["table"].get("tableRows", []):
-                for cell in row.get("tableCells", []):
-                    yield from _collect_doc_paragraphs(cell.get("content", []))
+            cell_offset = item_start + 1
+            for row in elem["table"].get("tableRows") or []:
+                cell_offset = row.get("startIndex", cell_offset) + 1
+                for cell in row.get("tableCells") or []:
+                    cell_start = cell.get("startIndex", cell_offset)
+                    cell_offset = yield from _collect_doc_paragraphs(
+                        cell.get("content") or [], cell_start + 1
+                    )
+                    if cell.get("endIndex") is not None:
+                        cell_offset = cell["endIndex"]
+                if row.get("endIndex") is not None:
+                    cell_offset = row["endIndex"]
+            if item_end is None:
+                item_end = cell_offset + 1
+        offset = item_end if item_end is not None else item_start + 1
+    return offset
