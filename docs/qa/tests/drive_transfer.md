@@ -4038,7 +4038,7 @@ Create a scratch Drive folder `{FOLDER_ID}` on the Shared Drive (a service accou
 4. Run calls 1 to 3 twice more, each time into a fresh `{FOLDER_ID}`.
 
 **Checks**
-- Call 1: all 24 names in `uploaded`; `failed` and `skipped_unverified` are empty. `upload_local_folder` uploads one file at a time, about 6 s per converted file under OAuth, so the call takes two to three minutes and the MCP client may move it to the background. The wait for each import adds up to about a second per file on top of that (about 0.2 s on average, measured in PR #1648 QA round 1), never 15 seconds per file.
+- Call 1: all 24 names in `uploaded`; `failed` and `skipped_unverified` are empty. Since #1416 `upload_local_folder` uploads several files at once (`_UPLOAD_FOLDER_CONCURRENCY`), so at about 6 s per converted file under OAuth the call takes well under a minute (it took two to three minutes when files went one at a time). The wait for each import adds up to about a second per file on top of that (about 0.2 s on average, measured in PR #1648 QA round 1), never 15 seconds per file.
 - Call 2: 24 Google Sheets, each named without `.csv`, and every one's `modified_time` is the local mtime in UTC (`2023-01-01T08:00:00.000Z` on a machine in Pacific time). None is today's date. Before the fix, some of them were.
 - Call 3: 24 `actions`, every one `skip` with reason "in sync". None is `download` ("drive newer by …") or `conflict`.
 - All three runs pass: 72 Sheets, none drifted.
@@ -4053,3 +4053,34 @@ Trash each `{FOLDER_ID}` with its contents, then `rm -rf /tmp/qa-304`.
 **Result (2026-11-27) ✅ PASS (happy path only) — PR #1648 QA round 3, head `6fe1d92e`, via `mcp-gee-sweet-sky` (OAuth) on the Shared Drive.** The fix touches only the poll's error path (a rate-limit 403 keeps polling), so this round ran one converted upload instead of the 24-file batch: `upload_local_file(convert=True)` of a 2023-01-01 CSV gave a Sheet whose `modified_time` was `2023-01-01T08:00:00.000Z`, and `sync_folder(export_format="csv", dry_run=True)` planned it "in sync". A live rate-limit 403 can't be produced on demand, so the new path is covered by `TestRestampWaitsForImportWrite::test_rate_limit_403_keeps_polling` and `tests/test_http_errors.py::TestIsRateLimit403`.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — Three runs into fresh folders `s304-run1/2/3`, one after another. Each call 1 uploaded all 24 with `failed` and `skipped_unverified` empty, taking 22 s, 6 s and 5 s (access log). Call 2: I ran `refresh_cache` on run 1, then read all three folders with a scratch listing (not `list_files`), more than 60 s after each upload. Each folder held 24 Google Sheets with no `.csv` names, and every `modifiedTime` was `2023-01-01T08:00:00.000Z`. Call 3 (dry run, csv): 24 `skip` "in sync" in each run. 72 Sheets, none drifted.
+
+**Result (2026-12-06) ⚠️ PARTIAL — PR #1800 QA round 1, head `e3ce7d07`, via `mcp-gee-sweet-kit` (OAuth) on the Shared Drive.** One run of three. Call 1 uploaded all 24, with `failed` and `skipped_unverified` empty, in 24.3 s (access log), now that 8 upload at once. At +60 s every Sheet's `modified_time` was `2023-01-01T08:00:00.000Z`, and call 3 planned all 24 `skip` "in sync". Runs 2 and 3 weren't done because the round was sent back.
+
+**Result (2026-12-06) ✅ PASS — PR #1800 QA round 2, head `2e69dd6b` (4 at once, anyio task group), via `mcp-gee-sweet-kit` (OAuth) on the Shared Drive.** All three runs, each into a fresh folder: call 1 uploaded all 24, with `failed` and `skipped_unverified` empty, in 47.2 s, 44.2 s and 46.4 s. These ran alongside TC-D331's 1,005-file upload on the same server. At +60 s all 72 Sheets read `2023-01-01T08:00:00.000Z`, and each call 3 planned all 24 `skip` "in sync".
+
+### TC-D331: A large `upload_local_folder` finishes through the client, and a failed file is logged (#1416) ⚠️ local-filesystem
+
+**Background:** TC-D300's call 1 failed in the ornithomimus release pass: under a service account on the Shared Drive, `upload_local_folder` uploaded 1,005 files one at a time at about 2 s each and sent no progress notifications, so Claude Code gave up after 1800 s, and the server finished at about 1990 s. One file wasn't uploaded, and the server log had no line for it, so its `failed` entry was lost with the response. Several uploads now run at once (`_UPLOAD_FOLDER_CONCURRENCY`), each sends a progress notification as it finishes, and each failed file is logged as a warning.
+
+**Setup**
+1. Use the service account server (`kai-sa`, or the lane's server configured for the service account): that's where the failure was found. The server must log to a file: `DEBUG_LEVEL` and `LOG_FILE` set in its `.env`. Call that file `{LOG}`.
+2. `rm -rf /tmp/qa-331 && mkdir -p /tmp/qa-331/src && for i in $(seq -w 1 1005); do printf x > /tmp/qa-331/src/f$i.txt; done`
+3. `printf x > /tmp/qa-331/src/zz-unreadable.txt && chmod 000 /tmp/qa-331/src/zz-unreadable.txt` (one file the server can't read; skip this step, and the checks on it, if the server runs as root).
+4. `create_folder(name="qa-331-concurrency", parent_folder_id="{FOLDER_ID}")`; call the returned ID `{P}`.
+
+**Tool calls**
+1. `upload_local_folder(local_path="/tmp/qa-331/src", parent_folder_id="{P}")`. Note how long it takes.
+2. `grep "upload_local_folder: zz-unreadable.txt failed" {LOG}`
+3. `sync_folder(folder_id="{P}", local_path="/tmp/qa-331/src", direction="upload", dry_run=True, result_local_path="/tmp/qa-331-sync.json")`. (Not `search_files`: it has no page token and returns at most 1,000 files.)
+
+**Checks**
+- Call 1 returns to the client: no 1800 s timeout. 1,005 entries in `uploaded`, in sorted order (`f0001.txt` first, `f1005.txt` last), and `failed` holds exactly one entry, `zz-unreadable.txt`, with a permission error. Under a service account it takes a few minutes, not half an hour (a fresh-interpreter run of this change uploaded 1,005 in 466 s four at a time, against about 1,990 s one at a time). If the client shows progress, it counts up to 1006.
+- Step 2: one `WARNING` line naming `zz-unreadable.txt` and its error.
+- Call 3: every `f*.txt` (1,005) is planned `skip` "in sync", none `conflict` (a duplicate name would be a `collision`); `zz-unreadable.txt` is `upload` or `local_read_fail`, either is fine.
+
+**Teardown**
+`chmod 600 /tmp/qa-331/src/zz-unreadable.txt`, trash `{P}` with its contents, then `rm -rf /tmp/qa-331 /tmp/qa-331-sync.json`.
+
+**Result (2026-12-06) ✅ PASS — PR #1800 QA round 1, head `e3ce7d07`, via `mcp-gee-sweet-kit` (OAuth, not the service account; this slot has no SA server) on the Shared Drive.** Call 1 returned to the client in 224.5 s (access log) with 1,005 `uploaded` in sorted order (`f0001.txt` first, `f1005.txt` last) and `failed` = `[{"name": "zz-unreadable.txt", "error": "[Errno 13] Permission denied: …"}]`. No upload got a rate-limit refusal. Progress notifications weren't observable, because Claude Code moved the call to the background after 120 s. Step 2: one line, `WARNING … upload_local_folder: zz-unreadable.txt failed: [Errno 13] Permission denied: …`. Call 3 (the `sync_folder` dry run): 1,005 `f*.txt` planned `skip` "in sync", and `zz-unreadable.txt` planned `upload` "local only". Call 3 as first written (`search_files` with page tokens) couldn't be run, since `search_files` takes no page token; the case now uses only the `sync_folder` dry run. Not part of this case: calling upload_local_folder again skipped all 1,005 (TC-D300's call 2).
+
+**Result (2026-12-06) ✅ PASS — PR #1800 QA round 2, head `2e69dd6b` (4 at once, anyio task group), via `mcp-gee-sweet-kit` (OAuth, not the service account) on the Shared Drive.** Call 1 returned to the client in 454.6 s (access log), with TC-D304's three runs on the same server part of that time. It listed 1,005 `uploaded` in sorted order (`f0001.txt` … `f1005.txt`) and `failed` = `zz-unreadable.txt` (Errno 13). No upload got a rate-limit refusal. Step 2: one `WARNING … upload_local_folder: zz-unreadable.txt failed: [Errno 13] Permission denied: …` line from this run. Call 3: 1,005 `f*.txt` planned `skip` "in sync", and `zz-unreadable.txt` planned `upload` "local only". Progress notifications still weren't observable, since Claude Code moved the call to the background.

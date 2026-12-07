@@ -1284,3 +1284,36 @@ Filed as #1430 (cosmetic): get_sheet_data(include_grid_data=True) cap error read
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `<dir>` = shard scratch. 1 → `<dir>/Sales_data.json`, `value_render: formatted`; 2 → `<dir>/Sales_formula_data.json`, `value_render: formula`, Totals `=SUM(B2:B5)`/`=SUM(C2:C5)`/`=SUM(D2:D5)` while step 1's file still holds 650/670/705; 3 → `<dir>/grid/Sales_data.json`, range `Sales!A1:B2`, no `value_render` key. Dir removed.
 
 Write copy: QA-anky-F copy W ({SPREADSHEET_ID}). Browser tab 232963C5E5A6A991A3F32001754CD2CD; account check passed (title "mcp-gee-sweet-qa-fixtures-doc - Google Docs").
+
+---
+
+### TC-R48: A tab named like a cell reference is read as the tab, not as that cell of the first sheet (#1792)
+
+**Background:** A bare range such as `Q1` or `R1C1` is a cell reference to Sheets, so before #1792 a read of a tab with that name and no `range` returned cell `Q1` (or `A1`) of the first sheet instead of the tab. Every tab name is now sent quoted.
+
+**Setup:**
+1. `create_spreadsheet(title="TC-R48", folder_id={FOLDER_ID})`. Record `spreadsheetId` as `{SCRATCH}`. Its one tab is `Sheet1`.
+2. `create_sheet(spreadsheet_id={SCRATCH}, title="Q1")` and `create_sheet(spreadsheet_id={SCRATCH}, title="R1C1")`
+3. `update_cells(spreadsheet_id={SCRATCH}, sheet="Q1", range="A1:B2", data=[["q1-a", "q1-b"], ["q1-c", "q1-d"]])`
+4. `update_cells(spreadsheet_id={SCRATCH}, sheet="R1C1", range="A1:B1", data=[["r1c1-a", "r1c1-b"]])`
+5. `update_cells(spreadsheet_id={SCRATCH}, sheet="Sheet1", range="Q1", data=[["marker-Sheet1-Q1"]])` (the cell a bare `Q1` names)
+
+**Steps**
+1. `get_sheet_data(spreadsheet_id={SCRATCH}, sheet="Q1")`
+2. `get_sheet_data(spreadsheet_id={SCRATCH}, sheet="R1C1")`
+3. `get_multiple_sheet_data(queries=[{"spreadsheet_id": "{SCRATCH}", "sheet": "Q1"}, {"spreadsheet_id": "{SCRATCH}", "sheet": "R1C1"}])`
+4. `find_in_spreadsheet(spreadsheet_id={SCRATCH}, query="q1-c", sheet="Q1")`
+5. `get_sheet_data(spreadsheet_id={SCRATCH}, sheet="Sheet1", range="Q1")`
+
+**Checks**
+- 1 returns `valueRanges[0].range` `'Q1'!A1:Z1000` and values `[["q1-a", "q1-b"], ["q1-c", "q1-d"]]`, not `[["marker-Sheet1-Q1"]]`
+- 2 returns `valueRanges[0].range` `'R1C1'!A1:Z1000` and values `[["r1c1-a", "r1c1-b"]]`, not an empty `Sheet1!A1`
+- 3 returns the same two tabs' values as 1 and 2
+- 4 returns one match: `{"sheet": "Q1", "cell": "A2", "value": "q1-c"}`
+- 5 returns `valueRanges[0].range` `Sheet1!Q1`, the tab name bare as Sheets reports it (and as setup step 5's `updatedRange` reads), and values `[["marker-Sheet1-Q1"]]`
+
+**Cleanup:** `delete_file(file_id={SCRATCH})`.
+
+**Result (2026-12-06) ✅ PASS — PR #1798 round 1 (Kit) @ 61501329, OAuth on `mcp-gee-sweet-kit`, scratch spreadsheet in the Shared Drive default folder** — 1 → range `'Q1'`, `[["q1-a","q1-b"],["q1-c","q1-d"]]`. 2 → range `'R1C1'`, `[["r1c1-a","r1c1-b"]]`. 3 → the same two tabs' values. 4 → `[{"sheet":"Q1","cell":"A2","value":"q1-c"}]`. TC-W46 ran next on this same spreadsheet before cleanup. Also checked: `import_csv_to_sheet(sheet_name="Q1")` wrote 2 rows, and `get_sheet_data(sheet="Q1")` read them back. Noted: setup step 5's `update_cells` reply carried Sheets' own `updatedRange` `Sheet1!Q1`, unquoted, while `get_sheet_data(sheet="Sheet1", range="Q1")` now echoes `'Sheet1'!Q1`. Scratch spreadsheets trashed.
+
+**Result (2026-12-06) ✅ PASS — PR #1798 round 2 (Kit) @ 9049ad3a, OAuth on `mcp-gee-sweet-kit`, scratch spreadsheet in the Shared Drive default folder** — 1 → range `'Q1'!A1:Z1000`, `[["q1-a","q1-b"],["q1-c","q1-d"]]`. 2 → range `'R1C1'!A1:Z1000`, `[["r1c1-a","r1c1-b"]]`. 3 → the same two tabs' values. 4 → `[{"sheet":"Q1","cell":"A2","value":"q1-c"}]`. 5 → range `Sheet1!Q1`, matching setup step 5's `updatedRange` `Sheet1!Q1`, and `[["marker-Sheet1-Q1"]]`. Also checked: `get_sheet_data(sheet="Q1", local_path=<dir>/)` manifest `range` `'Q1'!A1:Z1000`. TC-W46 ran next on this same spreadsheet. Scratch spreadsheet trashed, local dir removed.

@@ -702,6 +702,87 @@ def _link_url_error(value: Any) -> str | None:
     return None
 
 
+_BORDER_SIDES = ("top", "right", "bottom", "left")
+
+
+def _cell_border_styles(spec: dict, label: str) -> dict[str, dict] | str:
+    """The `TableCellBorder` each edge of a cell gets from `spec`, keyed by side, or
+    why it can't be sent. Shared by `style_doc_table_cells` (a cell dict) and
+    `apply_theme` (its "table" entry).
+
+    An edge with a `border_<side>` dict takes each field it leaves out from the
+    uniform `border_color`/`border_width`/`border_dash_style`; an edge without one
+    takes the uniform border, if any of those keys is given, else is left out.
+
+    Docs refuses a border with no color as "transparent", even at width 0, and tells
+    the caller to "make its width 0", and one with no width as "Unsupported dimension
+    unit" (both checked live, #1789). Neither names what's missing, so an edge that
+    would go without either is refused here, before any call, naming the keys.
+
+    A key whose value is null counts as left out, in the uniform keys and in a
+    `border_<side>` dict: sent as given, a null color stored a black border and a
+    null width a 0-width one (checked live, PR #1794 QA round 1).
+    """
+    color = spec.get("border_color")
+    width = spec.get("border_width")
+    dash_style = spec.get("border_dash_style")
+    uniform: dict | None = None
+    if color is not None or width is not None or dash_style is not None:
+        uniform = {}
+        if color is not None:
+            uniform["color"] = {"color": {"rgbColor": color}}
+        if width is not None:
+            uniform["width"] = {"magnitude": width, "unit": "PT"}
+        uniform["dashStyle"] = dash_style if dash_style is not None else "SOLID"
+
+    borders: dict[str, dict] = {}
+    for side in _BORDER_SIDES:
+        edge_key = f"border_{side}"
+        if edge_key not in spec:
+            if uniform is not None:
+                borders[side] = uniform
+            continue
+        edge_spec = spec[edge_key]
+        if not isinstance(edge_spec, dict):
+            return (
+                f"{label}'{edge_key}' must be a dict with optional "
+                f"'color'/'width'/'dash_style' keys, got {type(edge_spec).__name__}"
+            )
+        border: dict = {}
+        if edge_spec.get("color") is not None:
+            border["color"] = {"color": {"rgbColor": edge_spec["color"]}}
+        elif uniform is not None and "color" in uniform:
+            border["color"] = uniform["color"]
+        if edge_spec.get("width") is not None:
+            border["width"] = {"magnitude": edge_spec["width"], "unit": "PT"}
+        elif uniform is not None and "width" in uniform:
+            border["width"] = uniform["width"]
+        if edge_spec.get("dash_style") is not None:
+            border["dashStyle"] = edge_spec["dash_style"]
+        elif uniform is not None:
+            border["dashStyle"] = uniform["dashStyle"]
+        else:
+            border["dashStyle"] = "SOLID"
+        borders[side] = border
+
+    problems = []
+    for field, uniform_key in (("color", "border_color"), ("width", "border_width")):
+        sides = [side for side in _BORDER_SIDES if side in borders and field not in borders[side]]
+        if sides:
+            edges = sides[0] if len(sides) == 1 else f"{', '.join(sides[:-1])} and {sides[-1]}"
+            problems.append(
+                f"the {edges} border{'s' if len(sides) > 1 else ''} would be sent with no "
+                f"{field}: give {uniform_key}, or '{field}' in border_<side>"
+            )
+    if problems:
+        return (
+            f"{label}{'; '.join(problems)}. Docs refuses a table cell border without "
+            "both a color and a width; to hide a border, give border_width 0 with a "
+            "border_color"
+        )
+    return borders
+
+
 # The weight Docs gives text when nothing sets one, and what a font request sends
 # when it names none.
 _DEFAULT_WEIGHT = 400
@@ -1666,11 +1747,14 @@ def register(tool):
                     per-edge override, each {"color": {...}, "width": float,
                     "dash_style": str}. Any field omitted from a per-edge dict falls
                     back to the uniform border_color/border_width/border_dash_style
-                    above, if given (the Docs API rejects a border with no color as
-                    "transparent", even at width 0, so a width-only override needs a
-                    color from somewhere). An edge with no border_<side> key falls back
+                    above, if given. An edge with no border_<side> key falls back
                     entirely to the uniform border_color/border_width/border_dash_style,
                     if given; with neither, that edge's border is left untouched.
+                    Every border set needs both a color and a width, from its own
+                    dict or the uniform keys, even a hidden one at width 0: a call
+                    that leaves either out (a null value counts as left out)
+                    returns {"error"} naming the edge and the key, before any
+                    request.
                 row_span (int): default 1
                 column_span (int): default 1
 
@@ -1704,7 +1788,7 @@ def register(tool):
             return {"error": "cells list is empty"}
 
         requests = []
-        for cell in cells:
+        for position, cell in enumerate(cells):
             table_cell_style = {}
             fields = []
 
@@ -1721,52 +1805,13 @@ def register(tool):
                     table_cell_style[api_key] = {"magnitude": cell[key], "unit": "PT"}
                     fields.append(api_key)
 
-            has_uniform_border = (
-                "border_color" in cell or "border_width" in cell or "border_dash_style" in cell
-            )
-            uniform_border: dict | None = None
-            if has_uniform_border:
-                uniform_border = {}
-                if "border_color" in cell:
-                    uniform_border["color"] = {"color": {"rgbColor": cell["border_color"]}}
-                if "border_width" in cell:
-                    uniform_border["width"] = {"magnitude": cell["border_width"], "unit": "PT"}
-                uniform_border["dashStyle"] = cell.get("border_dash_style", "SOLID")
-
-            for side in ("top", "right", "bottom", "left"):
-                edge_key = f"border_{side}"
+            borders = _cell_border_styles(cell, f"cells[{position}]: ")
+            if isinstance(borders, str):
+                return {"error": borders}
+            for side, border in borders.items():
                 api_key = f"border{side.capitalize()}"
-                if edge_key in cell:
-                    edge_spec = cell[edge_key]
-                    if not isinstance(edge_spec, dict):
-                        return {
-                            "error": f"'{edge_key}' must be a dict with optional "
-                            f"'color'/'width'/'dash_style' keys, got "
-                            f"{type(edge_spec).__name__}"
-                        }
-                    border = {}
-                    if "color" in edge_spec:
-                        border["color"] = {"color": {"rgbColor": edge_spec["color"]}}
-                    elif uniform_border is not None and "color" in uniform_border:
-                        # The Docs API rejects a border with a non-zero width and no
-                        # color as "transparent" — an edge override that only sets
-                        # width must still inherit a color from somewhere.
-                        border["color"] = uniform_border["color"]
-                    if "width" in edge_spec:
-                        border["width"] = {"magnitude": edge_spec["width"], "unit": "PT"}
-                    elif uniform_border is not None and "width" in uniform_border:
-                        border["width"] = uniform_border["width"]
-                    if "dash_style" in edge_spec:
-                        border["dashStyle"] = edge_spec["dash_style"]
-                    elif uniform_border is not None:
-                        border["dashStyle"] = uniform_border["dashStyle"]
-                    else:
-                        border["dashStyle"] = "SOLID"
-                    table_cell_style[api_key] = border
-                    fields.append(api_key)
-                elif uniform_border is not None:
-                    table_cell_style[api_key] = uniform_border
-                    fields.append(api_key)
+                table_cell_style[api_key] = border
+                fields.append(api_key)
 
             if not table_cell_style:
                 continue
@@ -2358,11 +2403,12 @@ def register(tool):
           border_top, border_right, border_bottom, border_left (dict): optional
               per-edge override, each {"color": {...}, "width": float, "dash_style": str}.
               Any field omitted from a per-edge dict falls back to the uniform
-              border_color/border_width/border_dash_style above, if given (the Docs API
-              rejects a border with no color as "transparent", even at width 0, so a
-              width-only override needs a color from somewhere). An edge with no
-              border_<side> key falls back entirely to the uniform border_color/
-              border_width/border_dash_style, if given.
+              border_color/border_width/border_dash_style above, if given. An edge with
+              no border_<side> key falls back entirely to the uniform border_color/
+              border_width/border_dash_style, if given. Every border set needs both a
+              color and a width, even a hidden one at width 0: a theme that leaves
+              either out (a null value counts as left out) returns {"error"} naming
+              the edge and the key, before any request.
           cell_padding (float, points — all four sides),
           header_background (dict) — first row only
 
@@ -2387,6 +2433,14 @@ def register(tool):
                 problem = _font_family_error(entry["font_family"], nullable=False)
                 if problem:
                     return {"error": f"theme[{style_type!r}]: {problem}"}
+        table_borders: dict[str, dict] = {}
+        if table_style:
+            if not isinstance(table_style, dict):
+                return {"error": f"theme['table'] must be a dict, got {type(table_style).__name__}"}
+            borders = _cell_border_styles(table_style, "theme['table']: ")
+            if isinstance(borders, str):
+                return {"error": borders}
+            table_borders = borders
 
         requests = []
 
@@ -2503,54 +2557,6 @@ def register(tool):
                     )
 
         if table_style and doc:
-            has_uniform_border = any(
-                k in table_style for k in ("border_color", "border_width", "border_dash_style")
-            )
-            uniform_border: dict | None = None
-            if has_uniform_border:
-                uniform_border = {}
-                if "border_color" in table_style:
-                    uniform_border["color"] = {"color": {"rgbColor": table_style["border_color"]}}
-                if "border_width" in table_style:
-                    uniform_border["width"] = {
-                        "magnitude": table_style["border_width"],
-                        "unit": "PT",
-                    }
-                uniform_border["dashStyle"] = table_style.get("border_dash_style", "SOLID")
-
-            edge_borders: dict[str, dict] = {}
-            for side in ("top", "right", "bottom", "left"):
-                edge_key = f"border_{side}"
-                if edge_key in table_style:
-                    edge_spec = table_style[edge_key]
-                    if not isinstance(edge_spec, dict):
-                        return {
-                            "error": f"table['{edge_key}'] must be a dict with optional "
-                            f"'color'/'width'/'dash_style' keys, got "
-                            f"{type(edge_spec).__name__}"
-                        }
-                    edge_border: dict = {}
-                    if "color" in edge_spec:
-                        edge_border["color"] = {"color": {"rgbColor": edge_spec["color"]}}
-                    elif uniform_border is not None and "color" in uniform_border:
-                        # The Docs API rejects a border with a non-zero width and no
-                        # color as "transparent" — a width-only override needs a color
-                        # from somewhere.
-                        edge_border["color"] = uniform_border["color"]
-                    if "width" in edge_spec:
-                        edge_border["width"] = {"magnitude": edge_spec["width"], "unit": "PT"}
-                    elif uniform_border is not None and "width" in uniform_border:
-                        edge_border["width"] = uniform_border["width"]
-                    if "dash_style" in edge_spec:
-                        edge_border["dashStyle"] = edge_spec["dash_style"]
-                    elif uniform_border is not None:
-                        edge_border["dashStyle"] = uniform_border["dashStyle"]
-                    else:
-                        edge_border["dashStyle"] = "SOLID"
-                    edge_borders[side] = edge_border
-
-            has_borders = has_uniform_border or bool(edge_borders)
-
             for elem in doc.get("body", {}).get("content", []):
                 if "table" not in elem:
                     continue
@@ -2579,13 +2585,9 @@ def register(tool):
                             cell_style[f"padding{side}"] = {"magnitude": pad, "unit": "PT"}
                             style_fields.append(f"padding{side}")
 
-                    if has_borders:
-                        for side in ("Top", "Right", "Bottom", "Left"):
-                            resolved_border = edge_borders.get(side.lower(), uniform_border)
-                            if resolved_border is None:
-                                continue
-                            cell_style[f"border{side}"] = resolved_border
-                            style_fields.append(f"border{side}")
+                    for side, border in table_borders.items():
+                        cell_style[f"border{side.capitalize()}"] = border
+                        style_fields.append(f"border{side.capitalize()}")
 
                     if not style_fields:
                         continue

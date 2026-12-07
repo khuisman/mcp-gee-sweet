@@ -29,7 +29,8 @@ _HEADING_TAGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 # spec's display:block elements (Rendering, "Flow content" and "Sections and headings",
 # plus details, summary and fieldset), less those handled by name (p, pre, headings,
 # lists, blockquote, table). Text directly inside one is its own paragraph. An allowlist
-# rather than "any unknown tag": an inline tag with no block around it stays a no-op.
+# rather than "any unknown tag": an inline tag with no block around it opens no block of
+# its own, and its text gets the implicit paragraph bare text gets (#1795).
 _CONTAINER_TAGS = {
     "address",
     "article",
@@ -63,6 +64,18 @@ _CONTAINER_TAGS = {
 # Newer stdlib HTMLParser versions read <xmp>'s and <plaintext>'s content as raw text,
 # which suits code: there it's one text run either way.
 _PRE_ALIASES = {"listing": "pre", "xmp": "pre", "plaintext": "pre"}
+# The tags after whose start tag a browser's parser ignores one line break (the HTML
+# spec's "in body" rules for "pre" and "listing"); <xmp> and <plaintext> keep it.
+_SKIPS_FIRST_NEWLINE = frozenset({"pre", "listing"})
+
+
+def _without_first_line_break(text: str) -> str:
+    """`text` without one line break at its start, if it opens with one: the line break
+    a browser's parser ignores right after <pre> (#1229). html_to_ast has already made
+    every CRLF and CR an LF."""
+    return text[1:] if text.startswith("\n") else text
+
+
 # The block tag of a paragraph opened for text directly inside a container. Never a
 # _BLOCK_TAGS entry: only _end_anonymous_block closes it.
 _ANONYMOUS_BLOCK = "div"
@@ -74,9 +87,18 @@ _ANONYMOUS_BLOCK = "div"
 # play or draw one, so its fallback content is what a reader can get, and one left
 # unclosed in Markdown would otherwise hide the rest of the document (PR #1400 QA
 # round 2).
+#
+# SVG's <desc> and <metadata> and MathML's <annotation> and <annotation-xml> describe
+# the drawing or formula and are never drawn (PR #1802 QA round 1: an inline icon's
+# "<svg><desc>icon of a cat</desc>…" wrote its description as a paragraph). An
+# unclosed one in HTML input still ends with the <svg> or <math> around it (#1391).
 _HIDDEN_TAGS = {
+    "annotation",
+    "annotation-xml",
     "datalist",
+    "desc",
     "iframe",
+    "metadata",
     "noembed",
     "noframes",
     "noscript",
@@ -85,6 +107,12 @@ _HIDDEN_TAGS = {
     "template",
     "title",
 }
+# A form control a browser draws as a widget whose text is no paragraph of its own:
+# a <select> shows one option in a closed box, and listing every option's text
+# ("AB" for two options, PR #1802 QA round 1) reads as content that isn't there. Its
+# content is hidden like a _HIDDEN_TAGS element's, but the control itself is a box a
+# Doc can't hold, so dropping it keeps #401's boundary (_draws_its_own_box).
+_HIDDEN_CONTENT_CONTROLS = {"select"}
 # An end tag outside the table structure never closes past an open table or cell, as in
 # a browser: a </div> inside a cell can't close a <div> around the table.
 _TABLE_SCOPE_TAGS = {"table", "td", "th"}
@@ -329,8 +357,9 @@ class _OpenElement:
 _MARK_RGB = (1.0, 1.0, 0.0)
 # Every inline tag that styles its text: the Run/Image field it sets and the value.
 # The one mapping: the tag sets below, which handle_starttag/handle_endtag use, are
-# derived from it, and so is a bare top-level <img>'s style (_bare_character_style,
-# #1475), so a tag added here styles both. <del> strikes too (#1077). <sub>/<sup> set
+# derived from it, and so is the style an inline tag opened with no block around it
+# records on its element (#1404), which a bare top-level <img> takes too (#1475,
+# through _run_style since PR #1802), so a tag added here styles both. <del> strikes too (#1077). <sub>/<sup> set
 # baselineOffset, and the innermost open one wins (#1119). <code> is code-styled
 # outside <pre>.
 _INLINE_CHARACTER_STYLES: dict[str, tuple[str, object]] = {
@@ -410,8 +439,8 @@ def _resets_own_style(tag: str, attr_dict: dict) -> bool:
 # since HTMLParser has no built-in HTML5 void-element awareness. Excluded from
 # _tag_depth tracking below — otherwise one of these written without a
 # trailing slash (e.g. "<img src=\"x\">", plain "<hr>") would increment the
-# depth counter with nothing to ever decrement it, permanently breaking the
-# depth-0 "genuinely bare text" check in handle_data for the rest of the
+# depth counter with nothing to ever decrement it, permanently breaking every
+# depth-0 check (the <hr> in an open block below) for the rest of the
 # document (#343 follow-up).
 _VOID_TAGS = {
     "area",
@@ -428,6 +457,46 @@ _VOID_TAGS = {
     "track",
     "wbr",
 }
+
+# The tags whose element draws something of its own in a browser, so dropping one
+# leaves a gap a Doc keeps as an empty paragraph (_block_had_unsupported_content,
+# #401): the HTML spec's "embedded content" category, a rule, and the form controls
+# a browser draws as a widget (<input>, <button>, <select>, <textarea>, <progress>,
+# <meter>; PR #1802 QA round 1). Any other tag draws nothing itself: a <span> or a
+# custom element only holds content this parser reads on its own, and <wbr>, <meta>
+# or <link> draw nothing at all, so one in a resumed segment
+# ("<li>a<ul>…</ul><span></span></li>", the implicit paragraph after a block) added an
+# empty paragraph (#1795). Only a resumed segment reads this; a fresh block keeps any
+# dropped element as its boundary (the start-tag fallthrough).
+_DRAWS_ITS_OWN_BOX = {
+    "audio",
+    "button",
+    "canvas",
+    "embed",
+    "hr",
+    "iframe",
+    "img",
+    "input",
+    "math",
+    "meter",
+    "object",
+    "picture",
+    "progress",
+    "select",
+    "svg",
+    "textarea",
+    "video",
+}
+
+
+def _draws_its_own_box(tag: str, attr_dict: dict) -> bool:
+    """Whether dropping this element loses something a browser draws (_DRAWS_ITS_OWN_BOX):
+    an <input type="hidden"> draws nothing, whatever the type's case (a browser
+    matches the keyword ignoring ASCII case, without trimming it)."""
+    if tag == "input" and (attr_dict.get("type") or "").lower() == "hidden":
+        return False
+    return tag in _DRAWS_ITS_OWN_BOX
+
 
 # The literal whitespace characters a markup pretty-printer/renderer can
 # actually emit as structural formatting noise: source indentation (a run of
@@ -520,6 +589,89 @@ def _without_trailing_line_break(runs: list[Run | Image]) -> list[Run | Image]:
             break
         runs.pop()
     return runs
+
+
+def _without_line_break_edges(
+    runs: list[Run | Image], *, keep_indent: bool = False
+) -> list[Run | Image]:
+    """`runs` without the formatting whitespace at either end of their text when that
+    whitespace holds a line break (#1229): pretty-printed HTML writes `<p>\\n  Hello\\n</p>`,
+    a browser shows "Hello", and each "\\n" left in a block's text reaches the Docs API
+    as a paragraph break, an empty paragraph (a bulleted one in an `<li>`). A line break
+    is "\\n": html_to_ast normalizes CRLF and CR to it first. Each edge is read across
+    runs, since an inline tag flushes the text before it into a run of its own
+    (`<h2>\\n  <a>link</a>\\n</h2>`), and goes whole, its spaces with its line break.
+    With keep_indent (bare text, whose lines are paragraphs) the leading edge goes only
+    through its last line break, so the first line keeps its indentation as the others
+    do. An edge holding no line break stays: an authored space, and an "&nbsp;" or a
+    <br>'s "\\v", which aren't ASCII formatting whitespace (#402, #444). An image is
+    content. Runs that are nothing but formatting whitespace holding a line break come
+    back empty. Returns new Run objects; the caller's are never changed."""
+    return _without_line_break_edge_runs(
+        _without_line_break_edge_runs(runs, leading=True, keep_indent=keep_indent),
+        leading=False,
+        keep_indent=False,
+    )
+
+
+def _last_line_break_end(text: str) -> int:
+    """The offset just past the last line break in `text`, or -1 if none."""
+    last = text.rfind("\n")
+    return last + 1 if last != -1 else -1
+
+
+def _without_line_break_edge_runs(
+    runs: list[Run | Image], *, leading: bool, keep_indent: bool
+) -> list[Run | Image]:
+    """One side of _without_line_break_edges: the runs at that end that are nothing but
+    formatting whitespace, plus the edge of the first run with content, dropped together
+    when together they hold a line break; with keep_indent, on the leading side, only
+    through the last line break."""
+    n = len(runs)
+    i = 0
+    # Leading side only: the run and offset just past the edge's last line break.
+    cut: tuple[int, int] | None = None
+    has_break = False
+    while i < n:
+        index = i if leading else n - 1 - i
+        run = runs[index]
+        if not (isinstance(run, Run) and _is_formatting_whitespace(run.text)):
+            break
+        end = _last_line_break_end(run.text)
+        if end != -1:
+            has_break = True
+            cut = (index, end)
+        i += 1
+    if i == n:
+        return [] if has_break else runs
+    index = i if leading else n - 1 - i
+    boundary = runs[index]
+    if isinstance(boundary, Run):
+        text = boundary.text
+        kept = (
+            text.lstrip(_ASCII_FORMATTING_WHITESPACE)
+            if leading
+            else text.rstrip(_ASCII_FORMATTING_WHITESPACE)
+        )
+        edge = text[: len(text) - len(kept)] if leading else text[len(kept) :]
+        end = _last_line_break_end(edge)
+        if end != -1:
+            has_break = True
+            cut = (index, end)
+        boundary = replace(boundary, text=kept)
+    if not has_break:
+        return runs
+    if not leading:
+        return [*runs[:index], boundary]
+    if keep_indent and cut is not None:
+        # Keep the indentation after the last line break, which may sit in the runs
+        # that follow it (each a run of formatting whitespace) and in the boundary.
+        at, offset = cut
+        head = runs[at]
+        assert isinstance(head, Run)
+        rest = head.text[offset:]
+        return [*([replace(head, text=rest)] if rest else []), *runs[at + 1 :]]
+    return [boundary, *runs[index + 1 :]]
 
 
 def _is_resumed_authored_whitespace(resumed: bool, runs: list[Run | Image], raw_text: str) -> bool:
@@ -627,9 +779,9 @@ def _collapse_soft_breaks(
     "\\v", which already breaks the line. Only ASCII formatting whitespace collapses, so
     an authored "&nbsp;" stays. The stretch's space goes in the run where it starts.
 
-    A stretch at either end of the text is left as it is: whitespace at a block's edges
-    is #1229's question, and the trimming rules for a segment's edges (#402, #444,
-    #1116) already decide what reaches here. So is <pre> text, whose line breaks are
+    A stretch at either end of the text is left as it is: _emit_block_node drops the
+    edges after this runs (_without_line_break_edges, #1229), and the trimming rules for
+    a segment's edges (#402, #444, #1116) decide what reaches here. So is <pre> text, whose line breaks are
     the code's, and a table cell's, which is #1221's. Returns new Run objects; the
     caller's are never changed.
 
@@ -772,7 +924,8 @@ def _drop_final_line_break(runs: list[Run | Image]) -> tuple[list[Run | Image], 
     segment's text (at a block's end or right before a nested block), but Docs draws an
     empty line for a paragraph's final "\\v" (PR #1356 QA round 1). A segment left with
     nothing is still a line: _emit_block_node keeps it (round 3). Only one goes: `a<br><br>` keeps one empty line,
-    as a browser shows. The whitespace after it is left for #1229. Returns new Run
+    as a browser shows. The whitespace after it stays here; _emit_block_node's edge
+    trim drops it when it holds a line break (#1229). Returns new Run
     objects; the caller's are never changed."""
     for i in range(len(runs) - 1, -1, -1):
         run = runs[i]
@@ -815,6 +968,10 @@ class _BlockFrame:
     # The interrupted block's _block_anonymous, so a resumed anonymous paragraph
     # still counts as "no block of its own" for a later inline tag (#1404 review).
     anonymous: bool = False
+    # The interrupted block was the parser's own top-level paragraph
+    # (_open_top_level_paragraph), so its resumed segment picks its kind from its own
+    # first text, as a fresh one does (PR #1802 QA round 2).
+    top_level: bool = False
 
 
 def _px_to_pt(value: str) -> float | None:
@@ -958,6 +1115,8 @@ class _AstParser(HTMLParser):
         self._block_resumed = False
         self._block_implicit = False  # see _open_block
         self._block_anonymous = False  # see _open_block
+        self._block_top_level = False  # see _open_top_level_paragraph
+        self._block_kind_pending = False  # see _resume_interrupted_block
         # True while the last content of the current segment is a <br>: only then does
         # _emit_block_node drop a final "\v", so an authored "\v" character stays
         # (PR #772). Per-segment, reset by _open_block.
@@ -1051,6 +1210,12 @@ class _AstParser(HTMLParser):
         # _tag_depth, which its start tag never incremented (PR #1301 QA round 1).
         self._li_heading_tags: list[str] = []
         self._in_pre = False  # inside <pre>; text is literal, runs get font_family
+        # True from a <pre> or <listing> start tag until the next token, in the body, a
+        # table cell or a caption: a browser's parser ignores one line break that is
+        # that token (PR #1586 review, #1229), so `<pre>\ncode` has no empty first
+        # line, while `<pre><code>\ncode` keeps it, as does `<xmp>`, which the rule
+        # doesn't cover. Every token handler clears it; handle_data consumes it.
+        self._pre_fresh = False
 
         # Ids of the open <blockquote> tags, outermost first (#476, #1098); its
         # length is the nesting depth. Read directly (via _blockquote_fields) at
@@ -1180,12 +1345,6 @@ class _AstParser(HTMLParser):
         # Open <pre> tags inside a table cell, whose whitespace is never trimmed
         # and whose runs are code-styled (#1417), like a body <pre>'s.
         self._cell_pre_depth = 0
-        # True between a <pre> that opened inside the caption being captured and
-        # the caption path's first data chunk inside it: a browser's parser
-        # ignores the one line break right after <pre>, so the caption's code
-        # block starts without an empty first line (PR #1586 review). Cleared by
-        # the first data, by </pre> and by the caption capture itself.
-        self._caption_pre_fresh = False
         # #1418: the cell's next text sits right after a nested table's </table>, so
         # its leading source spacing collapses at the start of the line that follows,
         # as a browser draws it (see handle_data). Cleared at a cell's start and end.
@@ -1289,20 +1448,6 @@ class _AstParser(HTMLParser):
         # for pending runs, which can differ at the pieces' inner edges.
         self._pending_visible += _visible_len(text)
         self._buffer_visible = 0
-
-    def _bare_character_style(self) -> dict:
-        """_character_style for a bare top-level <img>, wrapped only in inline tags
-        (`<b><img></b>`). No block was open when those tags started, so they raised no
-        style depth; read the same mapping from the open-element stack instead, as the
-        bare link is kept apart (_bare_link_url). Outermost first, so the innermost
-        open <sub>/<sup> wins, as in a block."""
-        style: dict = dict.fromkeys(self._character_style())
-        for element in self._open_elements:
-            if not element.inert and element.tag in _INLINE_CHARACTER_STYLES:
-                field_name, value = _INLINE_CHARACTER_STYLES[element.tag]
-                # A copy, so no two nodes share the one RGBColor in the mapping.
-                style[field_name] = copy.copy(value)
-        return style
 
     def _character_style(self) -> dict:
         """The character style of the inline tags open right now, as the Run/Image
@@ -1478,6 +1623,9 @@ class _AstParser(HTMLParser):
         # as the parser's own construct, so an inline tag opened in it is bare-side
         # (#1404 review).
         self._block_anonymous = anonymous
+        # Set by _open_top_level_paragraph and _resume_interrupted_block after this.
+        self._block_top_level = False
+        self._block_kind_pending = False
         self._ends_with_line_break = False
         self._segment_had_line_break = False
         self._block_had_unsupported_content = False
@@ -1643,6 +1791,60 @@ class _AstParser(HTMLParser):
             and not self._hidden_depth
             and (self._p_splits_open > 0 or bool(self._container_depth or self._blockquote_ids))
         )
+
+    def _can_open_top_level_paragraph(self) -> bool:
+        """True where content with no block of its own, and no container, quote or
+        split <p> around it either (_can_open_anonymous_block), opens a paragraph
+        of the parser's own: at the top level, outside any table (#343, #1795)."""
+        return self._block_tag is None and self._table_depth == 0 and not self._hidden_depth
+
+    def _open_top_level_paragraph(self) -> None:
+        """Open the paragraph for top-level content with no block of its own (#1795).
+
+        Inside an inline tag ("<b>Note:</b> the rest", "<span><br>x</span>") the
+        content is HTML: it's the anonymous paragraph a container's own content gets
+        (#1391), whose source line breaks are soft breaks and whose edges' formatting
+        whitespace goes, as a browser draws it, and as create_doc's docstring says
+        ("In HTML, a line break inside a tag's text is a space"). Only text with no
+        tag around it at all gets the implicit paragraph (#343), which keeps its source
+        lines as paragraphs, since text sent with no tags is plain lines (PR #1356 QA
+        round 1; PR #1802 QA round 1). Either way an inline tag open here stays
+        bare-side, its style on its element (#1404)."""
+        if self._tag_depth:
+            self._open_block(_ANONYMOUS_BLOCK, resumed=False, named_style=None, anonymous=True)
+        else:
+            self._open_block("p", resumed=False, named_style=None, implicit=True)
+        self._block_top_level = True
+
+    def _settle_top_level_kind(self) -> None:
+        """At a resumed top-level segment's first text, give it the kind a fresh one
+        opened there would have (_open_top_level_paragraph): anonymous inside an inline
+        tag, else implicit. The segment's tag stays as it was; only the kind, which
+        decides whether source line breaks collapse, follows the text (PR #1802 QA
+        round 2)."""
+        self._block_kind_pending = False
+        self._block_anonymous = bool(self._tag_depth)
+        self._block_implicit = not self._tag_depth
+
+    def _collapse_tagged_soft_breaks(self, data: str) -> str:
+        """`data`, text inside an inline tag in the implicit paragraph, with each source
+        line break written as a browser draws it, as _collapse_soft_breaks writes a
+        block's at its close: the formatting whitespace around it becomes one space, or
+        nothing where it opens a line (the segment's start, or right after a <br>). The
+        implicit paragraph skips that collapse, since tagless text keeps its lines, so
+        the tagged text is collapsed here, as it's buffered. Linear (_soft_break_spans)."""
+        spans = _soft_break_spans(data)
+        if not spans:
+            return data
+        opens_line = self._tail_kind() != "text"
+        pieces = []
+        last = 0
+        for start, end in spans:
+            pieces.append(data[last:start])
+            pieces.append("" if start == 0 and opens_line else " ")
+            last = end
+        pieces.append(data[last:])
+        return "".join(pieces)
 
     def _tail_kind(self) -> str:
         """What ends the open segment's content (#1403): "text" for characters a
@@ -1862,6 +2064,22 @@ class _AstParser(HTMLParser):
             return {}
         return {"list_depth": len(ordered) - 1, "list_path": path}
 
+    def _block_side_inline_open(self) -> bool:
+        """Whether any block-side inline state is open: what
+        _close_dangling_inline_formatting resets at a block boundary. With none
+        open, every open inline tag keeps its style on its element (#1404), so a
+        boundary drawn now loses no style (#1795)."""
+        return bool(
+            self._bold_depth
+            or self._italic_depth
+            or self._underline_depth
+            or self._strike_depth
+            or self._mark_depth
+            or self._baseline_stack
+            or self._code_depth
+            or self._link_url
+        )
+
     def _close_dangling_inline_formatting(self):
         """A block boundary is starting while inline formatting tags may still
         be open (e.g. an unclosed <b> before a nested list/table/pre/etc). Real
@@ -1998,11 +2216,21 @@ class _AstParser(HTMLParser):
             runs, li_checked = _take_task_list_marker(runs)
         # Line breaks (#1230). A <pre> interrupted by a nested block lands here too; its
         # text is literal. Bare top-level text keeps its source line breaks (_open_block).
+        # Whether the segment held any text at all, before its edges go: a fresh <p>
+        # holding only whitespace is a spacer (#402), `<p>\n</p>` as much as `<p> </p>`.
+        had_runs = bool(runs)
         if tag != "pre":
             if not self._block_implicit:
                 runs = _collapse_soft_breaks(runs)
             if self._ends_with_line_break:
                 runs, _ = _drop_final_line_break(runs)
+            # A source line break at the block's start or end, with the indentation
+            # around it, is layout a browser doesn't show (#1229). After the final
+            # <br>'s drop, so `a<br>\n</p>` loses both, and after the task-list
+            # marker's read, whose "[ ] \n" is an empty task item. Bare text too: its
+            # line breaks inside are paragraphs (_open_block), but one at its edge is
+            # the break after a tag (`<p>x</p>\nhello`) or a final line's end.
+            runs = _without_line_break_edges(runs, keep_indent=self._block_implicit)
         raw_text = "".join(r.text for r in runs if isinstance(r, Run))
         has_image = any(isinstance(r, Image) for r in runs)
         if tag != "pre" and self._segment_had_line_break and not has_image:
@@ -2027,7 +2255,7 @@ class _AstParser(HTMLParser):
             self._nodes.append(self._make_bullet_item(runs, checked=li_checked))
             return
         if not _has_content(runs):
-            is_fresh_paragraph_whitespace = tag == "p" and bool(runs) and not self._block_resumed
+            is_fresh_paragraph_whitespace = tag == "p" and had_runs and not self._block_resumed
             # A container's "&nbsp;" draws a line and its source indentation doesn't,
             # the same test a resumed segment needs (<div>&nbsp;</div>, #1391).
             is_resumed_authored_whitespace = _is_resumed_authored_whitespace(
@@ -2135,6 +2363,7 @@ class _AstParser(HTMLParser):
                 lists=self._block_lists,
                 implicit=self._block_implicit,
                 anonymous=self._block_anonymous,
+                top_level=self._block_top_level,
             )
         )
         self._block_tag = None
@@ -2243,6 +2472,17 @@ class _AstParser(HTMLParser):
         self._block_stack.pop()
         if not resumes:
             return
+        if frame.top_level:
+            # The parser's own top-level paragraph: its kind went with the content its
+            # first segment opened at, so the resumed segment reopens the same way
+            # whatever that was, and its kind is decided again at its own first text
+            # (_settle_top_level_kind). Tagless text after a block keeps its lines, and
+            # a dropped box there alone adds nothing (the start-tag fallthrough),
+            # whatever opened the paragraph before it (PR #1802 QA rounds 2 and 3).
+            self._open_block("p", resumed=True, named_style=None, implicit=True)
+            self._block_top_level = True
+            self._block_kind_pending = True
+            return
         self._open_block(
             frame.outer_tag,
             resumed=True,
@@ -2256,13 +2496,30 @@ class _AstParser(HTMLParser):
     # ------------------------------------------------------------------
 
     def handle_starttag(self, tag, attrs):
+        # Only <pre> and <listing> skip the line break after them; <xmp> and
+        # <plaintext> parse as <pre> but keep it.
+        skips_first_newline = tag in _SKIPS_FIRST_NEWLINE
         tag = _PRE_ALIASES.get(tag, tag)
         attr_dict = dict(attrs)
+        # Any tag is the next token after a <pre> (the <pre> branches below set it).
+        self._pre_fresh = False
 
         # --- open-element stack (#1391) ---
         # A hidden element, and everything inside one, is tracked and nothing else: no
         # node, no image, no empty block or table, and no #401 boundary.
         hidden = _is_hidden(tag, attr_dict)
+        if not self._hidden_depth and not hidden and tag in _HIDDEN_CONTENT_CONTROLS:
+            # A <select>: its options are hidden, but the box it draws is dropped
+            # content, the boundary the start-tag fallthrough below keeps for one,
+            # under the same rule: none in a resumed top-level segment (PR #1802 QA
+            # round 4).
+            if (
+                self._block_tag
+                and self._table_depth == 0
+                and not (self._block_resumed and self._block_top_level)
+            ):
+                self._block_had_unsupported_content = True
+            hidden = True
         if self._hidden_depth or hidden:
             if tag not in _VOID_TAGS:
                 self._push_element(_OpenElement(tag, inert=True, hidden=hidden))
@@ -2425,6 +2682,7 @@ class _AstParser(HTMLParser):
             self._interrupt_open_block("pre")
             self._open_block("pre", resumed=False, named_style=None)
             self._in_pre = True
+            self._pre_fresh = skips_first_newline
             return
 
         # --- block elements ---
@@ -2579,19 +2837,11 @@ class _AstParser(HTMLParser):
         # boundary between the surrounding content (#401). It's a rule paragraph,
         # which the emitter draws as a horizontal line (#1096). Scoped to <hr>
         # specifically rather than every void tag: it's the only one that's a
-        # genuine block-level CommonMark construct in its own right. Also
-        # requires _tag_depth == 0, matching handle_data's sibling bare-text
-        # check below (#343): an <hr> wrapped only in an inline tag with no
-        # block ancestor (e.g. "<span><hr></span>") is inline-only content
-        # with no block ancestor, same as bare text in that position, and
-        # must stay a no-op rather than injecting a spurious paragraph
-        # boundary — see test_span_wrapped_text_still_dropped.
-        if (
-            tag == "hr"
-            and self._block_tag is None
-            and self._table_depth == 0
-            and self._tag_depth == 0
-        ):
+        # genuine block-level CommonMark construct in its own right. An <hr>
+        # wrapped only in inline tags with no block open ("<span><hr></span>")
+        # is a rule too, as a browser draws it: content inside a top-level
+        # inline tag is kept, as handle_data keeps its text (#1795).
+        if tag == "hr" and self._block_tag is None and self._table_depth == 0:
             self._nodes.append(self._rule_paragraph())
             return
         # An <hr> in an open block is a block of its own, as a browser shows it: end
@@ -2605,11 +2855,25 @@ class _AstParser(HTMLParser):
         # <blockquote> there. A fresh block with no text before the rule ("<p><hr>")
         # emits nothing for its empty first segment, so it's the rule alone (#1096);
         # before rules were drawn, it was a dropped construct keeping a boundary (#401).
+        # With an inline tag open, only in the parser's own paragraphs (the implicit
+        # one bare text opens, a container's anonymous one) and only while no inline
+        # tag has its style on the live counters: then every open inline tag keeps its
+        # style on its element (#1404), which the interruption doesn't reset, so
+        # "<b>x</b><p>p</p><span><hr></span>" draws its rule as "<span><hr></span>"
+        # alone does (#1795). A tag opened inside a real block (a <p> a container
+        # split, #1551, whose continuation is anonymous) is on the counters, which
+        # the boundary would reset, losing its style after the rule.
         if (
             tag == "hr"
             and self._block_tag is not None
             and self._table_depth == 0
-            and self._tag_depth == 0
+            and (
+                self._tag_depth == 0
+                or (
+                    (self._block_implicit or self._block_anonymous)
+                    and not self._block_side_inline_open()
+                )
+            )
             and not self._in_pre
         ):
             self._interrupt_open_block("hr")
@@ -2629,20 +2893,13 @@ class _AstParser(HTMLParser):
         # text after it joins it, as text before it would (PR #1400 QA round 1).
         if tag == "img" and _image_src(attr_dict) and self._can_open_anonymous_block():
             self._open_block(_ANONYMOUS_BLOCK, resumed=False, named_style=None, anonymous=True)
-        if tag == "img" and self._block_tag is None and self._table_depth == 0:
-            src = _image_src(attr_dict)
-            if src:
-                link_url = self._bare_link_url[-1] if self._bare_link_url else None
-                self._nodes.append(
-                    Paragraph(
-                        runs=[_make_image(attr_dict, src, link_url, self._bare_character_style())],
-                        **self._blockquote_fields(),
-                        **self._list_item_fields(),
-                    )
-                )
-                return
-            # No src — nothing to embed; fall through to the generic
-            # unrecognized-tag handling below (a no-op at depth 0).
+        # At the top level it opens the paragraph top-level text opens, the image going
+        # in through the block's own image path below with the style and bare link of
+        # the inline tags around it, so text after it joins its line, as a browser
+        # draws `<b><img> caption</b>` (PR #1802 QA round 1). No src: nothing to embed,
+        # and the generic unrecognized-tag handling below is a no-op at depth 0.
+        if tag == "img" and _image_src(attr_dict) and self._can_open_top_level_paragraph():
+            self._open_top_level_paragraph()
 
         # --- a block tag inside a caption (#1550) ---
         # A <p> or an <hr> can't open a block at table scope, so inside a caption it
@@ -2662,6 +2919,10 @@ class _AstParser(HTMLParser):
         if (tag not in _VOID_TAGS or tag == "br") and self._can_open_anonymous_block():
             # Opened before the tag's own handling below, so <div><b>x</b></div> is bold.
             self._open_block(_ANONYMOUS_BLOCK, resumed=False, named_style=None, anonymous=True)
+        elif tag == "br" and self._can_open_top_level_paragraph():
+            # A <br> draws a line at the top level as it does anywhere: "<span><br><br>x"
+            # is two empty lines, then x (PR #1802 QA round 1).
+            self._open_top_level_paragraph()
         in_cell = (
             self._table_depth >= 1 and bool(self._table_stack) and self._table_stack[-1].in_cell
         )
@@ -2723,13 +2984,13 @@ class _AstParser(HTMLParser):
                 # is open keeps its line breaks as the code's (see handle_data),
                 # not as soft breaks a browser shows as one space.
                 self._cell_pre_depth += 1
-                # The caption's <pre> drops the newline a browser's parser
-                # ignores right after its start tag, and the final one before
-                # its </pre> — the same edges the body <pre> trims at its close
-                # (PR #1586 review): fenced code arrives as
-                # "<pre><code>x\n</code></pre>", whose trailing "\n" read as
-                # an empty line, and "<pre>\nx" kept an empty first one.
-                self._caption_pre_fresh = self._capturing_caption()
+                # The newline a browser's parser ignores right after its start
+                # tag goes, in a cell as in a caption (handle_data, #1229). A
+                # caption's <pre> also drops the final one before its </pre> —
+                # the same edge the body <pre> trims at its close (PR #1586
+                # review): fenced code arrives as "<pre><code>x\n</code></pre>",
+                # whose trailing "\n" read as an empty line.
+                self._pre_fresh = skips_first_newline
             elif tag == "br":
                 in_pre = self._in_pre or self._cell_pre_depth > 0
                 # Inside a <pre> in a caption the break is still "\v": the
@@ -2776,12 +3037,40 @@ class _AstParser(HTMLParser):
                 elif self._block_tag:
                     self._block_had_unsupported_content = True
             elif self._block_tag:
-                # Anything else reaching this fallthrough (an <hr> inside <pre>
-                # or an inline tag, an <img> inside <pre>, or any
-                # other tag this parser doesn't specially recognize) is
-                # silently dropped rather than contributing a run — see
-                # self._block_had_unsupported_content.
-                self._block_had_unsupported_content = True
+                # Anything else reaching this fallthrough (an <hr> inside <pre> or an
+                # inline tag, an <img> inside <pre>, a <canvas>, or any other tag this
+                # parser doesn't specially recognize) is silently dropped rather than
+                # contributing a run — see self._block_had_unsupported_content. In a
+                # fresh block that keeps the block as a boundary even when it's empty,
+                # as #401 has it: a Google Docs HTML export writes a blank line as
+                # `<p style="height:11pt"><span …></span></p>` (PR #1802 QA round 1).
+                # A resumed segment keeps that boundary only for a tag that draws
+                # something of its own (_draws_its_own_box): a <span> or <wbr> there,
+                # after a list in an item or after a block in the implicit paragraph,
+                # added an empty paragraph where a browser draws nothing (#1795). The
+                # parser's own top-level paragraph keeps none at all when resumed: a
+                # dropped box there adds nothing, as it does where no paragraph was open
+                # (`<p>p</p><svg></svg>`, a leading <svg>), whatever opened the paragraph
+                # before the block (PR #1802 QA round 3).
+                if not self._block_resumed or (
+                    _draws_its_own_box(tag, attr_dict) and not self._block_top_level
+                ):
+                    self._block_had_unsupported_content = True
+                if (
+                    tag == "hr"
+                    and not self._in_pre
+                    and self._tail_kind() == "text"
+                    and not self._segment_is_only_a_task_list_marker()
+                ):
+                    # An <hr> in an inline tag in a real block can't interrupt the
+                    # block (see the <hr> branches above), but a browser draws it on
+                    # a line of its own, so the text on either side of it stays
+                    # apart: a line break where the rule was, beside text only, as a
+                    # container inside a block draws one (#1403). A rule that ends
+                    # the block leaves none, since a final <br> draws no line.
+                    self._run_buf.append(_LineBreak("\v"))
+                    self._ends_with_line_break = True
+                    self._segment_head = "other"
         elif tag == "a":
             href = attr_dict.get("href", "") if self._table_depth == 0 else ""
             if href:
@@ -2793,8 +3082,8 @@ class _AstParser(HTMLParser):
             # reset them (#1404). The element does the scoping instead: a stray
             # close names nothing open and is ignored, and an unclosed tag ends
             # with the outer element that contains it (#1391), so nothing leaks
-            # past the element's own scope. Text with no block of its own at all
-            # still stays dropped (#343), since nothing flushes outside a block.
+            # past the element's own scope. Text inside it with no block of its own
+            # opens the implicit paragraph (handle_data, #1795), which reads it.
             self._open_elements[-1].bare_side = True
             if not _resets_own_style(tag, attr_dict):
                 self._record_bare_formatting(_formatting_of(tag))
@@ -2804,6 +3093,8 @@ class _AstParser(HTMLParser):
         a comment never opens one). Nothing in it reaches the Doc, but inside an open
         block it draws the boundary #1619's trim needs: the whitespace after it is
         padding after a hidden element, not the block's content."""
+        # A comment is the next token after a <pre>: the line break after it stays.
+        self._pre_fresh = False
         if (
             not self._hidden_depth
             and self._block_tag is not None
@@ -2812,6 +3103,17 @@ class _AstParser(HTMLParser):
             and not self._capturing_caption()
         ):
             self._arm_trailing_padding()
+
+    # Nothing in a processing instruction or a declaration reaches the Doc, but each
+    # is a token: one right after a <pre> keeps the line break after it (#1229).
+    def handle_pi(self, data):
+        self._pre_fresh = False
+
+    def handle_decl(self, decl):
+        self._pre_fresh = False
+
+    def unknown_decl(self, data):
+        self._pre_fresh = False
 
     def _arm_trailing_padding(self) -> None:
         """A boundary just ended inside the open block — a transparent `</p>` in a
@@ -2889,6 +3191,7 @@ class _AstParser(HTMLParser):
 
     def handle_endtag(self, tag):
         tag = _PRE_ALIASES.get(tag, tag)
+        self._pre_fresh = False  # the next token after a <pre>, as a start tag is
         # Text still buffered when a close tag arrives was typed inside the elements
         # that close is about to pop, so it must keep the formatting they record
         # (#1404): flush it while they are all still on the stack, before
@@ -3335,7 +3638,6 @@ class _AstParser(HTMLParser):
         elif tag == "pre":
             was_caption_pre = self._cell_pre_depth > 0 and self._capturing_caption()
             self._cell_pre_depth = max(0, self._cell_pre_depth - 1)
-            self._caption_pre_fresh = False
             if was_caption_pre:
                 self._strip_caption_pre_final_break()
 
@@ -3496,6 +3798,19 @@ class _AstParser(HTMLParser):
     def handle_data(self, data):
         if self._hidden_depth:
             return
+        # html_to_ast made every source CR an LF, so a CR here came from a "&#13;"
+        # reference. A browser draws it as a space, in <pre> too (CSS Text treats a CR
+        # like a space), and the Docs API drops it: left in, the words beside it
+        # joined, and every request position after it counted a character the Doc
+        # doesn't hold, which failed the batch (PR #1799 QA round 3).
+        data = data.replace("\r", " ")
+        if self._pre_fresh:
+            # The one line break a browser's parser ignores right after <pre> or
+            # <listing>, in the body, a cell or a caption; any other is the code's.
+            self._pre_fresh = False
+            data = _without_first_line_break(data)
+            if not data:
+                return
         if self._capturing_caption():
             # #1402: caption text is captured raw (inline styles still apply —
             # the inline-tag gate below reads the same depths), and trimmed of
@@ -3506,12 +3821,6 @@ class _AstParser(HTMLParser):
             if not all(c in _ASCII_FORMATTING_WHITESPACE for c in data):
                 self._ends_with_line_break = False
             if self._cell_pre_depth > 0:
-                if self._caption_pre_fresh:
-                    # A browser's parser ignores the one line break right after
-                    # <pre>, so the caption's code block starts without an
-                    # empty first line (PR #1586 review).
-                    self._caption_pre_fresh = False
-                    data = data[1:] if data.startswith("\n") else data
                 # Inside a <pre> of this caption: the code's own line breaks are
                 # hard breaks, written "\v" now so the soft-break collapsing at
                 # the caption's close leaves them — only the text inside the
@@ -3575,6 +3884,14 @@ class _AstParser(HTMLParser):
                 data = _without_line_break_edge(data, leading=True)
                 if not data:
                     return
+            if self._block_kind_pending and not _is_formatting_whitespace(data):
+                self._settle_top_level_kind()
+            if self._block_implicit and self._tag_depth and not self._in_pre:
+                # Text inside an inline tag in the implicit paragraph ("x <b>a\nb</b>")
+                # is HTML, not the plain lines tagless text is (PR #1802 QA round 1).
+                data = self._collapse_tagged_soft_breaks(data)
+                if not data:
+                    return
             if self._block_implicit and self._ends_with_line_break:
                 head, newline, _ = data.partition("\n")
                 if newline and all(c in _ASCII_FORMATTING_WHITESPACE for c in head):
@@ -3588,15 +3905,17 @@ class _AstParser(HTMLParser):
                 self._ends_with_line_break = False
             self._note_text(data)
             self._run_buf.append(data)
-        elif (
-            self._table_depth == 0
-            and (self._tag_depth == 0 or self._p_splits_open)
-            and data.strip()
-        ):
-            # Genuinely bare text — no wrapping block tag, no enclosing tag of
-            # any kind (#343). Implicitly open a paragraph so it isn't
-            # silently dropped the way inline-only content
-            # (e.g. "<span>no blocks</span>") intentionally is.
+        elif self._table_depth == 0 and data and not _is_formatting_whitespace(data):
+            # Text with no block of its own (#343): bare top-level text, or text
+            # inside only inline tags ("<b>Note:</b> rest", #1795), which a
+            # browser draws as a line of its own. Open a paragraph so it isn't
+            # silently dropped (_open_top_level_paragraph). Opened here, at the
+            # text, never at an inline tag's start: an inline tag with no text
+            # ("<span></span>") draws nothing, and the tag's style still reaches
+            # the run, since a formatting tag or <a> opened with no block around
+            # it records its style on its open element (#1404), which _run_style
+            # reads. Source whitespace alone opens nothing, but an "&nbsp;" is
+            # text, as a container's own text tests it (PR #1802 QA round 1).
             if self._p_splits_open:
                 # The text after a container that closed a <p> is that
                 # paragraph's continuation (#1551 review), not bare text: it
@@ -3611,7 +3930,13 @@ class _AstParser(HTMLParser):
                     return
                 self._open_block(_ANONYMOUS_BLOCK, resumed=False, named_style=None)
             else:
-                self._open_block("p", resumed=False, named_style=None, implicit=True)
+                self._open_top_level_paragraph()
+                if self._block_anonymous:
+                    # The line break that pretty-printed HTML puts right after the
+                    # tag ("<b>\n  Note:") is source layout, as at a container's.
+                    data = _without_line_break_edge(data, leading=True)
+                    if not data:
+                        return
             self._note_text(data)
             self._run_buf.append(data)
 
@@ -3821,6 +4146,12 @@ class _TableBuilder:
 def html_to_ast(html: str) -> list[DocNode]:
     """Parse an HTML string into a list of DocNode objects."""
     parser = _AstParser()
-    parser.feed(html)
+    # A browser normalizes every CRLF and lone CR in its input to LF before it
+    # tokenizes (the HTML spec's input-stream preprocessing), so the parser reads one
+    # line break, "\n", everywhere: block edges, soft breaks, bare text's lines, a
+    # <pre>'s code (PR #1799 QA rounds 1 and 2). A "&#13;" reference decodes to CR
+    # after this, as in a browser, where it's drawn as a space, not a line break;
+    # handle_data makes it one (round 3).
+    parser.feed(html.replace("\r\n", "\n").replace("\r", "\n"))
     parser._finalize()
     return parser._nodes

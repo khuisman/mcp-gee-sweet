@@ -112,7 +112,14 @@ _DOC_TOOL_CALLS = {
     "style_doc_range": {"ranges": [{"start_index": 1, "end_index": 5, "bold": True}]},
     "style_doc_table_cells": {
         "table_start_index": 5,
-        "cells": [{"row_index": 0, "column_index": 0, "border_width": 0.5}],
+        "cells": [
+            {
+                "row_index": 0,
+                "column_index": 0,
+                "border_color": {"red": 0, "green": 0, "blue": 0},
+                "border_width": 0.5,
+            }
+        ],
     },
     "create_paragraph_bullets": {"ranges": [{"start_index": 1, "end_index": 10}]},
     "delete_paragraph_bullets": {"ranges": [{"start_index": 1, "end_index": 10}]},

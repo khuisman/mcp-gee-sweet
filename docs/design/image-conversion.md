@@ -220,9 +220,13 @@ bold "status".
   `Image` (`bold`, `italic`, `underline`, `strikethrough`, `background_color`, `baseline_offset`,
   `font_family`), from the same state a `Run` is styled from (`_character_style`). A bare
   top-level `<img>`, wrapped only in inline tags, has no block whose state they raised, so it
-  reads its style from the open-element stack (`_bare_character_style`), through
+  reads the style those tags recorded on their open elements (#1404), through
   `_INLINE_CHARACTER_STYLES`, the one tag-to-field mapping the inline tag sets are derived
-  from, so a new tag can't style a run and miss a bare image (PR #1508 QA round 1).
+  from, so a new tag can't style a run and miss a bare image (PR #1508 QA round 1). Since
+  PR #1802 it opens the paragraph top-level text opens and goes in through `_run_style()`,
+  like any image in a block (it read `_bare_character_style`, which also ignored a tag
+  whose own style turns its effect off, such as Google Docs' `<b style="font-weight:normal">`
+  clipboard wrapper).
 - **Emitter.** The image's style request, and its fallback text's, name every field in
   `_IMAGE_TEXT_STYLE_FIELDS`, setting the ones the image's own span gives it and clearing the
   rest. `weightedFontFamily` is among them, since the one font a run sets on the write side is a

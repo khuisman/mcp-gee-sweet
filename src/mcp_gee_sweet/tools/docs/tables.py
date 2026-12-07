@@ -121,9 +121,10 @@ def register(tool):
         Also useful for form-style column alignment (labels/values lined up without
         a visible table), since the Docs API can't set tab stops: insert a one-row
         table with a column per field, fill each cell with insert_doc_text, then
-        call style_doc_table_cells with padding_top, padding_right, padding_bottom
-        and padding_left all 0 on every cell. Whether border_width 0 also hides the
-        table's default border hasn't been checked.
+        call style_doc_table_cells on every cell with border_width 0, a
+        border_color, and padding_top, padding_right, padding_bottom and
+        padding_left all 0. The Docs API refuses border_width 0 without a
+        border_color.
 
         Args:
             doc_id: The Google Doc file ID.

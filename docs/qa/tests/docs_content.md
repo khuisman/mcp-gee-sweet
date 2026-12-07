@@ -3483,6 +3483,9 @@ Run 2 (ash).
 ---
 
 ### TC-DOC132: An inline tag with no block ancestor still produces no content (regression guard) ⚠️ destructive
+
+**Superseded by #1795 (TC-DOC301): don't run.** Text inside only an inline tag with no block around it now gets the implicit paragraph bare text gets, as a browser draws it, so `<span>no blocks</span>` writes the paragraph `no blocks`. The Results below record the old behavior.
+
 **Prompt**
 > "Write this HTML to doc {DOC_ID}: `<span>no blocks</span>`"
 
@@ -3645,6 +3648,8 @@ Run 2 (ash).
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — H1 "Bug case", exactly one L0 bullet, then "nested one" L1, H1 "Control case", "text" L0, "control child a"/"b" L1; no spurious empty bullet under Control. The Bug-case bullet now reads "dropped image" (the missing x.png's alt text, `images` entry has error + fallback_text, #1099), not empty — stale check wording, see notes.
 
 ### TC-DOC137: An `<hr>` wrapped only in an inline tag with no block ancestor stays a no-op, matching the existing bare-text policy ⚠️ requires-oauth ⚠️ destructive
+
+**Superseded by #1795 (TC-DOC301): don't run.** The policy this case matched is gone: content inside only an inline tag with no block around it is kept, so `<span><hr></span>` is a rule, as a browser draws it, and this fixture's doc reads "Before", a rule, "After". The Results below record the old behavior.
 
 **Setup:** use `docs/qa/fixtures/tc-doc137-inline-hr-no-block-ancestor.html` — a paragraph, a `<span>` wrapping only an `<hr>` with no block ancestor, and another paragraph.
 
@@ -7629,7 +7634,7 @@ Live on `mcp-gee-sweet-sky` at 5619ff36, after `/mcp reconnect` (OAuth, Shared D
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Steps 1, 2, 6 no error. Playwright (URL-verified, tc-doc248a–d): "One quote" has one unbroken bar from the first line, past the V/W table, to the last line, and the table lines up with the quote text; V/3 sit left and W/4 right. First/T-U/Third are three bars with gaps between them. Outer's bar is at level 1; Inner line and N/M share a level-2 bar. Quote in item and A/B share one bar under Item one, and Item two is the next bullet. C/D sits under Quoted item with a bar, and Quoted item two follows. Plain/Table sits at the margin with no bar. Sized quote: the bar runs beside a narrow table, and "merged" spans both columns. Edges: a/b and c/d share one unbroken bar and don't touch. Before, After and List item after each have a gap. i/j and k/l are two bars with a gap between them. Step 3: V/W is inside one quote, joined by `>` lines. First/T-U/Third are three separate quotes. N/M lines start `> > `. A/B is indented `  > |`, joined by `  >`. C/D lines start `>   | `. Plain has no `>`, and there is no "nested table omitted". Step 4: P=28, so the inner table starts at 29. Step 5: no error, and V/W now has an empty third row `> |  |  |` still inside the quote. Step 7: a/b and c/d are joined by `>`. i/j and k/l are separated by blank lines with no `>`.
 
 ### TC-DOC249: Text directly inside a div, section, dl or other block container reaches the Doc, and hidden text stays out (#1391) ⚠️ requires-oauth
-**Purpose:** `create_doc` with its default HTML format reported success while dropping any text not in a `<p>`, heading or list item: `html_parser` kept text only with no tag around it at all. Text directly inside a tag a browser draws as a block is now its own paragraph, inline-only content included, in a `<blockquote>` too. A `<script>`, `<style>` or `<title>`'s text stays out, and a `<span>` with no block around it stays a no-op.
+**Purpose:** `create_doc` with its default HTML format reported success while dropping any text not in a `<p>`, heading or list item: `html_parser` kept text only with no tag around it at all. Text directly inside a tag a browser draws as a block is now its own paragraph, inline-only content included, in a `<blockquote>` too. A `<script>`, `<style>` or `<title>`'s text stays out, and a `<span>` with no block around it stays a no-op (superseded by #1795: its text is now the implicit paragraph bare text gets, see TC-DOC301).
 
 **Steps**
 1. `create_doc(title="TC-DOC249 issue", folder_id={FOLDER_ID}, content="<div>first in a div</div><section>second in a section</section><dl><dt>term</dt><dd>definition</dd></dl><p>only this paragraph</p><blockquote><div>quoted in a div</div></blockquote>")` → record `docId` as `{ISSUE}`
@@ -8550,7 +8555,7 @@ The observation-only click on `js` was not done, since the driver can't click a 
 - K5: seven paragraphs, `a` through `g`, one letter each. `g` is present
 - K6: a bullet `x`, then `a`, `b` and `y` as unbulleted paragraphs indented under it (inside the item). `y` has the same indent as `a` and `b`
 - K7: six paragraphs, `a` through `f`. `f` is present
-- K8: a bullet whose text is `[x]` (not a checkbox), and a checkbox bullet `task`, unchecked, in one list. An empty bullet between them is the `[x]` item's trailing source line break, #1229's open defect (`<li>a` + a newline + `</li>` does the same on `develop`): record it, don't fail on it
+- K8: a bullet whose text is `[x]` (not a checkbox), and a checkbox bullet `task`, unchecked, in one list, with no empty bullet between them (the `[x]` item's trailing source line break, dropped since #1229)
 - K9: two items in one numbered list, `a\vb` and `cd`
 - K10: one paragraph `a\vb\vc\vd\ve`, then `x`, then a `HEADING_2` `h`, and no `yy` or `zz` paragraph
 - No group's text is missing, and `end` is the last paragraph
@@ -8575,6 +8580,14 @@ The observation-only click on `js` was not done, since the driver can't click a 
 
 K8: `[x]` as text, then an **empty bullet**, then `☐ task`, all in one list. The case says to record the empty bullet, not fail on it, as #1229's open defect (the trailing source line break). Under the pass rules a known gap is still a FAIL, so I'm recording it as one against #1229. Aziz to judge whether the case's carve-out stands.
 
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 1 (`e09f57cb`).** `mcp-gee-sweet-sky` (OAuth), run folder in the Shared Drive, read raw with `documents().get()`. K1: one paragraph `a\vb\vc`. K2: one `HEADING_2` `Title\vSub\vmore`. K3: bullets `a` and `b` in one list, then unbulleted `c`. K4: bullets `a\vdesc` and `b` in one list. K5: seven paragraphs `a`–`g`. K6: bullet `x`, then unbulleted `a`, `b`, `y`. K7: six paragraphs `a`–`f`. K8: `[x]` as text and `☐ task` in one list, **no empty bullet between them**. K9: one numbered list, `a\vb` and `cd`. K10: one paragraph `a\vb\vc\vd\ve`, then `x`, then `HEADING_2` `h`, no `yy` or `zz`. `end` is the last text paragraph. Run folder trashed.
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 2 (`7cde4891`).** Same setup and reads as round 1, and the same result for every group: K8 is `[x]` and `☐ task` in one list with no empty bullet; K1–K7, K9 and K10 match their checks; `end` is the last text paragraph. Run folder trashed.
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 3 (`599f905f`).** Same setup and reads as round 1, and the same result for every group, K8 included: no empty bullet. Run folder trashed.
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 4 (`26111866`).** Same setup and reads as round 1, and the same result for every group, K8 included: no empty bullet. Run folder trashed.
+
 ---
 
 ## Live coverage for merged PRs #1456, #1587 and #1625
@@ -8598,10 +8611,12 @@ Run on 2026-11-30 in an isolated service-account sandbox on a Shared Drive, agai
 - A5: `Intro` plain, `x` bold, separate paragraphs
 - A6: neither `Hello` nor `World` is bold
 - A7: `Title` bold, then the bullet `x` bold, with no empty paragraph between them
-- R1: `Cap` bold above the table. R2: the cell's `x` plain. R3: `after` plain
+- R1: `Cap` bold above the table. R2: the cell's `x` plain. R3: a paragraph `bold` (bold) then ` ` (plain), then a separate paragraph `after`, plain. Before #1795 `bold` was dropped (see this case's 2026-11-30 Result and TC-DOC301)
 - 🔍 On screen: the same styles and links show in the Docs UI
 
 **Cleanup:** `delete_file` all four docs
+
+**Result (2026-12-06) ✅ PASS (R3 only) — Sky, PR #1802 round 1 (`dfae6885`).** Only R3's expectation changed in this PR, so only R3 was run. Raw read: `bold` (bold) then ` \n` (plain), then a separate paragraph `after\n`, plain, then the Doc's closing paragraph. On screen (URL-verified, `.playwright-mcp/pr1802-tc-doc295-r3.png`): `bold` in bold, `after` plain on the next line. Doc trashed.
 
 **Result (2026-11-30) ✅ PASS (API); on-screen check not run — no browser in this session**
 Raw read: A1 `l1\n` and `l2\n`, both bold. A2 `Title` and `Sub` each linked to `https://example.com` (underlined), as separate paragraphs; A3 `Title` linked. A4 bullet `a` at level 0 and `b` at level 1, both italic. A5 `Intro \n` plain, then `x\n` bold. A6 `Hello\n` and `World\n`, neither bold. A7 `Title\n` bold, then a bullet `x` bold, nothing between. R1 `Cap\n` bold, the spacer, then the table with `c`. R2 the spacer, then the table with `x` plain. R3 is `after\n` only, plain: `bold` is dropped because an inline tag with no block ancestor writes nothing (TC-DOC132), and `html_to_ast` at the PR's first parent gives the same single `after` paragraph, so that's unchanged. Docs trashed.
@@ -8758,3 +8773,70 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 - C6: `\vx` and `z`.
 - No empty bullet in any group.
 - Step 2: bullet `a ` + Courier New `b`, then H2 `x`, then `after`, with no empty paragraph between them.
+
+### TC-DOC300: Source line breaks at a block's start or end add no empty paragraph or bullet (#1229) ⚠️ destructive
+
+**Purpose:** HTML with source line breaks just inside a block's tags, as pretty-printed HTML writes it, kept them as text. Each one reached the Docs API as a paragraph break, so `<p>\n  Hello\n</p>` added empty paragraphs around `Hello` and indented it with spaces, and `<li>a\n</li>` added an empty bullet. A `<pre>` likewise kept the line break right after its start tag as an empty first line of the code. Whitespace holding a line break at a block's start or end is now dropped, and so is that one line break after `<pre>`, as a browser renders both. An `&nbsp;`, the rest of a `<pre>`'s text, and tagless text keep theirs.
+
+**Steps**
+1. `create_doc(title="TC-DOC300", folder_id={FOLDER_ID}, content=...)` with this HTML (each `\n` a real newline): `<p>a\n</p><p>b</p><p>\n  Hello\n</p>\n<p>World</p><h1>\n  Title\n</h1><h2>\n  <a href="https://example.com">link</a>\n</h2><ul>\n  <li>\n    one\n  </li>\n  <li>[x]\n</li>\n  <li>[ ]\ntask</li>\n</ul><blockquote>\n  <p>\n    quoted\n  </p>\n</blockquote><p>before spacer</p><p>\n</p><p>\n&nbsp;x\n</p><pre>\n  code\n</pre><p>end</p>`
+2. `create_doc(title="TC-DOC300 bare", folder_id={FOLDER_ID}, content=...)` with `<p>x</p>\nline1\n\nline2\n` (tagless text after a tag, ending in a newline)
+3. `create_doc(title="TC-DOC300 round 1", folder_id={FOLDER_ID}, content=...)` with this HTML (each `\n` a newline, each `\r` a lone carriage return): `<xmp>\nxcode</xmp><table><tr><td><pre>\ncell code</pre></td></tr></table><p>\r  cr\r</p><p>x</p>\n  line1\n  line2` (PR #1799 QA round 1)
+4. `create_doc(title="TC-DOC300 round 2", folder_id={FOLDER_ID}, content=...)` with this HTML (each `\r` a lone carriage return), through a client that sends the lone CRs as written: `<p>a\rb</p><pre>c\rd</pre><p>x</p>\re\rf` (PR #1799 QA round 2)
+5. `create_doc(title="TC-DOC300 round 3", folder_id={FOLDER_ID}, content="<p>a&#13;b</p><pre>c&#13;d</pre><p>end</p>")` (each `&#13;` the literal character reference; PR #1799 QA round 3)
+6. `get_doc_structure(doc_id=<id>)` for all five docs, and the raw `documents().get()` for the link, the code blocks' font and the table cell
+
+**Checks**
+- Step 2's doc: paragraphs `x`, `line1`, an empty paragraph, `line2`, and nothing after `line2` but the closing empty paragraph every Doc keeps (the one after `end` in step 1's doc too): no empty paragraph before `line1` or added after `line2` (the blank line between them is the text's own)
+- Paragraphs `a`, `b`, `Hello`, `World` in that order, with no leading spaces and no empty paragraph between them
+- A Heading 1 `Title`, then a Heading 2 whose whole text is `link`, linked to `https://example.com`
+- Three bullets in one list: `one`, `[x]` (plain text, not a checkbox), and an unchecked checkbox item `task`, with no empty bullet among them
+- A quoted paragraph `quoted`, with no empty paragraph before or after it
+- After `before spacer`, exactly one empty paragraph, then a paragraph whose text is a no-break space then `x` (` x`)
+- A Courier New paragraph `  code` (two leading spaces kept, no empty line before it), then `end` as the last paragraph
+- No other empty paragraph or bullet anywhere in the doc
+- Step 3's doc: a Courier New paragraph that opens with a line break, `\u000bxcode` (`<xmp>` keeps the line break after it, as a browser does; only `<pre>` and `<listing>` drop it); a table whose cell text is Courier New `cell code` with no line break before it; a paragraph `cr` with no empty paragraph around it; then `x`, `  line1` and `  line2`, each line keeping its two leading spaces
+- Step 4's doc: a paragraph `a b` (the CR read as a soft break, a space, not `ab`); a Courier New paragraph `c\u000bd` (the code's own line break); `x`; then two paragraphs `e` and `f` (tagless text's line break is a paragraph break)
+- Step 5: `create_doc` succeeds (no `error`); the doc reads `a b`, a Courier New `c d`, then `end` (each `&#13;` a space, as a browser draws it, not dropped)
+
+**Cleanup:** `delete_file` all five docs
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 1 (`e09f57cb`).** `mcp-gee-sweet-sky` (OAuth), run folder in the Shared Drive, read raw with `documents().get()`. Step 2's doc: `x`, `line1`, an empty paragraph, `line2`, then only the Doc's own closing paragraph (the AST ends at `line2`). Step 1's doc: `a`, `b`, `Hello`, `World` with no leading spaces or empty paragraphs; `HEADING_1` `Title`; `HEADING_2` `link`, linked to `https://example.com`; one bulleted list `one`, `[x]`, `☐ task`; quoted `quoted`; `before spacer`, one empty paragraph, ` x`; Courier New `  code` with two leading spaces and no empty line before it; `end`, then only the Doc's closing paragraph. Run folder trashed.
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 2 (`7cde4891`).** `mcp-gee-sweet-sky` (OAuth), run folder in the Shared Drive, read raw with `documents().get()`. Steps 1 and 2 match round 1 exactly. Step 3's doc, created through a stdio session of the same server so the lone CRs arrive as written: Courier New `\u000bxcode`; then the empty paragraph the emitter always keeps before a table; a table whose one cell is Courier New `cell code` with no line break before it; `cr` with no empty paragraph around it; `x`, `  line1`, `  line2`, each with its two leading spaces; then only the Doc's closing paragraph. Separate probe, outside this case: a lone CR *inside* a block's text (`<p>a\rb</p>`) reached the Doc as `ab`. That was sent back in this round. Run folder trashed.
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 4 (`26111866`).** Same setup and reads as round 3. Steps 3 and 4 were created through a stdio session of the same server. Steps 1–4 match round 3 exactly. Step 5: `create_doc` succeeded with no `error`, giving `a b`, Courier New `c d`, `end`, then only the Doc's closing paragraph. Separate probe, outside this case: `<img alt="a&#13;b">` with an unreachable src wrote the fallback text `a b`. A link `href="https://example.com/a&#13;b"` was stored with the CR (`https://example.com/a\rb`). That's harmless, since a browser strips a CR from a URL when the link is followed. Run folder trashed.
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 3 (`599f905f`).** Same setup and reads as round 2. Steps 3 and 4 were created through a stdio session of the same server. Steps 1–3 match round 2 exactly. Step 4's doc: `a b`, Courier New `c\u000bd`, `x`, `e`, `f`, then only the Doc's closing paragraph. Separate probe, outside this case: a `&#13;` reference still reaches the Docs API as a CR. `<p>a&#13;b</p>` gave `ab` and `<pre>c&#13;d</pre>` gave `cd`. With both in one doc, plus a following `<p>end</p>`, `create_doc` failed with a 400 (`deleteParagraphBullets: Index 12 must be less than the end index`) and left an empty doc. That was sent back in this round. Run folder trashed.
+
+### TC-DOC301: Text in a leading inline tag with no block around it reaches the Doc with its style (#1795) ⚠️ destructive
+
+**Purpose:** HTML whose text starts inside an inline tag with no block around it lost that text: `<b>Note:</b> the rest` became a Doc reading ` the rest`, with no error. Bare text got an implicit paragraph, but text inside only an inline tag didn't. It now gets a paragraph of its own too, keeping the tag's style or link, and a `<hr>` inside such a tag is a rule. Text inside the tag reads as HTML (a source line break is a space); only tagless text keeps its lines, after a block too, whatever opened the paragraph before that block. An inline tag with no text adds nothing. Separately, a tag that draws nothing of its own (an empty `<span>`, an `<a id>` anchor) no longer adds an empty paragraph where a list item or the implicit paragraph resumes after a block. Round 1 (PR #1802): text inside a top-level inline tag reads as HTML (a source line break is a space, the edges' indentation goes), a top-level `<br>` and `<img>` open the paragraph too (the image's caption joins its line), a Google Docs export blank line (`<p>` holding an empty `<span>`) stays a blank line, a dropped rule leaves a line break, and an SVG `<desc>` or a `<select>`'s options never reach the Doc.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC301 main", folder_id={FOLDER_ID}, content='<b>Note:</b> the rest<p>p1</p><a href="https://example.com">link</a> after<p>p2</p><span><i>styled</i></span><p>p3</p><span></span><span hidden>hidden</span><a id="anchor"></a><p>end</p>')` → `{MAIN}`
+2. `create_doc(title="TC-DOC301 rule", folder_id={FOLDER_ID}, content="<span><hr></span><p>after rule</p><b>Lead</b><p>p</p><span><hr></span><p>end</p>")` → `{RULE}`
+3. `create_doc(title="TC-DOC301 item", folder_id={FOLDER_ID}, content="<ul><li>a<ul><li>b</li></ul><span></span></li></ul><p>end</p>")` → `{ITEM}`
+4. `create_doc(title="TC-DOC301 html", folder_id={FOLDER_ID}, content='<b>\n  Note:\n</b>\nthe rest<p>a</p><p style="height:11pt"><span style="font-size:11pt"></span></p><p>b</p><span><br><br>x</span><p>c</p><b><img src="https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png" alt="logo"> caption</b><p>q<span><hr></span>r</p><svg><desc>icon desc</desc></svg><p>pick <select><option>A</option><option>B</option></select> now</p>')` (each `\n` a real line break in the string) → `{HTML}`
+5. Raw `documents().get()` for all four docs
+
+**Checks**
+- Steps 1–3 each return a `docId` with no `error`
+- `{MAIN}`: paragraphs `Note: the rest`, `p1`, `link after`, `p2`, `styled`, `p3`, `end`, in that order, then only the Doc's closing paragraph. `Note:` is bold and ` the rest` isn't. `link` links to `https://example.com` and ` after` has no link. `styled` is italic. No empty paragraph anywhere, and `hidden` appears nowhere
+- `{RULE}`: a rule (an empty paragraph with a bottom border), `after rule`, `Lead` (bold), `p`, a second rule, then `end`, with no other empty paragraph
+- `{ITEM}`: bullet `a` at level 0, bullet `b` at level 1, then `end`, with no empty paragraph between `b` and `end`
+- `{HTML}`: paragraphs `Note: the rest` (`Note: ` bold, one space, no line break or indentation), `a`, an empty paragraph, `b`, then `\v\vx` (two line breaks then `x`, one paragraph), `c`, then one paragraph holding the inline image followed by ` caption` (both bold), then `q\vr` (`q`, a line break, `r`, no rule), then `pick  now` (no empty paragraph for the `<svg>` between them), then only the closing paragraph. `icon desc`, `A` and `B` appear nowhere
+- 🔍 On screen in `{HTML}`: a blank line between `a` and `b`, two blank lines above `x`, the logo with `caption` beside it on the same line, `q` and `r` on separate lines
+- 🔍 On screen in `{MAIN}`: `Note:` shows bold, `link` shows as a link, `styled` italic, and no blank line sits between any two paragraphs
+
+**Cleanup:** `delete_file` all four docs
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1802 round 1 (`dfae6885`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, in the Shared Drive default folder. Steps 1–3 each returned a `docId` with no `error`. Raw `documents().get()`: `{MAIN}` reads `Note:` (bold) + ` the rest`, `p1`, `link` (linked to `https://example.com`) + ` after` (no link), `p2`, `styled` (italic), `p3`, `end`, then only the closing paragraph. No empty paragraph, and no `hidden`. `{RULE}` reads rule, `after rule`, `Lead` (bold), `p`, rule, `end`, closing paragraph. `{ITEM}` reads bullet `a` L0, bullet `b` L1, `end`, closing paragraph. On screen (`{MAIN}`, URL-verified, `.playwright-mcp/pr1802-tc-doc301-main.png`): `Note:` bold, `link` shown as a link, `styled` italic, no blank lines. The case passes, but the round was sent back for inputs it does not cover: pretty-printed inline-tag text, a Docs-export blank line `<p><span></span></p>`, and form controls/SVG `<desc>` (see the PR comment). Docs trashed.
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1802 round 2 (`554c633b`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Steps 1–4 each returned a `docId` with no `error` (step 4 reported its image with no `error`). Raw `documents().get()`: `{MAIN}`, `{RULE}` and `{ITEM}` read exactly as in round 1. `{HTML}` reads `Note: ` (bold) + `the rest`, `a`, an empty paragraph, `b`, `\v\vx`, `c`, the inline image + ` caption` (both bold, one paragraph), `q\vr`, `pick  now`, then only the closing paragraph. No `icon desc`, `A` or `B`. On screen (URL-verified, `.playwright-mcp/pr1802-r2-tc-doc301-html.png`, `…-main.png`): a blank line between `a` and `b`, two blank lines above `x`, the logo with `caption` on its line, and `q` and `r` on separate lines. The `a`/`b` gap reads smaller than the `p1`/`p2` one because the emitter puts its 10pt paragraph gap only between two text paragraphs; the empty paragraph is a full 11pt line. `{MAIN}` looks as it did in round 1. Docs trashed.
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1802 round 4 (`e4b5a5cc`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Steps 1–4 each returned a `docId` with no `error`. Raw `documents().get()`: `{MAIN}`, `{RULE}` and `{ITEM}` read exactly as in rounds 1–2. `{HTML}` reads as in round 2: `q\vr` is followed directly by `pick  now`, with no empty paragraph for the `<svg>`. On screen (URL-verified, `.playwright-mcp/pr1802-r4-tc-doc301-html.png`): as in round 2, with no blank line between `r` and `pick  now`. Docs trashed.
+
+**Result (2026-12-06) ✅ PASS — Sky, PR #1802 round 5 (`ac291930`).** Re-verification of the `<select>` fix: step 4 (`{HTML}`) re-run live after `/mcp reconnect`. Its raw read and on-screen view (URL-verified, `.playwright-mcp/pr1802-r5-tc-doc301-html.png`) match round 4 exactly. A separate live probe, `<b>x</b><p>p</p><select><option>A</option></select><p>q</p>`, read `x` (bold), `p`, `q`, with no empty paragraph. Steps 1–3 were not re-run: the fix only touches the `<select>` branch, which they never reach. Docs trashed.

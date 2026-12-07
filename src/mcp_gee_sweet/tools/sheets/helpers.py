@@ -9,14 +9,15 @@ if TYPE_CHECKING:
 
 
 def _quote_sheet_name(name: str) -> str:
-    """Wrap a sheet name in single quotes if it contains spaces or special chars.
+    """Wrap a sheet name in single quotes, always, doubling any quote inside it.
 
-    The Sheets API requires 'Sheet Name'!A1:B2 when the name has non-word characters.
-    Single quotes inside the name are escaped by doubling them per API spec.
+    Quoting only names with non-word characters left a tab named like a cell
+    reference (`Q1`, `S28`, `R1C1`) bare, and Sheets reads a bare range of that
+    shape as that cell of the first sheet: a whole-tab read returned another
+    tab's cell and a whole-tab clear cleared it (#1792, checked live). Sheets
+    accepts a quoted name of any shape, alone or before `!`.
     """
-    if re.search(r"[^A-Za-z0-9_]", name):
-        return "'" + name.replace("'", "''") + "'"
-    return name
+    return "'" + name.replace("'", "''") + "'"
 
 
 def _column_index_to_letter(index: int) -> str:
