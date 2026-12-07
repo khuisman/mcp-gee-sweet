@@ -2477,8 +2477,8 @@ class _AstParser(HTMLParser):
             # first segment opened at, so the resumed segment reopens the same way
             # whatever that was, and its kind is decided again at its own first text
             # (_settle_top_level_kind). Tagless text after a block keeps its lines, and
-            # a dropped element there keeps its boundary, whatever opened the paragraph
-            # before it (PR #1802 QA round 2).
+            # a dropped box there alone adds nothing (the start-tag fallthrough),
+            # whatever opened the paragraph before it (PR #1802 QA rounds 2 and 3).
             self._open_block("p", resumed=True, named_style=None, implicit=True)
             self._block_top_level = True
             self._block_kind_pending = True
@@ -3041,8 +3041,14 @@ class _AstParser(HTMLParser):
                 # A resumed segment keeps that boundary only for a tag that draws
                 # something of its own (_draws_its_own_box): a <span> or <wbr> there,
                 # after a list in an item or after a block in the implicit paragraph,
-                # added an empty paragraph where a browser draws nothing (#1795).
-                if not self._block_resumed or _draws_its_own_box(tag, attr_dict):
+                # added an empty paragraph where a browser draws nothing (#1795). The
+                # parser's own top-level paragraph keeps none at all when resumed: a
+                # dropped box there adds nothing, as it does where no paragraph was open
+                # (`<p>p</p><svg></svg>`, a leading <svg>), whatever opened the paragraph
+                # before the block (PR #1802 QA round 3).
+                if not self._block_resumed or (
+                    _draws_its_own_box(tag, attr_dict) and not self._block_top_level
+                ):
                     self._block_had_unsupported_content = True
                 if (
                     tag == "hr"

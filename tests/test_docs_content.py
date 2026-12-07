@@ -822,10 +822,16 @@ class TestBareTopLevelText:
         # Tagged text there is HTML, whatever opened the paragraph before it.
         for opener in ("x", "<i>i</i>"):
             assert texts(opener + "<p>p</p><b>\n  a\nb\n</b>")[-1] == "a b", opener
-        # A dropped element that draws keeps its boundary either way.
-        for opener in ("x", "<i>i</i>"):
-            nodes = html_to_ast(opener + "<p>p</p><canvas></canvas>")
-            assert len(nodes) == 3 and nodes[2].runs == [], opener
+        # A dropped box alone there adds nothing either way, as where no paragraph
+        # was open before the block (PR #1802 QA round 3).
+        for opener in ("", "x", "<b>x</b>", "<i>i</i>"):
+            for box in ("<svg></svg>", "<canvas></canvas>"):
+                assert texts(opener + "<p>p</p>" + box + "<p>q</p>")[-2:] == ["p", "q"], (
+                    opener,
+                    box,
+                )
+        assert texts("<svg></svg><p>q</p>") == ["q"]
+        assert texts("<b>x</b><svg></svg><p>q</p>") == ["x", "q"]
         # An inline tag still open across the block keeps its style in the resumed text.
         nodes = html_to_ast("<b>a<p>p</p>b\nc</b>")
         assert [(r.text, r.bold) for r in nodes[-1].runs] == [("b c", True)]
