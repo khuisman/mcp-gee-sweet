@@ -183,18 +183,6 @@ Needs a server restart with a changed MAX_TOOL_RESPONSE_CHARS.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M on throwaway stdio SA servers (`CACHE_DB_PATH=:memory:`)** — Scratch sheet `R03e scratch` in the shard copy, `A1:Z23` formatted as TC-R38 says. Default server: `get_sheet_data(..., include_grid_data=True)` succeeded with `rowData` and `bold: true` present (the cap measured it under 1,000,000). `MAX_TOOL_RESPONSE_CHARS=200000` server, same call: `get_sheet_data(include_grid_data=True): the response is 472119 characters, over the 200000-character safety cap. ...` — the cap is read from the env. The env var was set only in that child process; scratch sheet deleted.
 
-# Stale wording (not defects)
-- TC-I05/I06: lists now include `search_tools`/`run_read_tool`/`run_tool` (#1750).
-- TC-I31: 15 Gmail tools, not 11.
-- TC-I40/I44: error texts; `list_spreadsheets` isn't in the per-client default view, so the case needs `ENABLED_TOOLS=all`.
-- TC-I59 step 5, TC-I69 check 4, TC-I70 checks 1/3/4: counts predate #1750 / the current tool total (now +3 search tools; off+all is 147, not 134).
-- TC-I72 check 1: `share_file` is in `sheets` by design (`groups=("sheets",)`, the replacement for the deprecated `share_spreadsheet`).
-
-# Wrap-up
-- I trashed the run folder `QA-anky-M-2026-12-05` with `delete_file`, so it isn't permanently deleted. That covers the shard copy and every Drive file this shard created. No Drive files were kept: the TC-I23 FAIL evidence is in the local logs at `tmp/M/logs/i23*.log`.
-- The TC-I67 150 MB file was deleted. No scratch file over 10 MB remains.
-- No harness servers are still running.
-
 ---
 
 ### TC-R38: Grid data over the old cap now succeeds under the raised default (issue #519)
@@ -1283,7 +1271,7 @@ Filed as #1430 (cosmetic): get_sheet_data(include_grid_data=True) cap error read
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `<dir>` = shard scratch. 1 → `<dir>/Sales_data.json`, `value_render: formatted`; 2 → `<dir>/Sales_formula_data.json`, `value_render: formula`, Totals `=SUM(B2:B5)`/`=SUM(C2:C5)`/`=SUM(D2:D5)` while step 1's file still holds 650/670/705; 3 → `<dir>/grid/Sales_data.json`, range `Sales!A1:B2`, no `value_render` key. Dir removed.
 
-Write copy: QA-anky-F copy W ({SPREADSHEET_ID}). Browser tab 232963C5E5A6A991A3F32001754CD2CD; account check passed (title "mcp-gee-sweet-qa-fixtures-doc - Google Docs").
+Write copy: QA-anky-F copy W ({SPREADSHEET_ID}). Browser tab: own tab; account check passed (title "mcp-gee-sweet-qa-fixtures-doc - Google Docs").
 
 ---
 

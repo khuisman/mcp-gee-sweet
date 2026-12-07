@@ -1087,9 +1087,6 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — Scratch spreadsheet `TC-W45` in the run folder (Shared Drive); script run from Aziz's worktree with its own OAuth token. Step 1: `sheet data cache marked dirty … (write landed: no)`, `cancelled update_cells while its write was in flight; the tool returned nothing`, then `(write landed: yes)`, `writes sent: 1; landed: 1`. Step 2: same sequence with `sheet structure cache marked dirty` and `create_sheet`. Step 3: A1 = `INFLIGHT1265`; list_sheets → `["Sheet1", "TC-1265 sheet"]`. Both steps passed on the first run.
 
-## Teardown
-Run folder trashed (all case files were inside it, including TC-D302's uploaded images and the TC-D280 import-variant Doc). Nothing kept. Browser tab closed. Local scratch removed except shots/ and scripts/link_headings.py.
-
 ---
 
 ## Tab names

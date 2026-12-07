@@ -2614,18 +2614,6 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — write_doc_content(html) to the fixture copy. Structure: Parent A/B L0 with A1/A2 L1 and Grandchild A2a L2, B1/B2 L1; Case 2 empty L0 bullet then C1/C2 L1 in the same list; Case 3 Top 1 L0, 1.1/1.2 L1, Top 2 L0, one list; Case 4 empty L0, empty L1, D2a/D2b L2; Case 5 E1/E2 L1 and Case 6 F2a/F2b L2 with no bullet above; no whitespace-only paragraphs. Browser (shots/tc-doc104-crop.png, URL-verified): three indent tiers (●/○/■) in Case 1, B1/B2 as a./b., Case 3 numbered 1., a., b., 2.
 
-## Stale case wording (shard A)
-- TC-D145: "Docs doesn't distinguish th/td" — th now renders bold.
-- TC-DOC41: says list runs are bold; runs now read bold:null.
-- TC-DOC77: asks for lineSpacing/spaceAbove, which get_doc_structure doesn't expose.
-- TC-DOC86: expects cell text "Before \n After"; actual "Before \nAfter" (leading space after a nested table collapses, #1418, intended).
-- TC-D12: asks for 500 repeats; the run used 503 (hand-typed).
-- TC-DOC48/50/90: nested-table inner cell text isn't in get_doc_structure; checked visually.
-- TC-DOC58: size check asks for Format → Image options; size read from the render instead.
-- TC-DOC102: Case 8 heading still says "parser-level drop", but the image is now written as alt-text fallback.
-
-Cleanup: browser tab closed; run folder QA-anky-A-2026-12-05 trashed (not permanent) with everything in it. Nothing kept: no FAIL.
-
 ---
 
 ### TC-DOC105: Markdown nested lists at GFM-standard (2/3-space) indentation ⚠️ requires-oauth ⚠️ destructive

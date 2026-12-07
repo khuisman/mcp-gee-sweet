@@ -124,7 +124,4 @@ Stale case wording noticed: TC-D31's 'test' query returns nothing for the SA, so
 
 Stale wording (activity): TC-D166 still titled "(unit test)" though it runs live and the API answers 500, not 403/404.
 
-# drive_comments.md
-Doc cases run on `QA-E-comments-doc`, a run-folder copy of {DOC_ID} (fixture untouched). Spreadsheet cases each on their own throwaway in the run folder; cleanup by trashing with the run folder (the SA can't delete permanently). Authors are the SA; `author.email_address` is null throughout (Drive's privacy behavior, as in earlier passes).
-
 ---

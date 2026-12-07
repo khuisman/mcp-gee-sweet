@@ -2206,10 +2206,3 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — every step as written with 2030 dates. Steps 2–4: the 11:00–11:30 window and `list_all_events` from 11:59 returned `{EVENT_A}`; the 12:00–13:00 and 09:00–10:00 windows returned nothing. Steps 5–6: `""` cleared the event's description and location (read back null) and the calendar's description (null; fixture description restored). Step 7: start stayed `02:00-08:00` (10:00Z). Step 8: `{EVENT_A}` became all-day `2030-03-02`/`2030-03-03`; step 9: `{EVENT_B}` became timed `2030-03-02T10:00:00-08:00`–`11:00`, both confirmed with `get_event`. Both events deleted.
 
 ---
-## Cleanup
-All shard-J events deleted (fixture calendar again holds only `QA Test Event`, unchanged); scratch calendars `QA-anky-J-renamed`, `QA-anky-J-minimal`, `QA-anky-J-cal2` deleted; Japan/Canada holiday subscriptions removed (list back to the original 3); fixture calendar description restored after CAL85 and CAL87; `user:test@example.com` ACL removed. No Drive files created, so no run folder. Browser tab closed. Screenshots: `/Users/kevin/.claude/jobs/84e7e10e/tmp/J/shots/` (tc-cal20-22, tc-cal24-26, tc-cal28, tc-cal36-40). Side effect: dismissed Calendar's one-time "dark mode now available" dialog with "Got it" (Light kept) in the QA browser.
-
-## Stale case wording (not defects)
-- TC-CAL20/24/28: "`calendar_cache.mark_dirty` called" — event writes deliberately don't touch the calendar cache since #1265 (`_invalidate_calendars` docstring); the check should be dropped.
-- TC-CAL36: "starting 2026-07-07" is a Tuesday; used Monday 2026-07-06 as the last pass did.
-- TC-CAL31/32 prompts don't say to pass `timezone`; with the default UTC and PT bounds, TC-CAL31's defect shows (see its entry).

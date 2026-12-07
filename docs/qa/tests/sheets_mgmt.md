@@ -1019,11 +1019,6 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `start_column must be non-negative, got -1`.
 
-### ⚠️ SIDE DEFECT (UNFILED): a tab whose name is a cell reference is read as that cell of the first sheet
-Found while checking TC-S28/S30/S31. `_quote_sheet_name` (`tools/sheets/helpers.py:11`) quotes a name only when it has a non-word character, so a tab named `S28` (or `A1`, `Q1`, `AB12`...) goes out bare. With no `range`, `get_sheet_data(sheet="S28")` and `get_multiple_sheet_data([{sheet:"S28"}])` send `range="S28"`, which Sheets reads as cell S28 of the first sheet: on copy D both returned `values: []` for a tab holding 3 rows, and after I wrote "from-Sales-S28" into `Sales!S28`, `get_sheet_data(sheet="S28")` returned `[["from-Sales-S28"]]` (response range "S28"). With a range (`A1:D6`) it reads the right tab (`S28!A1:D6`). The same bare-name pattern is used by `clear_values` with no range (data.py:763-769), which would clear a cell on another sheet instead of the tab — not run. Wrong data silently, no error. No open issue found (searched `_quote_sheet_name`, "sheet named A1", "sheet name looks like a cell").
-
-(Hide/resize cases: request bodies checked against `_hide_dimension`/`_resize_dimension` in structure.py, and sheet state read back with a read-only fresh-interpreter probe, `tmp/I/probe.py`, Aziz's worktree credentials in place. Screenshots in `tmp/I/shots/`, each URL-verified on copy M before and after.)
-
 ---
 
 ## `hide_rows` / `unhide_rows`
@@ -3510,9 +3505,3 @@ PR #1544 QA round 1 found that a refused rename or move left an unrenamed `Copy 
 
 Cleanup: DEST trashed, and the M copy deleted.
 
-## Cleanup (shard I)
-- I closed QA browser tab D52A6097D2429E463CC1AF98B45B015C.
-- I moved run folder `QA-anky-I-2026-12-05` ({FILE_ID}) to the trash with `delete_file`; it can be restored from the trash.
-  - The folder held both copies, both scratch spreadsheets, and the two copy_sheet DEST spreadsheets, which were already trashed separately.
-  - The I-copy-dest copy holds the evidence for the unfiled tab-name side defect, and it can be restored from the trash. The defect also reproduces on any tab named like a cell reference (S28).
-- Tally: 147 TCs, 147 PASS, 0 FAIL, 0 PARTIAL, 0 SKIP. One UNFILED side defect (see the SIDE DEFECT section).

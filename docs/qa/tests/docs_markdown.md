@@ -1492,16 +1492,6 @@ IN-01 to IN-20: each inline style (bold, italic, strikethrough, code, link) cont
 
 **Result (2026-12-05) ✅ PASS — 8/8 case×EP cells pass, identical in both runs; failures: none — ankylosaurus release pass, shard N7 on `mcp-gee-sweet-oauth`** (12 of 16 renders by N5 on `kai-oauth`, same commit; 3 Run 2 renders, all capture, comparison and verdicts mine). The 2026-10-22 failures (#1096 invisible breaks, #1071, #1072, #1093, #1094, #1097, #1099, #1101, #1102) did not recur.
 
-## Determinism
-Run 2 vs Run 1: every MD301/302/303 cell pixel SAME or caret-only (DS: 128 pairs per run-pair set; LONG: 586 screen pairs; MD303: 32); LONG exports byte-identical across runs.
-
-## Cleanup
-- Trashed my run folder QA-anky-N7-2026-12-05 ({FILE_ID_1}), which held my 3 Run 2 LONG Docs.
-- Trashed N5's QA-MD-2026-12-05-N5-run1 ({FILE_ID_2}) and -run2 ({FILE_ID_3}). A read-only listing first showed that they and their EP5/6/7 subfolders held only N5's MD301–303 Docs (264 + N5's unused Run 2 EP-2 LONG blank), nothing else.
-- Kept N5's parent folder {FOLDER_ID} and the partial Doc {DOC} inside it: no N5 report confirming its MD201–204 Docs are out had reached me.
-- DS-04 EP-5–7 evidence: the Docs are in the trash (recoverable), and the captures are at N7/shots/run{1,2}/EP{5,6,7}/DS-04-p1.png.
-- Browser tab EDC5AA8A39DFEA8A18EF8CA047798D6B closed. No disk incidents (89 GiB free). No browser incidents.
-
 ### TC-MD303: A `.md` file with a long name through the Drive-import entry points ⚠️ destructive
 **Setup:** copy `docs/qa/fixtures/md/realistic/r01-meeting-notes.md` to a temp directory as a file whose name is 110 ASCII bytes (`qa-md303-` padded with `x`, ending `.md`), and a second copy whose name is 45 CJK characters plus `.md` (over 130 UTF-8 bytes). Don't commit either name.
 
