@@ -43,7 +43,3 @@ async def iter_pages(
         if not page_token:
             return
     raise PageLimitExceeded(max_pages)
-
-
-# Throwaway: checks that CI fails on a pyright error (#1652). Reverted next commit.
-_PYRIGHT_GATE_CHECK: int = "not an int"
