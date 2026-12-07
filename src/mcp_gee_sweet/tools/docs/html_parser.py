@@ -2510,8 +2510,14 @@ class _AstParser(HTMLParser):
         hidden = _is_hidden(tag, attr_dict)
         if not self._hidden_depth and not hidden and tag in _HIDDEN_CONTENT_CONTROLS:
             # A <select>: its options are hidden, but the box it draws is dropped
-            # content, the boundary the start-tag fallthrough below keeps for one.
-            if self._block_tag and self._table_depth == 0:
+            # content, the boundary the start-tag fallthrough below keeps for one,
+            # under the same rule: none in a resumed top-level segment (PR #1802 QA
+            # round 4).
+            if (
+                self._block_tag
+                and self._table_depth == 0
+                and not (self._block_resumed and self._block_top_level)
+            ):
                 self._block_had_unsupported_content = True
             hidden = True
         if self._hidden_depth or hidden:

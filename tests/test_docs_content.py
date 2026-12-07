@@ -825,7 +825,11 @@ class TestBareTopLevelText:
         # A dropped box alone there adds nothing either way, as where no paragraph
         # was open before the block (PR #1802 QA round 3).
         for opener in ("", "x", "<b>x</b>", "<i>i</i>"):
-            for box in ("<svg></svg>", "<canvas></canvas>"):
+            for box in (
+                "<svg></svg>",
+                "<canvas></canvas>",
+                "<select><option>A</option></select>",
+            ):
                 assert texts(opener + "<p>p</p>" + box + "<p>q</p>")[-2:] == ["p", "q"], (
                     opener,
                     box,
