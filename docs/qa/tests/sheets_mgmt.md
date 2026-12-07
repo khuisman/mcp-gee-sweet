@@ -34,6 +34,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `list_sheets` → Sales / Notes & Misc / Empty, no error.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `list_sheets(fixture)` → Sales / Notes & Misc / Empty, no error.
+
 ---
 
 ### TC-S02: Cache hit on second call
@@ -55,6 +57,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 `kai-sa` (service account) and `kai-oauth` (OAuth): both calls logged `Cache hit: N sheets for <copy>`.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Second call returned the same list; log shows `Cached 3 sheets` on the first and `Cache hit: 3 sheets for <copy>` on the second.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On copy M, repeated `list_sheets` returned the same 3 tabs; the sequential repeat logged `Cache hit: 3 sheets for <M>` in /tmp/mcp-gee-sweet.log (my first two calls ran concurrently, so both logged `Cached 3 sheets`). Side observation: that cache hit was logged at 6.6 s elapsed and the first fetch at 26.2 s; the sa server is shared with other shards running sync_folder/search_files at the same moment, so this looks like load on the shared process, not this tool; not filed, flagged for Aziz to judge.
 
 ---
 
@@ -78,6 +82,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `rename_sheet(Empty→WasEmpty)` then `list_sheets` → Sales / Notes & Misc / WasEmpty; log shows `Marked cache dirty` after the rename and a fresh `Cached 3 sheets` on the list. Renamed back.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M, `rename_sheet(Empty→WasEmpty)` logged `Marked cache dirty for <M>`, and the next `list_sheets` → Sales / Notes & Misc / WasEmpty with a fresh `Cached 3 sheets`. Renamed back.
+
 ---
 
 ## `copy_sheet`
@@ -100,6 +106,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `copy_sheet(dst_sheet="Sales Copy")` → copy created then renamed (response has `rename`); summary shows 'Sales Copy' identical to Sales (header + 5 rows, 4 cols); Sales unchanged.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `copy_sheet(sheet=Sales, new_name="Sales Copy")` → `{sheetId, title:"Sales Copy", index:1, spreadsheetId:M}`; 'Sales Copy' values identical to Sales (6 rows x 4 cols); Sales unchanged.
+
 ---
 
 ### TC-S05: Copy to a different spreadsheet
@@ -120,6 +128,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Tool takes `src_spreadsheet`/`dst_spreadsheet` separately; same-ID copy (TC-S04's call) completed without error. Cross-spreadsheet copy not exercised (per the case's own note).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Tool takes `spreadsheet_id` and `destination_spreadsheet_id` separately. Same-ID destination → "Copy of Sales" in M at index 1; a real cross-spreadsheet copy into D (another fixture copy) → "Copy of Sales" at index 3 (last) with spreadsheetId D. No errors.
+
 ---
 
 ### TC-S06: Name differs from Google's auto-assigned name — rename triggered
@@ -138,6 +148,8 @@ copy_sheet(dst_sheet="My Custom Name") → sheet named "My Custom Name" not "Cop
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `copy_sheet(dst_sheet="My Custom Name")` → Google created "Copy of Sales 1", response includes `rename`, and `list_sheets` shows "My Custom Name".
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `copy_sheet(new_name="My Custom Name")` → result `title` "My Custom Name"; list_sheets shows it, not "Copy of Sales N".
 
 ---
 
@@ -158,6 +170,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `copy_sheet(dst_sheet="Copy of Sales")` (no existing "Copy of Sales") → response has only `copy` (title "Copy of Sales"), no `rename` key.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — With no existing "Copy of Sales" in M, `copy_sheet(new_name="Copy of Sales")` → title "Copy of Sales". Rename-skip itself isn't visible in the response (by design since #1526; covered by the unit test the case names).
+
 ---
 
 ### TC-S08: Source sheet not found
@@ -176,6 +190,8 @@ copy_sheet(src_sheet="DoesNotExist") → {"error":"Source sheet 'DoesNotExist' n
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Source sheet 'DoesNotExist' not found"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'DoesNotExist' not found"}`, no copy made.
 
 ---
 
@@ -196,6 +212,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Tool error: HttpError 400 "Invalid destinationSpreadsheetId [invalidid123xyz]"; Sales unchanged in the next summary.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Tool error: HttpError 400 "Invalid destinationSpreadsheetId [invalidid123xyz]"; the next list_sheets of M showed no new tab from it, Sales data unchanged.
+
 ---
 
 ### TC-S10: Cache invalidated after copy ⚠️ destructive
@@ -214,6 +232,8 @@ copy_sheet(dst_sheet="PostCopyCache") then immediate list_sheets includes it —
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `copy_sheet(dst_sheet="PostCopyCache")` then immediate `list_sheets` included PostCopyCache (log: `Marked cache dirty` after the copy). All copies deleted afterward with `delete_sheet`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M: `copy_sheet(new_name="PostCopyCache")` logged `Marked cache dirty for <M>`; immediate `list_sheets` included PostCopyCache (fresh `Cached 7 sheets`).
 
 ---
 
@@ -241,6 +261,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `duplicate_sheet(sheet="Sales")` → `{sheetId, title:"Copy of Sales", index:1, spreadsheetId}`; its data equals Sales (6×4); Sales unchanged. Deleted after.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M, deprecated `duplicate_sheet(sheet="Sales")` → `{sheetId, title:"Copy of Sales", index:1, spreadsheetId}`; its data matches Sales 6x4; Sales unchanged. Deleted after.
+
 ---
 
 ### TC-S52: Duplicate with a custom name ⚠️ destructive
@@ -262,6 +284,8 @@ duplicate_sheet(new_name="Sales Duplicate") → title="Sales Duplicate" directly
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `duplicate_sheet(new_name="Sales Duplicate")` → title "Sales Duplicate" in the one response; code sets `newSheetName` on the same `duplicateSheet` request (structure.py:739), no follow-up rename.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `duplicate_sheet(new_name="Sales Duplicate")` → title "Sales Duplicate" directly; `_duplicate_sheet` sets `newSheetName` on the same duplicateSheet request (structure.py:844). Deleted after.
 
 ---
 
@@ -288,6 +312,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — After TC-S51's call `list_sheets` → Sales, Copy of Sales, Notes & Misc, Empty (copy at index 1, right after Sales).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `duplicate_sheet(sheet="Sales")`, no index → list_sheets `["Sales","Copy of Sales","Notes & Misc","Empty"]`, right after Sales.
+
 ---
 
 ### TC-S54: Explicit insert_index is honored ⚠️ destructive
@@ -309,6 +335,8 @@ duplicate_sheet(insert_index=0) → "Copy of Sales" is first tab in list_sheets.
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `duplicate_sheet(insert_index=0)` → index 0; `list_sheets` starts with "Copy of Sales". Deleted after.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `duplicate_sheet(insert_index=0, new_name="AtZero")` → index 0; list_sheets starts with "AtZero". Deleted after.
 
 ---
 
@@ -335,6 +363,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'DoesNotExist' not found"}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'DoesNotExist' not found"}`.
+
 ---
 
 ### TC-S56: Cache invalidated after duplicate ⚠️ destructive
@@ -356,6 +386,8 @@ duplicate_sheet(new_name="PostDuplicateCache") then immediate list_sheets includ
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `duplicate_sheet(new_name="PostDuplicateCache")` then immediate `list_sheets` included it. Deleted after.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `duplicate_sheet(new_name="PostDuplicateCache")` then immediate list_sheets included PostDuplicateCache (right after Sales). Deleted after.
 
 ---
 
@@ -379,6 +411,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `rename_sheet(Empty→Renamed)` no error; `list_sheets` → Sales / Notes & Misc / Renamed. Renamed back.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M, `rename_sheet(Empty→Renamed)` no error; list_sheets → Sales / Notes & Misc / Renamed. Renamed back.
+
 ---
 
 ### TC-S12: Rename to the same name
@@ -398,6 +432,8 @@ rename_sheet(Sales→Sales same name) → succeeds, no error, round-trips to API
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `rename_sheet(Sales→Sales)` → normal batchUpdate response (`replies:[{}]`), no error: it round-trips to the API rather than no-op locally. Sales still exists.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — 🔍 `rename_sheet(Sales→Sales)` → batchUpdate reply `{replies:[{}]}`, no error: it round-trips to the API rather than no-op'ing client-side. Sheet still "Sales".
 
 ---
 
@@ -421,6 +457,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`, no batchUpdate sent.
+
 ---
 
 ### TC-S14: Cache invalidated after rename
@@ -439,6 +477,8 @@ rename_sheet('Notes & Misc'→'Notes') → list_sheets shows "Notes" not "Notes 
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `rename_sheet('Notes & Misc'→'Notes')` then `list_sheets` → Sales / Notes / Empty. Renamed back.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `rename_sheet('Notes & Misc'→'Notes')` then list_sheets → Sales / Notes / Empty. Renamed back.
 
 ---
 
@@ -468,6 +508,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `create_sheet("BrandNew")` → `{sheetId:1552166715, title, index:3, spreadsheetId}`; next `list_sheets` includes BrandNew.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M, `create_sheet("BrandNew")` → `{sheetId:1799036122, title:"BrandNew", index:3, spreadsheetId:M}`; list_sheets includes BrandNew.
+
 ---
 
 ### TC-S16: Duplicate tab title
@@ -486,6 +528,8 @@ create_sheet(title="Sales", dup) → HttpError 400 "A sheet with the name \"Sale
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — 🔍 Observed: tool error HttpError 400 "A sheet with the name "Sales" already exists." No auto-suffix, no duplicate.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — 🔍 `create_sheet("Sales")` → API error, no auto-suffix: HttpError 400 "A sheet with the name "Sales" already exists. Please enter another name." (raised as a tool error).
 
 ---
 
@@ -506,6 +550,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — 157-char title → HttpError 400 "The sheet name cannot be greater than 100 characters." Limit is 100.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — 150-char title → HttpError 400 "The sheet name cannot be greater than 100 characters." Limit is 100.
+
 ---
 
 ### TC-S18: Response shape
@@ -524,6 +570,8 @@ create_sheet(title="ShapeTest") → {sheetId(int), title(str), index(int), sprea
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `create_sheet("ShapeTest")` → sheetId 1365175700 (int), title (str), index 4 (int), spreadsheetId (str).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `create_sheet("ShapeTest")` → `{"sheetId":179404589,"title":"ShapeTest","index":4,"spreadsheetId":"<M>"}`: int/str/int/str, nothing missing.
 
 ---
 
@@ -544,6 +592,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `create_sheet("CacheNewSheet")` then `list_sheets` → …, BrandNew, ShapeTest, CacheNewSheet.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `create_sheet("CacheNewSheet")` then list_sheets → [..., "ShapeTest", "CacheNewSheet"] immediately.
+
 ---
 
 ## `add_rows` / `add_columns`
@@ -563,6 +613,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `test_zero_count_…`/`test_negative_count_…` in TestAddRows/TestAddColumns pass (tests/sheets 448 passed). Live spot-check: `add_rows(count=0)` → `{"error":"count must be positive, got 0"}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `TestAddRows`/`TestAddColumns` zero/negative-count tests pass (11 passed in those classes). Live on M: `add_rows(count=0)` → `count must be positive, got 0`; `add_columns(count=-1)` → `count must be positive, got -1`.
+
 ---
 
 ### TC-S112: add_rows / add_columns — negative start returns error (unit test)
@@ -579,6 +631,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Named unit tests pass. Live spot-check: `add_columns(start_column=-1, count=1)` → `{"error":"start_column must be non-negative, got -1"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Named unit tests pass. Live: `add_rows(start_row=-1)` → `start_row must be non-negative, got -1`; `add_columns(start_column=-1)` → `start_column must be non-negative, got -1`.
 
 ---
 
@@ -607,6 +661,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"invalidated":["spreadsheet:<copy>"]}`; log: `Marked cache dirty` + `Marked all sheet data dirty`, then the next `list_sheets` logged `Cached 6 sheets` (a miss, not a hit).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `refresh_cache(spreadsheet_id=M)` → `{"invalidated":["spreadsheet:M"]}`; log `Marked cache dirty` + `Marked all sheet data dirty`, then next list_sheets logged a fresh `Cached 6 sheets` (re-fetch).
+
 ---
 
 ### TC-S21: Refresh by doc ID only
@@ -626,6 +682,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Read-only on the fixture doc. `refresh_cache(doc_id)` → `{"invalidated":["doc:<DOC_ID>"]}`, log `Marked doc cache dirty`, and the next `get_doc_content` logged `Cached doc <DOC_ID>` (re-fetched).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Deprecated `get_doc_content(TEST_DOC_ID)` (still listed; to local_path) cached the doc; `refresh_cache(doc_id=...)` → `{"invalidated":["doc:<id>"]}`, log `Marked doc cache dirty`; next get_doc_content logged a fresh `Cached doc` (re-fetch). Content "Test Document…" correct.
+
 ---
 
 ### TC-S22: Refresh both spreadsheet and doc
@@ -644,6 +702,8 @@ Requires {DOC_ID} fixture — not provided to this Sheets shard
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `invalidated: [spreadsheet:<copy>, doc:<DOC_ID>]`; both marked dirty in the log; next `list_sheets` and `get_doc_content` both re-fetched (`Cached 6 sheets`, `Cached doc`).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Result listed both; log marked sheet structure, sheet data and doc dirty; next list_sheets and get_doc_content both logged fresh `Cached` lines.
 
 ---
 
@@ -667,6 +727,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"invalidated":"all"}`; log: `Invalidated all` sheet_structure, sheet_data, drive_folder, doc_content and calendar entries; next summary re-fetched. Stale wording: five caches, not four (already noted 2026-10-20).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `refresh_cache()` at 15:11:45 → `{"invalidated":"all"}` (no per-cache log line for the all-clear); the next summary of M, 9 s after its last store, re-fetched (`Cached 6 sheets` + per-sheet `Cached sheet data`). NOTE for Aziz: the cache DB is shared, so this all-clear at 15:11:45 may turn a concurrent shard's expected cache hit into a miss.
+
 ---
 
 ### TC-S24: Cache re-populated after refresh
@@ -688,6 +750,10 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 `kai-sa` (service account): after `refresh_cache(spreadsheet_id)` a summary re-fetched (`Cached 4 sheets`, then `Cached sheet data …` per tab) and returned current data.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — After the refresh, `get_multiple_spreadsheet_summary` returned the current 6 tabs and data; log shows `Cached 6 sheets` then `Cached sheet data …/0`, `…/456535548` (miss → store).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — After the refresh, `get_multiple_spreadsheet_summary([M])` returned correct current data (6 tabs incl. BrandNew/ShapeTest/CacheNewSheet; Sales header + rows) and the log shows the store lines (`Cached 6 sheets`, `Cached sheet data for M/<id>` x6).
+
+(Unit-test cases: `uv run python -m pytest -p no:cacheprovider tests/sheets/` → 561 passed, at c106f956 in Aziz's worktree; each unit case below also names the specific test.)
 
 ---
 
@@ -714,6 +780,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Created TempTab, `delete_sheet(TempTab)` → no error; `list_sheets` → Sales / Notes & Misc / Empty.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M, created TempTab, `delete_sheet("TempTab")` → batchUpdate reply, no error; list_sheets no longer has it.
+
 ---
 
 ### TC-S26: Delete a non-existent sheet returns error
@@ -736,6 +804,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'DoesNotExist' not found"}`.
 
 Note for request-shape checks below: request bodies aren't observable from the tool response, so each is checked against the code path (structure.py builds `updateDimensionProperties` with `{"hiddenByUser": True/False}` / `pixelSize` and the matching `fields`, `autoResizeDimensions` at :511) and against the resulting sheet state read back with a fresh-interpreter `spreadsheets().get(includeGridData, fields=rowMetadata/columnMetadata)` probe (`tmp/S1/scripts/probe.py`, Aziz's worktree token in place). Screenshots in `.playwright-mcp/S1/`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'DoesNotExist' not found"}`; sheet lookup only, no batchUpdate.
 
 ---
 
@@ -762,6 +832,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Sales was first restored to fixture values (Totals as `=SUM(B2:B5)` etc.; rows 4/5 = Gizmo/Totals). `delete_rows(start_row=4)` → Gizmo gone, Totals now row 5, recalculated to 350/360/415; other rows unchanged.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On copy D's Sales (rows 0-based 4=Gizmo, 5=Totals), `delete_rows(start_row=4)` → Gizmo gone, row 4 is now Totals (formula total now 350/360/415); other rows unchanged.
+
 ---
 
 ### TC-S28: Delete a range of rows ⚠️ destructive
@@ -783,6 +855,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Added marker rows After1/After2 below the data, then `delete_rows(2, end_row=4)` → Gadget, Donut and Totals removed (3 rows, indices 2–4 → exclusive end 5); After1/After2 shifted up to rows 3–4.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On D tab S28 (copy of Sales), `delete_rows(2..4)` → remaining Product / Widget / Totals (Gadget, Donut, Gizmo removed, Totals shifted up). `_delete_dimension` sends startIndex=start, endIndex=end+1 (2, 5). SIDE DEFECT (UNFILED), see below the delete cases.
+
 ---
 
 ### TC-S29: Delete rows — sheet not found returns error
@@ -803,6 +877,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
 ### TC-S105: end_row before start_row returns error (unit test)
@@ -816,6 +892,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestDeleteRows/TestDeleteColumns exist and pass (tests/sheets: 448 passed). Recorded as one entry per ID: TC-S105 ✅, TC-S106 ✅, TC-S113 ✅, TC-S114 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live `delete_rows(start_row=5,end_row=2)` → `end_row (2) must be >= start_row (5)`.
 
 ---
 
@@ -832,6 +910,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestDeleteRows/TestDeleteColumns exist and pass (tests/sheets: 448 passed). Recorded as one entry per ID: TC-S105 ✅, TC-S106 ✅, TC-S113 ✅, TC-S114 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `start_row must be non-negative, got -1`.
 
 ---
 
@@ -858,6 +938,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Header row Product,Q1,Q2,Q3,colE…colH; `delete_columns(start_column=1)` → Product,Q2,Q3,colE…: Q1 gone, C shifted to B.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On D tab S30, `delete_columns(start_column=1)` → headers Product / Q2 / Q3 (Q1 gone, C shifted to B). Request: COLUMNS, startIndex 1, endIndex 2 (code path).
+
 ---
 
 ### TC-S31: Delete a range of columns ⚠️ destructive
@@ -879,6 +961,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `delete_columns(2, end_column=4)` → Product,Q2,colG,colH: three columns (Q3, colE, colF) removed, colG shifted from F to C.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On D tab S31, `delete_columns(2..4)` → Product / Q1 remain (Q2, Q3 and empty E removed). startIndex 2, endIndex 5.
+
 ---
 
 ### TC-S32: Delete columns — sheet not found returns error
@@ -899,6 +983,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
 ### TC-S106: end_column before start_column returns error (unit test)
@@ -912,6 +998,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestDeleteRows/TestDeleteColumns exist and pass (tests/sheets: 448 passed). Recorded as one entry per ID: TC-S105 ✅, TC-S106 ✅, TC-S113 ✅, TC-S114 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `end_column (2) must be >= start_column (5)`.
 
 ---
 
@@ -928,6 +1016,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestDeleteRows/TestDeleteColumns exist and pass (tests/sheets: 448 passed). Recorded as one entry per ID: TC-S105 ✅, TC-S106 ✅, TC-S113 ✅, TC-S114 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `start_column must be non-negative, got -1`.
+
+### ⚠️ SIDE DEFECT (UNFILED): a tab whose name is a cell reference is read as that cell of the first sheet
+Found while checking TC-S28/S30/S31. `_quote_sheet_name` (`tools/sheets/helpers.py:11`) quotes a name only when it has a non-word character, so a tab named `S28` (or `A1`, `Q1`, `AB12`...) goes out bare. With no `range`, `get_sheet_data(sheet="S28")` and `get_multiple_sheet_data([{sheet:"S28"}])` send `range="S28"`, which Sheets reads as cell S28 of the first sheet: on copy D both returned `values: []` for a tab holding 3 rows, and after I wrote "from-Sales-S28" into `Sales!S28`, `get_sheet_data(sheet="S28")` returned `[["from-Sales-S28"]]` (response range "S28"). With a range (`A1:D6`) it reads the right tab (`S28!A1:D6`). The same bare-name pattern is used by `clear_values` with no range (data.py:763-769), which would clear a cell on another sheet instead of the tab — not run. Wrong data silently, no error. No open issue found (searched `_quote_sheet_name`, "sheet named A1", "sheet name looks like a cell").
+
+(Hide/resize cases: request bodies checked against `_hide_dimension`/`_resize_dimension` in structure.py, and sheet state read back with a read-only fresh-interpreter probe, `tmp/I/probe.py`, Aziz's worktree credentials in place. Screenshots in `tmp/I/shots/`, each URL-verified on copy M before and after.)
 
 ---
 
@@ -956,6 +1051,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `hide_rows(start_row=4)` → `replies:[{}]`; probe: only rowMetadata[4] `hiddenByUser:true`. Playwright (tc-s63.png): row numbers go 4 → 6 with the show-row chevrons.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M Sales, `hide_rows(start_row=4)` → `{replies:[{}]}`; probe: rowMetadata[4] `hiddenByUser: true`, others not; request sets `{"hiddenByUser": True}` with fields `hiddenByUser` (structure.py:791-792), ROWS 4..5. Playwright tc-s63.png (URL-verified): row headers 4 → 6 with show-row chevrons.
+
 ---
 
 ### TC-S64: Hide a range of rows ⚠️ destructive
@@ -979,6 +1076,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `hide_rows(2, end_row=4)`; probe: rows 2,3,4 hidden, 5 not (exclusive end 5). Playwright (tc-s64.png): rows 1, 2, 6 visible, 3–5 collapsed.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `hide_rows(2..4)` → rows 2,3,4 hidden (startIndex 2, endIndex 5). tc-s64.png (URL-verified): headers 2 → 6, Gadget/Donut/Gizmo collapsed.
+
 ---
 
 ### TC-S65: Hide rows — sheet not found returns error
@@ -999,6 +1098,8 @@ hide_rows(sheet="NoSuchSheet") → {"error":"Sheet 'NoSuchSheet' not found"}
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
 ---
 
@@ -1025,6 +1126,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — With rows 3–5 hidden, `unhide_rows(start_row=4)`; Playwright (tc-s66.png): row 5 (Gizmo) back, rows 3–4 still hidden — so only index 4 was unhidden. Then unhid 2–3 (probe: none hidden).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `unhide_rows(start_row=4)` → probe shows index 4 no longer hidden (2,3 still hidden); request sends `hiddenByUser: false`. tc-s66.png (URL-verified): row 5 (Gizmo) visible again, 3-4 still collapsed. All rows unhidden afterward.
+
 ---
 
 ### TC-S67: Unhide rows — sheet not found returns error
@@ -1046,6 +1149,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
 ### TC-S107: hide_rows / unhide_rows — end_row before start_row returns error (unit test)
@@ -1060,6 +1165,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestHideRows/TestUnhideRows exist and pass. TC-S107 ✅, TC-S115 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live both tools → `end_row (2) must be >= start_row (5)`.
 
 ---
 
@@ -1077,6 +1184,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestHideRows/TestUnhideRows exist and pass. TC-S107 ✅, TC-S115 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live both → `start_row must be non-negative, got -1`.
 
 ---
 
@@ -1104,6 +1213,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `hide_columns(start_column=1)`; probe: only columnMetadata[1] hidden. Playwright (tc-s68.png): headers A, C, D with chevrons; Q1 column gone.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `hide_columns(start_column=1)` → columnMetadata[1] `hiddenByUser: true` (COLUMNS 1..2). tc-s68.png (URL-verified): headers A → C, Q1 gone.
+
 ---
 
 ### TC-S69: Hide a range of columns ⚠️ destructive
@@ -1127,6 +1238,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `hide_columns(2, end_column=4)`; probe: columns 2,3,4 hidden, 5 not. Playwright (tc-s69.png): A, B, then F.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `hide_columns(2..4)` → columns 2,3,4 hidden (with B still hidden from S68). tc-s69.png (URL-verified): headers A → F.
+
 ---
 
 ### TC-S70: Hide columns — sheet not found returns error
@@ -1147,6 +1260,8 @@ hide_columns(sheet="NoSuchSheet") → {"error":"Sheet 'NoSuchSheet' not found"}
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
 ---
 
@@ -1173,6 +1288,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `unhide_columns(start_column=1)`; Playwright (tc-s71.png): A–D all back with Q1 values.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `unhide_columns(start_column=1)` → column 1 visible, 2-4 still hidden (`hiddenByUser: false` sent). tc-s71.png (URL-verified): A, B (Q1) then F. All unhidden afterward.
+
 ---
 
 ### TC-S72: Unhide columns — sheet not found returns error
@@ -1194,6 +1311,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
 ### TC-S108: hide_columns / unhide_columns — end_column before start_column returns error (unit test)
@@ -1208,6 +1327,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestHideColumns/TestUnhideColumns exist and pass. TC-S108 ✅, TC-S116 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live both → `end_column (2) must be >= start_column (5)`.
 
 ---
 
@@ -1225,6 +1346,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestHideColumns/TestUnhideColumns exist and pass. TC-S108 ✅, TC-S116 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live both → `start_column must be non-negative, got -1`.
 
 ---
 
@@ -1251,6 +1374,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Probe: rowMetadata[4].pixelSize 60, neighbours 21. Playwright (tc-s73.png): row 5 visibly taller.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `resize_rows(start_row=4, pixel_size=60)` → probe rowMetadata[4] pixelSize 60 (others 21); request `{"pixelSize": pixel_size}` with fields `pixelSize` (structure.py:630-631), ROWS 4..5. tc-s73.png (URL-verified): row 5 visibly taller.
+
 ---
 
 ### TC-S74: Resize a range of rows ⚠️ destructive
@@ -1272,6 +1397,8 @@ resize_rows(start_row=2,end_row=4,pixel_size=40) → rowMetadata[2,3,4] all pixe
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `resize_rows(2, end_row=4, pixel_size=40)`; probe: rows 2–4 = 40, row 5 = 21. Playwright (tc-s74.png): rows 3–5 taller.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `resize_rows(2..4, 40)` → rows 2,3,4 at 40, row 5 at 21 (startIndex 2, endIndex 5). tc-s74.png (URL-verified): rows 3-5 taller.
 
 ---
 
@@ -1297,6 +1424,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Row 5 at 40px → `resize_rows(4, auto_resize=True)`; probe: row 4 index back to 21, rows 2–3 still 40. Playwright (tc-s75.png): Gizmo row back to normal height.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — With row index 4 at 40 px, `resize_rows(start_row=4, auto_resize=True)` → pixelSize 21; `autoResizeDimensions` request built with dimension/startIndex/endIndex (structure.py:520-526). tc-s75.png (URL-verified): row 5 back to normal height, 3-4 still 40.
+
 ---
 
 ### TC-S76: Resize rows — neither pixel_size nor auto_resize given returns error
@@ -1317,6 +1446,8 @@ resize_rows(start_row=0) no size/auto → {"error":"Specify pixel_size or set au
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Specify pixel_size or set auto_resize=True"}`; no-batchUpdate covered by unit tests (TestResizeRows) and no state change.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Specify pixel_size or set auto_resize=True"}`; no batchUpdate.
 
 ---
 
@@ -1339,6 +1470,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Specify only one of pixel_size or auto_resize"}`; row 0 unchanged (21px).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Specify only one of pixel_size or auto_resize"}`.
+
 ---
 
 ### TC-S78: Resize rows — sheet not found returns error
@@ -1358,6 +1491,8 @@ resize_rows(sheet="NoSuchSheet") → {"error":"Sheet 'NoSuchSheet' not found"}
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
 ---
 
@@ -1382,6 +1517,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Probe: columnMetadata[1].pixelSize 200. Playwright (tc-s79.png): column B visibly wide.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `resize_columns(start_column=1, pixel_size=200)` → columnMetadata[1] 200 (COLUMNS 1..2, fields pixelSize). tc-s79.png (URL-verified): column B wide.
+
 ---
 
 ### TC-S80: Resize a range of columns ⚠️ destructive
@@ -1403,6 +1540,8 @@ resize_columns(start_column=2,end_column=4,pixel_size=50) → columnMetadata[2,3
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `resize_columns(2, end_column=4, pixel_size=50)`; probe: C–E = 50, F = 100. Playwright (tc-s80.png): C, D, E widened.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `resize_columns(2..4, 50)` → C, D, E at 50 (were 28/28/50), F unchanged 100. tc-s80.png (URL-verified).
 
 ---
 
@@ -1428,6 +1567,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Column B at 200 → `resize_columns(1, auto_resize=True)`; probe: back to 28. Playwright (tc-s81.png): B narrow around "100".
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — With B at 200 px, `resize_columns(start_column=1, auto_resize=True)` → 28 px. tc-s81.png (URL-verified): B shrunk to fit "Q1"/"650".
+
 ---
 
 ### TC-S82: Resize columns — neither pixel_size nor auto_resize given returns error
@@ -1448,6 +1589,8 @@ resize_columns(start_column=0) no size/auto → {"error":"Specify pixel_size or 
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Specify pixel_size or set auto_resize=True"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Specify pixel_size or set auto_resize=True"}`.
 
 ---
 
@@ -1470,6 +1613,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Specify only one of pixel_size or auto_resize"}`; column A unchanged (52px).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Specify only one of pixel_size or auto_resize"}`.
+
 ---
 
 ### TC-S84: Resize columns — sheet not found returns error
@@ -1490,6 +1635,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
 ### TC-S109: resize_rows / resize_columns — non-positive pixel_size returns error (unit test)
@@ -1505,6 +1652,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestResizeRows/TestResizeColumns exist and pass. TC-S109 ✅, TC-S110 ✅, TC-S111 ✅, TC-S117 ✅.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live `pixel_size=0` → `pixel_size must be positive, got 0`; columns `-5` → `... got -5`.
+
 ---
 
 ### TC-S110: resize_rows / resize_columns — end index before start index returns error (unit test)
@@ -1518,6 +1667,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestResizeRows/TestResizeColumns exist and pass. TC-S109 ✅, TC-S110 ✅, TC-S111 ✅, TC-S117 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live → `end_row (2) must be >= start_row (5)` / `end_column (2) must be >= start_column (5)`.
 
 ---
 
@@ -1533,6 +1684,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestResizeRows/TestResizeColumns exist and pass. TC-S109 ✅, TC-S110 ✅, TC-S111 ✅, TC-S117 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live `resize_rows/resize_columns(sheet="NoSuchSheet")` with no size → `Sheet 'NoSuchSheet' not found`, not the params error.
 
 ---
 
@@ -1550,6 +1703,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestResizeRows/TestResizeColumns exist and pass. TC-S109 ✅, TC-S110 ✅, TC-S111 ✅, TC-S117 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live → `start_row must be non-negative, got -1` / `start_column must be non-negative, got -1`.
 
 ---
 
@@ -1579,6 +1734,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — PR #1771 QA round 1 (Kit), `mcp-gee-sweet-kit`** — First run under the per-property mask check (#1766); the Results above recorded the old whole-`textFormat` mask. `format_cells(sheet="Sales", range="A1:D1", bold=True, background_color={0.8,0.9,1})` → `replies:[{}]`. Read back: each cell `textFormat: {bold: true}`, light blue `backgroundColor`, and its existing `horizontalAlignment: LEFT` kept. The mask isn't visible live; the code builds `userEnteredFormat.textFormat.bold,userEnteredFormat.backgroundColor` from the keys it sets, and `TestFormatCells::test_text_option_names_only_its_own_property` pins it. Playwright (account check passed; `.playwright-mcp/tc-s33.png`): header row bold on light blue. Restored the row's format to `horizontalAlignment: LEFT` only, as before the run.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M Sales, `format_cells(A1:D1, bold=True, background_color={0.8,0.9,1.0})` → `replies:[{}]`; probe: A1:D1 `textFormat {bold:true}` + that background, E1 untouched. Fields mask built per text key as `userEnteredFormat.textFormat.<key>` plus `userEnteredFormat.backgroundColor` (structure.py:1813-1817), never the whole textFormat. tc-s33.png (URL-verified): header bold on light blue.
+
 ---
 
 ### TC-S34: Apply number format to a column ⚠️ destructive
@@ -1602,6 +1759,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `format_cells(B2:B100, number_format_type="CURRENCY", number_format_pattern="$#,##0.00")`; probe: B2 `numberFormat {type: CURRENCY, pattern: "$#,##0.00"}`, formatted "$100.00"; C unchanged. Fields include `userEnteredFormat.numberFormat` (:1501). Playwright (tc-s34.png): column B shows "$100…" (truncated by the narrow column).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `format_cells(B2:B100, number_format_type="CURRENCY", number_format_pattern="$#,##0.00")` → B2 `numberFormat {type:CURRENCY, pattern:"$#,##0.00"}`, shows "$100.00"; C2 unchanged; mask `userEnteredFormat.numberFormat`. Same capture as S33 (tc-s34.png = tc-s33.png, URL-verified): column B shows $ values (truncated by the narrow 28 px column).
+
 ---
 
 ### TC-S35: Set horizontal alignment ⚠️ destructive
@@ -1624,6 +1783,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `format_cells(A1:F1, horizontal_alignment="CENTER")`; probe: A1:F1 `horizontalAlignment: CENTER`, and A1:D1's bold/background from TC-S33 kept (fields-scoped). Playwright (tc-s35.png): header centered.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `format_cells(A1:F1, horizontal_alignment="CENTER")` → A1..F1 `horizontalAlignment: CENTER` (E1/F1 too, with nothing else set); mask `userEnteredFormat.horizontalAlignment`. tc-s35.png (same capture) shows headers centered.
+
 ---
 
 ### TC-S36: No formatting params returns error
@@ -1642,6 +1803,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestFormatCells passes (incl. `test_invalid_range_returns_error_without_api_call`). TC-S36 ✅, TC-S37 ✅, TC-S123 ✅.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit suite passes; live `format_cells(A1:B2)` with no options → `{"error":"No formatting parameters provided"}`.
+
 ---
 
 ### TC-S37: format_cells — sheet not found returns error
@@ -1659,6 +1822,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestFormatCells passes (incl. `test_invalid_range_returns_error_without_api_call`). TC-S36 ✅, TC-S37 ✅, TC-S123 ✅.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Live → `{"error":"Sheet 'X' not found"}`.
+
 ---
 
 ### TC-S123: format_cells — invalid A1 notation range returns a clean error (issue #747, unit test)
@@ -1672,6 +1837,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Error text now repr-quotes the range; TC wording stale.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestFormatCells passes (incl. `test_invalid_range_returns_error_without_api_call`). TC-S36 ✅, TC-S37 ✅, TC-S123 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `test_invalid_range_returns_error_without_api_call` passes; live `range="Sales!A1"` → `{"error":"Invalid A1 notation: 'Sales!A1'"}` (repr-quoted, matching the case's check text now).
 
 ---
 
@@ -1704,6 +1871,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Scratch spreadsheet `qa-tc-s131-scratch` in the run folder (A1:E5 text). `range=":"` → `{"error":"Invalid A1 notation: ':'"}`; `range="A1\n"` → `{"error":"Invalid A1 notation: 'A1\\n'"}`. Before/after A1:F8 grid-data reads byte-identical (cmp), no bold cell.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Scratch `qa-tc-s131-scratch` in the run folder, values a1..e5. `range=":"` → `{"error":"Invalid A1 notation: ':'"}`; `range="A1\n"` → `{"error":"Invalid A1 notation: 'A1\\n'"}`. Grid-data reads of A1:F8 before and after (to local files) are byte-identical (`cmp`), with no bold cell.
+
 ---
 
 ### TC-S132: format_cells — bounded and open-ended ranges still format exactly their target (PR #922 regression) ⚠️ destructive
@@ -1734,6 +1903,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Bold cells in A1:F8 after each call (reset with `A:Z` bold=False between): `A1`→A1; `A1:B2`→A1 B1 A2 B2; `A:A`→A1–A8; `1:2`→A1–F2; `B2:D`→B2–D8. Every call `replies:[{}]`, no error. Scratch spreadsheet trashed.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Same scratch, bold cells read over A1:H10 (wider than the data) after each call, reset with `A:Z bold=False` between: `A1` → [A1]; `A1:B2` → [A1,B1,A2,B2]; `A:A` → A1–A10; `1:2` → A1–H1, A2–H2, and Y1:Z2 bold too (rows run to the last column); `B2:D` → B2–D10, nothing in E1:Z3. Every call `replies:[{}]`.
+
 ---
 
 ### TC-S146: format_cells — setting one text option keeps a cell's other text formatting (#1766) ⚠️ destructive
@@ -1759,6 +1930,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 **Cleanup:** `delete_file(file_id=<scratch id>)`.
 
 **Result (2026-12-05) ✅ PASS — PR #1771 QA round 1 (Kit), `mcp-gee-sweet-kit`** — Every call returned `replies:[{}]`. After 1: A1 and B1 `textFormat` `{foregroundColor: {red: 1}, fontSize: 14, italic: true}`. After 2: A1 adds `bold: true` and keeps italic, 14pt and red; B1 unchanged. After 3: B1 `fontSize: 12`, still italic and red; A1 unchanged. Extra probe: with A1's `foregroundColorStyle` set to theme `ACCENT1`, `format_cells(range="A1", font_color={"blue": 1})` replaced both `foregroundColor` and `foregroundColorStyle` with blue and kept bold, italic and 14pt, as the code comment says. Scratch spreadsheet trashed.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Scratch `qa-tc-s146-scratch`. After 1: A1 and B1 italic, fontSize 14, foregroundColor {red:1}. After 2 (A1 bold): A1 bold+italic+14+red, B1 unchanged. After 3 (B1 font_size 12): B1 12+italic+red, A1 unchanged. All `replies:[{}]`.
 
 ---
 
@@ -1787,6 +1960,8 @@ Run on the Empty sheet to avoid destroying Sales data; TC prompt says Sales.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `merge_cells(Empty, A1:D1)` (default MERGE_ALL) → `replies:[{}]`; probe `merges`: one range rows 0–1 × cols 0–4. Playwright (tc-s38.png): A1:D1 is one selected cell, name box "A1:D1".
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M's Empty tab, `merge_cells(A1:D1)` (default MERGE_ALL; structure.py:2155-2157 sends `mergeCells` with `mergeType`) → no error; probe `merges` has rows 0-1 × cols 0-4. tc-s38.png (URL-verified, gid of Empty): A1:D1 a single cell.
+
 ---
 
 ### TC-S39: Merge rows independently ⚠️ destructive
@@ -1809,6 +1984,8 @@ merge_cells(Empty!H1:J3, MERGE_ROWS) → replies:[{}], no error
 Run on the Empty sheet to avoid destroying Sales data; TC prompt says Sales.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `merge_cells(Empty, A3:C5, merge_type="MERGE_ROWS")`; probe: three merges, one per row 3/4/5 spanning A–C. Playwright (tc-s39.png): rows 3–5 show no inner column gridlines in A–C. Unmerged afterward.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `merge_cells(A3:C5, merge_type="MERGE_ROWS")` → three merges, one per row (rows 2,3,4 × cols 0-3). Same capture (tc-s39.png = tc-s38.png): rows 3-5 each merged across A:C. Unmerged afterward; Empty left clear.
 
 ---
 
@@ -1834,6 +2011,8 @@ Run on the Empty sheet to avoid destroying Sales data; TC prompt says Sales.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `unmerge_cells(Empty, A1:D1)` (and A3:C5) → no error; probe: no `merges` left. Playwright (tc-s40.png): plain grid.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `unmerge_cells(A1:D1)` → no error (`unmergeCells` request, structure.py:2200); probe: A1:D1 merge gone, row merges remain. tc-s40.png (URL-verified): A1..D1 separate again.
+
 ---
 
 ### TC-S41: merge_cells — sheet not found returns error
@@ -1851,6 +2030,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestMergeCells/TestUnmergeCells pass, including `test_invalid_range_returns_error_without_api_call`. TC-S41 ✅, TC-S124 ✅.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit suite passes; live → `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
 ### TC-S124: merge_cells / unmerge_cells — invalid A1 notation range returns a clean error (issue #747, unit test)
@@ -1865,6 +2046,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Error text now repr-quotes the range; TC wording stale.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestMergeCells/TestUnmergeCells pass, including `test_invalid_range_returns_error_without_api_call`. TC-S41 ✅, TC-S124 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live both → `{"error":"Invalid A1 notation: 'Empty!A1'"}`.
 
 ---
 
@@ -1892,6 +2075,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `update_borders(A1:D5, top/bottom/left/right={SOLID, black})` → `replies:[{}]`; probe: top on row 1, bottom on row 5, left on A, right on D, nothing inside. Playwright (tc-s85.png): black box around A1:D5.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M Sales, `update_borders(A1:D5, top/bottom/left/right = SOLID black)` → no error; border probe: SOLID on A1:D1 top, A1:A5 left, D1:D5 right, A5:D5 bottom, none inside or on row 6. tc-s85.png (URL-verified): black box around A1:D5.
+
 ---
 
 ### TC-S86: Apply dashed inner gridlines inside a range ⚠️ destructive
@@ -1915,6 +2100,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `update_borders(A1:C3, inner_horizontal/inner_vertical={DASHED})`; probe: dashed between rows/columns inside A1:C3, outer edges keep TC-S85's solid (none added/removed). Playwright (tc-s86.png): dashed inner lines.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `update_borders(A1:C3, inner_horizontal/inner_vertical DASHED)` only → DASHED between the cells of A1:C3; the outer edges of A1:C3 kept what they had (top/left SOLID from S85; nothing added on C's right or row 3's bottom). tc-s86.png (URL-verified): dashed grid inside A1:C3.
+
 ---
 
 ### TC-S87: Clear an existing border edge with style NONE ⚠️ destructive
@@ -1937,6 +2124,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `update_borders(A1:D5, right={NONE})`; probe: D1–D5 no longer have `right`, other edges intact. Playwright (tc-s87.png): right edge gone.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `update_borders(A1:D5, right={"style":"NONE"})` → D1:D5 right borders gone, top/left/bottom kept. tc-s87.png (URL-verified): box open on the right.
+
 ---
 
 ### TC-S88: update_borders — no border params returns error
@@ -1955,6 +2144,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestUpdateBorders passes (incl. `test_validation_runs_before_sheet_lookup`, `test_invalid_range_returns_error_without_api_call`). Each ID ✅.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit suite passes; live → `{"error":"No border parameters provided"}`.
+
 ---
 
 ### TC-S89: update_borders — border spec missing style returns error
@@ -1971,6 +2162,8 @@ update_borders(top={"color":{"red":0}}) missing style → {"error":"Border spec 
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestUpdateBorders passes (incl. `test_validation_runs_before_sheet_lookup`, `test_invalid_range_returns_error_without_api_call`). Each ID ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Live `top={"color":...}` → `Border spec for 'top' is missing required 'style' key`.
 
 ---
 
@@ -1989,6 +2182,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestUpdateBorders passes (incl. `test_validation_runs_before_sheet_lookup`, `test_invalid_range_returns_error_without_api_call`). Each ID ✅.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Live `SQUIGGLY` → `Invalid border style 'SQUIGGLY' for 'top'. Must be one of: DOTTED, DASHED, SOLID, SOLID_MEDIUM, SOLID_THICK, DOUBLE, NONE`.
+
 ---
 
 ### TC-S91: update_borders — sheet not found returns error
@@ -2005,6 +2200,8 @@ update_borders(sheet="NoSuchSheet") → {"error":"Sheet 'NoSuchSheet' not found"
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestUpdateBorders passes (incl. `test_validation_runs_before_sheet_lookup`, `test_invalid_range_returns_error_without_api_call`). Each ID ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Live → `{"error":"Sheet 'X' not found"}`.
 
 ---
 
@@ -2023,6 +2220,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestUpdateBorders passes (incl. `test_validation_runs_before_sheet_lookup`, `test_invalid_range_returns_error_without_api_call`). Each ID ✅.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Live `style: 5` and `style: null` → `Border spec for 'top' has a non-string 'style' value`.
+
 ---
 
 ### TC-S118: update_borders — cheap param validation now runs before the sheet lookup (unit test)
@@ -2039,6 +2238,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestUpdateBorders passes (incl. `test_validation_runs_before_sheet_lookup`, `test_invalid_range_returns_error_without_api_call`). Each ID ✅.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `test_validation_runs_before_sheet_lookup` passes; live `sheet="NoSuchSheet", top=SQUIGGLY` → the invalid-style error, not sheet-not-found.
+
 ---
 
 ### TC-S125: update_borders — invalid A1 notation range returns a clean error (issue #747, unit test)
@@ -2052,6 +2253,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Error text now repr-quotes the range; TC wording stale.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestUpdateBorders passes (incl. `test_validation_runs_before_sheet_lookup`, `test_invalid_range_returns_error_without_api_call`). Each ID ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `{"error":"Invalid A1 notation: 'Sales!A1'"}`.
 
 ---
 
@@ -2083,6 +2286,8 @@ Run on the Empty sheet; dropdown/checkbox rendering seen, values confirmed via A
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `add_data_validation(Empty, A1:A5, ONE_OF_LIST, [Yes,No,Maybe])` → no error. `get_data_validation(A1:A5)` → 5 entries A1–A5, each `ONE_OF_LIST` with `userEnteredValue` Yes/No/Maybe, strict, showCustomUi. Playwright: dropdown arrows on A1–A5 (tc-s93.png); opening A1's shows exactly Yes / No / Maybe (tc-s93-dropdown.png, closed with Escape, nothing chosen). Teardown done.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M Empty, `add_data_validation(A1:A5, ONE_OF_LIST, ["Yes","No","Maybe"])` → no error; `get_data_validation(A1:C5)` returned an entry for each of A1..A5 with `ONE_OF_LIST` and values `[{userEnteredValue:Yes},{No},{Maybe}]`, strict, showCustomUi. tc-s93.png (URL-verified): dropdown arrows in A1:A5; tc-s93-open.png (URL-verified): pressing Enter on A1 opened a list of exactly Yes / No / Maybe (closed with Escape, nothing chosen). Cleared in teardown.
+
 ---
 
 ### TC-S94: BOOLEAN with no values renders a plain checkbox ⚠️ destructive
@@ -2106,6 +2311,8 @@ Run on the Empty sheet; dropdown/checkbox rendering seen, values confirmed via A
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `add_data_validation(Empty, B1:B5, BOOLEAN)` → no error; `get_data_validation(B1:B5)` → `condition {"type":"BOOLEAN"}`, no `values`, each cell. Playwright (tc-s94.png): B1–B5 render checkboxes. Cells held FALSE; teardown cleared the rule and the values.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `add_data_validation(B1:B5, BOOLEAN)` → read-back `condition: {"type":"BOOLEAN"}` per cell, no `values` key. tc-s93.png shows checkboxes in B1:B5. Teardown: rule cleared, then `clear_values(B1:B5)` removed the left-behind FALSE values.
+
 ---
 
 ### TC-S95: NUMBER_BETWEEN with strict=False shows a warning instead of rejecting
@@ -2126,6 +2333,8 @@ add_data_validation(Empty!C1:C5, NUMBER_BETWEEN, [1,10], strict=false) → succe
 Run on the Empty sheet; dropdown/checkbox rendering seen, values confirmed via API read-back.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — No error; readback `NUMBER_BETWEEN` values `["1","10"]` with no `strict` key (API omits false, i.e. strict == false). Cleared.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `add_data_validation(C1:C5, NUMBER_BETWEEN, ["1","10"], strict=False)` → no error; read-back `NUMBER_BETWEEN` values 1, 10 with no `strict` key (the API omits false). Cleared after.
 
 ---
 
@@ -2148,6 +2357,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `get_data_validation(Sales, D1:D5)` → `{"result":[]}` (MCP wrapping of the list), no error.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `get_data_validation(Sales, D1:D5)` → `{"result":[]}` (the list wrapped by MCP), no error.
+
 ---
 
 ### TC-S97: add_data_validation — invalid condition_type returns error (unit test)
@@ -2164,6 +2375,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestAddDataValidation passes, every cited test present. Each ID ✅.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live `NOT_A_REAL_TYPE` → error listing the 25 valid types.
+
 ---
 
 ### TC-S98: add_data_validation — sheet not found returns error (unit test)
@@ -2179,6 +2392,8 @@ add_data_validation(sheet="NoSuchSheet") → {"error":"Sheet 'NoSuchSheet' not f
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestAddDataValidation passes, every cited test present. Each ID ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `Sheet 'X' not found`.
 
 ---
 
@@ -2203,6 +2418,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestAddDataValidation passes, every cited test present. Each ID ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Named unit tests pass. Live: NUMBER_BETWEEN 1 value → `requires exactly 2 value(s), got 1`; BOOLEAN 1 → `requires exactly 0 or 2 value(s), got 1`; ONE_OF_LIST none → `requires at least 1 value, got 0`; DATE_IS_VALID 1 → `requires exactly 0 value(s), got 1`.
 
 ---
 
@@ -2229,6 +2446,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — The docstring's format `values=["Sales!A2:A5"]` on Empty!D1:D2 now succeeds and creates a range-sourced dropdown (fixed by PR #361; see TC-S101).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Historical finding, fixed by PR #361: the docstring's format `values=["Sales!A2:A5"]` now succeeds on M Empty D1:D3 (see S101). No defect observed.
+
 ---
 
 ### TC-S100: `get_data_validation` on a nonexistent sheet raises raw, not a clean error ❌ code review finding
@@ -2250,6 +2469,8 @@ get_data_validation(sheet="NonexistentSheetXYZ") → clean {"error":"Sheet 'None
 Error is nested as {"result":{"error":…}} (list-typed output schema); TC says {"error"}.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"result":{"error":"Sheet 'NonexistentSheetXYZ' not found"}}`, no raw HttpError (fixed; see TC-S102).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Historical finding, fixed: `get_data_validation(sheet="NonexistentSheetXYZ")` → `{"result":{"error":"Sheet 'NonexistentSheetXYZ' not found"}}`, as the check now expects.
 
 ---
 
@@ -2277,6 +2498,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Call succeeded; readback `userEnteredValue: "=Sales!$A$2:$A$5"`. Cleared.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Call succeeded; read-back `userEnteredValue: "=Sales!$A$2:$A$5"`. Rule cleared after.
+
 ---
 
 ### TC-S102: `get_data_validation` on a nonexistent sheet returns a clean error (PR #361 review fix)
@@ -2299,6 +2522,8 @@ Error is nested as {"result":{"error":…}} (list-typed output schema); TC says 
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"result":{"error":"Sheet 'NonexistentSheetXYZ' not found"}}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"result":{"error":"Sheet 'NonexistentSheetXYZ' not found"}}`, no HttpError.
+
 ---
 
 ### TC-S126: add_data_validation — invalid A1 notation range returns a clean error (issue #747, unit test)
@@ -2312,6 +2537,8 @@ Error is nested as {"result":{"error":…}} (list-typed output schema); TC says 
 Error text now repr-quotes the range; TC wording stale.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestAddDataValidation passes, every cited test present. Each ID ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `{"error":"Invalid A1 notation: 'Empty!A1'"}`.
 
 ---
 
@@ -2344,6 +2571,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Step 1 ONE_OF_LIST on Empty!E1:E5 → ok; step 2 clear → `replies:[{}]`; step 3 `get_data_validation(E1:E5)` → `[]`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M Empty E1:E5: add ONE_OF_LIST → ok; `clear_data_validation` → no error; `get_data_validation(E1:E5)` → `[]`.
+
 ---
 
 ### TC-S120: clear_data_validation on a range with no existing rule is a no-op
@@ -2363,6 +2592,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `clear_data_validation(Empty, F1:F5)` → no error; `get_data_validation(F1:F5)` → `[]`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — F1:F5 read `[]` before; clear → no error; read `[]` after.
+
 ---
 
 ### TC-S121: clear_data_validation — sheet not found returns error (unit test)
@@ -2375,6 +2606,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestClearDataValidation passes. TC-S121 ✅, TC-S127 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `Sheet 'X' not found`.
 
 ---
 
@@ -2389,6 +2622,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Error text now repr-quotes the range; TC wording stale.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestClearDataValidation passes. TC-S121 ✅, TC-S127 ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `{"error":"Invalid A1 notation: 'Empty!A1'"}`.
 
 ---
 
@@ -2415,6 +2650,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `freeze(Sales, rows=1)` → no error; probe `frozenRowCount:1`, no frozen column. Code sends `updateSheetProperties` with fields `gridProperties.frozenRowCount,gridProperties.frozenColumnCount` (structure.py:1899). Playwright (tc-s42.png): freeze bar under row 1.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `freeze(M Sales, rows=1)` → no error; probe `frozenRowCount: 1`, no frozen columns. Code (structure.py:2246-2250) sends both counts with fields `gridProperties.frozenRowCount,gridProperties.frozenColumnCount`. tc-s42.png (URL-verified): freeze bar under row 1.
+
 ---
 
 ### TC-S43: Freeze first row and first column ⚠️ destructive
@@ -2436,6 +2673,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — probe `frozenRowCount:1, frozenColumnCount:1`. Playwright (tc-s43.png): freeze bars under row 1 and right of column A.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `freeze(rows=1, columns=1)` → probe `frozenRowCount: 1, frozenColumnCount: 1`; tc-s43.png (URL-verified): freeze bars under row 1 and right of column A.
+
 ---
 
 ### TC-S44: Unfreeze all (rows=0, columns=0) ⚠️ destructive
@@ -2456,6 +2695,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `freeze(rows=0, columns=0)` → no error; probe: neither frozen count present (0).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `freeze(rows=0, columns=0)` → no error; next probe showed no frozen counts in gridProperties.
+
 ---
 
 ### TC-S45: freeze — sheet not found returns error
@@ -2472,6 +2713,8 @@ freeze(sheet="NoSuchSheet") → {"error":"Sheet 'NoSuchSheet' not found"}
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestFreeze passes.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live → `{"error":"Sheet 'X' not found"}`.
 
 ---
 
@@ -2499,6 +2742,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `update_sheet_properties(tab_color={1,0,0})` → no error; probe `tabColor {red:1}`; code appends field `tabColor` (:1958–1959). Playwright: `.docs-sheet-tab-color` for Sales `background: rgb(255, 0, 0)` (tc-s57.png).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `update_sheet_properties(tab_color={red:1,green:0,blue:0})` → no error; probe `tabColor {red:1}`. Code sends `tabColor` with field `tabColor`. tc-s57.png (URL-verified) shows a red strip under the Sales tab; DOM `.docs-sheet-tab-color` for Sales = `background: rgb(255, 0, 0)`, all others transparent.
+
 ---
 
 ### TC-S57b: Clear tab color with `{}` ⚠️ destructive
@@ -2522,6 +2767,8 @@ update_sheet_properties(tab_color={}) → replies:[{}], no error (clears via tab
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `tab_color={}` → no error; code sends `tabColorStyle: {}` with field `tabColorStyle` only (:1955–1956); probe: neither tabColor nor tabColorStyle left. Playwright: all three tab-color elements `background: transparent` (not black) (tc-s57b.png).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `tab_color={}` → no error; probe shows no tabColor/tabColorStyle. Code sends `tabColorStyle: {}` with field `tabColorStyle` only. DOM: Sales tab strip `background: transparent` (not black). tc-s57b.png taken (URL-verified).
 
 ---
 
@@ -2547,6 +2794,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `show_gridlines=False` → probe `hideGridlines:true` (field `gridProperties.hideGridlines`, :1962–1963). Playwright (tc-s58.png): no gridlines in the cell area.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `show_gridlines=false` → probe `hideGridlines: true`; field `gridProperties.hideGridlines`. tc-s58.png (URL-verified): no gridlines on Sales.
+
 ---
 
 ### TC-S59: Set right-to-left layout ⚠️ destructive
@@ -2571,6 +2820,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `right_to_left=True` → probe `rightToLeft:true` (field `rightToLeft`). Playwright (tc-s59.png): column A at the right, row headers on the right edge.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `right_to_left=true` → probe `rightToLeft: true`. tc-s59.png (URL-verified): column A on the right, row headers on the right.
+
 ---
 
 ### TC-S60: Combine tab color, gridlines, and right-to-left in one call ⚠️ destructive
@@ -2594,6 +2845,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — One call → `replies:[{}]` (a single `updateSheetProperties` request, code :1977–1980); probe: tabColor blue, hideGridlines gone (false), rightToLeft gone (false). Fields built from all three branches.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — One call with blue tab color, `show_gridlines=true`, `right_to_left=false` → no error. Probe: `tabColor {blue:1}`, no hideGridlines, no rightToLeft. Code builds one `updateSheetProperties` with fields `tabColor,gridProperties.hideGridlines,rightToLeft`. Tab color then cleared again with `{}`.
+
 ---
 
 ### TC-S61: No properties provided returns error
@@ -2612,6 +2865,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestUpdateSheetProperties passes; live: `{"error":"No properties provided to update"}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live → `{"error":"No properties provided to update"}`.
+
 ---
 
 ### TC-S62: update_sheet_properties — sheet not found returns error
@@ -2629,6 +2884,8 @@ update_sheet_properties(sheet="NoSuchSheet") → {"error":"Sheet 'NoSuchSheet' n
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Unit test passes; live: `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live → `{"error":"Sheet 'X' not found"}`.
 
 ---
 
@@ -2654,6 +2911,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `sort_range(A2:D50)` (no sort_order) → `replies:[{}]`; rows became Donut, Gadget, Gizmo, Totals, Widget (A ascending), header untouched. Playwright (tc-s46.png) matches. (Totals is a SUM formula inside the sorted range, so its value moved with it, which is Sheets' own behaviour.)
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `sort_range(M Sales, "A2:D50", [{column_index:0, ASCENDING}])` → no error. Rows became Donut, Gadget, Gizmo, Totals, Widget (header row 1 untouched). Code (structure.py:2407) sends `dimensionIndex = col_start + column_index` = 0. tc-s46.png (URL-verified). The Totals row's SUM formulas moved with the row, which is how Sheets sorts formulas, not a tool defect.
+
 ---
 
 ### TC-S47: Sort descending by a non-first column ⚠️ destructive
@@ -2674,6 +2933,8 @@ sort_range(A2:D50, col2 DESCENDING) → sorted by Q2 descending. FINDING (not a 
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `sort_order=[{column_index:2, order:DESCENDING}]` → rows by Q2 descending (Totals 550, Gizmo 310, Gadget 180, Widget 120, Donut 60). Playwright (tc-s47.png) matches. The Totals SUM row, moved above the rows it sums, shows #REF! — Sheets' own formula behaviour after sorting a formula into its own range, not a tool defect.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `[{column_index:2, DESCENDING}]` → rows ordered by Q2 descending: Totals (550), Gizmo 310, Gadget 180, Widget 120, Donut 60. After the move the Totals formulas show #REF! because their relative ranges now point above row 1. That is Sheets' formula behavior on the copy, not a tool defect. tc-s47.png (URL-verified).
 
 ---
 
@@ -2698,6 +2959,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Added two extra "Gadget" rows (Q2 5 and 999) so the secondary key matters; `sort_order=[{0,ASCENDING},{2,DESCENDING}]` → Donut, Gadget 999, Gadget 180, Gadget 5, Gizmo, Totals, Widget: A ascending, ties broken by C descending, so both specs reached the API in order. Playwright (tc-s48.png) matches.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — I seeded A2:D6 with tied keys (Beta/10, Alpha/5, Beta/30, Alpha/50, Beta/20), then sorted with `[{0,ASC},{2,DESC}]`. Result: Alpha 50, Alpha 5, Beta 30, Beta 20, Beta 10, so the primary and secondary keys are both honored. tc-s48.png (URL-verified).
+
 ---
 
 ### TC-S49: column_index offset by range start column
@@ -2715,6 +2978,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestSortRange passes. Each ID ✅.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass. Live check: `sort_range("C2:D6", [{column_index:0}])` sorted by column C (5, 10, 20, 30, 50), with D moving alongside and A/B untouched. This confirms `dimensionIndex` = start column + 0.
+
 ---
 
 ### TC-S50: sort_range — sheet not found returns error
@@ -2731,6 +2996,8 @@ sort_range(sheet="NoSuchSheet") → {"error":"Sheet 'NoSuchSheet' not found"}
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestSortRange passes. Each ID ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Live → `{"error":"Sheet 'X' not found"}`.
 
 ---
 
@@ -2771,6 +3038,15 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestSortRange passes. Each ID ✅.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Live results:
+- `order:5` → `non-string 'order' value`
+- missing column_index → `missing required 'column_index' key`
+- `"0"` → `non-integer 'column_index' value`
+- `true` → same non-integer error
+- `banana` → `Invalid sort order 'banana' … ASCENDING, DESCENDING`
+
+A data read afterward showed no change. SortRange unit tests pass.
+
 ---
 
 ### TC-S128: sort_range — invalid A1 notation range returns a clean error (issue #747, unit test)
@@ -2784,6 +3060,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Error text now repr-quotes the range; TC wording stale.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — TestSortRange passes. Each ID ✅.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes. Live → `{"error":"Invalid A1 notation: 'Sales!A1'"}`. The case's unquoted error text is stale wording (noted in the case).
 
 ---
 
@@ -2806,6 +3084,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `test_row_zero_raises`, `test_inverted_column_range_raises`, `test_zero_width_column_range_raises` and siblings in TestParseA1Notation exist and pass.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `TestParseA1Notation` passes, including the six named tests (178 selected tests in this group passed).
+
 ---
 
 ### TC-S130: A1-notation error handling factored into a shared `_or_error` helper, not duplicated per call site (issue #747 QA round 1, unit test)
@@ -2823,6 +3103,8 @@ Separately, `update_cells`'s two `_parse_a1_notation` call sites (mixed-cell bra
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `grep 'except ValueError'` over data.py/structure.py/helpers.py: only structure.py:291 (inside `_grid_range_or_error`) and helpers.py:177 (inside `_parse_a1_notation_or_error`). `uv run python -m pytest tests/sheets/` → 448 passed.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `grep "except ValueError"` over data.py and structure.py finds one site, structure.py:300, inside `_grid_range_or_error` (allowed). The full `tests/sheets/` suite: 561 passed.
 
 
 ---
@@ -2894,6 +3176,10 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-01, PR #1717 round 1, `98f8e58`) ✅ PASS (partial re-run).** The PR documents the `A:B5` refusal in each GridRange tool's range parameter, so `A:B5` was re-run live via `mcp-gee-sweet-sky` after `/mcp reconnect` on three tools call 5 doesn't cover. Each used this case's nonexistent IDs. `add_chart(chart_type="COLUMN", data_range="A:B5")`, `merge_cells(range="A:B5")` and `sort_range(range="A:B5")` each returned `{"error":"Invalid A1 notation: 'A:B5'"}`, with no 404 and no `Sheet ... not found` error.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Calls 1–5 and 7 returned the exact expected errors (column beyond ZZZ / row beyond 10,000,000 / `'A:5'` / `'A:B5'`), and none of them was a 404. Control call 8 → HttpError 404 from the sheet lookup.
+
+Step 6: as the case warns, the Kelvin sign doesn't survive an agent's tool call. Mine went out as ASCII `K1` and reached the 404. A fresh interpreter confirms `_parse_a1_notation("K1")` raises `Invalid A1 notation: 'K1'` while ASCII `K1` parses. `TestGridRangeToolsRejectMalformedRange` passes.
+
 ---
 
 ### TC-S134: add_data_validation rejects condition types data validation doesn't support, before any API call (PR #986 QA round 2)
@@ -2929,6 +3215,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — BLANK, NOT_BLANK, TEXT_STARTS_WITH, TEXT_ENDS_WITH → each `Invalid condition_type '<type>'. Must be one of: …`, and the list has none of the four; no 404. Control DATE_IS_VALID → HttpError 404 on the fake ID (it reached the lookup). The served `add_data_validation` description (loaded schema) lists none of the four.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — BLANK, NOT_BLANK, TEXT_STARTS_WITH and TEXT_ENDS_WITH each returned `Invalid condition_type …`, and none of the four appears in the valid-type list. Control DATE_IS_VALID → HttpError 404 from the sheet lookup. The served tool description (loaded via ToolSearch this session) names none of the four. The unit test passes.
+
 ---
 
 ## `add_rows_or_columns` / `delete_rows_or_columns` / `hide_rows_or_columns` / `resize_rows_or_columns` (#1525)
@@ -2955,6 +3243,8 @@ These four tools replace the ten row-only and column-only tools above. Those ten
 
 **Result (2026-11-16) ✅ PASS — PR #1540 round 2, Sky on `mcp-gee-sweet-sky` @ 6e5b0616** — Same read-back as round 1: `[a1,"",b1,c1]`, `[]`, `[]`, `[a2,"",b2,c2]`, `[a3,"",b3,c3]`, `[a4,"",b4,c4]`; both calls returned `replies`, no `error`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Scratch tab RowsCols1525 on M, seeded A1:C4. Both calls returned `replies`. Read-back: `["a1","","b1","c1"],[],[],["a2","","b2","c2"],…`, which shows column B and two rows inserted at index 1.
+
 ### TC-S136: delete_rows_or_columns removes an inclusive range ⚠️ destructive
 
 **Prompt**
@@ -2969,6 +3259,8 @@ These four tools replace the ten row-only and column-only tools above. Those ten
 **Result (2026-11-16) ✅ PASS — PR #1540 round 1, Sky on `mcp-gee-sweet-sky` @ 7620841b** — Run from this round's corrected prompt (the original re-ran TC-S135's own Cleanup step, which would have deleted fixture rows). After the two undo deletes: A1:C4 = `a1`…`c4` exactly. After `delete_rows_or_columns(rows, start=1, end=2)`: `[a1,b1,c1]`, `[a4,b4,c4]`.
 
 **Result (2026-11-16) ✅ PASS — PR #1540 round 2, Sky on `mcp-gee-sweet-sky` @ 6e5b0616** — After the two undo deletes: A1:C4 = `a1`…`c4` exactly. After the inclusive delete: `[a1,b1,c1]`, `[a4,b4,c4]`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — The two undo calls restored A1:C4 exactly (a1…c4). `delete(rows, 1, 2)` then left `a1 b1 c1` and `a4 b4 c4`, so `end` is inclusive. Fixture rows restored with update_cells.
 
 ### TC-S137: hide_rows_or_columns hides by default and unhides with `hidden=False` ⚠️ destructive
 
@@ -2985,6 +3277,11 @@ These four tools replace the ten row-only and column-only tools above. Those ten
 
 **Result (2026-11-16) ✅ PASS — PR #1540 round 2, Sky on `mcp-gee-sweet-sky` @ 6e5b0616** — Hidden: rows `[false,true,true,false]`, columns `[false,true,false,false]`; screenshot (URL-verified on the tab's gid, under the mutex) shows rows 1 → 4 and columns A → C with show chevrons. After `hidden=False`: nothing hidden in A1:D4.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — I read metadata with the read-only probe, which makes the same grid-data request, instead of include_grid_data.
+- After hiding: rowMetadata[1] and [2] are `hiddenByUser:true` and [3] isn't; columnMetadata[1] is hidden and [2] isn't.
+- tc-s137.png (URL-verified): row headers go 1→4 and column headers A→C, with chevrons at both boundaries.
+- After `hidden=False`: no `hiddenByUser` anywhere in the probed range.
+
 ### TC-S138: resize_rows_or_columns sets a pixel size and auto-fits ⚠️ destructive
 
 **Prompt**
@@ -2997,6 +3294,8 @@ These four tools replace the ten row-only and column-only tools above. Those ten
 **Result (2026-11-16) ✅ PASS — PR #1540 round 1, Sky on `mcp-gee-sweet-sky` @ 7620841b** — After pixel sizes: columns `pixelSize` `[180,180,100]`, rows `[50,21,21]`. After `auto_resize=True`: columns `[21,21,100]`.
 
 **Result (2026-11-16) ✅ PASS — PR #1540 round 2, Sky on `mcp-gee-sweet-sky` @ 6e5b0616** — After pixel sizes: columns `[180,180,100]`, rows `[50,21,21]`. After `auto_resize=True`: columns `[21,21,100]`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — After the resize: columns 0 and 1 are 180, column 2 is 100; row 0 is 50, row 1 is 21. After `auto_resize=True`, columns A and B are 21 px, no longer 180.
 
 ### TC-S139: the four tools reject bad arguments without changing the sheet
 
@@ -3024,6 +3323,8 @@ These four tools replace the ten row-only and column-only tools above. Those ten
 
 **Result (2026-11-16) ✅ PASS — PR #1540 round 2, Sky on `mcp-gee-sweet-sky` @ 6e5b0616** — 1–5 returned exactly the listed errors; 6 rejected by input validation (`literal_error`, `input_value='ROWS'`); read-back unchanged.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Calls 1–5 returned the exact expected errors. Call 6 (`ROWS`) was rejected by input validation: `Input should be 'rows' or 'columns'`. A1:F8 read back unchanged, and the named unit tests pass.
+
 ### TC-S140: the ten replaced tools are deprecated, and still work
 
 **Prompt**
@@ -3040,6 +3341,12 @@ These four tools replace the ten row-only and column-only tools above. Those ten
 **Result (2026-11-16) ✅ PASS — PR #1540 round 1, Sky on `mcp-gee-sweet-sky` @ 7620841b** — All ten served descriptions begin with the stated `Deprecated: use ...` line (`unhide_*` with `hidden=False`); none of the four new ones does. `add_rows` and `unhide_columns` each returned `replies: [{}]`, no `error`. `server://auth-status` `tool_selection.deprecated_tools` lists all ten. Both scratch tabs deleted.
 
 **Result (2026-11-16) ✅ PASS — PR #1540 round 2, Sky on `mcp-gee-sweet-sky` @ 6e5b0616** — Beyond the case's two calls, all ten deprecated tools were called on `Deprecated1525` (the fix changed the dimension each passes): each returned `replies`, no `error`; `hide_rows`/`hide_columns` hid row 2/column B and `unhide_rows`/`unhide_columns` cleared them; `resize_rows` set row 3 to 40 and `resize_columns` column C to 150. `server://auth-status` `deprecated_tools` lists all ten. Scratch tabs deleted.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — All ten served descriptions begin `Deprecated: use \`<new>_rows_or_columns\` with \`dimension='rows'|'columns'\`` (unhide_* add `, hidden=False`), then a rename note such as ``(`start_row` becomes `start`)``, then `instead. Removed in the next feature release.` The case text omits that rename note; this is stale wording, not a defect. None of the four new descriptions starts with Deprecated.
+
+On the temporary Deprecated1525 tab, `add_rows` and `unhide_columns` each returned `replies`; the tab was deleted after.
+
+`deprecated_tools`: this harness has no MCP resource reader, so I didn't read the live `server://auth-status`. Instead I read `server._deprecated_tools` (the same list `_tool_selection_status` publishes) in a fresh interpreter at this commit with ENABLED_TOOLS=all. It lists all ten old names.
 
 ---
 
@@ -3066,6 +3373,14 @@ These four tools replace the ten row-only and column-only tools above. Those ten
 
 **Result (2026-11-18) ✅ PASS — PR #1544 round 1, Sky on `mcp-gee-sweet-sky` @ a6bdcfaa** — 1 returned `{sheetId, title: "Copy of Sales", index: 1, spreadsheetId}` (Sales was at 0). 2 returned `title` `Sales Dup 1526`, `index` 0. `list_sheets` was `["Sales Dup 1526", "Sales", "Copy of Sales", "Notes & Misc", "Empty"]`, no `deprecation_warnings` in either result. 4 returned the six Sales rows. Extra probe: an in-place copy with `insert_index=99` landed at the end and reported the real `index` (5), from the API reply. Tabs deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M:
+1. Returned exactly `{sheetId, title:"Copy of Sales", index:1, spreadsheetId:M}`.
+2. Returned `{title:"Sales Dup 1526", index:0, spreadsheetId:M}`.
+3. list_sheets: `["Sales Dup 1526","Sales","Copy of Sales",…]`, with no deprecation_warnings.
+4. Rows equal Sales (header + 5 rows × 4 columns; Sales holds my S48 seeded data on the copy).
+
+Both tabs deleted.
+
 ### TC-S142: copy_sheet into another spreadsheet renames and places the copy ⚠️ destructive
 
 **Setup:** `create_spreadsheet(title="QA copy_sheet dest 1526")`; call its ID `{DEST}`. It starts with one tab, `Sheet1`.
@@ -3089,6 +3404,15 @@ These four tools replace the ten row-only and column-only tools above. Those ten
 
 **Result (2026-11-18) ❌ FAIL — PR #1544 round 1, Sky on `mcp-gee-sweet-sky` @ a6bdcfaa** — Checks 1–5 all met: 1 → `{title: "Copy of Sales", index: 1, spreadsheetId: {DEST}}`, 2 → `Sales Q` at 0, `list_sheets({DEST})` `["Sales Q", "Sheet1", "Copy of Sales"]`, the six Sales rows, source unchanged. Two extra probes on the cross-spreadsheet path failed: `insert_index=9` (past the last tab) raised `HttpError 400 "The new sheet index is too high"` after `copyTo` landed, leaving an unrenamed `Copy of Sales 1` in {DEST}; `new_name="Sales Q"` (already in {DEST}) raised `A sheet with the name "Sales Q" already exists` and left `Copy of Sales 2`. Also: `destination_spreadsheet_id` equal to `spreadsheet_id` put the copy at the end (index 6), not right after Sales as the docstring says for a copy within one spreadsheet. Sent back on PR #1544. {DEST} trashed.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — DEST was a new spreadsheet in the run folder.
+1. `{title:"Copy of Sales", index:1, spreadsheetId:DEST}`.
+2. `{title:"Sales Q", index:0, spreadsheetId:DEST}`.
+3. `["Sales Q","Sheet1","Copy of Sales"]`.
+4. Same rows as Sales.
+5. M's tabs unchanged.
+
+DEST trashed after S143.
+
 ### TC-S143: copy_sheet rejects a bad insert_index or sheet without copying anything
 
 **Setup:** as TC-S142 (or reuse its `{DEST}` before its cleanup).
@@ -3110,6 +3434,13 @@ These four tools replace the ten row-only and column-only tools above. Those ten
 
 **Result (2026-11-18) ✅ PASS — PR #1544 round 1, Sky on `mcp-gee-sweet-sky` @ a6bdcfaa** — 1 and 2 → `{"error": "insert_index must be non-negative, got -1"}`; 3 → `{"error": "Sheet 'DoesNotExist' not found"}`; 4 → tool error ``Pass only `sheet`: `src_sheet` is its deprecated old name.`` Neither spreadsheet gained a tab. Ran against TC-S142's {DEST}.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Reused S142's DEST.
+- Calls 1 and 2 → `insert_index must be non-negative, got -1`.
+- Call 3 → `Sheet 'DoesNotExist' not found`.
+- Call 4 → tool error `Pass only \`sheet\`: \`src_sheet\` is its deprecated old name.`
+
+list_sheets on both spreadsheets: no new tab.
+
 ### TC-S144: duplicate_sheet and copy_sheet's old parameter names are deprecated, and still work ⚠️ destructive
 
 **Prompt**
@@ -3128,6 +3459,17 @@ These four tools replace the ten row-only and column-only tools above. Those ten
 **Cleanup:** `delete_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet="Dup Old 1526")` and `delete_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet="Copy Old 1526")`.
 
 **Result (2026-11-18) ✅ PASS — PR #1544 round 1, Sky on `mcp-gee-sweet-sky` @ a6bdcfaa** — Served descriptions and schema as stated: `duplicate_sheet` begins with the Deprecated line, `copy_sheet` doesn't, and its schema has the four old names optional with `Deprecated: use ...` descriptions. 1 → `{title: "Dup Old 1526", index: 2}` (right after Sales, which was at 1). 2 → `title` `Copy Old 1526`, `index` 8 (copyTo appends, as before #1526), and four `deprecation_warnings`. `deprecated_tools` includes `duplicate_sheet` and `get_sheet_formulas`. Tabs deleted.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Served descriptions and schema:
+- `duplicate_sheet`'s description begins with the expected Deprecated text; `copy_sheet`'s doesn't.
+- `copy_sheet`'s schema has optional src_spreadsheet, src_sheet, dst_spreadsheet and dst_sheet, each described ``Deprecated: use `<new>`. Removed in the next feature release.``
+
+Calls:
+1. → `{sheetId, title:"Dup Old 1526", index:1, spreadsheetId:M}`, right after Sales.
+2. → `title "Copy Old 1526"` plus four `deprecation_warnings` worded as expected.
+3. Checked through the fresh-interpreter `_deprecated_tools` read (no MCP resource reader here, see S140). It includes `duplicate_sheet` and `get_sheet_formulas`.
+
+Both tabs deleted.
 
 ### TC-S145: copy_sheet into another spreadsheet leaves no stray tab when the rename or move can't apply ⚠️ destructive
 
@@ -3157,3 +3499,20 @@ PR #1544 QA round 1 found that a refused rename or move left an unrenamed `Copy 
 **Cleanup:** `delete_file(file_id={DEST})`, and `delete_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet=<step 5's title>)`.
 
 **Result (2026-11-19) ✅ PASS — PR #1544 round 2, Sky on `mcp-gee-sweet-sky` @ 5d470631** — Setup copy returned `Sales Q` at index 1. 1 → `{"error": "The destination spreadsheet already has a sheet named 'sales q' (names are compared ignoring case)"}`. 2 → `{title: "Copy of Sales", index: 2}`. 3 → `title` `Far`, `index` 3. 4 → `["Sheet1", "Sales Q", "Copy of Sales", "Far"]`, no stray tab. 5 → `{title: "Copy of Sales", index: 1, spreadsheetId: {SPREADSHEET_ID}}`; 6 → `["Sales", "Copy of Sales", "Notes & Misc", "Empty"]`. Extra probe: `new_name="Mid", insert_index=1` into {DEST} still moves the copy (index 1, `["Sheet1", "Mid", ...]`). Round 1's TC-S142 probes (index 9, taken name) are this case's steps 1–3. {DEST} trashed, the in-place copy deleted.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Setup: a new DEST in the run folder, plus a copy named "Sales Q" into it (index 1).
+1. `new_name:"sales q"` → `The destination spreadsheet already has a sheet named 'sales q' (names are compared ignoring case)`.
+2. `insert_index:9` → `{title:"Copy of Sales", index:2}`.
+3. `Far`, 9 → `{title:"Far", index:3}`.
+4. `["Sheet1","Sales Q","Copy of Sales","Far"]`, with no stray tab.
+5. Destination = M itself → `{title:"Copy of Sales", index:1, spreadsheetId:M}`.
+6. That copy sits right after Sales.
+
+Cleanup: DEST trashed, and the M copy deleted.
+
+## Cleanup (shard I)
+- I closed QA browser tab D52A6097D2429E463CC1AF98B45B015C.
+- I moved run folder `QA-anky-I-2026-12-05` ({FILE_ID}) to the trash with `delete_file`; it can be restored from the trash.
+  - The folder held both copies, both scratch spreadsheets, and the two copy_sheet DEST spreadsheets, which were already trashed separately.
+  - The I-copy-dest copy holds the evidence for the unfiled tab-name side defect, and it can be restored from the trash. The defect also reproduces on any tab named like a cell reference (S28).
+- Tally: 147 TCs, 147 PASS, 0 FAIL, 0 PARTIAL, 0 SKIP. One UNFILED side defect (see the SIDE DEFECT section).

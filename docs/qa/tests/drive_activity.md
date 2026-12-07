@@ -30,6 +30,8 @@ Run 1 (kai-oauth); D166 ran live and returned an error dict, not a raise.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on `mcp-gee-sweet-sa`** — `list_file_activity({DOC_ID}, page_size=10)` → file_id matches; 20 activities (API grouping), each with timestamp/action/actors; actions `edit`, `comment` (allowed set); no `error`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — read-only on {DOC_ID}, `page_size=10` → file_id matches; 20 activities (API grouping), each with timestamp/action/actors; actions `edit`, `comment`; no `error`.
+
 ---
 
 ### TC-D164: Known-user actor structure
@@ -51,6 +53,8 @@ Each actor: type:"user", person_name:"people/108427788683920971958", is_current_
 Run 1 (kai-oauth); D166 ran live and returned an error dict, not a raise.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on `mcp-gee-sweet-sa`** — actors `type: "user"`, `person_name: "people/1084…"`, `is_current_user: false` (boolean). On {SPREADSHEET_ID} the SA's own edits show `is_current_user: true`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — actors `type: "user"`, `person_name: "people/1084…"`, `is_current_user: false` (boolean).
 
 ---
 
@@ -75,6 +79,8 @@ Run 1 (kai-oauth); D166 ran live and returned an error dict, not a raise.
 
 **Result (2026-11-22) ✅ PASS — PR #1588 round 1 (Kit), `mcp-gee-sweet-kit` at `e56d11b`, OAuth (regression, #329's shared `finish_list_page`)** — `list_file_activity({DOC_ID}, page_size=1)` → 2 activities (API grouping) and a `next_page_token`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `page_size=1` → 2 activities and a `next_page_token`.
+
 ---
 
 ### TC-D166: Invalid file ID returns error (unit test)
@@ -91,6 +97,8 @@ Unit-test-only check (HTTP 403/404 -> {"error": ...}); no live fixture that is r
 Run 1 (kai-oauth); D166 ran live and returned an error dict, not a raise.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on `mcp-gee-sweet-sa`** — live `list_file_activity("invalidid123xyz")` returned `{"error": "<HttpError 500 … Internal error encountered.>"}`, a dict, not a raise. (Drive Activity answers a bad ID with 500, not 403/404; Google's behavior.)
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — live `list_file_activity("invalidid123xyz")` → `{"error": "<HttpError 500 … Internal error encountered.>"}`, a dict, not a raise (the API answers 500 for a bad ID).
 
 ---
 
@@ -111,5 +119,12 @@ Run 1 (kai-oauth); D166 ran live and returned an error dict, not a raise.
 ---
 Cleanup: run folder trashed (`delete_file`, not permanent); no files kept (no FAIL). Every share removed. Screenshot: `G/shots/2026-11-08-tc-d136.png` (Playwright's allowed roots forced saving under the worktree's ignored `.playwright-mcp/` first; moved out to scratch).
 Stale case wording noticed: TC-D31's 'test' query returns nothing for the SA, so the cap needs another query to be exercised; TC-D121's "non-matching drive absent" has nothing to compare when only one drive is visible; TC-D166 is no longer unit-test-only (runs live, and the API answers 500 for a bad ID, not 403/404).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — sanity: `list_file_activity({SPREADSHEET_ID}, page_size=5)` → normal 10-entry list with next_page_token, no cap error. Cap trigger is unit-tested only (by design, #242).
+
+Stale wording (activity): TC-D166 still titled "(unit test)" though it runs live and the API answers 500, not 403/404.
+
+# drive_comments.md
+Doc cases run on `QA-E-comments-doc`, a run-folder copy of {DOC_ID} (fixture untouched). Spreadsheet cases each on their own throwaway in the run folder; cleanup by trashing with the run folder (the SA can't delete permanently). Authors are the SA; `author.email_address` is null throughout (Drive's privacy behavior, as in earlier passes).
 
 ---

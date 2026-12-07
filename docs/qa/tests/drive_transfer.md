@@ -26,6 +26,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — encoding utf-8, format txt, content "Test Document / This document is used for QA testing... / * Item one / * Item two" matches the fixture doc.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — encoding utf-8, format txt, content "Test Document / This document is used for QA testing of mcp-gee-sweet. / * Item one / * Item two" matches the fixture doc.
+
 ---
 
 ### TC-D84: Export Google Doc as HTML
@@ -45,6 +47,8 @@ html export: encoding utf-8, `<html>` tags present, `<h1>Test Document</h1>` + `
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — encoding utf-8, format html, `<html>` present, `<h1>` with "Test Document" and `<ul>`/`<li>` for Item one/two (output 122 KB, read via jq).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — encoding utf-8, format html, `<html` present, `<h1>` with "Test Document", `<ul>`/`<li>` for Item one/Item two (130 KB output read via jq).
 
 ---
 
@@ -66,6 +70,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — encoding base64, non-empty, content begins `JVBERi0xLjQ` = `%PDF-1.4`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — encoding base64, non-empty, content begins `JVBERi0xLjQ` (= `%PDF-1.4`).
+
 ---
 
 ### TC-D86: Export Google Sheet as CSV
@@ -85,6 +91,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — encoding utf-8, CSV `Product,Q1,Q2,Q3 / Widget,100,120,140 / ... / Totals,650,670,705` matches the seed data.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — encoding utf-8, CSV `Product,Q1,Q2,Q3 / Widget,100,120,140 / Gadget,200,180,220 / Donut,50,60,55 / Gizmo,300,310,290 / Totals,650,670,705` matches seed data.
+
 ---
 
 ### TC-D87: Unknown export format
@@ -103,6 +111,8 @@ Unknown format 'xyz' returns ValueError "Unknown export_format 'xyz'. Valid opti
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — error "Unknown export_format 'xyz'. Valid options: pdf, html, txt, docx, odt, rtf, epub, csv, xlsx, ods, pptx, raw"; no crash.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — error "Unknown export_format 'xyz'. Valid options: pdf, html, txt, docx, odt, rtf, epub, csv, xlsx, ods, pptx, raw"; no crash.
 
 ---
 
@@ -132,6 +142,8 @@ Fixture xlsx no longer trips the 1M cap; an 800 KB file did. TC premise stale.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — uploaded an 800 KB random `big.bin`; `export_file(raw)` raised "export_file: the response is 1092429 characters, over the 1000000-character safety cap. Base64 encoding inflates raw file size by ~33%. Call download_file instead ... set MAX_TOOL_RESPONSE_CHARS ..." — exact text, no mention of `local_path`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — uploaded an 800 KB random `big.bin`; `export_file(raw)` raised "export_file: the response is 1092429 characters, over the 1000000-character safety cap. Base64 encoding inflates raw file size by ~33%. Call download_file instead ... Set MAX_TOOL_RESPONSE_CHARS ..." — matching text, no `local_path` mention. File trashed. (Case's 40000-cap premise is stale; noted previously.)
+
 ---
 
 ## `upload_file`
@@ -153,6 +165,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — run on the SA into the Shared Drive run folder (the OAuth tag is about personal-Drive quota). name `qa-upload.txt`, list_files shows it immediately with mime `text/plain`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — OAuth user into the Shared Drive run folder. upload_file returned fileId, name `qa-upload.txt`, parent = run folder; list_files immediately listed it with mime `text/plain` (cache invalidated).
+
 ---
 
 ### TC-D89: Upload Markdown as raw file (no conversion) ⚠️ requires-oauth
@@ -171,6 +185,8 @@ upload_file qa-notes.md (source_format default 'text', convert_to_doc=false): mi
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — source_format default `text`, convert_to_doc false: mimeType `text/plain` (not text/markdown); raw export returns literal `# Heading\n\n- item 1\n- item 2`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — source_format default `text`, convert_to_doc false: mime `text/plain` (not text/markdown); export_file(raw) returned literal `# Heading\n\n- item 1\n- item 2`.
 
 ---
 
@@ -195,6 +211,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — Google Doc created; screenshot (shots/2026-11-08-tc-d90.png) shows "My Title" as Heading 1, "Section One" as a heading, Bullet A/B as a bulleted list, "bold" bold, "link" as a link; get_doc_as_markdown confirms `[link](https://example.com)`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `upload_file(source_format=markdown, convert_to_doc=true)` created Doc QA-Markdown-Doc in the run folder. Browser (URL-verified, shots/tc-d90.png): "My Title" as Heading 1 (style box shows Heading 1, 20pt), "Section One" heading, Bullet A/B bulleted list, "bold" bold, "link" underlined blue; `get_doc_as_markdown` confirms `[link](https://example.com)`.
+
 ---
 
 ### TC-D91: Upload HTML and convert to Google Doc ⚠️ requires-oauth
@@ -215,6 +233,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — source_format html, convert_to_doc true; screenshot (tc-d91) shows "HTML Title" as Heading 1, "A paragraph.", and a bulleted list X/Y.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — source_format html, convert_to_doc true → Google Doc. Screenshot shots/tc-d91.png (URL-verified) shows "HTML Title" as Heading 1, "A paragraph.", and a bulleted list X/Y.
+
 ---
 
 ### TC-D92: Upload Markdown with table ⚠️ requires-oauth
@@ -234,6 +254,8 @@ heading + real 2×2 table render correctly
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — screenshot (tc-d92) shows "Table Test" heading with a real table (header Col A/Col B bold, rows 1/2 and 3/4; a 2x2 body plus header row). Stale wording: the "markdown[extra]" check refers to the old Python-Markdown converter; the converter is markdown-it now (#1116).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — Google Doc created. Screenshot shots/tc-d92.png (URL-verified) shows "Table Test" Heading 1 above a real table: bold header Col A/Col B, rows 1/2 and 3/4. Stale wording (already noted in the ornithomimus pass): the "markdown[extra]" check refers to the old Python-Markdown converter; it's markdown-it now.
 
 ---
 
@@ -257,6 +279,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — 1x1 PNG from the shard scratch dir into subfolder `ulf`: `skipped: false`, `web_content_link` = `https://drive.google.com/uc?id=<id>&export=download` next to `web_link`; list_files shows it with `image/png`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — 4x4 `qa-test.png` uploaded to run subfolder `ulf`: `skipped: false`, `web_link` and `web_content_link` (`https://drive.google.com/uc?id=<fileId>&export=download`) both present; `list_files` shows it with `image/png`.
+
 ---
 
 ### TC-D94: skip_if_exists prevents re-upload ⚠️ local-filesystem
@@ -279,6 +303,8 @@ Re-run at head `959ad211`, where the lookup now pages at `pageSize=1000` and req
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — second call returned the same fileId with `skipped: true`; list_files had a single `qa-test.png` before the D95 call.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — second call returned the same fileId with `skipped: true`; `list_files` still shows one `qa-test.png`.
+
 ---
 
 ### TC-D95: skip_if_exists=False creates duplicate ⚠️ local-filesystem
@@ -294,6 +320,8 @@ Re-run at head `959ad211`, where the lookup now pages at `pageSize=1000` and req
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `skip_if_exists=false` created a second `qa-test.png` with a new fileId, `skipped: false`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `skip_if_exists=false` created a second `qa-test.png` with a new fileId, `skipped: false`; both exist.
 
 ---
 
@@ -311,6 +339,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — error "No file found at '<path>/does-not-exist-qa.bin'". "No Drive API call" is inferred from the error being the local existence check (no server log read).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — error "No file found at '<scratch>/does-not-exist-qa.bin'" naming the path; nothing created. (Used the scratch dir rather than /tmp per shard rules.)
+
 ---
 
 ### TC-D97: Name override ⚠️ local-filesystem
@@ -325,6 +355,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — Drive file named `renamed-in-drive.png`; local file unchanged.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `name='renamed-in-drive.png'` created a Drive file with that name; local `qa-test.png` unchanged.
 
 ---
 
@@ -343,6 +375,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — no error, `skipped: false`, Drive file `qa-convert` is `application/vnd.google-apps.spreadsheet`; get_sheet_data (tab `qa-convert.csv`) returned `[[name,qty],[apple,3],[pear,5]]`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — no error, `skipped: false`; file `qa-convert` is `application/vnd.google-apps.spreadsheet`; `get_sheet_data` (tab named `qa-convert.csv`) returns `[[name,qty],[alpha,1],[beta,2]]`.
+
 ---
 
 ### TC-D211: convert=True — Markdown converts to a native Google Doc ⚠️ local-filesystem
@@ -360,6 +394,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — no error; `qa-convert.md` is `application/vnd.google-apps.document`; get_doc_content returns "QA Heading\r\nA paragraph of QA text."
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — no error; `qa-convert.md` is `application/vnd.google-apps.document`; `get_doc_content` (deprecated alias, still listed) returns "QA Heading / A paragraph of text.".
+
 ---
 
 ### TC-D212: convert=True — PPTX converts to a native Google Slides file ⚠️ local-filesystem
@@ -375,6 +411,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — a python-pptx one-slide deck uploaded with convert=true: no error, mime `application/vnd.google-apps.presentation`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — minimal python-pptx deck uploaded with no error; file is `application/vnd.google-apps.presentation`.
 
 ---
 
@@ -392,6 +430,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `{"error":"Conversion not supported for extension '.zip'. Supported extensions: .csv, .docx, .htm, .html, .md, .pptx, .xlsx"}`; list_files shows no zip.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `{"error": "Conversion not supported for extension '.zip'. Supported extensions: .csv, .docx, .htm, .html, .md, .pptx, .xlsx"}`; `list_files` shows no zip.
+
 ---
 
 ### TC-D214: convert omitted (default False) still uploads CSV as-is ⚠️ local-filesystem
@@ -407,6 +447,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `qa-convert.csv` uploaded as `text/csv`, `web_content_link` present like D93.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — no `convert` arg: `qa-convert.csv` landed as `text/csv` with `web_content_link`.
 
 ---
 
@@ -438,6 +480,8 @@ Re-run at head `959ad211` with the same steps, including the extra step 3. Same 
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — step 2 `skipped: false`, new Sheet `qa-convert-215`; list_files shows raw `qa-convert-215.csv` (text/csv) and the Sheet with distinct IDs. Extra step 3 returned the Sheet's ID with `skipped: true`. Side note: this Sheet's modifiedTime is 08:20:33 (upload time), not the local mtime 08:18:53 that the other converted uploads carry — see TC-D267.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — step 1 raw `qa-convert-215.csv` (text/csv); step 2 `convert=true` returned `skipped: false` and a new Sheet `qa-convert-215`; `list_files` shows both with distinct IDs.
+
 ---
 
 ### TC-D216: convert=True extension is derived from the effective name, not local_path (PR #410 review) ⚠️ local-filesystem
@@ -463,6 +507,8 @@ Delete all `qa-convert.*` files and their converted Drive counterparts from `{FO
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — extensionless local file with name `qa-convert-216.csv`, convert=true: no error, Sheet `qa-convert-216` created (`application/vnd.google-apps.spreadsheet`).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — extensionless `qa-scratch-216` with `name='qa-convert-216.csv'`, `convert=true`: no error, created `qa-convert-216` as `application/vnd.google-apps.spreadsheet`.
 
 ---
 
@@ -498,6 +544,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — step 1 metadata `application/gzip`, size 28; step 2 sync upload `uploaded == ["qa-report-286.csv.gz"]` (size_bytes 28 now, per #1003), list shows `application/gzip`; step 3 upload_local_folder `uploaded == ["qa-report-286.csv.gz"]`, `application/gzip`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — step 1 `get_file_metadata` `mimeType: application/gzip`, size 28; step 2 `sync_folder(direction=upload)` `uploaded == ["qa-report-286.csv.gz"]` (size_bytes 28), `list_files` application/gzip; step 3 `upload_local_folder` `uploaded == ["qa-report-286.csv.gz"]`, `list_files` application/gzip.
+
 ---
 
 ## `upload_local_folder`
@@ -516,6 +564,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `uploaded: [data.json, note.txt, qa-test.png]`, `failed: []`; Drive types application/json, text/plain, image/png.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — scratch `qa-folder` (data.json, notes.txt, qa-test.png, .DS_Store) → run subfolder `ulfold-98`: `uploaded: [data.json, notes.txt, qa-test.png]`, `failed: []`; `list_files` shows application/json, text/plain, image/png.
+
 ---
 
 ### TC-D99: .DS_Store excluded by default ⚠️ local-filesystem
@@ -530,6 +580,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — the same directory held a `.DS_Store`; it isn't in `uploaded` and isn't in Drive; the other three uploaded.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — same run: `.DS_Store` present locally but absent from `uploaded` and from `list_files`; the other three uploaded normally.
 
 ---
 
@@ -546,6 +598,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard F on `kai-sa`** — second run: `uploaded: []`, `skipped: [data.json, note.txt, qa-test.png]`. Not run: "one list call per run (server logs)" — needs the server log, deferred to Aziz.
+
+**Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard D on `kai-sa`** — after adding `new.txt`, second run returned `uploaded: [new.txt]`, `skipped: [data.json, notes.txt, qa-test.png]`. Not run: the "one list API call per run" log check — the server log (`/tmp/mcp-gee-sweet.log`, DEBUG) doesn't record individual Drive `files().list` requests, only cache marks and the upload lines, so call count isn't observable there.
 
 ---
 
@@ -571,6 +625,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `uploaded: [a.csv, b.md]`, `failed: []`; Drive `a` is a Sheet (data `[[h1,h2],[r1,r2]]`), `b.md` is a Doc (text "B doc / Body text b.").
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `uploaded: [a.csv, b.md]`, `failed: []`; `list_files`: `a` spreadsheet, `b.md` document; `get_sheet_data` returns `[[h1,h2],[v1,v2]]`, `get_doc_as_markdown` returns "# B doc / Body b.".
+
 ---
 
 ### TC-D241: convert=True — a file with an unsupported extension is reported in `failed`, siblings still upload ⚠️ local-filesystem
@@ -593,6 +649,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `uploaded: [a.csv]`; `failed: [{archive.zip, "Conversion not supported for extension '.zip'..."}]`; Drive folder holds only the Sheet `a`. Side note: this Sheet's modifiedTime is its upload time (08:22:37), not the local mtime (08:21:42) — see TC-D267.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `uploaded: [a.csv]`, `failed: [{name: archive.zip, error: "Conversion not supported for extension '.zip'. ..."}]`; folder holds only the converted `a` Sheet.
+
 ---
 
 ### TC-D242: convert=True — an existing unconverted duplicate is not treated as skip-worthy (mirrors TC-D215 for the bulk path) ⚠️ local-filesystem
@@ -613,6 +671,8 @@ Delete both files from `{FOLDER_ID}`. Remove `/tmp/qa-folder-242/`.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — step 2 `uploaded: [a.csv]`; folder holds raw `a.csv` (text/csv) and Sheet `a`, distinct IDs.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — step 1 raw `a.csv` (text/csv); step 2 `convert=true` put `a.csv` in `uploaded`; `list_files` shows raw `a.csv` and converted Sheet `a`, distinct IDs.
 
 ---
 
@@ -639,6 +699,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — step 2 `skipped: [dup.csv]`, `uploaded: []`; folder holds exactly one Sheet `dup`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — run 1 `uploaded: [dup.csv]`; run 2 `skipped: [dup.csv]`, `uploaded: []`; folder has exactly one Sheet `dup`.
+
 ---
 
 ### TC-D262: convert=True — two Drive files sharing the exact same name don't hide each other's classification (#514) ⚠️ local-filesystem
@@ -663,6 +725,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — raw `dup.csv` + Sheet `dup.csv` (create_spreadsheet); step 3 convert=true: `skipped: [dup.csv]`; list_files still shows exactly 2 `dup.csv` files.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — step 1 raw `dup.csv`; step 2 `create_spreadsheet(title="dup.csv")`; step 3 `convert=true` → `skipped: [dup.csv]`, `uploaded: []`; `list_files` shows exactly 2 `dup.csv` (text/csv + Sheet).
+
 ---
 
 ## `download_file`
@@ -685,6 +749,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — the D93 PNG downloaded to `<scratch>/dl/qa-test.png`, size_bytes 69 = Drive size; `file` reports a valid 1x1 PNG, byte-identical to the source.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — the TC-D93 PNG downloaded to `<scratch>/qa-downloads/qa-test.png`, `size_bytes` 73 = Drive size; `file` reports PNG 4x4 and it's byte-identical to the source.
+
 ---
 
 ### TC-D102: Export Google Doc as plain text ⚠️ local-filesystem
@@ -704,6 +770,8 @@ download {DOC_ID} export_format=txt to /tmp/qa-downloads/: file mcp-gee-sweet-qa
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — written as `mcp-gee-sweet-qa-fixtures-doc.txt`, content matches the doc body.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — written as `mcp-gee-sweet-qa-fixtures-doc.txt` (96 B); content "Test Document / This document is used for QA testing of mcp-gee-sweet. / * Item one / * Item two".
 
 ---
 
@@ -725,6 +793,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `mcp-gee-sweet-qa-fixtures-doc.pdf`, `%PDF-1.4` header, size_bytes 20152.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `mcp-gee-sweet-qa-fixtures-doc.pdf`, `%PDF-1.4` header, size_bytes 20152.
+
 ---
 
 ### TC-D104: Export Google Sheet as CSV ⚠️ local-filesystem
@@ -744,6 +814,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `mcp-gee-sweet-qa-fixtures.csv` written, identical to TC-D86's seed data.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `mcp-gee-sweet-qa-fixtures.csv` (111 B) holds the seed rows Product..Totals,650,670,705, matching TC-D86.
+
 ---
 
 ### TC-D105: Workspace file without export_format ⚠️ local-filesystem
@@ -762,6 +834,8 @@ download {DOC_ID} with no export_format: ValueError "export_format is required f
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — error "export_format is required for Google Workspace file 'mcp-gee-sweet-qa-fixtures-doc'. Valid options: ..."; target dir `dl105/` was not created.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — error "export_format is required for Google Workspace file 'mcp-gee-sweet-qa-fixtures-doc'. Valid options: pdf, html, txt, docx, odt, rtf, epub, csv, xlsx, ods, pptx"; the target dir `qa-downloads-105/` was not created.
 
 ---
 
@@ -783,6 +857,8 @@ No PNG fixture — used qa-upload.txt → local_path="/tmp/qa-specific-name.txt"
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — written to exactly `<scratch>/dl106/newparent/qa-specific-name.png` (69 B); the missing parent `newparent/` was created.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `local_path=<scratch>/qa-106-new/qa-specific-name.png` (parent didn't exist): written to exactly that path (73 B, valid PNG), parent dir created.
 
 ---
 
@@ -822,6 +898,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — step 1 created `d254/new/sub/` (both levels) as a directory, returned `.../new/sub/qa-test.png`; step 2 added `renamed-in-drive.png` beside it, no overwrite; step 3 raised the exact ValueError with the #990 trailing-ending hint; `clash` still `x`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — step 1 created `qa-d254/new/sub/` (both levels) as a directory, file at `.../sub/qa-test.png`, returned that full path; step 2 `renamed-in-drive.png` written alongside, no clobber; step 3 raised "local_path '.../qa-d254/clash/' has a non-directory path component at '.../qa-d254/clash'; local_path ends in a path separator or '.', which makes it a directory target. Remove that ending to write a file at that path instead"; `clash` still holds `x`.
+
 ---
 
 ### TC-D274: `download_file` — trailing-slash `local_path` over an existing regular file fails before any Drive request (#827, #855) ⚠️ local-filesystem
@@ -847,6 +925,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — control: Drive 404 "File not found: qa-bogus-file-id", `ok/` not created; step 2: the exact non-directory ValueError with hint, no 404; `clash` still `x`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — step 1 (`ok/`) raised the Drive 404 "File not found: qa-bogus-file-id", `ok/` not created; step 2 (`clash/`) raised the non-directory-component ValueError with the trailing-ending hint, no 404; `clash` still `x`.
 
 ---
 
@@ -874,6 +954,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — ValueError "local_path '.../clash/sub/' has a non-directory path component at '.../clash'"; no 404/NotADirectoryError; `clash` still `x`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — "local_path '.../qa-d275/clash/sub/' has a non-directory path component at '.../qa-d275/clash'"; names `clash`, no 404, no NotADirectoryError; `clash` still `x`.
+
 ---
 
 ### TC-D276: `download_file` — plain file `local_path` whose intermediate parent is a regular file fails before any Drive request (#836, #855) ⚠️ local-filesystem
@@ -899,6 +981,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — ValueError naming `.../clash`; no 404; `clash` unchanged.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — "local_path '.../qa-d276/clash/sub/out.bin' has a non-directory path component at '.../qa-d276/clash'"; no 404; `clash` still `x`.
 
 ---
 
@@ -926,6 +1010,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — ValueError "has a symlink to a missing target at '.../d277/dangling'", no 404; symlink unchanged, `missing-target` not created.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — "local_path '.../qa-d277/dangling/' has a symlink to a missing target at '.../qa-d277/dangling'"; no 404; symlink unchanged, `missing-target` not created.
 
 ---
 
@@ -981,6 +1067,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — step 1 wrote `newdir/hello.txt` (dir); steps 2–3 the exact ValueError with hint, `report` still "keep me"; step 4 dangling-symlink error, link intact, `missing-a` absent; steps 5 and 7 non-directory error at `clash`; step 6 symlink error, `missing-b` absent; step 8 `downloaded: [hello.txt]`, `failed` exactly the `sub/` entry, `sync/sub` still dangling; step 9 dry_run: `failed` empty, actions `hello.txt skip (in sync)` + `sub/ conflict` with the same reason.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — (scratch dir in place of /tmp) step 1 → `.../newdir/hello.txt`, 5 B, `newdir` a directory; steps 2–3 non-directory-component ValueError with the trailing-ending hint, `report` still "keep me"; step 4 "has a symlink to a missing target at '.../out.bin'"; steps 5/7 "has a non-directory path component at '.../clash'" (download_folder, sync_folder), no NotADirectoryError; step 6 symlink-to-missing-target for `dangling-dir`; step 8 `downloaded: ["hello.txt"]`, `failed` exactly the `sub/` "cannot create local folder 'sub': a symlink to a missing target already exists at this path" entry; step 9 dry_run: `failed` empty, actions `hello.txt` skip "in sync" + `sub/` conflict with the same reason. No `missing-*` targets created; links intact.
+
 ---
 
 ## `download_folder`
@@ -1003,6 +1091,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — run folder: `downloaded: [big.bin, qa-notes.md, qa-upload.txt]`; the 3 Docs (and the subfolders) in `skipped`; files on disk, big.bin byte-identical.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — run subfolder `dl-mixed` (4 binary/text files + Doc copy + Sheet copy): `downloaded: [data.json, new.txt, notes.txt, qa-test.png]`, `skipped: [fixture-doc-copy, fixture-sheet-copy]`, `failed: []`; the four files on disk.
+
 ---
 
 ### TC-D108: Download folder with export_format ⚠️ local-filesystem
@@ -1023,6 +1113,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — export_format pdf: 3 raw files as-is plus QA-HTML-Doc.pdf / QA-Markdown-Doc.pdf / QA-Table-Doc.pdf (all `%PDF-`); subfolders skipped; failed empty.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `export_format=pdf`: `downloaded` includes `fixture-doc-copy.pdf` and `fixture-sheet-copy.pdf` (both `%PDF-`) plus the four non-Workspace files as-is; `skipped: []`.
+
 ---
 
 ### TC-D109: skip_if_exists=True skips existing local files ⚠️ local-filesystem
@@ -1042,6 +1134,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — rerun: `downloaded: []`, the 3 present files in `skipped` (with Docs/subfolders), size_bytes 0.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — second run into the same dir: `downloaded: []`, `skipped` lists all six (four present locally, two Workspace).
+
 ---
 
 ### TC-D110: mime_type_filter ⚠️ local-filesystem
@@ -1060,6 +1154,8 @@ download_folder mime_type_filter=application/vnd.google-apps.document, export_fo
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — mime_type_filter Doc + txt: only the 3 Docs as .txt; no other files in the output dir.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `mime_type_filter=application/vnd.google-apps.document`, `export_format=txt`: `downloaded: [fixture-doc-copy.txt]` only; output dir holds just that file, with the doc's text.
 
 ---
 
@@ -1095,6 +1191,8 @@ Run against PR #1140's merge in an isolated service-account sandbox on a Shared 
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — step 1 returned Drive's 404 "File not found: ." for `q='x\' in parents or trashed=true or \'y' in parents and trashed=false`, no listing, no local dir created; step 2 `downloaded: [a.txt]`; step 3 a.txt `download` ("drive newer by 3636s"), b.txt/new.txt `upload` (local only), nothing else; step 4 `skipped: true` with the Drive a.txt ID; step 5 uploaded `[b.txt, new.txt]`, skipped `[a.txt]`, list_files one of each. Note: step 1 came back as a `{"error": ...}` result rather than a raised error (still a clean not-found).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — (folder `QA-TC-D303` and canary under the run folder, canary trashed). Step 1 returned `{"error"}` with Drive's 404 "File not found: ." for `q='x\' in parents or trashed=true or \'y' in parents and trashed=false`, no listing, no local dir created. Step 2 `downloaded: ["a.txt"]`. Step 3 dry-run: `a.txt` download "drive newer by 10858s", `b.txt`/`new.txt` upload "local only", nothing else. Step 4 `skipped: true` with the Drive a.txt ID. Step 5 `uploaded: [b.txt, new.txt]`, `skipped: [a.txt]`; `list_files` one of each.
+
 ---
 
 ## `sync_folder`
@@ -1114,6 +1212,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — subfolder `sync-111` (drive-only.txt + a Doc) vs local dir (local-only.txt): `dry_run: true`, `actions` = drive-only.txt download "drive only", local-only.txt upload "local only"; nothing changed locally or in Drive.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — run subfolder `sync-basic` (drive-only.txt + a Doc) vs local `qa-sync` (local-only.txt): `dry_run: true`, `actions` = drive-only.txt download "drive only", local-only.txt upload "local only" (the Doc is left out without export_format, per TC-D118); lists empty; `list_files` and local `ls` unchanged afterward.
+
 ---
 
 ### TC-D112: Bidirectional — Drive-only file downloaded ⚠️ destructive ⚠️ local-filesystem
@@ -1130,6 +1230,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `downloaded: [drive-only.txt]`, written to the local dir.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `downloaded: ["drive-only.txt"]`; written locally with "from drive".
+
 ---
 
 ### TC-D113: Bidirectional — local-only file uploaded ⚠️ destructive ⚠️ local-filesystem
@@ -1144,6 +1246,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — same call: `uploaded: [local-only.txt]`; list_files shows it in Drive.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — same run `uploaded: ["local-only.txt"]`; `list_files` shows it.
 
 ---
 
@@ -1162,6 +1266,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — after an in-sync baseline: edited local-only.txt (local newer), backdated drive-only.txt by 1 h (Drive newer), left same.txt: `uploaded: [local-only.txt]`, `downloaded: [drive-only.txt]`, `skipped: [same.txt]`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — after backdating local drive-only.txt 1 h and editing local-only.txt with mtime +2 min, plus an in-sync same.txt: `uploaded: [local-only.txt]`, `downloaded: [drive-only.txt]`, `skipped: [same.txt]`.
+
 ---
 
 ### TC-D115: Upload preserves mtime for future sync accuracy ⚠️ local-filesystem
@@ -1178,6 +1284,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — first sync uploaded local-only.txt; Drive modifiedTime 08:26:23.000Z = local mtime 00:26:23 PST; immediate resync put it in `skipped`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — first sync uploaded local-only.txt; immediate second sync `skipped: [drive-only.txt, local-only.txt]`, nothing transferred; Drive `modified_time` 22:42:41 equals the local mtime (epoch 1796510561).
+
 ---
 
 ### TC-D116: direction='upload' — Drive-only file not downloaded ⚠️ local-filesystem
@@ -1193,6 +1301,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `d116-drive.txt` (Drive only) in `skipped`; `d116-local.txt` uploaded; `same.txt` backdated locally (Drive newer) in `conflicts`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — Drive-only `d2.txt` in `skipped`, local-only `l2.txt` in `uploaded`, Drive-newer `same.txt` (local backdated 1 h) in `conflicts`; `downloaded: []`.
 
 ---
 
@@ -1211,6 +1321,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — local-only `d116-local.txt`/`d117-local.txt` in `skipped`; Drive-only `d116-drive.txt` downloaded (and Drive-newer same.txt); local-newer `local-only.txt` in `conflicts`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — local-only `l3.txt` (and l2.txt, already on Drive... no: l2 was uploaded in D116 so it's in sync) in `skipped`; Drive-only `d2.txt` downloaded; local-newer `same.txt` (+5 min) in `conflicts`; `uploaded: []`.
+
 ---
 
 ### TC-D118: Workspace files excluded without export_format ⚠️ local-filesystem
@@ -1226,6 +1338,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — the Doc `sync-doc` never appeared in downloaded/uploaded/conflicts/skipped or in the dry_run `actions` across all the D111–D117 calls. 🔍 Observed: it's silently excluded, as documented in sync_folder's docstring ("Workspace files with no export_format are skipped entirely").
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — the Doc `sync-doc` in `sync-basic` appeared in no list (`downloaded`/`uploaded`/`conflicts`/`skipped`) across all six syncs above, nor in the dry-run `actions`.
 
 ---
 
@@ -1245,6 +1359,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — subfolder `s217`: `uploaded: [notes.md]`; list_files shows `notes.md` as `application/vnd.google-apps.document`, name kept; get_doc_content "Notes 211 / Paragraph for 211."
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — (run subfolder `c217`) `uploaded: ["notes.md"]`; `list_files` shows `notes.md` as `application/vnd.google-apps.document`, name kept; `get_doc_as_markdown` returns "# Notes / First paragraph." (used in place of deprecated `get_doc_content`).
 
 ---
 
@@ -1266,6 +1382,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — bidirectional resync: `skipped: [notes.md]`; one `notes.md` in the folder.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — bidirectional resync with no local change: `skipped: ["notes.md"]`; one `notes.md` in the folder.
 
 ---
 
@@ -1290,6 +1408,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — after appending a paragraph: `uploaded: [notes.md]`; still one file with the same ID `1AbCoa…`; content now ends "A new paragraph added locally." (Drive's importer put two empty paragraphs before it, Drive-import rendering, not this server's).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — after adding a paragraph: `uploaded: ["notes.md"]`; still one `notes.md`, same fileId; markdown now includes "Added paragraph two." (Observation: the re-imported Doc reads `First paragraph.\n\n\n\nAdded paragraph two.` — two empty paragraphs between them that the first import didn't produce; Drive's importer on `update()`, not judged a defect here.)
+
 ---
 
 ### TC-D220: convert_markdown omitted (default False) — .md still uploads as plain text ⚠️ local-filesystem
@@ -1310,6 +1430,8 @@ Delete `notes.md` from `{FOLDER_ID}`. Remove `/tmp/qa-sync-211b/`.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `uploaded: [notes.md]`, Drive mime `text/markdown` (not a Doc).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `uploaded: ["notes.md"]`; mimeType `text/markdown` (not a Doc); raw export is the literal markdown.
 
 ---
 
@@ -1341,6 +1463,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — upload created the Doc; after removing the local file, bidirectional resync: no exception, `conflicts: [notes.md]`, failed/downloaded empty; one untouched Doc remains; nothing written locally.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — upload created the Doc; after deleting the local file, bidirectional+convert_markdown: no exception, `conflicts: ["notes.md"]`, `failed`/`downloaded` empty; folder still has one `notes.md` Doc.
+
 ---
 
 ### TC-D222: convert_markdown — a pre-existing unrelated Doc with a colliding name is never treated as this tool's converted twin (#414 QA review, finding #2) ⚠️ local-filesystem
@@ -1365,6 +1489,8 @@ Delete both `notes.md` files from `{FOLDER_ID}`. Remove `/tmp/qa-sync-222/`.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — create_doc `notes.md` + write_doc_content placeholder; sync: `uploaded: [notes.md]`; folder now has two `notes.md` Docs; the original still reads "ORIGINAL PLACEHOLDER 222".
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `create_doc(title="notes.md")` with placeholder text, then sync: `uploaded: ["notes.md"]`; folder now has two `notes.md` Docs; the original still reads "Original placeholder content 222".
 
 ---
 
@@ -1393,6 +1519,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — first call uploaded `text/markdown`; after a local edit, convert_markdown call: `failed: [{notes.md, "'notes.md' already exists in Drive as a plain file, not a converted Doc — convert_markdown cannot promote an existing file's type; delete it in Drive and re-sync to convert"}]`; Drive file unchanged (raw export is the original content).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — first sync uploaded plain `text/markdown`; after a local edit, convert_markdown upload: no exception, `failed: [{notes.md, "'notes.md' already exists in Drive as a plain file, not a converted Doc — convert_markdown cannot promote an existing file's type; ..."}]`; Drive file still text/markdown with "# 223 / first version" only.
+
 ---
 
 ### TC-D224: convert_markdown + export_format together never exports a converted Doc's binary content into a `.md`-named file (#414 QA review, finding #1) ⚠️ local-filesystem
@@ -1417,6 +1545,8 @@ Delete the `notes.md` Doc from `{FOLDER_ID}`. Remove `/tmp/qa-sync-224/`.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — with export_format=pdf: no exception, `conflicts: [notes.md]`, not downloaded/failed; the local dir stays empty (no `notes.md` written).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — bidirectional, convert_markdown, export_format=pdf on a drive-only converted Doc: no exception, `conflicts: ["notes.md"]`, `downloaded`/`failed` empty; local dir stays empty (no `notes.md` written).
 
 ---
 
@@ -1449,6 +1579,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — upload then bidirectional with the flag omitted: `skipped: [notes.md]`; exactly one `notes.md` (the Doc).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — first call `uploaded: ["notes.md"]`; bidirectional without the flag: `skipped: ["notes.md"]`; exactly one `notes.md` Doc.
+
 ---
 
 ### TC-D226: a Doc converted via upload_local_file(convert=True) is recognized by sync_folder's convert_markdown matching (round 3 review, #414, finding #2) ⚠️ local-filesystem
@@ -1473,6 +1605,8 @@ Delete `notes.md` from `{FOLDER_ID}`. Remove `/tmp/qa-sync-226-src/` and `/tmp/q
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — upload_local_file convert → Doc `notes.md`; `cp -p` copy; sync: `skipped: [notes.md]`; one file.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `upload_local_file(convert=true)` made Doc `notes.md`; `cp -p` twin; sync bidirectional+convert_markdown: `skipped: ["notes.md"]`; one `notes.md`.
 
 ---
 
@@ -1500,6 +1634,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `failed` exactly one `notes.md` entry: "a plain file and a convert_markdown Doc are named 'notes.md' in this Drive folder — ..."; not in any other list; both files unchanged (same IDs/md5).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — empty local dir: `failed` has exactly one `notes.md` entry "a plain file and a convert_markdown Doc are named 'notes.md' in this Drive folder — ..."; not in any other list; both Drive files unchanged (same IDs, plain one's md5 unchanged).
+
 ---
 
 ### TC-D228: upload_local_file(convert=True) stamps modifiedTime from the local file's mtime, so a follow-up sync_folder lands in skipped, not conflicts (issue #422, finding #2 — follow-up to TC-D226) ⚠️ local-filesystem
@@ -1525,6 +1661,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — Doc modifiedTime 08:28:19.000Z = local mtime exactly (created 08:30:22); sync: `skipped: [notes.md]`; one file.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — Doc `modified_time` 22:44:07.000Z vs local mtime 22:44:07.158 UTC (created 22:46:12); sync with a `cp -p` twin: `skipped: ["notes.md"]`; one `notes.md`.
+
 ---
 
 ### TC-D229: convert_markdown — a drive-only converted Doc reports skip under direction='upload', conflict only when a download would otherwise be attempted (issue #422, finding #3) ⚠️ local-filesystem
@@ -1548,6 +1686,8 @@ Delete `notes.md` from `{FOLDER_ID}`. Remove `/tmp/qa-sync-229-src/` and `/tmp/q
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — direction=upload: `skipped: [notes.md]`, failed/downloaded empty; bidirectional: `conflicts: [notes.md]`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — upload: `skipped: ["notes.md"]`, `conflicts`/`failed`/`downloaded` empty; bidirectional: `conflicts: ["notes.md"]`.
 
 ---
 
@@ -1575,6 +1715,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `failed: [{notes.md, "multiple files are named 'notes.md' in this Drive folder — ..."}]` only; both files unchanged.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `failed` has exactly one `notes.md` entry "multiple files are named 'notes.md' in this Drive folder — ..."; in no other list; both files untouched (distinct IDs, md5s).
+
 ---
 
 ### TC-D231: a local file whose name collides with a Drive-side pair is reported as failed, not silently dropped from every result list (PR #433 review, finding #3) ⚠️ local-filesystem
@@ -1600,6 +1742,8 @@ Delete both `notes.md` files from `{FOLDER_ID}`. Remove `/tmp/qa-sync-231-src/` 
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — with a local `notes.md` too: `failed` exactly one `notes.md` (plain/Doc collision text); not uploaded/skipped/conflicts; both Drive files unchanged, local file untouched.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — with local `notes.md` present: `failed` exactly one `notes.md` entry (plain+Doc message); not in uploaded/skipped/conflicts; both Drive files unchanged; local file still "local 231".
 
 ---
 
@@ -1627,6 +1771,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — on the D227 folder, dry_run: `failed` and `conflicts` empty; `actions` one entry `notes.md` `"action": "collision"`; nothing touched. Stale wording: the Background still says "reports it as a `conflict` in `actions`"; the action is `collision`, as the Checks say.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — (on the TC-D227 folder) dry_run: `failed` and `conflicts` empty; `actions` one entry `notes.md` with `"action": "collision"`; Drive files unchanged.
+
 ---
 
 ### TC-D119: Invalid direction or export_format returns error, not a raised exception ⚠️ local-filesystem (issue #488)
@@ -1651,6 +1797,8 @@ sync_folder direction='mirror' → `{"error":"Invalid direction 'mirror'. Use 'u
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — prompt 1 returned `{"error": "Invalid direction 'mirror'. Use 'upload', 'download', or 'bidirectional'."}`; prompt 2 `{"error": "Unknown export_format 'bogus'. Valid: pdf, html, txt, docx, odt, rtf, epub, csv, xlsx, ods, pptx"}`. "No Drive API call" inferred from both returning before any listing (no server log read).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `direction='mirror'` → `{"error": "Invalid direction 'mirror'. Use 'upload', 'download', or 'bidirectional'."}`; `export_format='bogus'` → `{"error": "Unknown export_format 'bogus'. Valid: pdf, html, txt, docx, odt, rtf, epub, csv, xlsx, ods, pptx"}`; both returned, not raised, instantly.
 
 ---
 
@@ -1677,6 +1825,8 @@ Delete the 3 Drive-only test files from `{FOLDER_ID}`, delete the 3 uploaded loc
 size_bytes now counts uploads too (#1003); TC wording stale.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `downloaded: [drive-a/b/c.txt]`, `uploaded: [local-x/y/z.txt]`, failed empty; each downloaded file holds its own marker; each uploaded file's Drive md5Checksum equals its own local md5; `size_bytes` 149 = 84 downloaded + 65 uploaded.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `downloaded: [drive-a/b/c.txt]`, `uploaded: [local-x/y/z.txt]`, `failed: []`; each downloaded file holds its own marker; a `download_folder` read-back of the three uploads is byte-identical to the local sources; `size_bytes` 126 = sum of all 6 files (`wc -c` total 126).
 
 ---
 
@@ -1706,6 +1856,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `downloaded: [nested/deep.txt]`, local `nested/deep.txt` = "hello from nested", `folders_skipped` empty; rerun `skipped: [nested/deep.txt]`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `downloaded: ["nested/deep.txt"]`, local file reads "hello from nested", `folders_skipped: []`; re-run → `skipped: ["nested/deep.txt"]`.
+
 ---
 
 ### TC-D191: `recursive=True` reports out-of-scope subfolders under `folders_skipped` instead of silently ignoring them ⚠️ destructive ⚠️ local-filesystem
@@ -1733,6 +1885,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — direction=upload: `folders_skipped: [drive-only-sub/]`, nothing transferred; local dir `qa-sync-315b/` not even created.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — direction=upload: `folders_skipped: ["drive-only-sub/"]`, nothing under it in uploaded/downloaded, local `drive-only-sub/` not created (and the empty local_path itself wasn't created either).
+
 ---
 
 ### TC-D192: default `recursive=False` still ignores subfolders entirely (regression guard) ⚠️ local-filesystem
@@ -1751,6 +1905,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — dry run on a folder with file `collide` + subfolder `collide/inner.txt`: `actions` only the top-level file, `folders_skipped` and `failed` empty. Extra probe: a real non-recursive sync with export_format=pdf on a folder holding a subfolder plus a Doc downloaded only `top-doc.pdf`, `failed` empty (no subfolder export attempt).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — folder with `top.txt` + `nested/deep.txt`: dry-run `actions` only `top.txt` download; `folders_skipped` and `failed` empty; same with `export_format=pdf` (no folder-as-Workspace failure).
 
 ---
 
@@ -1780,6 +1936,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — normal result; `downloaded: [collide]`; `failed: [{collide/, "cannot create local folder 'collide': a file with the same name already exists at this path"}]`; local `collide` holds "i am a file".
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — normal result; `downloaded: ["collide"]`, `failed: [{name: "collide/", error: "cannot create local folder 'collide': a file with the same name already exists at this path"}]`; local `collide` reads "i am a file".
+
 ---
 
 ### TC-D194: `recursive=True` — Drive folder-creation failure for a local-only subfolder is recorded as `failed`, not an uncaught crash (PR #328 review) ⚠️ destructive ⚠️ local-filesystem
@@ -1806,6 +1964,8 @@ Delete the `sub` folder (and its contents) from `{FOLDER_ID}`. Remove `/tmp/qa-s
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — happy path as the case scopes it: `uploaded: [sub/local.txt]`, Drive folder `sub` created holding `local.txt`, `failed` empty. (The failure branch itself is unit-test-only per the case.)
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `uploaded: ["sub/local.txt"]`, `failed: []`; Drive now has folder `sub` holding `local.txt`. (Failure branch is unit-test only, per the case.)
 
 ---
 
@@ -1835,6 +1995,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — export_format=pdf: `downloaded: [top-doc.pdf]`, `skipped: [nested-sub]`, failed empty; no `nested-sub/` created locally.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `dl-mixed` with `nested-sub/` added, export_format=pdf: `skipped: ["nested-sub"]`, `failed: []`, `fixture-doc-copy.pdf` and `fixture-sheet-copy.pdf` downloaded; no `nested-sub/` dir created locally.
+
 ---
 
 ### TC-D196: `recursive=True` dry-run trips the response-size cap on a large action list (PR #328 review) ⚠️ local-filesystem
@@ -1858,6 +2020,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Unit-tested: the named tests pass.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Unit-tested as the case directs: `TestSyncFolderResponseSizeCap::test_oversized_result_raises` and `test_error_points_to_result_local_path_not_local_path` pass on `f98c67b7`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — per the case's own instruction (large live fixture impractical), ran `tests/drive/test_transfer.py -k TestSyncFolderResponseSizeCap` in Aziz's worktree: 9 passed. No live large-tree run.
 
 ---
 
@@ -1891,6 +2055,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — 5 Drive files (uploaded with mtime stamps), 3 local `cp -p` copies + 1 local-only: all flat lists empty; `actions` 6 entries: a/b/c `skip` "in sync", d/e `download` "drive only", qa-512-new.txt `upload` "local only"; nothing changed.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — all five flat lists `[]`; `actions` has 6 entries: qa-512-a/b/c `skip` "in sync", d/e `download` "drive only", qa-512-new `upload` "local only"; nothing transferred.
+
 ---
 
 ### TC-D245: `result_local_path` bypasses the response-size cap and writes the sync result to disk (issue #512)
@@ -1917,6 +2083,8 @@ sync_folder(scratch folder, /tmp/qa-512b/, dry_run=true, result_local_path=/tmp/
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — manifest `{local_path: .../qa-512b-result/<folder>_sync_result.json, bytes_written: 526, folder_id, dry_run: true}`, no inline sync keys; the JSON file has actions/conflicts/downloaded/dry_run/failed/folders_skipped/resolved/size_bytes/skipped/uploaded. (Shape now also includes `resolved`, from #860; the check list predates it — stale wording.)
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — manifest `{local_path: .../qa-512b-result/<folder>_sync_result.json, bytes_written: 526, folder_id, dry_run: true}`, no inline sync keys; the JSON file holds uploaded/downloaded/skipped/conflicts/failed/folders_skipped/resolved/size_bytes/dry_run/actions.
 
 ---
 
@@ -1947,6 +2115,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — same dir and nested path both raised "result_local_path (...) must not be local_path (...) or a path inside it — local_path is scanned as sync input ... Use a separate directory."; `qa-512c/` never created; sibling-dir control wrote its manifest.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — both the same-dir and `nested/out.json` calls raised "result_local_path (...) must not be local_path (...) or a path inside it — local_path is scanned as sync input, ... Use a separate directory."; `qa-512c/` never created; sibling `qa-512c-result/` control succeeded with a manifest.
+
 ---
 
 ### TC-D197: `recursive=True` — sibling subfolders sync correctly with no cross-attribution under concurrent descent (PR #328 review) ⚠️ destructive ⚠️ local-filesystem
@@ -1973,6 +2143,8 @@ Delete `sib-a` and `sib-b` from `{FOLDER_ID}`. Remove `/tmp/qa-sync-328c/`.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `downloaded` = sib-a/a0..a2 and sib-b/b0..b2 with prefixes; each file holds its own marker; failed empty.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `downloaded` = sib-a/a1–a4.txt and sib-b/b1–b4.txt with prefixes, `failed: []`; every local file holds its own marker.
 
 ---
 
@@ -2002,6 +2174,8 @@ Remove `/tmp/qa-download-316/`.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — 12 distinct-size text files: wall clock 1.39 s including client round-trip (vs ~12 s sequential); every file downloaded, `diff -r` against the sources identical, size_bytes 1170; failed empty.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — 12 distinct-size text files (`many-316`): access log shows `download_folder` 0.92 s and 1.22 s for the two 12-file runs (far under 12 × ~1 s); `downloaded` lists all 12 once, `failed: []`, `size_bytes` 426 = local total; `diff -r` against the sources is identical.
 
 ---
 
@@ -2036,6 +2210,8 @@ Results correct; progress notifications aren't visible in this client.
 
 **Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard F on `kai-sa`** — call completed normally, all 12 files downloaded, failed empty. Not run: the progress-notification check (this client sends no progressToken, so no notifications are visible); unit tests cover it.
 
+**Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard D on `kai-sa`** — the call completes normally with `downloaded` correct (12 files, identical content, `failed: []`). Not run: the "N/total updates spread across the call" check — this client sets no progressToken, so notifications aren't visible (the case's own caveat).
+
 ---
 
 ### TC-D255: `download_folder`/`sync_folder` progress messages add bytes transferred so far as supplementary context (issue #352)
@@ -2068,6 +2244,8 @@ Results correct; progress notifications aren't visible in this client.
 
 **Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard F on `kai-sa`** — 12 non-Workspace files: completed normally, `downloaded` all 12, `size_bytes` 1170 = sum of sources. Not run: the message-text byte-count check (no progress notifications visible in this client).
 
+**Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard D on `kai-sa`** — call completes normally; `downloaded` 12 files and `size_bytes` 426 correct. Not run: the byte-count-in-message check (no progressToken in this client).
+
 ---
 
 ### TC-D200: `download_folder` — two Drive files with the same name no longer race or double-count (PR #351 review) ⚠️ local-filesystem
@@ -2096,6 +2274,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `downloaded: [dup-test.txt]` once; `failed` one entry "duplicate filename: another file named 'dup-test.txt' already claims this destination path — only the first is downloaded"; local file intact and matches one source exactly ("second copy BBBBBBBB", 20 B); size_bytes 20 = that one file only.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `downloaded: ["dup-test.txt"]` once; `failed` one entry "duplicate filename: another file named 'dup-test.txt' already claims this destination path — only the first is downloaded"; local file is intact "second copy BBBBBBBB" (20 B, one whole source); `size_bytes` 20 = that one file.
+
 ---
 
 ### TC-D201: `sync_folder` no longer re-uploads a file after downloading it (issue #346) ⚠️ destructive ⚠️ local-filesystem
@@ -2122,6 +2302,8 @@ Delete the test file from `{FOLDER_ID}`. Remove `/tmp/qa-sync-346/`.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — first run `downloaded: [fresh-346.txt]`; second run `skipped: [fresh-346.txt]`; no conflicts either run.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — run 1 `downloaded: ["only-drive-346.txt"]`; run 2 `skipped: ["only-drive-346.txt"]`, `uploaded` empty; no conflicts either run.
 
 ---
 
@@ -2152,6 +2334,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — local copy backdated to 2020: with use_checksum `skipped: [dup.txt]`; control (fresh dir, same backdate, no checksum) `downloaded: [dup.txt]` ("drive newer").
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — local copy backdated to 2020-01-01 (`ls -l` confirmed): `use_checksum=true` → `skipped: ["dup.txt"]`; control without checksum on a fresh backdated dir → `downloaded: ["dup.txt"]` ("drive newer").
+
 ---
 
 ### TC-D239: `use_checksum=true` has no effect on Google Workspace files (no md5Checksum to compare) (issue #274) ⚠️ local-filesystem
@@ -2175,6 +2359,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — folder with a Doc (+ subfolder), export_format pdf, use_checksum: first run `downloaded: [top-doc.pdf]`, rerun `skipped: [top-doc.pdf]`; the same call with use_checksum false also `skipped: [top-doc.pdf]`; no exception.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — on `dl-mixed` (Doc + Sheet copies + 4 binary files), export_format=pdf: `use_checksum=true` and `false` gave identical results (first run: same 6 in `downloaded`, size 47704; rerun: same 6 in `skipped`); no exception.
+
 ---
 
 ### TC-D249: `sync_folder`'s convert_markdown upload — a restamp failure after a successful create() reports the orphan's fileId, not a bare upload_fail (issue #420) (unit test)
@@ -2193,6 +2379,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Unit-tested: the named tests pass.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — named tests pass (run in Aziz's worktree with D250–D252's tests: 13 passed).
 
 ---
 
@@ -2218,6 +2406,8 @@ Unit-tested: the named tests pass.
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Unit-tested: the named tests pass.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `test_convert_modified_time_restamp_failure_returns_clean_error_not_raise`, `test_create_failure_returns_error_with_no_fileId`, `TestUploadLocalFileToolCacheInvalidation` (all), `TestUploadLocalFolder::test_restamp_failure_orphan_still_marks_folder_cache_dirty` pass.
+
 ---
 
 ### TC-D251: restamp-failure handling — quota-message gap closed, two branches share one helper (issue #650) (unit test)
@@ -2240,6 +2430,8 @@ Unit-tested: the named tests pass.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Unit-level: the four named tests (`test_convert_restamp_quota_error_uses_friendly_message`, `test_restamp_quota_failure_uses_friendly_message`, `test_restamp_fixture_lets_existing_file_reimport_through`, `test_restamp_failure_after_successful_create_reports_orphan_fileId`) pass.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — the four named tests pass.
+
 ---
 
 ### TC-D252: `_sync_level._run_one` outer catch-all renders a quota error with the friendly message, not raw `str(e)` (issue #670) (unit test)
@@ -2258,6 +2450,8 @@ Unit-tested: the named tests pass.
 Unit-tested: the named tests pass.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Unit-level: `test_upload_create_quota_failure_uses_friendly_message` plus the three regression tests (`TestUploadLocalFileCore::test_quota_exceeded_returns_friendly_error_dict`, `TestUploadFile::test_quota_exceeded_returns_friendly_error_dict`, `test_restamp_quota_failure_uses_friendly_message`) pass.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `test_upload_create_quota_failure_uses_friendly_message` and the three regression tests pass.
 
 ---
 
@@ -2301,6 +2495,8 @@ _Round 1 (2026-09-09):_ `/code-review high` surfaced a blocking correctness conc
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — Equal mtime, 20 B vs 4 B: dry run gives `conflict` with the byte-size reason; upload and download runs give `conflicts`, no transfer (Drive md5 still AAAA, local still 20 B). Control: 4-byte `CCCC` with the same mtime gives `skip` "in sync".
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — local rewritten to 20 B and `touch -d` to Drive's 22:52:38Z: dry_run `actions` one `report.txt` `conflict` "content differs (local and Drive byte sizes disagree) but mtimes match — ...", flat lists empty; upload run → `conflicts: ["report.txt"]` (Drive md5 still AAAA's `098890dd…`); download run → `conflicts`, local still 20 B "BBBB…". (Same-size control observed in TC-D268 step 5: default mode skips.)
 
 ### TC-D268: `use_checksum=true` verifies a within-tolerance, same-size pair — a same-size mtime-preserving edit is a `conflict`, not "in sync" (issue #716) ⚠️ destructive ⚠️ local-filesystem
 
@@ -2359,6 +2555,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — Step 3 with use_checksum: `skipped`. After a same-size, same-mtime `CCCC` edit: default run `skipped`; dry run with checksum "in sync (checksum not verified in dry_run)"; upload, download and bidirectional with checksum each `conflicts`, nothing transferred.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — step 3 (unchanged, checksum) `skipped`; after `CCCC` + matching mtime: step 5 default → `skipped`; step 6 dry_run → `skip` reason exactly "in sync (checksum not verified in dry_run)"; steps 7/8/9 (upload/download/bidirectional with checksum) → `conflicts: ["report.txt"]` each; Drive md5 still `098890dd…`, local still `CCCC`.
+
 ---
 
 ### TC-D278: Drive names that aren't a single filename are never written outside `local_path` ⚠️ local-filesystem ⚠️ destructive
@@ -2411,6 +2609,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Local tree under my scratch `F2/qa-278/` instead of /tmp. Step 1: "Drive file name '../../escaped-probe.txt' can't be used as a local filename: name contains a path separator. …", nothing new on disk. Step 2: wrote `a/b/chosen.txt` (5 B); my content read raced the call in a parallel batch, so I re-ran the same explicit-path download to `qa-278/chosen-recheck.txt`, which reads `probe`. Step 3: downloaded ["fine.txt"], skipped [".."], failed one entry for `../../escaped-probe.txt` ("…contains a path separator"). Step 4: actions `../../escaped-probe.txt` and `../` as `unsafe_name`, fine.txt `download`, failed empty, disk unchanged. Step 5: downloaded ["fine.txt"], failed = escaped-probe (path separator) and `../` ("special path segment '..'"); `a/` still only `b/` + secret.txt; `{DOTDOT}` lists only payload.txt. Step 6: failed/uploaded empty, skipped ["../../escaped-probe.txt","fine.txt"], folders_skipped ["../"]. No escaped-probe.txt above `a/b/` at any step.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — step 1 raised "Drive file name '../../escaped-probe.txt' can't be used as a local filename: name contains a path separator…", nothing written; step 2 wrote `chosen.txt` = "probe"; step 3 `downloaded: ["fine.txt"]`, `skipped: [".."]`, one `failed` (path separator); step 4 dry_run: both names `unsafe_name`, `fine.txt` `download`, `failed` empty, disk unchanged; step 5 `downloaded: ["fine.txt"]`, `failed` has the probe and `../` ("special path segment '..'"); step 6 upload: `skipped: [probe, fine.txt]`, `folders_skipped: ["../"]`; `find` after every step showed nothing outside `a/b/` beyond the planted `secret.txt`, and `..` on Drive still holds only `payload.txt`.
 
 ---
 
@@ -2476,6 +2676,8 @@ The case passes, but the PR goes back for a regression this case doesn't cover: 
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Under `F2/qa-279/`. Drive big.bin: 3000000 B, md5 c0fd3e85…dc15, modified_time 17:56:14Z. Step 1: downloaded ["big.bin"], skipped [".gee-sweet-partial-0123456789abcdef"], uploaded/failed []. Step 2: 3000000 B, md5 matches, mode `-rw-r-----` kept, mtime 2026-11-08T17:56:14 UTC; only the planted temp file. Step 3: one file. Step 4: skipped [temp, "big.bin"], nothing transferred. Step 5: uploaded ["big.bin"], skipped [temp], failed []; list_files two big.bin, no temp. Step 6: size_bytes 3000000; dir holds big.bin + planted temp. Step 7: downloaded ["big.bin"], one duplicate-filename failed entry; dl/ holds only big.bin 3000000 B. Step 8: ro.bin refused "[Errno 13] Permission denied", still "protected", `-r--r--r--`, no temp file; dl/big.bin (was `-rwSr--r--`) re-downloaded and is `-rw-r--r--`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — step 1 `downloaded: ["big.bin"]`, `skipped: [".gee-sweet-partial-0123456789abcdef"]`, uploaded/failed empty; step 2 big.bin 3000000 B, md5 `92b1fc00…` = Drive, mode `-rw-r-----` kept, mtime 14:53:59-0800 = 22:53:59Z, only the planted temp file; step 3 one file; step 4 `skipped` [temp, big.bin]; step 5 `uploaded: ["big.bin"]`, temp in `skipped`, list shows two big.bin, no temp; step 6 `size_bytes` 3000000, dir unchanged; step 7 `downloaded: ["big.bin"]` + one duplicate-filename `failed`, `dl/` only big.bin; step 8 `ro.bin` → `[Errno 13] Permission denied`, still "protected" `-r--r--r--`, no temp file; `dl/big.bin` (was `-rwSr--r--`) now `-rw-r--r--`.
 
 ---
 
@@ -2544,6 +2746,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Under `F2/qa-285/`; new files get group staff, `{G}` = admin. Step 1: downloaded ["hello.txt"], failed one entry for the temp name "name is reserved for this server's temporary download files; not synced"; sync/ only hello.txt. Step 2: `unsafe_name` (same reason) + hello.txt skip. Step 3: downloaded ["hello.txt"], failed "'.gee-sweet-partial-…' can't be used as a local filename: name is reserved …"; dl/ only hello.txt. Steps 4–5: size_bytes 0 each; null-link still → /dev/null. Step 6: returned at once with "[Errno 22] destination exists but isn't a regular file"; pipe still `prw-r--r--`. Step 7: owned.txt reads "hello", group still admin. Step 8: temp name `unsafe_name` with the reserved reason. Step 9: downloaded []; failed = reserved-name entry + hello.txt "[Errno 21] destination is a directory: '…/dirsync/hello.txt'"; dirsync/hello.txt still an empty dir. Step 10: failed []; actions have `unsafe_name` for the file and `.gee-sweet-partial-0123456789abcdef/hello.txt` as download, no folder entry. Step 11: "[Errno 22] destination exists but isn't a regular file: '…/probe/probe.md.xlsx'" (no Drive 400); FIFO intact. No stray `.gee-sweet-partial-*` beyond the planted src file. (My first `ls` raced parallel calls; re-listed after they finished.)
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — step 1 `downloaded: ["hello.txt"]`, one `failed` "name is reserved for this server's temporary download files; not synced", `sync/` only hello.txt; step 2 `unsafe_name` (same reason) + `skip` hello.txt; step 3 `downloaded: ["hello.txt"]`, one `failed` "… can't be used as a local filename: name is reserved …"; steps 4–5 `size_bytes` 0, `null-link` still → /dev/null; step 6 returned at once with `[Errno 22] destination exists but isn't a regular file`, `pipe` still `prw-r--r--`; step 7 `owned.txt` reads "hello", group still `everyone` (new files get `staff`); step 8 temp name `unsafe_name` with the reserved reason; step 9 reserved-name entry + `hello.txt` "[Errno 21] destination is a directory: '…/dirsync/hello.txt'", dir intact; step 10 `failed` empty, `unsafe_name` for the file and `.gee-sweet-partial-…/hello.txt` as `download`; step 11 raised `[Errno 22] … '…/probe/probe.md.xlsx'` (no Drive HttpError), FIFO intact. No `.gee-sweet-partial-*` left anywhere.
+
 ---
 
 ## `list_revisions`
@@ -2567,6 +2771,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Run on my scratch sheet QA-transfer-rev-test-F2 instead of `{SPREADSHEET_ID}` (run-1 rules: don't touch the fixture spreadsheet). Non-empty list (revs 1 → 4, later 1 → 6 → 8), each with revisionId/modifiedTime/modifiedBy/keepForever, ascending, ISO-8601 `Z` timestamps.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — fixture spreadsheet (read only): 22 revisions, each with revisionId/modifiedTime/modifiedBy/keepForever, ascending (1 → 648, newest last), ISO-8601 timestamps.
+
 ---
 
 ### TC-D147: List revisions for a non-existent file
@@ -2584,6 +2790,8 @@ list_revisions('invalid_file_id_xyz') → HttpError 404 "File not found: invalid
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Clean tool error: HttpError 404 "File not found: invalid_file_id_xyz." No unhandled exception.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — clean tool error: HttpError 404 "File not found: invalid_file_id_xyz.".
 
 ---
 
@@ -2618,6 +2826,8 @@ Environmental: revision coalescing left the scratch sheet with only 2 revisions.
 
 **Result (2026-11-08) ⏭️ SKIP — ornithomimus release pass, shard F2 on `kai-sa`** — Environmental (Drive revision coalescing, the case's known limitation). Two attempts: QA-BEFORE then QA-AFTER ~36 s later left revs 1 (A1 empty) and 4 (A1 "QA-AFTER"); a second QA-BEFORE → ~90 s wait → QA-AFTER merged into rev 6. No revision holds QA-BEFORE. export_revision itself returned correct sheet/range/modifiedTime for revs 1 and 4.
 
+**Result (2026-12-05) ⏭️ SKIP — ankylosaurus release pass, shard D on `kai-sa`** — environmental, per the case's own revision-coalescing clause: scratch sheet `QA-anky-D-rev-test`, "QA-BEFORE" written, ~50 s later "QA-AFTER"; `list_revisions` gave only rev 1 (exports A1 = empty) and rev 4/6 (post-"QA-AFTER"), so no revision holds QA-BEFORE.
+
 ---
 
 ### TC-D149: Export revision with explicit sheet name
@@ -2640,6 +2850,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Added Sheet2 with S2-A1..C7; newest rev 8. export_revision(rev 8, sheet="Sheet2", range="A1:B5") → sheet "Sheet2", 5×2 S2-A1..S2-B5 (no C column, no rows 6–7).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — after adding Sheet2 (A1:C7 `S2-*`), rev 6 with sheet=Sheet2, range=A1:B5 → `sheet: "Sheet2"`, 5×2 `S2-A1…S2-B5`; column C and rows 6–7 excluded.
+
 ---
 
 ### TC-D150: Export revision — no range returns all data
@@ -2660,6 +2872,8 @@ export_revision(rev 6, no range) → sheet="Sheet1", range=null, values = full 5
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — export_revision(rev 8) → sheet "Sheet1", range null, full 5×2 grid [["QA-AFTER","x1"]..["r5c1","r5c2"]], no error.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — rev 6, no range → `sheet: "Sheet1"`, `range: null`, full 5×2 grid starting `["QA-AFTER","x1"]`; no error.
 
 ---
 
@@ -2700,6 +2914,8 @@ export_revision({DOC_ID}, rev 3) → error "No XLSX export available for revisio
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Slides file created blank by an SA scratch script (as the 2026-10-11 run did, not via the Slides UI); list_revisions gave rev 1; export_revision raised exactly "No XLSX or DOCX export available for revision 1. export_revision supports Google Sheets and Google Docs files only."
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — Slides file `qa-959-slides` (made by `upload_local_file(convert=true)` from a pptx, so its revision 1 is the import revision rather than a Slides-UI edit): `export_revision` raised "No XLSX or DOCX export available for revision 1. export_revision supports Google Sheets and Google Docs files only." No crash.
 
 ---
 
@@ -2775,6 +2991,8 @@ revision separate (#814), so the diff below uses one.
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — `qa-959-rev` revisions 1,5 (R=5). Call 1 returned revisionId, modifiedTime, markdown, no `images` key; markdown has the heading, bold/italic, `` `inline code` ``, fenced code, `> ` quote, numbered list, both task items, the table and `![](image:sha256-9237fdb37f9592f6)` (same hash as earlier passes). Call 2 matches call 1 byte for byte except the image line. Calls 3/4 as written: `qa-959-diff.md` via `upload_file(markdown, convert_to_doc)` listed revisions 1 and 4 (the content write merged into the edit), and revision 1 exports as `"\n"` (the empty Doc before content), so the diff isn't one line — stale setup, since #1102 `upload_file` Markdown is written by create_doc's path, not a Drive import. Re-ran calls 3/4 on a real Drive-import Doc (`upload_local_file(convert=True)` of the same .md, same EDITED insert): revisions 1 and 2 differ in exactly one line, `Intro with` → `Intro EDITED with`. Call 5 `search_files("export_revision temp")` → `[]`.
+
 ---
 
 ### TC-D281: Doc revision heading links render as `#slug` and stay stable (issue #959) ⚠️ requires-oauth
@@ -2820,6 +3038,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-10) ✅ PASS — v0.9.6 re-run, shard R4 on `kai-sa`** — Against the call-3 checks rewritten for #1419. Links set by headingId with a scratch script. Calls 1 and 2 (revision 4) are byte-identical, `[Jump](#setup) here and [back](#setup-1) here.`, with no docs.google.com URL. Call 3 returned `- ## Setup` and the same two links: the bulleted heading keeps its link. One Drive HTTP 500 on the temp-Doc upload in call 1 succeeded on retry.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — Links set by headingId with a scratch script (`updateTextStyle` `link.headingId`, OAuth, from Aziz's worktree). Calls 1 and 2 (revision 4) byte-identical: `# Top\n\n## Setup\n\nFirst.\n\n## Setup\n\n[Jump](#setup) here and [back](#setup-1) here.\n\n`, no docs.google.com URL. Call 3 (`qa-959-bullet`, first Setup bulleted via create_paragraph_bullets, revision 5): `- ## Setup` with `[Jump](#setup)` and `[back](#setup-1)`.
+
 ---
 
 ### TC-D282: Doc revision `local_path`, and arguments that don't apply to the file's type (issue #959) ⚠️ local-filesystem ⚠️ requires-oauth
@@ -2864,6 +3084,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — SA in the Shared Drive; local dir was my scratch `F2/qa-959/` (pre-created) and the Sheet calls used my scratch sheet (rev 8), not `TEST_SPREADSHEET_ID`. Call 1 → local_path `…/qa-959/<doc-id>-r3.md`, bytes_written 15, revisionId, modifiedTime, no markdown/images; file is raw "Saved to disk\n\n". Call 2 "…is a Google Doc; range and sheet apply only to Google Sheets." Call 3 "…is a Google Sheet; local_path applies only to Google Docs." Call 4 sheet/range/values 2×2. Call 5 "Revision 999999 of <doc-id> not found… call list_revisions again…". Call 6 Drive 404 "File not found: <doc-id>_WRONG." Call 7 "local_path '/etc/hosts/x.md' has a non-directory path component at '/etc/hosts'"; search_files("export_revision temp") → [].
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — Used scratch `O/qa-959/` (pre-created) instead of /tmp; Sheet calls read `TEST_SPREADSHEET_ID` rev 648 (read-only). Call 1 → local_path `…/qa-959/<doc-id>-r3.md`, bytes_written 15, revisionId, modifiedTime, no markdown/images; file is raw `Saved to disk\n\n`. Call 2 "…is a Google Doc; range and sheet apply only to Google Sheets." Call 3 "…is a Google Sheet; local_path applies only to Google Docs." Call 4 sheet `Sales`, range `A1:B2`, values `[["Product","Q1"],["Widget",100]]`. Call 5 "Revision 999999 of <doc-id> not found. Drive merges a recent revision… call list_revisions again…". Call 6 Drive's HttpError 404 "File not found: <doc-id>_WRONG.". Call 7 "local_path '/etc/hosts/x.md' has a non-directory path component at '/etc/hosts'"; search_files("export_revision temp") → [].
+
 ---
 
 ### TC-D283: A service account (Content manager) exports a Doc revision; the temporary Doc is trashed (issue #959)
@@ -2892,6 +3114,8 @@ is the Shared Drive.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Run on `kai-sa` (SA, Shared Drive default folder) rather than `mcp-gee-sweet-sa`. export_revision → markdown "SA revision\n\n", no `warning`. search_files("export_revision temp") → no live file (trash view not available to this client).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `create_doc("qa-959-sa", "<p>SA revision</p>")` in the run folder; `export_revision(rev 3)` → `markdown: "SA revision\n\n"`, no `warning`; `search_files("export_revision temp")` → `files: []`.
 
 ---
 
@@ -2929,6 +3153,8 @@ parallel shards don't delete each other's scratch dir.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — SA in the Shared Drive; used `F2/qa-990-rev/` (absent beforehand) instead of /tmp. Returned local_path `…/qa-990-rev/<doc-id>-r3.md`; `test -d` confirms a directory; the .md holds "Saved to disk". Cleaned up.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — Used scratch `O/qa-990-rev/` (absent beforehand) instead of /tmp. Returned local_path `…/qa-990-rev/<doc-id>-r3.md`, bytes_written 15; `test -d` confirms a directory; the .md holds `Saved to disk`. Cleaned up.
 
 ---
 
@@ -2975,6 +3201,8 @@ Doc.
 Needs a second OAuth identity.
 
 **Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard F2 on `kai-sa`** — Call 2 (`--identity service-account`, Aziz's worktree): DRIVE_FOLDER_ID set True, markdown 'probe 989\n', warning None, My Drive root False, DRIVE_FOLDER_ID True, Shared Drive True — all as expected. Call 1 (`--identity user`) not run: it writes a scratch Doc into the OAuth user's My Drive, outside this shard's identity and the approved Shared-Drive scope — deferred to Aziz.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — Script run from Aziz's worktree with its own OAuth token in place. Call 1 (`--identity user`): DRIVE_FOLDER_ID set True, markdown 'probe 989\n', warning None, My Drive root True, DRIVE_FOLDER_ID False, Shared Drive False. Call 2 (`--identity service-account`): same first three lines, then My Drive root False, DRIVE_FOLDER_ID True, Shared Drive True. Script removed its scratch Doc.
 
 ---
 
@@ -3027,6 +3255,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — All named unit tests pass (revision-export, test_files, transfer, docs_content, docs_images quota tests). Fresh interpreter in Aziz's worktree: OAuth-built service → `_USER_QUOTA_ERROR`, SA-built → `_SA_QUOTA_ERROR`. Live SA quota: the case's literal step (`files().create()` with no `parents`, metadata only) did NOT fail — it created a 0-byte file in the SA's My Drive root (storageQuota limit 0, usage 0); I deleted it at once. With a 5-byte media body the same create returned 403 `storageQuotaExceeded`, `is_storage_quota_error` True, `_quota_error_detail(e, service) == _SA_QUOTA_ERROR`. Stale wording: the live step needs a media body (a metadata-only create succeeds for an SA).
 
+**Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard D on `kai-sa`** — the six named unit tests pass (9 passed), as does every `-k quota` test (35 passed); a fresh-interpreter SA-built Drive service gives `_quota_error_text == _SA_QUOTA_ERROR`. Not run: the OAuth-token identity check (needs OAuth, deferred to Aziz). Didn't reproduce: the "live SA quota error". `files().create()` with no `parents` **succeeded**: a 0-byte `qa-d291-probe.txt` landed in the SA's own root. So Drive no longer returns 403 `storageQuotaExceeded` for a metadata-only create, and the case's premise is stale. I permanently deleted the probe file.
+
 ---
 
 ### TC-D287: `sync_folder` — a `result_local_path` over an existing file is refused before any transfer (PR #1000 QA round 1, issue #990) ⚠️ local-filesystem
@@ -3062,6 +3292,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Under my scratch `F2/qa-990-sync/` instead of /tmp. Call 1 raised "result_local_path '…/blocker/' has a non-directory path component at '…/blocker'; result_local_path ends in a path separator or '.', which makes it a directory target. …" (no bare `local_path`). Call 2: list_files []. blocker still "keep me". Call 3 raised the same error; `new/` doesn't exist.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — call 1 raised "result_local_path '…/blocker/' has a non-directory path component at '…/blocker'; result_local_path ends in a path separator or '.', …" (names `result_local_path` only); call 2 `list_files` empty (a.txt not uploaded); blocker still "keep me"; call 3 same error and `qa-990-sync/new` not created.
+
 ---
 
 ### TC-D256: `download_folder`'s `progress_unit='bytes'` feeds byte totals into the structured progress fields, with a file-count fallback when sizes aren't fully known (issue #741) ⚠️ local-filesystem
@@ -3094,6 +3326,8 @@ Code review (`/code-review high`) separately surfaced 2 blocking findings on thi
 Results correct; progress notifications aren't visible in this client.
 
 **Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard F2 on `kai-sa`** — Call 1 (5 B + 7 B files): downloaded both, size_bytes 12, files on disk 5/7 bytes. Call 2 (3 B file + Google Doc, export pdf): downloaded qa-741-c.txt and qa-741-doc.pdf, size_bytes 13282, no error. Not run: the structured progress/total checks — this client sets no progressToken, so notifications aren't visible (same as 2026-10-17).
+
+**Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard D on `kai-sa`** — call 1 (f5.txt 5 B + f7.txt 7 B) completed: both downloaded, `size_bytes` 12; call 2 (`dl-mixed`, two Workspace files + binaries, export_format=pdf) completed normally, `failed: []`. Not run: the structured progress/total checks (no progressToken in this client).
 
 ---
 
@@ -3128,6 +3362,8 @@ Fixture folder trashed and local dirs removed as teardown.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Call 1: uploaded ["fresh.csv"], skipped [], one skipped_unverified {name "report.csv", matched_name "report", reason "name-only match, unverified: ..."}. Call 2: skipped ["fresh.csv"], uploaded [], same single skipped_unverified. list_files: exactly `fresh` + hand-made `report`. Scratch script: `fresh` has properties {geeSweetConvertSource: "fresh.csv"}. Side observation (see TC-D267): the `fresh` Sheet's modifiedTime is 17:41:11.538Z vs local mtime 17:41:02, so the restamp didn't hold.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — call 1 `uploaded: ["fresh.csv"]`, `skipped: []`, `skipped_unverified` one entry `{name: "report.csv", matched_name: "report", reason: "name-only match, unverified: …"}`; call 2 `skipped: ["fresh.csv"]`, `uploaded: []`, same single unverified entry; folder holds exactly `fresh` + hand-made `report`; scratch-script read shows `fresh` `properties.geeSweetConvertSource == "fresh.csv"`.
 
 ---
 
@@ -3166,6 +3402,8 @@ Fixture folder trashed and local dirs removed as teardown.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Names: 118-byte ASCII (114 `L` stem) and 40 CJK chars (124-byte filename). Calls 1-2: no error, skipped false; markers `sha256:<64 hex>` on both. Call 3: first uploads, second skipped true with the same fileId, no skipped_unverified. Call 4: skipped true, skipped_unverified true, "unverified" reason, fileId = hand-made report. Call 5: uploaded [], skipped = LONG, fresh, CJK; skipped_unverified = report.csv only. list_files: exactly 4 Sheets, no orphans. Side observation (see TC-D267): all local mtimes 17:41:02; the LONG Sheet kept 17:41:02.000Z but CJK (17:41:52.695Z) and fresh (17:41:58.722Z) carry their upload time.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — calls 1–2 (118-byte ASCII name, 40-CJK name) `skipped: false`, no error, markers `sha256:eb70…` / `sha256:5807…`; call 3 first uploads, repeat `skipped: true` with the same fileId and no `skipped_unverified`; call 4 `skipped: true`, `skipped_unverified: true`, reason "…unverified…", fileId = hand-made `report`; call 5 `uploaded: []`, `skipped` = LONG, fresh, CJK, `skipped_unverified` only report.csv; folder has exactly 4 Sheets.
 
 ---
 
@@ -3222,6 +3460,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Local `F2/qa-266/`: short.md, 100-char A stem (103 B), 110-char B stem (113 B), 48 CJK chars (147 B). Legacy Doc created by SA script with only `geeSweetConvertMarkdownSource: "legacy.md"`; its modifiedTime moved 18:38:33.742Z → 18:38:37.016Z while settling, then restamped to 05:00:00.000Z and the local mtime set to match. Call 1: failed [], uploaded the four new names, legacy.md skipped. Markers: short.md both keys; A100 only generic key with the raw name; B110 and CJK only generic key `sha256:…`; legacy.md only its original key. Calls 2 and 3 (with and without convert_markdown): uploaded/conflicts/failed [], all five skipped (the CJK Doc's modifiedTime had drifted to 18:39:24.794Z after call 1 and still read as in sync). Call 4: upload_local_file(convert=True) of a 115-char C stem returned no error; repeated call 2 skipped it. Final listing: exactly 6 Google Docs, no text/markdown, no orphans or duplicates.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — legacy Doc made by scratch script with only `geeSweetConvertMarkdownSource`, restamped to 05:00:00Z (no drift seen after 20 s), local mtime matched; call 1 `failed: []`, uploaded the 4 new names, `legacy.md` in `skipped`; markers: short.md both keys, a100 raw generic key only, b110 and 48-CJK `sha256:` generic key only, legacy unchanged; calls 2 and 3 (with/without flag) all 5 in `skipped`, nothing else; call 4 `upload_local_file(convert)` on a 115-char stem returned no error and the repeated call 2 skipped it; `list_files` shows exactly 6 Google Docs, no text/markdown.
+
 ### TC-D267: `upload_local_file(convert=True)` on a CSV restamps the converted Sheet's `modifiedTime`, so a following `sync_folder(export_format='csv')` reads it as in sync (issue #435) ⚠️ local-filesystem
 
 **Background:** Issue #435 proposed restamping `modifiedTime` only for `.md` → Doc conversions, on the premise that `sync_folder` never matches other converted types back to a local file. That premise is false. Drive strips `.csv` from a converted Sheet's display name, so `export_format='csv'` maps the Sheet straight back to the local `.csv`, and the two mtimes are compared. For a Sheet, `create()` ignores the requested `modifiedTime` outright. Without the follow-up metadata-only restamp, the pair reads as "Drive newer" on the very next sync. #435 declined the `.md`-only gate, and both call sites now share one `_restamp_modified_time` helper. This case guards the non-`.md` path.
@@ -3265,6 +3505,8 @@ Extra probe for shard F's possible defect (plain convert=True CSVs with a curren
 
 TC-D267 addendum: `sync_folder(qa-265, export_format="csv", dry_run=True)` on the D265 folder plans `fresh.csv` → download ("drive newer by 56s") and the CJK .csv → download ("drive newer by 50s"), LONG and report → skip. So a drifted restamp makes a real bidirectional sync overwrite the local CSV with a re-export.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — call 1 returned fileId, name `data`; call 2: Google Sheet `data`, `modified_time` `2023-01-01T08:00:00.000Z`; call 3 dry_run `actions: [{data.csv, skip, "in sync"}]`. (D264/D265 Sheets also kept their source mtime 22:58:20Z; no drift this run.)
+
 ### TC-D271: `sync_folder(convert_markdown=True)` — a Drive-side edit made right after a sync is a `conflict` on an immediate re-sync, and an unedited Doc settles into `skipped` whatever its `modifiedTime` does (issue #814) ⚠️ destructive ⚠️ local-filesystem
 
 **Background:** Drive updates a Google Doc's `modifiedTime` from the Docs backend asynchronously, minutes behind. That late update overwrote the post-create restamp (an unedited Doc then sat in `conflicts` on every sync), and it also hid real Drive edits for 1.5–5 minutes, so a sync in that window reported an edited Doc as in sync. A converted Doc now carries `geeSweetSourceMtime` (the local mtime at upload), and its Drive side is judged from revision history. The first sync after an upload records the import's revision ID in `geeSweetImportRevision`, and any later revision is a Drive edit. See `docs/decisions/decision-converted-doc-change-detection.md`.
@@ -3303,6 +3545,8 @@ Trash `{FOLDER_ID}` and its contents. Remove `/tmp/qa-271/`.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Call 1: uploaded all 6, failed []. Properties: SourceMtime per file to the microsecond (e.g. a.md 17:44:52.134851Z vs stat 17:44:52.134850979), UploadedAt 17:45:10Z (within a minute), no BaselineRevision. e.md's modifiedTime had drifted to 17:45:16.311Z. Call 2 (~30 s after call 1, later than the case's ~10 s): all 6 skipped, conflicts/failed empty (e.md included); each Doc ImportRevision "1" = its only revision. Call 4 (dry run, seconds after the a.md edit): a.md `conflict` "edited in Drive since the last upload, …", others skip. Call 5: conflicts ["a.md"], 5 skipped, uploaded []; a.md content starts "Drive edit". Call 6 at 17:51:38 (~5.5 min after call 5): identical; b–f still skipped.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — call 1 uploaded all 6, `failed: []`; scratch-script listing: each Doc's `geeSweetSourceMtime` equals the local mtime to the microsecond (e.g. a.md `23:00:22.072978Z` vs stat `…22.072977457`), `geeSweetUploadedAt` 23:00:36Z, no baseline; call 2: all 6 `skipped`, each then `geeSweetImportRevision: "1"`; call 4 (dry run, within 30 s of the edit): a.md `conflict` "edited in Drive since the last upload, …", others `skip`; call 5 `conflicts: ["a.md"]`, 5 skipped, `uploaded: []`, a.md content still has "Drive edit"; call 6 (~6 min later) identical, b–f still `modifiedTime` 23:00:22Z.
 
 ### TC-D272: `sync_folder(convert_markdown=True)` — a local-only change re-uploads and settles; a change on both sides is a `conflict`, never an overwrite of the Drive edit (issue #814) ⚠️ destructive ⚠️ local-filesystem
 
@@ -3354,6 +3598,8 @@ Re-run after the fix commit re-locked pydantic 2.14.1 / pydantic-core 2.50.1 (co
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Setup: both Docs recorded ImportRevision "1". Call 1: uploaded ["x.md"], y.md skipped; x.md keeps file ID 1yrOD…, carries BaselineRevision "1" (its only pre-upload revision), new SourceMtime 17:47:50.169766Z, no ImportRevision. Call 2: both skipped; x.md ImportRevision "2". Call 3 (dry run): y.md `conflict`, "edited both locally and in Drive since the last upload — …"; x.md skip. Call 4: conflicts ["y.md"], uploaded []; y.md content "Drive edit / Heading / Body y." (no "local edit"). Call 5 (download, dry run, after another x.md line): x.md `conflict`, "local .md changed since the last upload but direction is download".
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — setup recorded import revision 1 on both; call 1 `uploaded: ["x.md"]`, y.md skipped, same file ID, `geeSweetBaselineRevision: "1"` (the pre-upload latest), new source mtime, no import revision; call 2 both skipped, x.md `geeSweetImportRevision: "2"`; call 3 dry run y.md `conflict` "edited both locally and in Drive …"; call 4 `conflicts: ["y.md"]`, `uploaded: []`, y.md holds "Drive edit" and not "local edit"; call 5 (download, dry run) x.md `conflict` "local .md changed since the last upload but direction is download".
+
 ### TC-D273: `sync_folder(convert_markdown=True)` — recording the import revision leaves a Drive edit's `modifiedTime` alone, and a local save seconds after an upload still uploads (PR #854 QA round 1) ⚠️ destructive ⚠️ local-filesystem
 
 **Background:** PR #854 round 1 reproduced two bugs live. The first sync after an upload records the import's revision ID. It used to re-send the stamped source mtime as `modifiedTime` even on a Doc already edited in Drive, which reset the edit's real timestamp. Also, the local side was compared against its stamp with the 5s Drive clock-skew tolerance, so a save within 5s of the uploaded version never uploaded. The stamp now keeps microsecond precision and is compared exactly, and `modifiedTime` is re-sent only for an unedited Doc.
@@ -3387,6 +3633,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Setup upload stamped SourceMtime to the microsecond (g 17:44:52.135850Z, x 17:44:52.136049Z). Call 1: edit added revision 2; g.md modified_time 17:45:43.563Z (later than the upload). Call 2: conflicts ["g.md"], x.md skipped. Call 3: modified_time still 17:45:43.563Z; g.md carries ImportRevision "1". Call 4 (x.md appended, mtime = SourceMtime + 3 s): uploaded ["x.md"], conflicts ["g.md"]; get_doc_content shows "appended within 5s".
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — g.md edited before any other sync, `modified_time` became 23:01:56.234Z; call 2 `conflicts: ["g.md"]`, x.md skipped; call 3 `modified_time` still 23:01:56.234Z, g.md has `geeSweetImportRevision: "1"`; call 4 (line appended, mtime = source mtime + 3 s via `os.utime`) `uploaded: ["x.md"]`, Doc content contains "appended within 5s".
+
 ### TC-D289: `sync_folder` — `size_bytes` counts uploaded bytes, on both the create and update paths (issue #1003) ⚠️ destructive ⚠️ local-filesystem
 
 **Background:** `size_bytes` is documented as bytes transferred, but `sync_folder` added only downloaded bytes to it. An upload-only sync always returned `size_bytes: 0`, whether the file was new (`create()`) or a re-upload (`update()`). Found live in PR #1002's QA.
@@ -3414,6 +3662,8 @@ Trash `{FOLDER_ID}` and its contents. Remove `/tmp/qa-289/`.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Call 1: uploaded ["a.txt","sub/b.txt"], size_bytes 35. Call 2 (a.txt rewritten to 40 bytes, mtime = Drive's 17:46:57 + 120 s): uploaded ["a.txt"], skipped ["sub/b.txt"], size_bytes 40; list_files shows one a.txt with the same ID (1TH3Y…), get_file_metadata size "40".
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — call 1 `uploaded: [a.txt, sub/b.txt]`, `size_bytes` 35; after rewriting a.txt to 40 B with mtime now+120 s: `uploaded: ["a.txt"]`, `skipped: ["sub/b.txt"]`, `size_bytes` 40; `list_files` single `a.txt` with the same ID as after call 1, `size` "40".
 
 ### TC-D292: `sync_folder(resolve=...)` — `keep_drive` and `keep_local` clear a Drive-edit conflict in place, keeping the file ID; a both-sides edit merged and uploaded with `keep_local` reaches Drive (issue #860) ⚠️ destructive ⚠️ local-filesystem
 
@@ -3458,6 +3708,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Setup: all three Docs ImportRevision "1"; each Drive edit added revision 2. Call 1: all `conflict`; p.md and m.md reasons are the both-sides text ending "re-sync with resolve 'keep_local' to upload the merged file" (no keep_drive); q.md ends "re-sync with resolve 'keep_drive' (or 'keep_local' to overwrite the Drive edit)". Call 2: p.md `keep_drive` ("resolve=keep_drive: accept the Doc's current Drive version as the new baseline; … (was: edited both locally and in Drive…"), q.md/m.md `keep_local`, resolved []; scratch properties+revisions listing identical before/after (diffed). Call 3: resolved ["m.md","p.md","q.md"], uploaded ["m.md","q.md"], conflicts/failed []. Call 4: same three IDs; p.md holds "Drive edit P"; q.md no longer has "Drive edit Q"; m.md holds both "local edit M" and "Drive edit M"; q.md and m.md went 2 → 3 revisions (BaselineRevision "2"); p.md ImportRevision "2" (latest), SourceMtime 17:52:48.173222Z = stat 1794160368.173222183. Call 5: all three skipped, conflicts []. Call 6: uploaded ["p.md"], conflicts []; p.md content has "local edit after resolve".
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — call 1: p.md/m.md "edited both locally and in Drive …" ending "re-sync with resolve 'keep_local' to upload the merged file" (no keep_drive), q.md ending "… resolve 'keep_drive' (or 'keep_local' to overwrite the Drive edit)"; call 2: p.md `keep_drive` "resolve=keep_drive: accept the Doc's current Drive version as the new baseline… (was: edited both locally and in Drive…", q/m `keep_local`, `resolved: []`, properties identical before/after (compared ignoring key order); call 3 `resolved: [m,p,q]`, `uploaded: [m,q]`, no conflicts/failed; call 4 same 3 IDs, p has "Drive edit P", q no longer has "Drive edit Q", m has both lines, q/m went rev 2→3 with `geeSweetBaselineRevision: "2"`, p `geeSweetImportRevision: "2"` (latest) with `geeSweetSourceMtime` = stat to the µs; call 5 all skipped; call 6 `uploaded: ["p.md"]`, content has "local edit after resolve".
+
 ### TC-D293: `sync_folder(resolve=...)` — a name that isn't a convert_markdown conflict refuses the whole call and changes nothing, including in a subfolder (issue #860) ⚠️ destructive ⚠️ local-filesystem
 
 **Background:** `resolve` has no folder-wide form: every key must be a converted `.md` currently listed under `conflicts`. Because a real run syncs each folder level before planning its subfolders, the keys are checked against a read-only planning pass of the whole tree first, so a bad key in a subfolder can't let the levels above it sync.
@@ -3493,6 +3745,8 @@ Trash `{FOLDER_ID}` and its contents. Remove `/tmp/qa-293/`.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Call 1: only error "Each resolve name must be a convert_markdown .md listed under 'conflicts' … Nothing was changed. 's.md': not a conflict (planned action: skip)". Call 2: "'sub/t.md': not a conflict (planned action: skip)", no r.md. Call 3: "'sub/t.md': not found in this sync (a subfolder path needs recursive=True)". Call 4: "resolve 'keep_local' uploads, which direction='download' never does. …". Call 5: exactly "Invalid resolve value for 'r.md'. Use 'keep_drive' or 'keep_local'.". Call 6: list_files r.md, s.md, sub (no new.txt); whole-tree properties+revisions identical to the setup snapshot (diffed); dry run r.md `conflict`, new.txt `upload`, s.md and sub/t.md skip.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — calls 1–5 each returned only `{"error"}` with the specified text ("…Nothing was changed. 's.md': not a conflict (planned action: skip)"; "'sub/t.md': not a conflict …" with no r.md; "'sub/t.md': not found in this sync (a subfolder path needs recursive=True)"; "…direction='download' never does…"; "Invalid resolve value for 'r.md'. Use 'keep_drive' or 'keep_local'."); call 6: no `new.txt` on Drive, r.md properties unchanged (`geeSweetImportRevision: "1"`, same source mtime), dry run lists r.md `conflict`, new.txt `upload`.
 
 ---
 
@@ -3532,6 +3786,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Under `F2/qa-294/` (absent at start), fixture Doc read only. Calls 1 and 2: "export_format is required for Google Workspace file 'mcp-gee-sweet-qa-fixtures-doc'. …". Call 3: "Unknown export_format 'bogus'. …". Call 4: HttpError 400 "The requested conversion is not supported.". `ls` after each of calls 1–4 (run one at a time): qa-294 absent. Call 6 wrote `qa-294/new/dir/mcp-gee-sweet-qa-fixtures-doc.pdf` (20152 B) and returned that path.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — calls 1–2 "export_format is required for Google Workspace file 'mcp-gee-sweet-qa-fixtures-doc'…", call 3 "Unknown export_format 'bogus'…", call 4 HttpError 400 "The requested conversion is not supported."; `qa-294` absent after all four (run in parallel, checked once); call 6 wrote `qa-294/new/dir/mcp-gee-sweet-qa-fixtures-doc.pdf` (20152 B).
+
 ---
 
 ### TC-D295: `sync_folder(dry_run=True)` — a preview against a `local_path` that doesn't exist creates nothing (issue #1012) ⚠️ local-filesystem
@@ -3570,6 +3826,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Scratch subfolder with uploaded a.txt. Call 1: dry_run true, failed [], actions [a.txt download "drive only"]. qa-295 absent. Call 3: only error "… Nothing was changed. 'nope.md': not found in this sync (a subfolder path needs recursive=True)". qa-295 still absent. Call 5: downloaded ["a.txt"]; `qa-295/new/sync/a.txt` exists.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — scratch folder `s295` with `a.txt`: call 1 `actions: [a.txt download]`, `failed: []`; call 3 only `{"error"}` with "'nope.md': not found in this sync" and "Nothing was changed"; `qa-295` absent after both; call 5 `downloaded: ["a.txt"]`, `qa-295/new/sync/a.txt` exists.
+
 ---
 
 ### TC-D296: `download_folder` — a folder ID Drive can't find creates no local directory (issue #1012) ⚠️ local-filesystem
@@ -3601,6 +3859,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Call 1 returned `{"error": "<HttpError 404 … returned \"File not found: .\" …>"}` (an error result rather than a raised exception, carrying Drive's 404). qa-296 absent. Call 3 (TC-D295's scratch folder): downloaded ["a.txt"], `qa-296/new/a.txt` present.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — call 1 returned `{"error": "<HttpError 404 … File not found: .>"}` (returned as an error dict rather than raised; the case says "raises"), `qa-296` absent; call 3 (s295) `downloaded: ["a.txt"]` into `qa-296/new/`.
 
 ---
 
@@ -3637,6 +3897,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Call 1: `{"error": "<HttpError 404 … File not found: . …>"}` (returned, not raised). Call 2 (upload): uploaded/downloaded/failed [], skipped ["a.txt"]; list_files still only a.txt. qa-297 absent after each. Call 4: downloaded ["a.txt"], `qa-297/new/a.txt` exists.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — call 1 `{"error": "<HttpError 404 … File not found …>"}` (error dict, not raised); call 2 (upload) uploaded/downloaded/failed empty, `skipped: ["a.txt"]`, Drive still only a.txt; `qa-297` absent after both; call 4 `downloaded: ["a.txt"]`, file exists.
+
 ---
 
 ### TC-D298: `download_folder` — a folder with nothing to download creates no local directory (issue #1012, PR #1023 QA round 1) ⚠️ local-filesystem
@@ -3667,6 +3929,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Run against my qa-293 scratch folder (two converted Docs + subfolder `sub`) instead of `TEST_FOLDER_ID`, whose PDF export would read the fixture spreadsheet (run-1 rules) and every other shard's run folder. Call 1: downloaded [], skipped ["r.md","s.md","sub"]. qa-298 absent. Call 3 (pdf): downloaded ["r.md.pdf","s.md.pdf"], sub still skipped; both in `qa-298/new/`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `TEST_FOLDER_ID` (read only): call 1 `downloaded: []`, all 26 entries skipped; `qa-298` absent; call 3 (pdf) downloaded 11 PDFs (the 3 fixtures plus 8 other shards'/older runs' Docs), all present on disk, subfolders skipped. `failed` has two duplicate-filename entries because three Docs share the name `ash-1094-md-lists-blocks.md` (fixture-folder drift, PR #351 behavior).
 
 ### TC-D300: Folder transfers see every child of a folder with more than 1,000 entries (issue #1165) ⚠️ local-filesystem
 
@@ -3700,6 +3964,8 @@ Verified via `mcp-gee-sweet-sky` (OAuth) on the Shared Drive at head `601b0b3e`.
 Re-run at head `959ad211` (dedupe by `id`, `pageSize` default 1000, clearer page-cap error) via `mcp-gee-sweet-sky` (OAuth) on the Shared Drive. Calls 1 to 4 and step 5 matched exactly as in round 1: 1,005 uploaded, then 1,005 skipped, 1,005 skipped by the sync with no conflicts or failures, then 1,005 downloaded, and `1005` files on disk.
 
 **Result (2026-11-08) ❌ FAIL — ornithomimus release pass, shard F2 on `kai-sa`** — Local tree under `F2/qa-300/` (1,005 one-byte files). Call 1 never returned to the client: Claude Code aborted it after 1800 s with no response or progress ("sent no response or progress for 1800s"). The server kept going and finished at 18:32:02Z (access log `"TOOL upload_local_folder" 200 1990.503s`). On the SA it uploads serially at ~2 s per file (server log), and upload_local_folder sends no progress notifications. Drive then held only 1,004 files: `f0525.txt` was never created, and the server log has no line for it at all (an 8 s gap between f0524 and f0526, no warning or error). Its `failed` entry, if any, was in the lost response. Pagination itself works. Call 2: uploaded ["f0525.txt"], skipped the other 1,004 including f1001–f1005, failed []. Call 3 (result_local_path outside local_path): uploaded/failed/conflicts empty, 1,005 skipped. Call 4: 1,005 downloaded, failed [], size_bytes 1005. Step 5: 1005. What fails is call 1 ("1,005 uploaded, failed == []"): through Claude Code a 1,005-file SA upload can't complete, and one file silently wasn't uploaded. Filed as #1416: (a) upload_local_folder has no progress notifications, so a long upload trips the client's idle timeout, plus it is ~2 s/file serial on an SA (OAuth took ~2 min for the same case on 2026-10-26); (b) a per-file upload failure is not logged server-side, so f0525's cause is unknown.
+
+**Result (2026-12-05) ❌ FAIL — ankylosaurus release pass, shard D on `kai-sa`** — Call 1 never returned: Claude Code aborted it after 1800 s with "sent no response or progress for 1800s". The server finished later (access log `"TOOL upload_local_folder" 200 2015.551s`), so its `uploaded`/`failed` lists were lost. This time a paginated scratch listing found all 1,005 names, distinct, no duplicates, and the server log has no error lines for any file. Calls 2–5 passed: call 2 `uploaded: []`, all 1,005 `skipped`, `failed: []`; call 3 (`result_local_path` outside `local_path`) 1,005 skipped, uploaded/conflicts/failed empty; call 4 1,005 `downloaded`, `failed: []`, `size_bytes` 1005; step 5 `1005`. Pagination works; the failure is the same as the ornithomimus pass, open issue #1416.
 
 ---
 
@@ -3756,6 +4022,8 @@ Re-run at head `56895d03` (the round-1 fixes plus a `develop` merge bringing #11
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — SA in the Shared Drive run folder (tag is personal-Drive quota); image at my scratch `F2/qa-302/red.png`. Call 1: fileId, name qa-302-run1.md, parent, web_link, images[0] {fileId, shared: false}, no error. Structure: top/nested/deeper at levels 0/1/2 in one listId, tasks `☐ open task`/`☑ done task` bulleted, `https://example.com` run linked, one inline-image run. The three exports are identical apart from the docs-images-rt URL, each with three-level list, `- [ ] open task`/`- [x] done task`, `` `code span` ``, linked URL, fenced code. Raw HTML: `<li>nested item` in a nested `<ul>`, `<a href="https://example.com">`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — OAuth into the Shared Drive run folder; image at scratch `O/qa-302/red.png`. Call 1: fileId, name `qa-302-run1.md`, parent, web_link, images[0] {src, fileId, shared: false}, no error/revoke_error (runs 2 and 3 same). Structure: top/nested/deeper at levels 0/1/2 in one listId; `☐ open task`/`☑ done task` bulleted; `https://example.com` run linked; one inline-image run. The three exports are identical apart from the docs-images-rt URL: three-level list, `- [ ] open task`/`- [x] done task`, `` `code span` ``, `[https://example.com](https://example.com)`, fenced code. Raw HTML: `<li>nested item` inside a nested `<ul>`, `<a href="https://example.com">`. Local scratch removed.
+
 ### TC-D304: Converted uploads in a batch all keep the local mtime: the restamp waits for the conversion's own write (#1415) ⚠️ local-filesystem
 
 **Background:** A converted upload's `modifiedTime` restamp used to go out as soon as `create()` returned. Drive's conversion finishes a second or two later, and its write at the file's next `version` moved `modifiedTime` to just after the import's revision, over a restamp that had already landed. It happened to a fraction of a batch: 3 of 16 Sheets in the ornithomimus release pass (TC-D267's Result), and 3 of 24 under OAuth and 6 of 24 under a service account when probed. The restamp now waits until the file's `version` passes the one `create()` returned (`_await_import_write`, `docs/design/converted-upload-restamp.md`). One file can't show it, so this case uploads 24 at once, which is where it showed.
@@ -3783,3 +4051,5 @@ Trash each `{FOLDER_ID}` with its contents, then `rm -rf /tmp/qa-304`.
 **Result (2026-11-27) ✅ PASS — PR #1648 QA round 2, head `16d465a1`, via `mcp-gee-sweet-sky` (OAuth) in `TEST_FOLDER_ID` on the Shared Drive.** One run after the shielded-restamp fix: call 1 uploaded all 24 with `failed` and `skipped_unverified` empty; call 3 planned all 24 `skip` "in sync". Not part of this case: a fresh interpreter running this head's `_upload_local_file(convert=True)` was cancelled while `_await_import_write` ran. The call raised its cancellation after 6.7 s, once the shielded wait and restamp finished, and the Sheet read `2023-01-01T08:00:00.000Z` at +60 s.
 
 **Result (2026-11-27) ✅ PASS (happy path only) — PR #1648 QA round 3, head `6fe1d92e`, via `mcp-gee-sweet-sky` (OAuth) on the Shared Drive.** The fix touches only the poll's error path (a rate-limit 403 keeps polling), so this round ran one converted upload instead of the 24-file batch: `upload_local_file(convert=True)` of a 2023-01-01 CSV gave a Sheet whose `modified_time` was `2023-01-01T08:00:00.000Z`, and `sync_folder(export_format="csv", dry_run=True)` planned it "in sync". A live rate-limit 403 can't be produced on demand, so the new path is covered by `TestRestampWaitsForImportWrite::test_rate_limit_403_keeps_polling` and `tests/test_http_errors.py::TestIsRateLimit403`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — Three runs into fresh folders `s304-run1/2/3`, one after another. Each call 1 uploaded all 24 with `failed` and `skipped_unverified` empty, taking 22 s, 6 s and 5 s (access log). Call 2: I ran `refresh_cache` on run 1, then read all three folders with a scratch listing (not `list_files`), more than 60 s after each upload. Each folder held 24 Google Sheets with no `.csv` names, and every `modifiedTime` was `2023-01-01T08:00:00.000Z`. Call 3 (dry run, csv): 24 `skip` "in sync" in each run. 72 Sheets, none drifted.

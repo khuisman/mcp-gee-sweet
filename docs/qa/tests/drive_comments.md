@@ -39,6 +39,8 @@ Run 2 (ash).
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 1 (Kit), `mcp-gee-sweet-kit` at `07e02d0`, OAuth, on a throwaway Doc (`QA PR1563 comments scratch`) in the QA folder, deleted afterward** — returned `id`, matching `content`, `author.display_name`, `created_time`, `quoted_text: null`; `author.email_address` null (Drive privacy behavior, as before).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — id, content matching, author.display_name (SA), created_time, `quoted_text: null`, `anchor: null`; no error.
+
 ---
 
 ### TC-DOC97: Add a comment anchored to quoted text ⚠️ destructive
@@ -68,6 +70,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — Added "QA anchor target" to the copy with insert_doc_text, then add_doc_comment returned `quoted_text: "QA anchor target"`; list_doc_comments shows the same quoted_text.
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 1 (Kit), `mcp-gee-sweet-kit` at `07e02d0`, OAuth, on a throwaway Doc (`QA PR1563 comments scratch`) in the QA folder, deleted afterward** — the Doc was created holding "QA anchor target"; `add_file_comment` returned `quoted_text: "QA anchor target"`, and `list_file_comments` shows the same.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `quoted_text: "QA anchor target"` returned and listed (DOC98).
 
 ---
 
@@ -101,6 +105,8 @@ Run 2 (ash).
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 1 (Kit), `mcp-gee-sweet-kit` at `07e02d0`, OAuth, on a throwaway Doc (`QA PR1563 comments scratch`) in the QA folder, deleted afterward** — both comments listed, each `resolved: false` and `replies: []`; DOC97's `quoted_text` is "QA anchor target", DOC96's null; `file_id` matches the Doc.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — both listed, `resolved: false`, `replies: []`, DOC97 `quoted_text: "QA anchor target"`, DOC96 null; `file_id` echoed.
+
 ---
 
 ### TC-DOC99: Resolve a comment ⚠️ destructive
@@ -131,6 +137,8 @@ Run 2 (ash).
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 1 (Kit), `mcp-gee-sweet-kit` at `07e02d0`, OAuth, on a throwaway Doc (`QA PR1563 comments scratch`) in the QA folder, deleted afterward** — returned `file_id`, `comment_id`, `reply_id`, `action: "resolve"`, `content: "Handled."` and `created_time`; a re-list (via TC-D314 step 1) shows the reply `Handled.` with `action: "resolve"` (the comment then reopened by TC-D312).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `reply_to_comment(action="resolve", content="Handled.")` → file_id, comment_id, reply_id, `action: "resolve"`, `content: "Handled."`, created_time; list shows reply "Handled." action resolve; `get_file_comment` after a resolve showed `resolved: true`.
+
 ---
 
 ### TC-DOC100: Resolve a non-existent comment ID
@@ -157,6 +165,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — Tool error carrying the HttpError 404 "Comment not found: not-a-real-comment-id." Not a silent success or crash.
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 1 (Kit), `mcp-gee-sweet-kit` at `07e02d0`, OAuth, on a throwaway Doc (`QA PR1563 comments scratch`) in the QA folder, deleted afterward** — tool error carrying HttpError 404 "Comment not found: not-a-real-comment-id."
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — HttpError 404 "Comment not found: not-a-real-comment-id." propagates.
 
 ---
 
@@ -185,6 +195,8 @@ Run 2 (ash).
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 1 (Kit), `mcp-gee-sweet-kit` at `07e02d0`, OAuth, on a throwaway Doc (`QA PR1563 comments scratch`) in the QA folder, deleted afterward** — tool error carrying HttpError 404 "File not found: not-a-real-doc-id."
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — HttpError 404 "File not found: not-a-real-doc-id." propagates.
+
 ---
 
 ### TC-D310: Comments on a spreadsheet: add, anchor, list, reply and resolve ⚠️ destructive
@@ -208,6 +220,8 @@ Run 2 (ash).
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 1 (Kit), `mcp-gee-sweet-kit` at `07e02d0`, OAuth, on a throwaway spreadsheet in the QA folder** — 1: `id`, `content: "QA TC-D310 a"`, `quoted_text: null`. 2: `quoted_text: "QA anchor"`. 3: `action: null`, `content: "QA TC-D310 reply"`. 4: `action: "resolve"`, `content: ""`. 5: `file_id` matches, both comments; step 1's `resolved: true` with the replies `QA TC-D310 reply` (`action: null`) then the `resolve` reply; step 2's `resolved: false`, `replies: []`, `quoted_text: "QA anchor"`. Cleanup: spreadsheet deleted permanently.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — step 1 id, content, `quoted_text: null`; step 2 `quoted_text: "QA anchor"`; step 3 `action: null`, content echoed; step 4 `action: "resolve"`, `content: ""`. List: file_id echoed; a `resolved: true` with replies "QA TC-D310 reply" (null) then resolve; b `resolved: false`, `replies: []`, `quoted_text: "QA anchor"`.
+
 ---
 
 ### TC-D311: A plain reply leaves the comment open ⚠️ destructive
@@ -226,6 +240,8 @@ Run 2 (ash).
 
 **Note (2026-11-20, PR #1563 round 4, Kit, at `ba84c5e`)** — observed outside this case: a plain reply (no `action`) to a *resolved* comment reopens it. Drive returns the reply with `action: "reopen"`, though the tool sent no action. Reproduced twice on a throwaway spreadsheet. `reply_to_comment`'s docstring says the action is None for a plain reply and doesn't mention this; sent back on the PR.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — returns file_id, comment_id, reply_id, `action: null`, content, created_time; list shows DOC97 comment `resolved: false` with this reply last, action null.
+
 ---
 
 ### TC-D312: Reopen a resolved comment ⚠️ destructive
@@ -242,6 +258,8 @@ Run 2 (ash).
 **Cleanup:** to leave the comment as TC-DOC99 left it, `reply_to_comment(file_id={DOC_ID}, comment_id={COMMENT_ID}, action="resolve")`
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 1 (Kit), `mcp-gee-sweet-kit` at `07e02d0`, OAuth, on a throwaway Doc (`QA PR1563 comments scratch`) in the QA folder, deleted afterward** — returned `action: "reopen"`, `content: ""`; the list shows the DOC96 comment `resolved: false`, its last reply `action: "reopen"`. Cleanup skipped: the Doc was deleted.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — step 1 `action: "reopen"`, `content: ""`; list shows `resolved: false`, last reply reopen. Step 2: resolve (get showed `resolved: true`), then plain reply → `action: "reopen"` though none sent; list `resolved: false`. Cleanup resolve not needed (run-folder copy).
 
 ---
 
@@ -261,6 +279,8 @@ Run 2 (ash).
 **Result (2026-11-20) ⚠️ PARTIAL — PR #1563 round 1 (Kit), `mcp-gee-sweet-kit` at `07e02d0`, OAuth, on a throwaway Doc (`QA PR1563 comments scratch`) in the QA folder, deleted afterward** — 1: `{"error": "Pass content for a plain reply, or an action ('resolve' or 'reopen'); a reply with neither has nothing to post."}`, no reply added. 2: refused by argument validation (`Input should be 'resolve' or 'reopen'`), nothing posted. Both checks met, but a probe outside them, `reply_to_comment(content="   ")` with no action, passed the guard and posted a reply Drive stored with `content: ""`: a whitespace-only reply has nothing to post either. Sent back on the PR.
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 2 (Kit), `mcp-gee-sweet-kit` at `024f62f`, OAuth, on a throwaway spreadsheet in the QA folder, deleted afterward** — step 3 only (the fix): `reply_to_comment(content="   ")` returned the same `{"error": ...}` as step 1, and the list showed no new reply. Probes beside it: `reply_to_comment(content="  ", action="resolve")` resolved the comment with a reply `content: ""` (the whitespace not sent), and `resolve_doc_comment(reply_content="  ")` did the same. Steps 1 and 2 are unchanged since round 1 and weren't re-run.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — 1: `{"error": "Pass content for a plain reply, or an action ('resolve' or 'reopen'); …"}`; 2: `action="delete"` → validation literal_error ('resolve' or 'reopen'); 3: `"   "` → same error as 1. Later list: no new reply on that comment.
 
 ---
 
@@ -285,6 +305,8 @@ Run 2 (ash).
 **Cleanup:** see the note at the top
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 1 (Kit), `mcp-gee-sweet-kit` at `07e02d0`, OAuth, on a throwaway Doc (`QA PR1563 comments scratch`) in the QA folder, deleted afterward** — 1 and 2: the same comments, `file_id` echoed, `deprecation_warnings` `["`doc_id` is deprecated: use `file_id`. `doc_id` is removed in the next feature release."]`. 3: comment added, no `deprecation_warnings`. 4: tool error `Pass only `file_id`: `doc_id` is its deprecated old name.` 5: returned `doc_id`, `comment_id`, `reply_id`, `action: "resolve"`; the list shows that comment `resolved: true` with the reply `QA TC-D314: resolved.` 6: `list_doc_comments`' description starts ``Deprecated: use `list_file_comments`.``; `resolve_doc_comment`'s starts ``Deprecated: use `reply_to_comment` with `action='resolve'` instead.``
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — 1 and 2: same comments, `file_id` echoed, one `deprecation_warnings` entry naming `doc_id`/`file_id`. 3: `add_doc_comment(file_id=…)` added, no `deprecation_warnings`. 4: tool error "Pass only `file_id`: `doc_id` is its deprecated old name." 5: `resolve_doc_comment` → `{doc_id, comment_id, reply_id, action: "resolve"}`; get shows resolved true. 6: list_doc_comments' description starts "Deprecated: use `list_file_comments`."; resolve_doc_comment's starts "Deprecated: use `reply_to_comment` with `action='resolve'` (`doc_id` becomes `file_id` … ) instead." — wording has a parenthetical before "instead", so it doesn't literally start with the case's quoted sentence (stale case wording, not a defect).
 
 ---
 
@@ -311,6 +333,8 @@ Run 2 (ash).
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 4 (Kit), `mcp-gee-sweet-kit` at `ba84c5e`, OAuth, on a throwaway spreadsheet in the QA folder, deleted afterward** — 1: `anchor` returned equal to the string sent, character for character. 2: `anchor: null`. 3: both comments listed, `resolved: false`, `replies: []`. Null probes through Claude Code (an argument written `null` reaches the server as JSON null): `add_file_comment(quoted_text=null)`, `list_file_comments(page_token=null)`, `reply_to_comment(content=null, action="resolve")` and `resolve_doc_comment(reply_content=null)` were all accepted, as no value, where round 3's head rejected them; `reply_to_comment(content="[1, 2]")` posted `[1, 2]` verbatim.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — step 1 `anchor` equals the sent string character for character; step 2 `anchor: null`; list shows both unresolved, no replies.
+
 ### TC-D324: `list_file_comments` pages through comments with `page_size` and `next_page_token` (#329) ⚠️ destructive
 **Setup:** `create_spreadsheet(title="QA TC-D324 comments", folder_id={FOLDER_ID})`; note the returned ID as `{SHEET_FILE_ID}`.
 
@@ -328,6 +352,8 @@ Run 2 (ash).
 **Cleanup:** `delete_file(file_id={SHEET_FILE_ID}, permanent=True)`
 
 **Result (2026-11-22) ✅ PASS — PR #1588 round 1 (Kit), `mcp-gee-sweet-kit` at `e56d11b`, OAuth, on a throwaway spreadsheet in the QA folder (Shared Drive), deleted afterward** — 2: `three`, `two` and `next_page_token` `Mg==`. 3: `one` alone, no `next_page_token` key. Each comment once across the two pages, each with `author` `{display_name, email_address}` (`email_address` null for the caller's own comments, as Drive returns it and as before this PR). 4: one comment (`three`) and a `next_page_token`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — page_size=2 → three, two + `next_page_token`; next page → one, no `next_page_token` key; one/two/three each once, each with `author` keys. page_size=0 → one comment + next_page_token.
 
 ---
 
@@ -349,6 +375,8 @@ Every case here works on its own throwaway spreadsheet. Setup for each: `create_
 **Cleanup:** as the section says
 
 **Result (2026-11-21) ✅ PASS — PR #1578 round 1 (Kit), `mcp-gee-sweet-kit` at `8b2c917`, OAuth, on a throwaway spreadsheet in the QA folder (Shared Drive), deleted afterward** — 3: `comment` with `content: "QA TC-D316 top"`, `author`, `created_time`, `modified_time`, `resolved: true`, `deleted: false`, `quoted_text: "QA anchor"`, and replies `QA TC-D316 r1` (`action: null`), `QA TC-D316 r2` (`action: null`), then `content: ""` with `action: "resolve"`, each with `id`, `author`, `created_time`, `modified_time`, `deleted: false`. 4: the list's one comment equal to step 3's, field for field. `author.email_address` was `null` for the OAuth user's own comments, as in TC-DOC96.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — comment id, content, author, created/modified, `resolved: true`, `deleted: false`, `quoted_text: "QA anchor"`, replies r1 (null), r2 (null), "" (resolve), each with id/author/times/deleted false; list's entry identical field for field.
 
 ### TC-D317: `update_comment` edits a comment and a reply ⚠️ destructive
 **Steps**
@@ -373,6 +401,8 @@ Every case here works on its own throwaway spreadsheet. Setup for each: `create_
 
 **Result (2026-11-21) ✅ PASS — PR #1578 round 2 (Kit), `mcp-gee-sweet-kit` at `f5f6673`, OAuth, on a throwaway spreadsheet in the QA folder (Shared Drive), deleted afterward** — 3–5 and 7 as in round 1. 6: the error now reads `... only whitespace or control characters would leave the comment blank. To remove it, use delete_comment.` Round 1's send-back, rerun through the branch's `update_comment` in a fresh interpreter as the author: text with a leading `\x01`, a trailing `\x1f`, tab edges, or a reply with a leading `\x01` each returned the edit (Drive stored them trimmed), NBSP edges were kept as sent and reported as landed, and text of only control characters returned the error before any call. Drive itself stores a control-only reply as `''`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — 3 `reply_id: null`, "top v2", modified_time; 4 reply v2; 5 "done" on the resolve reply; 6 `{"error": "Pass the new text as content; … To remove it, use delete_comment."}`; 7 content "top v2", `resolved: true`, replies "reply v2" (null) then "done" (resolve).
+
 ### TC-D318: `delete_comment` deletes a reply, then the comment ⚠️ destructive
 **Steps**
 1. `add_file_comment(file_id={SHEET_FILE_ID}, content="QA TC-D318 top")`; note its `id` as `{COMMENT_ID}`. `add_file_comment(file_id={SHEET_FILE_ID}, content="QA TC-D318 other")`
@@ -394,6 +424,8 @@ Every case here works on its own throwaway spreadsheet. Setup for each: `create_
 
 **Result (2026-11-21) ✅ PASS — PR #1578 round 1 (Kit), `mcp-gee-sweet-kit` at `8b2c917`, OAuth, on a throwaway spreadsheet in the QA folder (Shared Drive), deleted afterward** — 3: `reply_id` echoed, `deleted: true`. 4: without `include_deleted`, one reply `QA TC-D318 r2`; with it, the deleted reply first (`deleted: true`, `content: null`, `author: null`), then `QA TC-D318 r2`. 5: `reply_id: null`, `deleted: true`. 6: the list holds only `QA TC-D318 other`; the plain get raised HttpError 404 `Comment not found`; the `include_deleted` get returned the comment `deleted: true`, `content: null`, `author: null`, its replies included, all `deleted: true` (deleting the comment marks its replies deleted). 7: HttpError 404.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — 3 `{reply_id, deleted: true}`; 4 plain get: r2 only; include_deleted: r1 `deleted: true`, content/author null, then r2. 5 `reply_id: null, deleted: true`. 6 list only "other"; plain get 404; include_deleted get `deleted: true`, content/author null. 7 second delete → 404.
+
 ### TC-D319: Editing a deleted comment or reply says it's deleted ⚠️ destructive
 **Background:** Drive answers an edit of a deleted comment with a bare HTTP 500 and of a deleted reply with a 400 "Invalid Value" (checked live), neither of which says why. `update_comment` reads the target back after such a failure.
 
@@ -412,6 +444,8 @@ Every case here works on its own throwaway spreadsheet. Setup for each: `create_
 
 **Result (2026-11-21) ✅ PASS — PR #1578 round 1 (Kit), `mcp-gee-sweet-kit` at `8b2c917`, OAuth, on a throwaway spreadsheet in the QA folder (Shared Drive), deleted afterward** — 2: `{"error": "The reply <id> is deleted, so it can't be edited. Post a new reply with reply_to_comment, or a new comment with add_file_comment."}`. 3: the same error naming the comment. 4: HttpError 404 `Comment not found: not-a-real-comment.` Probe beside it: editing a reply that was never deleted itself, on a deleted comment, raised Drive's HttpError 404 `Comment not found: <comment id>` (not a 400/500), as `delete_comment` documents for its replies.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — 2 `{"error": "The reply <id> is deleted, so it can't be edited. Post a new reply with reply_to_comment, or a new comment with add_file_comment."}`; 3 same naming the comment; 4 HttpError 404 "Comment not found".
+
 ### TC-D320: `get_file_comment` on a comment ID that doesn't exist
 **Steps**
 1. `get_file_comment(file_id={SHEET_FILE_ID}, comment_id="not-a-real-comment")`
@@ -422,6 +456,8 @@ Every case here works on its own throwaway spreadsheet. Setup for each: `create_
 **Cleanup:** as the section says
 
 **Result (2026-11-21) ✅ PASS — PR #1578 round 1 (Kit), `mcp-gee-sweet-kit` at `8b2c917`, OAuth, on a throwaway spreadsheet in the QA folder (Shared Drive), deleted afterward** — 1: HttpError 404 `Comment not found: not-a-real-comment.`
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — HttpError 404 "Comment not found: not-a-real-comment."
 
 ### TC-D321: An edit by someone other than the author is reported, not passed off as done ⚠️ destructive
 **Background:** Drive lets only a comment's or reply's author edit it, and answers anyone else's edit with HTTP 200 and the old text, changing nothing (checked live both ways between the OAuth user and the service account, #664). A non-author's delete is refused with a 403. This needs two identities: run step 1 on an OAuth server and steps 2–4 on a service-account server (`mcp-gee-sweet-sa` in a release pass). A lane QA session, which may call only its own server, runs steps 2–4 in a fresh interpreter (`CLAUDE.md`, "MCP restart") on the branch's `get_file_comment`/`update_comment`/`delete_comment` with a Drive client built from `auth._service_account_creds()`. The service account must be able to see `{SHEET_FILE_ID}`: create it in a Shared Drive folder the service account is a member of.
@@ -442,3 +478,13 @@ Every case here works on its own throwaway spreadsheet. Setup for each: `create_
 **Result (2026-11-21) ✅ PASS — PR #1578 round 1 (Kit), `mcp-gee-sweet-kit` at `8b2c917`, step 1 and 4 OAuth, steps 2-3 the service account, on a throwaway spreadsheet in the QA folder (Shared Drive), deleted afterward** — steps 2-3 ran the branch's `update_comment`/`delete_comment` in a fresh interpreter with a Drive client from `auth._service_account_creds()`. 2: both returned the "Drive left the comment (then reply) ... unchanged: only its author can edit it" error, `content` `QA TC-D321 by user`, then `QA TC-D321 user reply`. 3: HttpError 403 (`insufficientFilePermissions`). 4: comment `QA TC-D321 by user` with its one reply `QA TC-D321 user reply`, neither deleted.
 
 **Result (2026-11-21) ✅ PASS — PR #1578 round 2 (Kit), `mcp-gee-sweet-kit` at `f5f6673`, steps 2-3 the service account in a fresh interpreter, on a throwaway spreadsheet in the QA folder (Shared Drive), deleted afterward** — rerun on the round 2 sheet, since the fix changed the comparison. 2: both returned the "only its author can edit it" error with the text left in place. 3: HttpError 403.
+
+**Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Step 1 (OAuth) on a throwaway sheet `QA-TC-D321-comments` ({SHEET}) in the Shared Drive run folder: comment `doco.t2SzkFq6QH9pKgMrBWtMVA` "QA TC-D321 by user", reply `doco.tkGCVRHZ-XaDJdaJwhZIBA` "QA TC-D321 user reply". Step 4 (OAuth) read both back, neither deleted. Not run: steps 2-3 and their checks, which need the service account (this shard may call only `kai-oauth`, and Aziz's worktree has no SA credentials for a scratch run). Sheet left in place with the comment and reply so Aziz can run steps 2-3 on `kai-sa`, then step 4 again.
+
+## Cleanup
+Run folder QA-anky-G-2026-12-05 ({FOLDER}) left untrashed, holding only two kept files; everything else in it trashed (the root-level D01/D03 sheets, D58/D59 folders and D208 shortcut were trashed too; D72, D326 and D328 run 2 permanently deleted):
+- `QA TC-D328 wide` ({SHEET_D328}): evidence for TC-D328's FAIL (rows 1-124 and 745-868 missing after chunk timeouts).
+- `QA-TC-D321-comments` ({SHEET}): for Aziz's SA steps 2-3 of TC-D321.
+Trash the folder once both are done with. Large local CSVs removed. No case was marked Playwright: required, so no browser tab was opened.
+
+**Result (2026-12-05) ✅ PASS (steps 2–3) — ankylosaurus release pass, shard M on `mcp-gee-sweet-sa`, the given sheet/comment/reply** — 2: `update_comment` on the comment → `{"error": "Drive left the comment doco.t2SzkFq6QH9pKgMrBWtMVA unchanged: only its author can edit it, and Drive ignores an edit from anyone else without an error.", "content": "QA TC-D321 by user"}`; with `reply_id` → `{"error": "Drive left the reply doco.tkGCVRHZ-XaDJdaJwhZIBA unchanged: ...", "content": "QA TC-D321 user reply"}`. 3: `delete_comment(..., reply_id=...)` → tool error `HttpError 403 ... "The user does not have sufficient permissions for this file." ... insufficientFilePermissions`. Step 4 (OAuth read-back) is Aziz's; the sheet was not trashed.

@@ -35,6 +35,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — "P12 style test" [88,103] styled HEADING_2 → `requests: 1`; re-fetch `namedStyleType: HEADING_2` with a headingId. Playwright: renders as a Heading 2 and appears in the outline (shot tc-doc12).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — On doc "H-style-basic" (own run folder), "P12 style test" [13,28] styled HEADING_2 → `requests: 1`; re-fetch `namedStyleType: HEADING_2` with headingId. Playwright (URL-verified, tc-doc12.png): renders as Heading 2 and appears in the outline.
+
 ---
 
 ### TC-DOC13: Apply text styles (bold, italic, foreground color) ⚠️ destructive
@@ -61,6 +63,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — [103,116] bold+italic+red → `requests: 1`; run `bold: true, italic: true`, paragraph still NORMAL_TEXT. Playwright: "P13 bold test" renders bold italic red (shot tc-doc12).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — [28,41] bold+italic+red → `requests: 1`; run `bold: true, italic: true`, paragraph still NORMAL_TEXT. Playwright (tc-doc12.png, URL-verified): "P13 bold test" bold italic red.
+
 ---
 
 ### TC-DOC14: Apply both paragraph and text style in one range ⚠️ destructive
@@ -82,6 +86,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — [117,128] HEADING_3 + bold → `requests: 2`; re-fetch HEADING_3 and run `bold: true`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — [42,56] HEADING_3 + bold → `requests: 2`; re-fetch HEADING_3, run `bold: true`.
+
 ---
 
 ### TC-DOC15: No recognised style fields returns error
@@ -101,6 +107,8 @@ Range with no style fields -> {"error":"no recognised style fields in any range"
 Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get() reads.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — range [117,128] with no style fields → `{"error":"no recognised style fields in any range"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — range [42,56] with no style fields → `{"error":"no recognised style fields in any range"}`.
 
 ---
 
@@ -130,6 +138,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — 2×2 table, row 0 background 0.953 with column_span 2 → `requests: 1`. Playwright: header row grey across both cells; raw read shows both row-0 cells backgroundColor 0.953.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — 2×2 table @5, row 0 background 0.953 with column_span 2 → `requests: 1`. Raw: both row-0 cells backgroundColor 0.953; row 1 none. Playwright: header row light grey across both cells.
+
 ---
 
 ### TC-DOC19: Apply borders and padding ⚠️ destructive
@@ -154,6 +164,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — all 4 cells black 0.5pt SOLID + 3.6pt padding → `requests: 4`, no error. Raw read: every cell has all four borders at 0.5pt SOLID and 3.6pt padding (untouched tables show 5pt). Playwright: thin black borders visible.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — all 4 cells black 0.5pt SOLID + 3.6pt padding → `requests: 4`, no error. Raw: every cell has all four borders 0.5pt SOLID black and 3.6pt padding (untouched tables 5pt). Playwright: thin black borders.
+
 ---
 
 ### TC-DOC20: Empty cells list returns error
@@ -173,6 +185,8 @@ Empty cells list -> {"error":"cells list is empty"}.
 Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get() reads.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — `cells=[]` → `{"error":"cells list is empty"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — `cells=[]` → `{"error":"cells list is empty"}`.
 
 ---
 
@@ -196,6 +210,8 @@ One styled cell + one no-style cell; requests:1 (no-style cell skipped).
 Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get() reads.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — [0,0] background red + [0,1] with no fields → `requests: 1`. Raw read: only [0,0] has a background; Playwright shows one red cell.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — [0,0] red + [0,1] no fields → `requests: 1`. Raw: only [0,0] has background red=1. Playwright: one red cell.
 
 ---
 
@@ -226,6 +242,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — [0,0] background 0.8/0.9/1.0 → `requests: 1`, no oneof 400. Playwright: cell [0,0] light blue, clearly distinct from TC-DOC18's grey.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — [0,0] background 0.8/0.9/1.0 → `requests: 1`, no oneof 400. Raw matches; Playwright: [0,0] light blue, distinct from the grey of TC-DOC18.
+
 ---
 
 ## `get_doc_theme` / `get_doc_named_styles` / `apply_theme`
@@ -250,6 +268,8 @@ get_doc_named_styles returned Google default entries (9 keys), no error key — 
 Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get() reads.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — Read-only on the fixture doc: returned 9 entries (NORMAL_TEXT Arial 11, HEADING_1–6, TITLE, SUBTITLE at Google defaults), no `error` key.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Deprecated `get_doc_named_styles` on the fixture doc (read-only) → 9 Google-default entries (NORMAL_TEXT Arial 11, HEADING_1..6, TITLE, SUBTITLE), no `error` key. Expected for a standard doc. (Deprecated name still listed; new path is `get_doc_theme(source="named_styles")`, covered by TC-DOC264.)
 
 ---
 
@@ -276,6 +296,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — Fixture doc (inherited styles) → `{}`, no error. On a doc after `apply_theme overwrite=True` (TC-DOC56's doc) it returned `{"HEADING_1":{"font_family":"Georgia"},"NORMAL_TEXT":{"font_family":"Verdana"}}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — `get_doc_theme` on the fixture doc (inherited styles) → `{}`, no error, as the check allows. The explicit-style branch is covered by TC-DOC56 below (non-empty dict).
+
 ---
 
 ### TC-DOC53: `apply_theme` updates named style definitions ⚠️ destructive
@@ -300,6 +322,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — Throwaway doc "QA-orn-D theme53" (h1 + p); theme HEADING_1 + NORMAL_TEXT → `{"docId", "requests": 2}` = key count, no error.
 
 **Result (2026-11-10) ✅ PASS — v0.9.6 re-run, shard R4 on `kai-sa`** — On a fixture copy, the HEADING_1 + NORMAL_TEXT theme returned `requests: 2`, equal to the key count, with no error; a raw read shows NORMAL_TEXT Verdana/11 and HEADING_1 Georgia/22.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — On a copy of the fixture doc (H-fixture-copy-theme), HEADING_1 Georgia 22 + NORMAL_TEXT Verdana 11 → `{docId, requests: 2}` = key count, no error. Raw read: namedStyles HEADING_1 Georgia 22pt, NORMAL_TEXT Verdana 11pt.
 
 ---
 
@@ -328,6 +352,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-10) ✅ PASS — v0.9.6 re-run, shard R4 on `kai-sa`** — With `overwrite=True` the theme returned `requests: 5`, no error. The heading run reads Georgia and the body run Verdana; on screen the toolbar shows Georgia/22 and the body renders in Verdana.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Same copy: wrote `<h1>Heading One</h1><p>Normal body text.</p>`, then the theme with overwrite=True → `requests: 5` (> 2 keys), no error. Raw: heading run Georgia, body runs Verdana. Playwright (tc-doc54.png / tc-doc54b.png, URL-verified): toolbar reads Heading 1 / Georgia / 22 in the heading and Normal text / Verdana / 11 in the body.
+
 ---
 
 ### TC-DOC55: `apply_theme` with table styling ⚠️ destructive
@@ -355,6 +381,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-10) ✅ PASS — v0.9.6 re-run, shard R4 on `kai-sa`** — `requests: 2`, no error; every cell has 0.5pt solid black borders and 3.6pt padding, and the header row is grey, in the raw read and on screen. Extra #1427 check: a table-only theme kept the paragraph gaps on both sides of the table; a later `apply_theme({"NORMAL_TEXT": {"space_below": 4}})` cleared the gap below the paragraph before the table and kept the gap above the paragraph after it.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Same copy rewritten with a 3×2 Markdown table; table theme → `requests: 3`. Raw: every cell all four borders 0.5pt SOLID black, padding 3.6pt, row 0 background 0.953. Playwright (tc-doc55.png, URL-verified): thin black borders, grey header row, visible padding.
+
 ---
 
 ### TC-DOC56: `get_doc_theme` → `apply_theme` round-trip on an AI-generated doc ⚠️ destructive
@@ -381,6 +409,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — On TC-DOC54's doc (explicit Georgia/Verdana run fonts): `get_doc_theme` → `{"HEADING_1":{"font_family":"Georgia"},"NORMAL_TEXT":{"font_family":"Verdana"}}`; applying it back with overwrite=True → `requests: 5`, no error in either.
 
 **Result (2026-11-10) ✅ PASS — v0.9.6 re-run, shard R4 on `kai-sa`** — `get_doc_theme` returned Georgia/Verdana; applying it back with `overwrite=True` returned `requests: 5`; neither call errored.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Doc H-roundtrip-56 (H1 + 2 paragraphs) with explicit fonts via style_doc_range (Georgia heading, Roboto 12 body). `get_doc_theme` → `{"HEADING_1":{"font_family":"Georgia"},"NORMAL_TEXT":{"font_family":"Roboto","font_size":12}}`; applying exactly that with overwrite=True → `requests: 6`, no error in either.
 
 ---
 
@@ -417,6 +447,8 @@ Black 1pt equals the default border, so the API omits it; verified with a non-de
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — 2×1 table, [0,0] `border_bottom` red 1.5 → `requests: 1`, no error. Raw read: [0,0] has `borderBottom` red, 1.5pt SOLID, with no borderTop/Left/Right ([1,0] reports the same shared edge as its `borderTop`). Playwright: red line between the two rows.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — 2×1 table @74, cell [0,0] `border_bottom` red 1.5 → `requests: 1`, no error. Raw: [0,0] borderBottom red 1.5pt SOLID, no borderTop/Left/Right (row 1 shows the shared edge as borderTop, expected). Playwright: red line between the two rows only.
+
 ---
 
 ### TC-DOC147: `apply_theme` table styling with per-edge border override ⚠️ destructive
@@ -448,6 +480,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-10) ✅ PASS — v0.9.6 re-run, shard R4 on `kai-sa`** — `requests: 2`, no error; the last row's bottom border is 2pt and every other edge 0.5pt, inheriting the uniform colour (confirmed with a blue probe, since black reads back as `{}`).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — `{"table": {border_color black, border_width 0.5, border_bottom {width 2.0}}}` → `requests: 3`, no error. Raw: rows 0–1 all edges 0.5pt black SOLID; last row borderBottom 2pt with the uniform black color inherited, its other edges 0.5pt. Screenshot tc-doc147.png taken (visual not relied on, per case).
+
 ---
 
 ## `style_doc_range` — additional coverage
@@ -473,6 +507,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — [129,144] strikethrough → `requests: 1`; run `strikethrough: true` (also visibly struck through in shot tc-doc12).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — [56,71] strikethrough → `requests: 1`; run `strikethrough: true`.
+
 ---
 
 ### TC-DOC29: Apply font_size ⚠️ destructive
@@ -496,6 +532,8 @@ font_size 18 on [1,15]; requests:1; re-fetch run shows font_size:18.
 Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get() reads.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — [145,158] font_size 18 → `requests: 1`; run `font_size: 18`. Playwright: "P29 size test" is visibly larger than the body text (shot tc-doc12).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — [72,85] font_size 18 → `requests: 1`; run `font_size: 18`. Playwright (tc-doc12.png, URL-verified): "P29 size test" visibly larger.
 
 ---
 
@@ -522,6 +560,8 @@ link_url https://example.com on "example" [7,14]; requests:1; run split — "Vis
 Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get() reads.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — "example" [165,172] linked → `requests: 1`; runs split "Visit "(null) / "example"(https://example.com, underline auto-added) / "\n"(null). Playwright: blue underlined hyperlink (shot tc-doc12).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Paragraph "P30 link test", link on "link" [90,94] → `requests: 1`; runs split "P30 " (null) / "link" (`https://example.com`, auto `underline: true`) / " test\n" (null). Playwright (tc-doc12.png): "link" renders as a blue underlined hyperlink. (Used "P30 link test" instead of "Visit example".)
 
 ---
 
@@ -554,6 +594,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — "Style-test heading" [187,206] HEADING_1 → `requests: 1`; re-fetch HEADING_1 with headingId, text unchanged.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — "Intro line." [1,13] HEADING_1 → `requests: 1`; get_doc_structure HEADING_1 (headingId set), text unchanged. (Used the existing paragraph rather than inserting "Style-test heading".)
+
 ---
 
 ### TC-DOC24: style_doc_range text styles round-trip ⚠️ destructive
@@ -585,6 +627,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — [206,222] bold+italic → `requests: 1`; run `bold: true, italic: true`; namedStyleType stayed NORMAL_TEXT.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — inserted "Bold-italic test\n" at 100, styled [100,116] bold+italic → `requests: 1`; run `bold: true, italic: true`, namedStyleType NORMAL_TEXT unchanged.
+
 ---
 
 ### TC-DOC230: `font_family` sets the font through `style_doc_range` and `insert_softbreak_paragraph` (#720) ⚠️ destructive
@@ -611,6 +655,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — Setup as written (doc in run folder). Step 1 → `requests: 3`, no error; step 2 → line_ranges [18,26] and [27,35], no error. Playwright, mouse-clicking into each word and reading the toolbar: Alpha=Georgia; Beta=Courier New + bold; Gamma=Arial + italic; Line one=Georgia; Line two=Arial, shown on adjacent lines with no paragraph gap (shot tc-doc230). Raw read: "Line one\vLine two" is one paragraph. `get_doc_as_markdown` gives "Alpha \`Beta\` *Gamma*\n\nLine one<br>Line two", so only Beta is inline code. (Keyboard ArrowRight didn't move the Docs cursor in the shared browser; mouse clicks did.)
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Step 1 → `requests: 3`, no error; step 2 → line_ranges [18,26] and [27,35], no error. Playwright, cursor in each word, toolbar (tc-doc230-alpha.png, s.png, tc-doc230-strip.png; URL-verified): Alpha=Georgia; Beta=Courier New + B active; Gamma=Arial + I active; Line one=Georgia; Line two=Arial. Raw: "Line one\vLine two" one paragraph. `get_doc_as_markdown` → "Alpha `Beta` *Gamma*\n\nLine one<br>Line two" (only Beta inline code).
+
 ### TC-DOC238: `font_family` keeps the range's other text styles, and a call without it keeps the font (#720) ⚠️ destructive
 **Purpose:** TC-DOC230 checks that the font lands. This case checks what a `font_family` call leaves alone: bold already on the range, the other fields in the same call, and an existing font when a later call omits `font_family`. `get_doc_structure` doesn't report a run's font, so the checks read the raw `documents().get()` `textStyle`.
 
@@ -632,6 +678,10 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 Run against PR #1026's merge in an isolated service-account sandbox on a Shared Drive. Steps 1 and 2 returned `requests: 2` and `requests: 4`, no error. Raw read: Alpha `{"weightedFontFamily": {"fontFamily": "Roboto Mono", "weight": 400}}`, with plain spaces around it. Gamma `bold: true`, `fontSize` 18pt, Georgia. Delta `italic: true`, Courier New. **Beta** is `{"weightedFontFamily": {"fontFamily": "Georgia", "weight": 400}}` with no `bold`. Re-bolding Beta and then sending `font_family: "Courier New"` alone cleared it again. The request's field mask is only `weightedFontFamily`, so the Docs API clears `bold` on its own. Docs UI rendering wasn't checked here (TC-DOC230 covers the font on screen). Doc trashed.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — Step 1 → `requests: 2`; step 2 → **`requests: 5`** (the case says 4). The fifth is the #1273 fix's bold-restore `updateTextStyle` on Beta (`style.py` ~L541, PR #1279), so the case's count is stale wording, not a defect. Raw read: Alpha Roboto Mono, with plain spaces on each side; Beta Georgia **and `bold: true`** (the 2026-10-27 FAIL is fixed; #1273 closed 2026-10-31); Gamma bold + 18pt + Georgia; Delta italic + Courier New.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Step 1 `requests: 2`; step 2 `requests: 5` (the case says 4: the extra request is #1338's bold/weight restore, see stale note). Raw after step 2: Alpha Roboto Mono with plain spaces around it; **Beta Georgia and still `bold: true`** (the defect recorded in earlier passes is gone); Gamma bold, 18pt, Georgia; Delta italic, still Courier New.
+
+Bullet cases DOC155/156/157/191/234 each ran on their own throwaway doc in the run folder (create_doc markdown with the case's content, in place of write_doc_content on the fixture). Raw reads via H/scripts/summ.py.
 
 ---
 
@@ -667,6 +717,8 @@ Clearing the link also cleared the auto-added underline; TC wording stale.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — Second "Visit example": linked [179,186], then `link_url: null` → `requests: 1`, no HttpError. Re-fetch: "example" run `link_url: null`, `underline: null`. Playwright: second line renders as plain black text, not a link (shot tc-doc12).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — `link_url: null` on [90,94] → `requests: 1`, no 400; re-fetch run "link" `link_url: null`, `underline: null` (auto underline removed too). Playwright (tc-doc139.png, URL-verified): "P30 link test" plain black text, no hyperlink styling.
+
 ---
 
 ### TC-DOC140: `insert_softbreak_paragraph`'s `link_url: null` also clears rather than erroring (shared helper)
@@ -694,6 +746,10 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — index 1, one line, link_url null → no error, `line_ranges: [{1,20}]`; the run's `link_url: null`. As in the 2026-07-27 note, the text joined the "Test Document" paragraph and the default NORMAL_TEXT restyled it (documented behaviour, throwaway copy).
 
 Table cases DOC18/19/20/21/25/146 ran on one fresh doc "QA-orn-D tables" (1wN9rY...), one table per case, top-to-bottom 18, 19, 21, 25, 146; shared screenshot `shardD-2026-11-08-tc-doc18.png`, plus a raw `documents().get()` read (scratch script `tmp/D/rawget.py`, run from Aziz's worktree with its own token, read-only).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — line "plain text, no link" with `link_url: null` at index 1 → no error, `line_ranges` one entry [1,20]; run `link_url: null`. (The text joined the existing first paragraph, as the docstring's "the paragraph the inserted block ends up in" describes.)
+
+Table cases DOC18/19/20/21/25/146 ran on one doc "H-tables" (5 tables via insert_doc_table, top-to-bottom 18, 19, 21, 25, 146), shared screenshot tc-doc18.png (URL-verified), plus raw documents().get() read (scratch script H/scripts/rawdoc.py from Aziz's worktree, read-only).
 
 ---
 
@@ -725,6 +781,8 @@ write md (4-space nested); both list items bullet non-null, share listId kix.io6
 Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get() reads.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — Throwaway doc, `write_doc_content` with the 4-space Markdown: both items share listId `kix.m8npadf4rly`; "Top level item" nestingLevel 0, "Nested item" nestingLevel 1.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — "- Top level item\n    - Nested item\n" → both items `bullet` non-null with one listId (kix.844bc5b3645w); Top level nestingLevel 0, Nested 1.
 
 ---
 
@@ -765,6 +823,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — Throwaway doc. First structure: all 6 items share one listId at level 0. `create_paragraph_bullets([45,99] nesting 1)` → `requests: 6`, no error. Second structure: Select/Configure/Click Restore at 0; the three settings at 1; one shared listId; text unchanged, no tab leaked. Playwright: 1./2. with a./b./c. nested under Configure, and "Click Restore" is 3. (shot tc-doc156).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — First structure: all 6 items one listId, level 0. `create_paragraph_bullets([45,99], nesting_level 1)` → `requests: 6`, no error. After: Select/Configure/Click Restore L0, the three settings L1, all one listId; texts unchanged, no tab. Playwright (tc-doc156.png, URL-verified): 1., 2., a./b./c. indented, "3. Click Restore".
+
 ---
 
 ### TC-DOC157: `delete_paragraph_bullets` removes list membership from a range, leaving paragraph text untouched ⚠️ destructive
@@ -796,6 +856,8 @@ Tool calls: `delete_paragraph_bullets(doc_id={DOC_ID}, ranges=[{"start_index": <
 Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get() reads.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — Throwaway doc. Deleting [12,24] → `requests: 1`. First/Third keep listId `kix.f9edw1oie4w`; Second `bullet: null`, text "Second item\n" unchanged.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — delete on "Second item" [12,24] → `requests: 1`; First/Third keep their bullet, Second `bullet: null`, text "Second item\n" unchanged.
 
 ---
 
@@ -836,6 +898,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — Throwaway doc. Alpha/Beta/Gamma started on one listId at level 0. `create_paragraph_bullets([1,18] nesting 1)` → `requests: 8`, no error (one more than the 7 recorded earlier, consistent with #1069's indent reset). After: all three on one new listId at nestingLevel 1, text/indices unchanged, no anchor left behind, trailing paragraph `bullet: null`. Raw read: nestingLevels[1] glyph ○ vs [0] ●, and indents 72/54. Playwright: three ○ items at one indented level (shot tc-doc191).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Before: one listId, all L0. `create_paragraph_bullets([1,18], nesting_level 1)` → `requests: 8`, no error. Raw: all three L1 in one (new) list, level-1 glyph '○', texts "Alpha\n"/"Beta\n"/"Gamma\n" with no tab/anchor, trailing empty paragraph unlisted. Playwright (tc-doc191.png, URL-verified): three hollow-circle bullets at one indented level.
+
 ---
 
 ### TC-DOC234: `create_paragraph_bullets` sets `nesting_level` absolutely on already-listed paragraphs (#1069) ⚠️ destructive
@@ -873,6 +937,8 @@ Then: "Flatten Gamma to level 1, then put it back at level 2." Tool calls: `crea
 ---
 Cleanup: run folder QA-orn-D-2026-11-08 trashed (not permanent), along with every doc in it. No case failed, so nothing was kept. The fixture doc was only read. Totals: 31 PASS, 0 FAIL, 0 PARTIAL, 0 SKIP.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Levels after each step (all `requests: 5`, no error, one listId each time, no leaked tab, no extra paragraph): first call 0/1/2; repeat 0/1/2; Beta-only 0/1/2; Gamma→1 0/1/1; Gamma→2 0/1/2. Indents 36/72/108 matched levels throughout.
+
 ---
 
 ## `create_paragraph_bullets`/`delete_paragraph_bullets`: what sits inside an item, adjacent lists, quotes (#1339)
@@ -907,6 +973,8 @@ Re-bulleting B, then C, then A: A, B, C on one `listId` at level 0 after each, a
 **Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset; Playwright account check passed on this doc's title**
 Re-bulleting B, then C, then A. On screen (URL-verified, title "TC-DOC280"): 1. A, ○ a1, 2. B, 3. C. Doc trashed.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Before: A, B, C one listId L0 (18,36); a1 own listId L1 (54,72). Re-bulleted B (`requests: 10`), then C, then A: after each raw read the same grouping, levels and indents. `get_doc_as_markdown` → `1. A` / `   - a1` / `2. B` / `3. C`. Playwright (tc-doc280.png, URL-verified, title TC-DOC280): 1. A, ○ a1, 2. B, 3. C.
+
 ### TC-DOC281: Re-bulleting an item after a paragraph inside the item above keeps the numbering (#1339) ⚠️ destructive ⚠️ requires-oauth
 
 **Background:** found while fixing #1288 (live, 2026-11-28): the expansion also stopped at an unlisted paragraph inside an item (#1094's block in an item, indented to the item's text), with the same restart. It now takes the block in and gives it back: bullet removed, its own indents restored.
@@ -934,6 +1002,8 @@ After re-bulleting C: A, B, C on one `listId`; b1 and b2 on lists of their own a
 **Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset; Playwright signed in**
 After re-bulleting C: A, B, C on one `listId`; b1 and b2 on their own lists at level 1; "inside A" and "inside b1" unlisted at (36, 36). On screen (URL-verified, title "TC-DOC281"): 1. A / inside A / 2. B / ○ b1 / inside b1 / ○ b2 / 3. C. Doc trashed.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Re-bulleted C (`requests: 21`). Raw before and after identical in shape: A, B, C one listId; b1 and b2 own lists at L1; "inside A" and "inside b1" unlisted at (36,36). Export after: `1. A\n\n   inside A\n\n2. B\n   - b1\n\n   inside b1\n\n   - b2\n3. C`, which reads the input back (the pre-call export wasn't captured; the raw structure before/after is identical). Playwright (tc-doc281.png, URL-verified): 1. A / inside A / 2. B / ○ b1 / inside b1 / ○ b2 / 3. C.
+
 ### TC-DOC282: A paragraph bulleted right after a same-style list starts its own list, at the requested level (#1297) ⚠️ destructive ⚠️ requires-oauth
 
 **Background:** #1297, option B (maintainer, 2026-11-01). `createParagraphBullets` joins a range to the list of the paragraph just before it when the presets match, counting levels from that paragraph's. So a level-1 numbered Z after `1. P` / `1. a` landed in P's list at level 2, and re-bulleting "Paren one" (its own numbered list, right after another) moved it into the list above as 3. Every span after a listed paragraph now goes through the anchor wrap with a barrier.
@@ -957,6 +1027,8 @@ After the first call: "Paren one" on a `listId` of its own at level 0, Dot one's
 
 **Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset; Playwright signed in**
 After the first call: "Paren one" on a `listId` of its own at level 0. After the second: Z on a `listId` of its own at level 1, (54, 72); P's and Dot one's lists unchanged, with no leaked tab or extra paragraph. On screen (URL-verified, title "TC-DOC282"): 1. P / a. a / a. Z / 1. Dot one / 2. Dot two / 1. Paren one. "Paren one" shows 1., and Z shows a., indented one level. Doc trashed.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — After re-bulleting "Paren one" (`requests: 5`): own new listId at L0, Dot list unchanged. After Z at level 1 numbered (`requests: 6`): Z own listId at L1 (54,72), P's and Dot's lists unchanged; no leaked tab or extra paragraph. Playwright (tc-doc282.png, URL-verified): 1. P / a. a / a. Z / 1. Dot one / 2. Dot two / 1. Paren one.
 
 ### TC-DOC283: Quoted paragraphs keep their quote's indent through both bullet tools (#1090) ⚠️ destructive ⚠️ requires-oauth
 
@@ -988,6 +1060,8 @@ The same calls as round 2, with the same results: every quoted item at (54, 72) 
 **Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset**
 The same calls, with the same results as round 3: quoted items at (54, 72) / (90, 108) with their borders, "Quoted plain" a level-0 item at (54, 72), qa1 on its own list, and the delete-then-re-bullet round trip back at (54, 72) / (90, 108). Doc trashed.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Before: quoted items (54,72)/(90,108), "Quoted plain" unlisted (36,36), all 3pt borderLeft. After "Quoted item one" (`requests: 7`), "Quoted plain" (4), QB (13): items (54,72)/(90,108), "Quoted plain" L0 at (54,72), QB (54,72) with qa1 still its own list at (90,108), every border kept. Delete over item one + nested (`requests: 3`): both unlisted at (36,36) with borders; export `> Quoted item one\n>\n> Quoted nested` (one quote deep). Re-bullet both in one call (L0/L1): (54,72)/(90,108).
+
 ### TC-DOC284: What the walk keeps out, and what it keeps in its own list (PR #1662 QA round 1) ⚠️ destructive ⚠️ requires-oauth
 
 **Background:** PR #1662's QA round 1. The walk past what sits inside an item re-created a nested list with one of the two presets, so a nested checklist came back numbered; it stopped at a block inside a nested item; it moved a requested paragraph of a nested list into the outer list, splitting its own; and a zero-width left border read as a quote. Now a nested list goes back out only when a preset remakes it exactly (else the walk stops, as before #1288's fix), a block is checked against the listed paragraph just before it, a requested paragraph kept deeper than its item stays in its own list, and a quote needs a border with a width.
@@ -1014,6 +1088,8 @@ Tool calls: `create_doc(title="TC-DOC284", content=<above>, content_format="mark
 **Result (2026-11-28) ✅ PASS — Kit, QA round 2 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `32e4d53e`, reconnected after the reset**
 Setup as written: a1 became a checklist item (`GLYPH_TYPE_UNSPECIFIED` at every level) on its own `listId`, and "edge" kept a `borderLeft` with `width: {unit: PT}`. 1: a1 kept its checklist and its `listId`; B moved to a new `listId`, apart from A's. 2: A1 and A2 on one new `listId`; B1, B2 and B3 on another at level 1, ● / ○ bullet list. 3: `{"error": "the paragraph at index 16 is in a list nested in another list's item; …"}`, with the `listId`s from step 2 unchanged. 4: P and Q on one `listId`, p1 on its own, "inside p1" unlisted at (72, 72). 5: "edge" at (18, 36). Doc trashed.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Setup by raw batchUpdate (H/r284a.json, r284b.json): a1 a checklist (`GLYPH_TYPE_UNSPECIFIED`) on its own listId; "edge" borderLeft `width: {unit: PT}`. 1 (B, `requests: 5`): a1 still checklist on its own listId; B on a new listId apart from A's. 2 (A1 + B2 L1, `requests: 14`): A1/A2 one listId; B1/B2/B3 another at L1 '○'. 3 (with B2 preset): `{"error": "the paragraph at index 16 is in a list nested in another list's item; …"}`, listIds unchanged. 4 (Q, `requests: 12`): P and Q one listId, p1 own, "inside p1" unlisted (72,72). 5 (edge, `requests: 3`): (18,36).
+
 ### TC-DOC285: A quote beside a list reads its depth as `get_doc_as_markdown` does (PR #1662 QA round 2) ⚠️ destructive ⚠️ requires-oauth
 
 **Background:** PR #1662's QA round 2. A quote right after a list, at an item's text indent, was read as a block inside the item and lost its quote indent when bulleted (a regression from round 1's fix). A quoted block inside an unquoted item was read one quote too deep, and stopped the walk, so re-bulleting the next item restarted the list. Now a block's own quote levels count on top of its item's text indent, and a quote counts as inside the item only when the list goes on after it, as `doc_to_ast` reads it.
@@ -1036,6 +1112,8 @@ Extra probe, a quoted block inside a *nested* item: `- A` / `    - b` / `      >
 
 **Result (2026-11-28) ✅ PASS — Kit, QA round 4 of PR #1662, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `b98ebab0`, reconnected after the reset**
 The same calls, with the same results as round 3: RA and RB on one `listId`, with the export writing `2. RB`; r unlisted at (72, 72); q, y and x each a level-0 item at (54, 72) with their borders. Round 3's probe (`- A` / `    - b` / `      > q` / `- C`): re-bulleting C keeps A, b and C on one `listId`, and bulleting q gives (54, 72), one quote deep, as the export reads it. Docs trashed.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Before: x, y (36,36); q, r (72,72), all bordered. After RB: RA/RB one listId, r unlisted (72,72), export writes `2. RB`. q, y, x (in order) each a L0 item at (54,72) with border, each its own listId. Round-3 probe doc (`- A` / `    - b` / `      > q` / `- C`, q at (108,108)): re-bulleting C kept A, b, C on one listId with q unlisted (108,108); then bulleting q gave L0 (54,72), one quote deep.
 
 ---
 
@@ -1061,6 +1139,8 @@ The same calls, with the same results as round 3: RA and RB on one `listId`, wit
 
 **Result (2026-11-19) ✅ PASS — Kit, PR #1548 round 1 @ 1f5fd10b**
 `mcp-gee-sweet-kit`, reconnected after the reset. Step 2: `{requests: 1}`. Step 3: the default call returned `{}` (the Markdown write sets no explicit body styles), and `source="both"` returned `{"body": {}, "named_styles": …}`; `source="named_styles"` and `get_doc_named_styles` returned identical dicts with `HEADING_1.font_family` `Georgia`. Step 4: refused with `Input should be 'body', 'named_styles' or 'both'` from the argument check (check corrected this round: it expected the tool's own `{"error"}`, which a `Literal` parameter never reaches). Step 5: `readOnlyHint=True` on `get_doc_theme`'s decorator; `get_doc_named_styles`' description starts `Deprecated: use \`get_doc_theme\` with \`source='named_styles'\``. Doc trashed.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Step 2 `requests: 1`. Step 3: default `{}` equals `source="body"` `{}`; `source="named_styles"` and `get_doc_named_styles` returned identical dicts with `HEADING_1.font_family` Georgia; `source="both"` = `{"body": {}, "named_styles": <same>}`. Step 4: `source="theme"` refused by argument validation: `Input should be 'body', 'named_styles' or 'both'`. Step 5: this client's tool list doesn't show annotations, so read from source: `get_doc_theme` decorator `readOnlyHint=True`; the listed `get_doc_named_styles` description starts "Deprecated: use `get_doc_theme` with `source='named_styles'` instead."
 
 ---
 
@@ -1100,6 +1180,8 @@ The same calls, with the same results as round 3: RA and RB on one `listId`, wit
 **Result (2026-11-26) ✅ PASS — Sky, PR #1631 round 1 @ 7e85ab8e**
 `mcp-gee-sweet-sky`, reconnected after the reset; doc created in the server's default Shared Drive folder. Step 2: `{END}` = 34; the paragraph after the table (34–35) and the empty one before it (17–18) both had `lineSpacing` 1 and `{"unit": "PT"}` above and below. Step 3: `{"docId", "insertions": 2, "trailingParagraphReset": true}`. Step 4: "After 🙂 one" (39–52) and "After two" (52–62) had an empty `paragraphStyle` spacing; 22–23 kept `lineSpacing` 1; "Lead Intro bold text" was the first paragraph. The PDF and the editor (Playwright, URL-verified, title "TC-DOC274") both show the two lines below the table on their own lines, with no overlap. Step 5: `{"insertions": 1}` with no `trailingParagraphReset`. Step 6: `{requests: 1}`; `lineSpacing` 150, `spaceAbove` 0pt, `spaceBelow` 12pt, "bold" still bold. Step 7: `HEADING_2`, `lineSpacing` 200, `spaceBelow` 3pt (step 6's `spaceAbove` was cleared, as the docstring says). Step 8: `HEADING_2` with no spacing of its own. Step 9: both refused with the exact messages. Extra probes, both failed and sent back: (a) two lines raw-inserted after the table (as Enter in the editor makes them), then `insert_doc_text` into the second, got no reset; the text kept `lineSpacing` 1. (b) `insert_doc_text` at the collapsed paragraph with `segment_id: ""` landed in the body with no reset and `lineSpacing` 1.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Step 2: `{END}`=34; 34–35 and 17–18 both `lineSpacing` 1, 0pt above/below. Step 3: `{"docId", "insertions": 2, "trailingParagraphReset": true}`. Step 4: "After 🙂 one" (39–52) and "After two" (52–62) no spacing of their own; 22–23 kept `lineSpacing` 1; "Lead Intro bold text" first paragraph. PDF (H/pdf/p274c.png) and editor (tc-doc274.png, URL-verified, title "TC-DOC274"): both lines below the table on their own lines, no overlap. Step 5: `{"insertions": 1}`, no `trailingParagraphReset`. Step 6: `requests: 1`; `lineSpacing` 150, 0pt above, 12pt below, "bold" still bold. Step 7: `requests: 1`; HEADING_2, `lineSpacing` 200, 3pt below. Step 8: HEADING_2, no spacing of its own. Step 9: exact errors `ranges[0]: line_spacing must be greater than zero, got 0` and `ranges[0]: space_above must be zero or more, got -1`.
+
 ### TC-DOC275: The reset covers several collapsed paragraphs after the table, an empty `segment_id`, and refuses NaN (PR #1631 QA round 1) ⚠️ destructive
 
 **Purpose:** text added after a final table with a `"\n"` before #1439 (or by Enter in the editor) leaves several paragraphs, each with the collapse, and an insert into any of them resets them all. An empty or null `segment_id` is the body, as Docs reads it. A non-finite spacing value gets the tool's own error, not Google's 400.
@@ -1125,6 +1207,8 @@ Read paragraph styles as in TC-DOC274.
 
 **Result (2026-11-26) ✅ PASS — Sky, PR #1631 round 2 @ 6701d30f**
 `mcp-gee-sweet-sky`, reconnected after the reset. Step 1: `{END}` = 29. Step 2: "old one" (29–37) and "old two" (37–45) both `lineSpacing` 1 with 0pt above and below. Step 3: `{"insertions": 1, "trailingParagraphReset": true}`; "old one" and "old two more" have no spacing of their own, and the empty paragraph before the table (12–13) kept `lineSpacing` 1. Editor (Playwright, URL-verified, title "TC-DOC275"): both lines sit below the table on their own lines, no overlap. Step 4: `{"insertions": 1, "trailingParagraphReset": true}`; "tail" (29–34) in the body with no spacing of its own. Step 5: run from a fresh interpreter calling the registered `style_doc_range` with a docs service that raises on any attribute access: NaN gave `{"error": "ranges[1]: line_spacing must be a number or null, got nan"}` and inf `... got inf`, with no API touched, so the check now runs before the `font_family` bold-restore read. Also re-ran TC-DOC274 step 3 on a fresh doc against the `targetRevisionId` change: same result as round 1 (`trailingParagraphReset: true`, both lines with no spacing of their own, "Lead " in the first paragraph).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — `{END}`=29. Step 2 (raw insertText): "old one" (29–37), "old two" (37–45) both `lineSpacing` 1, 0pt above/below. Step 3: `{"insertions": 1, "trailingParagraphReset": true}`; "old one" and "old two more" no spacing of their own; 12–13 kept `lineSpacing` 1. Editor (tc-doc275.png, URL-verified, title "TC-DOC275"): both lines below the table, no overlap. Step 4 (second doc, `segment_id: ""`): `{"insertions": 1, "trailingParagraphReset": true}`; "tail" (29–34) in the body with no spacing of its own. Step 5: the client can't send a JSON NaN, so ran the registered `style_doc_range` function from a fresh interpreter with a lifespan context that raises on any attribute access (H/scripts/nan275.py): NaN → `{"error": "ranges[1]: line_spacing must be a number or null, got nan"}`, inf → `... got inf`, no API touched.
 
 ---
 
@@ -1152,6 +1236,8 @@ Read paragraph styles as in TC-DOC274.
 **Result (2026-11-27) ✅ PASS — Kit, PR #1647 round 1 @ 73fad873**
 `mcp-gee-sweet-kit`, reconnected after the reset. Step 1: `{END}` = 24; the empty paragraph before the table (7–8) is collapsed (`lineSpacing` 1, 0pt above and below). Step 2: "added later" (24–36) has `lineSpacing` 1 with 0pt above and below. Step 3: `{}`, no `NORMAL_TEXT` and no `line_spacing` anywhere. Step 4: `{"NORMAL_TEXT": {"font_family": "Georgia"}}`. Extra probe, not part of the case: `apply_theme(theme={"NORMAL_TEXT": {"line_spacing": 115, "space_below": 6}}, overwrite=True)` then gave the collapsed empty paragraph before the table `lineSpacing` 115 and 6pt below (send-back on the PR).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — `{END}`=24. Step 2 (raw insert): "added later" (24–36) `lineSpacing` 1, 0pt above/below. Step 3: `{}`. Step 4: style_doc_range font Georgia (`requests: 1`), then `{"NORMAL_TEXT": {"font_family": "Georgia"}}` exactly.
+
 ---
 
 ### TC-DOC277: `apply_theme(overwrite=True)` keeps empty collapsed lines collapsed, and a collapsed heading doesn't hide a real one (PR #1647 QA round 1) ⚠️ destructive
@@ -1177,6 +1263,8 @@ Read paragraph and text styles as in TC-DOC274.
 
 **Result (2026-11-27) ✅ PASS — Kit, PR #1647 round 2 @ 78611d13**
 `mcp-gee-sweet-kit`, reconnected after the reset. Step 1: `{BEFORE}` = 7 (`lineSpacing` 1, 0pt above and below, 1pt font), `{END}` = 24 (`lineSpacing` 1, 0pt above and below, no font size). Step 2: `requests: 5`; "Intro" `lineSpacing` 115, 6pt below; 7–8 unchanged with its 1pt font; 24–25 unchanged. Step 3: "added" (24–30) and "Real" (30–35) both `lineSpacing` 1, 0pt above and below. Step 4: both `HEADING_2`; "added" kept `lineSpacing` 1 and 0pt below, `spaceAbove` dropped (reads as 0); "Real" no `lineSpacing`, 18pt above. Step 5: `{"NORMAL_TEXT": {"line_spacing": 115, "space_below": 6}, "HEADING_2": {"space_above": 18}}`. Extra probe, not part of the case: on a second doc of the same content, a raw `insertInlineImage` at `{END}` left a paragraph holding only the image at `lineSpacing` 1, 0pt above and below; the same `apply_theme(overwrite=True)` left it there (`_is_kept_collapse` reads a paragraph with no text runs as empty), and the PDF export shows the image overlapping the table's bottom border (send-back on the PR).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — `{BEFORE}`=7, `{END}`=24. Step 2: `requests: 5`; "Intro" `lineSpacing` 115, 6pt below; 7–8 unchanged (`lineSpacing` 1, 0pt, 1pt font); 24–25 unchanged. Step 3: "added" (24–30) and "Real" (30–35) `lineSpacing` 1, 0pt. Step 4 (`requests: 2`): both HEADING_2; "added" kept `lineSpacing` 1, 0pt below, spaceAbove dropped (reads 0); "Real" no `lineSpacing`, 18pt above. Step 5: `{"NORMAL_TEXT": {"line_spacing": 115, "space_below": 6}, "HEADING_2": {"space_above": 18}}`.
 
 ---
 
@@ -1204,6 +1292,8 @@ Read paragraph styles as in TC-DOC274.
 **Result (2026-11-27) ✅ PASS — Kit, PR #1647 round 3 @ 66eda21a**
 `mcp-gee-sweet-kit`, reconnected after the reset. Step 1: `{BEFORE}` = 7 (`lineSpacing` 1, 0pt above and below, 1pt font), `{END}` = 24. Step 2: the image's paragraph (24–26, `inlineObjectElement` then the newline) has `lineSpacing` 1, 0pt above and below. Step 3: `requests: 4`; the image's paragraph has `lineSpacing` 115 and 6pt below; 7–8 still `lineSpacing` 1, 0pt above and below, 1pt font; "Intro" `lineSpacing` 115, 6pt below. Step 4: the PDF shows the image below the table, clear of its bottom border. Editor (Playwright, account check passed on the fixture doc, URL-verified, title "TC-DOC278"): the image sits below the table's bottom row, not over its border.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Step 2 (raw insertInlineImage at 24): image paragraph 24–26 `lineSpacing` 1, 0pt. Step 3: `requests: 4`; image paragraph `lineSpacing` 115, 6pt below; 7–8 still `lineSpacing` 1, 0pt, 1pt font. Step 4: PDF (H/pdf/p278-1.png) and editor (tc-doc278.png, URL-verified, title "TC-DOC278"): the image sits below the table, clear of its bottom border.
+
 ---
 
 ### TC-DOC279: A `font_family` range keeps the bold of a directly bold inline image inside it (#1635) ⚠️ destructive
@@ -1229,6 +1319,8 @@ Read element styles from a fresh interpreter with a raw `documents().get()`: `ge
 **Result (2026-11-28) ✅ PASS — Kit, QA round 1 of PR #1655, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `d07df3b0`, reconnected after the reset**
 Step 3: `inlineObjectElement` [3, 4) `bold: true`. Step 4: `requests: 2`; the image `bold: true` with Georgia 400; `aa` [1, 3) and ` b` [4, 6) Georgia, not bold. Step 5: `x` [4, 5) bold (and Georgia, from the image). Doc trashed.
 Extra probe, the other element kinds (raw `batchUpdate` from a fresh interpreter, one doc per kind holding `aaa bbb` / `ccc ddd`): for each of `footnoteReference` (`createFootnote`), `pageBreak` (`insertPageBreak`), `person` (`insertPerson`), `dateElement` (`insertDate`), `richLink` (`insertRichLink`, the doc's own URL) and `dropdown` (`createDropdownDefinition` + `insertDropdown`; IDs need the `kix.` and `dropdownItem.` prefixes and two or more options), the element bolded on its own. A control `insertText` right after it comes out bold, so Docs inherits from every one. A `weightedFontFamily` update with no `bold` over the second paragraph's element clears its bold. Then through the tools: `insert_softbreak_paragraph` with a Courier New line right after the element comes out bold and Courier New, and `style_doc_range(font_family="Georgia")` over [1, 5) returns `requests: 2` and leaves the element `bold: true`. No request inserts `autoText`, `columnBreak` or `horizontalRule`, so those three weren't checked. Docs trashed.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Step 3: image [3,4) `bold: true`. Step 4: `requests: 2`; image `bold: true` + Georgia 400; "aa" [1,3) and " b" [4,6) Georgia, not bold. Step 5: "x" [4,5) bold (and Georgia, inherited from the image).
 
 ---
 
@@ -1277,6 +1369,8 @@ First call (`plain`, 171–177): `requests: 38`. Second call (`plain child` leve
 **Result (2026-11-29) ✅ PASS — Kit, QA round 3 of PR #1665, on `mcp-gee-sweet-kit` (OAuth, Shared Drive default folder) at `dfa7e021`, reconnected after the reset**
 First call (`plain`, 171–177): `requests: 38`. Second call (`plain child` level 1 + `quoted plain`): `requests: 35`. After each, the raw `documents().get()` comparison with the read before the calls shows no change: every marker still reads `{"underline": false}`, and every `textRun.textStyle`, `nestingLevel`, list grouping and text is unchanged. `get_doc_as_markdown` after the second call is byte-identical to the output saved before. On screen (Playwright, URL-verified, title "TC-DOC289"): every marker is regular weight, roman and black, and the heading item's marker is heading-sized. TC-DOC289b: beta stays at `nestingLevel` 0 in alpha's list, text `beta` (`requests: 4`). The image step: gamma still opens with its inline image, then `\tgamma`, at `nestingLevel` 0 in alpha's list (`requests: 3`). TC-DOC289c: before the call, `two`'s marker reads `{"italic": false}` and its text run `{}`; `create_paragraph_bullets` on `one` sent 7 requests, and the marker still reads `{"italic": false}` with the run still `{}`. On screen (URL-verified, title "TC-DOC289c"): `2.` is upright both before and after the call. All three docs trashed.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Doc from `md-list-marker-styles.md` (35 paragraphs, 25 listed). First call (`plain`, 171–177): `requests: 38`. Second call (`plain child` 335–347 level 1 + `quoted plain` 409–422): `requests: 35`. After each, a raw `documents().get()` snapshot (text, list grouping, `nestingLevel`, marker `textStyle`, every run's `textStyle`; H/scripts/snap.py) is byte-identical to the one before the calls: every marker still `{"underline": false}`, no zero-width space. `get_doc_as_markdown` after the second call is byte-identical (cmp) to the output saved before. On screen (URL-verified, title "TC-DOC289", tc-doc289.png / tc-doc289b.png): every marker regular weight, roman, black; the heading item's bullet is heading-sized. TC-DOC289b: tab before beta, `create_paragraph_bullets` on alpha (`requests: 4`): beta `nestingLevel` 0 in alpha's list, text `beta`. Image step: image at gamma's start + `\t` after it, call on alpha (`requests: 3`): gamma reads `[IMG]\tgamma`, `nestingLevel` 0 in alpha's list. TC-DOC289c: after the raw batch, `two` is HEADING_6, marker `{"italic": false}`, run `{}`; call on `one` `requests: 7`; marker still `{"italic": false}`, run still `{}`. On screen (title "TC-DOC289c", URL-verified): `2.` upright before and after (tc-doc289c-before/after.png).
+
 ---
 
 
@@ -1317,6 +1411,8 @@ Raw reads from a fresh interpreter. Step 3 (`requests: 8`): "Alpha Beta " has `w
 
 A regression re-run after the round 1 fix reworked `_RunLooks`. Same setup and indices as round 1. Every raw read matched round 1 run for run. Step 3 (`requests: 8`): "Alpha Beta" Georgia 400 with no `bold`, "Gamma" `bold: false`, "One" `bold: true`, "Two" Georgia 300, "Three" Georgia 600, " Four" Georgia with no `bold`, "Strong" `bold: true`. Step 4: `XB` Courier New `bold: true`, `XL` Courier New 300, `XH` Courier New with no `bold`. Step 5 (`requests: 7`): "OneXB" `bold: true`, "TwoXL" 300, "Three" 600, all Merriweather. Step 6: the same three errors; `revisionId` the same before and after a repeated refusal. Step 7 (`requests: 1`): "One" has no `weightedFontFamily` and keeps `bold: true`. Not run: step 3's on-screen check, since no capture was taken this round. Doc trashed.
 
+**Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Raw reads from a fresh interpreter. Step 2 as written (HEADING_1 named style bold; Gamma `bold: false`; One bold; Two Roboto 300; Three Roboto 600; Strong bold). Step 3 (`requests: 8`): "Alpha Beta " `{Georgia, 400}` with no `bold` field; "Gamma" keeps `bold: false`; "One" `bold: true`; "Two" Georgia 300; "Three" Georgia 600; " Four" Georgia, no `bold`; cell "Strong" keeps `bold: true`, Georgia. Every family reads `Georgia`, no spaces (the `" Georgia "` range included). Step 4: `XB` Courier New `bold: true`; `XL` Courier New 300; `XH` Courier New with no `bold`. Step 5 (`requests: 7`): "OneXB" `bold: true`, "TwoXL" 300, "Three" 600, all Merriweather (cell stays Georgia, #1682). Step 6: `ranges[0]: font_family must be a non-empty string or null, got ''`, same with `'  '`, `theme['NORMAL_TEXT']: font_family must be a non-empty string, got None`; `revisionId` identical before and after. Step 7 (`requests: 1`): "One" no `weightedFontFamily`, keeps `bold: true`. On screen (URL-verified, title "TC-DOC291", tc-doc291.png): "Alpha" and "Beta" bold, "Gamma" not, "One" and "Strong" bold. Not met as written: "Two is visibly lighter than Four" — Georgia has no 300 face, so the editor draws "Two" (300) and "Four" (400) the same (zoomed crop z291.png); after step 5 in Merriweather the difference still wasn't clear at screenshot resolution. Stored weights are correct; this reads as a case-wording problem (step 3 should pick a family with a Light face), not a product defect.
+
 
 ### TC-DOC292: A font change keeps a weight from the named style, and bold in a table nested five deep (PR #1681 QA round 1) ⚠️ destructive
 
@@ -1353,6 +1449,8 @@ Raw reads from a fresh interpreter. Step 2: "Four" has no `weightedFontFamily`. 
 
 A regression run of steps 1–5, since round 3's fix changed `insert_softbreak_paragraph`'s `named_style_type` branch, which step 5 uses. Step 3 (`requests: 2`): "Four" is `{Georgia, 300}`. Step 4 (`requests: 2`): NORMAL_TEXT is `{Merriweather, 300}` and HEADING_2 `{Lora, 300}`. Step 5: `XH2` is `{Courier New, 300}` with no `bold`. Not run: steps 6–7 and the on-screen check, whose code the round 3 fix doesn't touch. Doc trashed.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Step 2: NORMAL_TEXT named style `{Roboto, 300}`; "Four" no `weightedFontFamily` of its own. Step 3 (`requests: 2`): "Four" `{Georgia, 300}`. Step 4 (`requests: 2`): NORMAL_TEXT `{Merriweather, 300}`, HEADING_2 `{Lora, 300}`. Step 5: `XH2` `{Courier New, 300}`, no `bold`. Step 6 (H/scripts/nest292.py): five nested 1×1 `insertTable`s at 17, 21, 25, 29, 33; "Deep Strong" 37–48; `_has_unread_table` on the masked read `True`. Step 7 (`requests: 3`): "Deep " `{Georgia, 300}`, "Strong" `{Georgia, 400}` with `bold: true`. On screen (URL-verified, title "TC-DOC292", z292.png): "Strong" in the innermost cell is bold.
+
 
 ### TC-DOC293: A `named_style_type` change keeps the runs' own bold and weight through a font change; re-applying the same style doesn't (PR #1681 QA round 2) ⚠️ destructive
 
@@ -1379,3 +1477,5 @@ Read text styles from a fresh interpreter with a raw `documents().get()`. Set th
 **Result (2026-11-29) ✅ PASS — Kit, QA round 3 of PR #1681, on `mcp-gee-sweet-kit` (OAuth, Shared Drive test folder) at `220d9b72`, reconnected after the reset**
 
 Raw reads from a fresh interpreter, each paragraph's `namedStyleType` included. Step 2: each "Bold" has `bold: true` and each "Semi" `{Georgia, 600}`, all three paragraphs HEADING_3. Step 3 (`requests: 4`): the paragraph is HEADING_4; "Bold" is `{Lora, 400}` with `bold: true`; "Semi" is `{Lora, 600}`. Step 4: the paragraph is HEADING_5; `XO` is `{Courier New, 400}` with `bold: true`; "Bold" keeps `bold: true` and "Semi" `{Georgia, 600}`. Step 5: the paragraph stays HEADING_3; "Bold" and " Semi end" have no text style of their own, and `XS` is `{Courier New, 400}` with no `bold`. On screen (Playwright, account check passed, URL-verified, title "TC-DOC293"): in the HEADING_4 line "Bold" is bold and "Semi" visibly heavier than "end". A first run against the server before its reconnect (still round 2's code) was discarded and its doc trashed. Doc trashed.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Step 2: all three HEADING_3, each "Bold" `bold: true`, each "Semi" `{Georgia, 600}`. Step 3 (`requests: 4`): HEADING_4; "Bold" `{Lora, 400}` + `bold: true`; "Semi" `{Lora, 600}`. Step 4: HEADING_5; `XO` `{Courier New, 400}` + `bold: true`; "Bold" keeps `bold: true`, "Semi" `{Georgia, 600}`. Step 5: stays HEADING_3; "Bold" and " Semi end" no text style of their own; `XS` `{Courier New, 400}`, no `bold`. On screen (URL-verified, title "TC-DOC293", z293.png): in the HEADING_4 line "Bold" is bold and "Semi" visibly heavier than "end".

@@ -40,6 +40,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — 3 calendars (primary, Holidays in United States, fixture `mcp-gee-sweet-qa`), each with id/summary/time_zone/access_role/primary.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `list_calendars` returned 4 calendars (primary, Holidays in United States, fixture `mcp-gee-sweet-qa`, and the new `QA-anky-J-lifecycle-test`), each with id/summary/time_zone/access_role/primary.
+
 ---
 
 ### TC-CAL02: primary flag
@@ -59,6 +61,8 @@ No calendar has primary:true; SACAL primary:false. Matches 🔍 SA note "service
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — exactly one entry (the account's own calendar) has `primary: true`; the other two `false`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — exactly one entry (the account's own calendar) `primary: true`; all others `false`.
 
 ---
 
@@ -82,6 +86,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — second call returned identical 3 entries; `/tmp/mcp-gee-sweet.log` shows `Cached calendar list (3 entries)` at 20:23:42 then `Calendar list cache hit` at 20:23:58.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — second call returned identical 4 entries; log shows `Cached calendar list (4 entries)` (15:17:32) then `Calendar list cache hit` (15:17:35, 0.000s).
+
 ---
 
 ### TC-CAL04: Empty subscription list
@@ -102,6 +108,8 @@ First-ever list_calendars (before any subscription) returned {"result":[]} — e
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, Aziz on `sa`** — The service account has no calendar subscriptions: `list_calendars()` → `{"result": []}`, not an error. (Shard S2's OAuth account always has its primary calendar.)
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M on `mcp-gee-sweet-sa`** — `list_calendars()` → `{"result":[]}`: an empty list, not an error. Read-only.
 
 ---
 
@@ -125,6 +133,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — fixture calendar: id, summary `mcp-gee-sweet-qa`, description, time_zone `America/Los_Angeles`, access_role owner, primary false; no error.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — fixture calendar: id, summary `mcp-gee-sweet-qa`, description, time_zone `America/Los_Angeles`, access_role owner, primary false; no error.
+
 ---
 
 ### TC-CAL06: calendar_id='primary'
@@ -143,6 +153,8 @@ get_calendar('primary') -> {"error":"HttpError 404 ... notFound"}. Matches 🔍 
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — returned the account's primary calendar metadata (`primary: true`, time_zone UTC, description null).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — returned the account's primary calendar metadata (`primary: true`, time_zone UTC, description null).
 
 ---
 
@@ -163,6 +175,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — identical result on second call; log shows `Cached calendar <fixture id>` then `Calendar cache hit: <fixture id>` (20:24:03).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — identical result on the second call; log `Cached calendar <fixture id>` (15:17:50) then `Calendar cache hit: <fixture id>` (15:17:56). (A first attempt re-fetched because an intervening `create_calendar` correctly invalidated all calendar entries.)
+
 ---
 
 ### TC-CAL08: Non-existent calendar ID
@@ -181,6 +195,8 @@ get_calendar('totally-invalid-cal-id@example.com') -> {"error":"<HttpError 404 .
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "<HttpError 404 ... calendarList/totally-invalid-cal-id%40example.com ... notFound>"}`, not an exception.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "<HttpError 404 ... calendarList/totally-invalid-cal-id%40example.com ... notFound>"}`, not an exception.
 
 ---
 
@@ -207,6 +223,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — returned id, summary `mcp-gee-sweet-qa-lifecycle-test`, description `QA scratch calendar`, time_zone `America/Los_Angeles`; present in the follow-up `list_calendars`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `create_calendar("QA-anky-J-lifecycle-test", "QA scratch calendar", "America/Los_Angeles")` returned id, that summary, description and time_zone; present in the follow-up `list_calendars`.
+
 ---
 
 ### TC-CAL45: Create with only summary
@@ -228,6 +246,8 @@ create_calendar summary-only -> id, summary=mcp-gee-sweet-qa-minimal, descriptio
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — summary-only create succeeded, description null, time_zone `UTC` (account default); present in follow-up list.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `QA-anky-J-minimal` created with summary only: description null, time_zone `UTC` (account default); present in follow-up list (5 entries).
 
 ---
 
@@ -256,6 +276,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — response summary `mcp-gee-sweet-qa-renamed`, time_zone `America/New_York`, description unchanged; `get_calendar` reflects both.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — on the CAL44 calendar: response summary `QA-anky-J-renamed`, time_zone `America/New_York`, description `QA scratch calendar` unchanged; `get_calendar` reflects both.
+
 ---
 
 ### TC-CAL47: Change color only ⚠️ destructive
@@ -280,6 +302,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — response `color_id: "5"`, summary/description/time_zone unchanged (confirmed with `get_calendar`). Routing confirmed by source read: color goes through `calendarList().patch()`, base fields via `calendars().get()` when no other field is given.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `update_calendar(color_id="5")` → `color_id: "5"`, summary/description/time_zone unchanged (confirmed by `get_calendar`). Routing confirmed by source read (`calendar.py` ~l.365-386): color goes through `calendarList().patch()`, base fields through `calendars().get()` when no other field is given.
+
 ---
 
 ### TC-CAL48: No fields provided
@@ -302,6 +326,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — on the fixture calendar: current metadata unchanged, `color_id: null`, no error.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — on the fixture calendar: current metadata unchanged, `color_id: null`, no error.
+
 ---
 
 ### TC-CAL49: Non-existent calendar ID
@@ -321,6 +347,8 @@ update_calendar on invalid ID -> {"error":"<HttpError 404 ... notFound ...>"}, n
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "<HttpError 404 ... notFound>"}`, not an exception.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "<HttpError 404 ... calendars/totally-invalid-cal-id%40example.com ... notFound>"}`, not an exception.
 
 ---
 
@@ -348,6 +376,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"calendar_id": ..., "action": "deleted"}`; absent from follow-up `list_calendars`; `get_calendar` on it → 404 notFound error.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `QA-anky-J-renamed` → `{"calendar_id": ..., "action": "deleted"}`; absent from follow-up `list_calendars` (back to the original 3); `get_calendar` on it → 404 notFound error.
+
 ---
 
 ### TC-CAL51: Delete the minimal test calendar ⚠️ destructive
@@ -371,6 +401,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"calendar_id": ..., "action": "deleted"}`; list back to the original 3 calendars.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `QA-anky-J-minimal` (after CAL59/CAL79 used it) → `{"calendar_id": ..., "action": "deleted"}`; list back to the original 3 calendars.
+
 ---
 
 ### TC-CAL52: Non-existent calendar ID
@@ -391,6 +423,8 @@ delete_calendar 'totally-invalid-cal-id@example.com' -> {"error":"<HttpError 404
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "<HttpError 404 ... notFound>"}`, no side effects.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "<HttpError 404 ... notFound>"}`, no side effects.
 
 ---
 
@@ -419,6 +453,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — Holidays in Japan: id/summary/time_zone/access_role `reader`/primary false/color_id `8`; present in follow-up `list_calendars`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — Holidays in Japan: id/summary/time_zone UTC/access_role `reader`/primary false/color_id `8`; present in follow-up `list_calendars`.
+
 ---
 
 ### TC-CAL54: Subscribe with a color ⚠️ destructive
@@ -442,6 +478,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — Holidays in Canada with `color_id: "7"`; present in `list_calendars`. (Both holiday subscriptions removed again at the end of CAL57.)
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — Holidays in Canada with `color_id: "7"`; present in `list_calendars`.
+
 ---
 
 ### TC-CAL55: Non-existent calendar ID
@@ -462,6 +500,8 @@ add_calendar_to_list invalid ID -> {"error":"<HttpError 404 ... notFound ...>"},
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "<HttpError 404 ... notFound>"}`; follow-up list had no such entry.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "<HttpError 404 ... calendarList ... notFound>"}`; follow-up list had no such entry.
 
 ---
 
@@ -488,6 +528,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"calendar_id": "en.japanese#holiday@...", "action": "removed_from_list"}`; absent from follow-up list, Canada still present.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"calendar_id": "en.japanese#holiday@...", "action": "removed_from_list"}`; absent from follow-up list, Canada still present.
+
 ---
 
 ### TC-CAL57: Unsubscribing does not delete the calendar ⚠️ destructive
@@ -511,6 +553,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — re-subscribe succeeded with identical summary `Holidays in Japan`. Then unsubscribed Japan and Canada to restore the account's list.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — re-subscribe succeeded with identical summary `Holidays in Japan`. Then unsubscribed Japan and Canada; account list restored to its original 3.
+
 ---
 
 ### TC-CAL58: Non-existent calendar ID
@@ -531,6 +575,8 @@ remove_calendar_from_list invalid ID -> {"error":"<HttpError 404 ... notFound ..
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "<HttpError 404 ... notFound>"}`, no side effects.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "<HttpError 404 ... notFound>"}`, no side effects.
 
 ---
 
@@ -559,6 +605,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — on the fresh `mcp-gee-sweet-qa-minimal` calendar: `{"error": "Google does not allow removing a calendar you own ... (reason: cannotUnsubscribeFromOwnedCalendar). Use delete_calendar instead ..."}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — on the fresh `QA-anky-J-minimal`: `{"error": "Google does not allow removing a calendar you own from your own calendar list (reason: cannotUnsubscribeFromOwnedCalendar). Use delete_calendar instead to permanently delete it."}`.
+
 ---
 
 ## `list_calendar_acl`
@@ -582,6 +630,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — fixture calendar: 2 rules (primary-owner `user:<calendar id>` and the account's `user:` owner rule), each with id/role/scope_type/scope_value.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — fixture calendar: 2 rules (primary-owner `user:<calendar id>` and `user:<account>`), both owner, each with id/role/scope_type/scope_value.
+
 ---
 
 ### TC-CAL61: Non-existent calendar ID
@@ -601,6 +651,8 @@ list_calendar_acl(invalid id) -> [{"error":"<HttpError 404 ... notFound ...>"}],
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `[{"error": "<HttpError 404 ... notFound>"}]`, not an exception.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `[{"error": "<HttpError 404 ... acl?maxResults=250 ... notFound>"}]`, not an exception.
 
 ---
 
@@ -625,6 +677,8 @@ No calendar in reach has 100+ ACL rules (SA owns 2 fresh calendars only). Covere
 No calendar with 100+ ACL rules; the unit test passes.
 
 **Result (2026-11-08) ⏭️ SKIP — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — environmental: no calendar with 100+ ACL rules. Unit test `test_follows_next_page_token_across_pages` passes (`tests/test_calendar.py`, 104 passed).
+
+**Result (2026-12-05) ⏭️ SKIP — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — environmental: no calendar with 100+ ACL rules. Unit test `test_follows_next_page_token_across_pages` passes (`tests/test_calendar.py` full file: 106 passed).
 
 ---
 
@@ -653,6 +707,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — on the scratch lifecycle calendar (`send_notifications=false`): `{"id": "user:test@example.com", "role": "reader", "scope_type": "user", "scope_value": "test@example.com"}`; appeared in follow-up `list_calendar_acl`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — on the scratch lifecycle calendar (`send_notifications=false`): `{"id": "user:test@example.com", "role": "reader", "scope_type": "user", "scope_value": "test@example.com"}`; appeared in the follow-up `list_calendar_acl`.
+
 ---
 
 ### TC-CAL63: Add a public (default-scope) rule ⚠️ destructive
@@ -677,6 +733,10 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — scratch calendar: id `default`, role `freeBusyReader`, scope_type `default`, scope_value the API's `__public_principal__@public.calendar.google.com` sentinel; no scope_value needed. Removed in CAL67 cleanup.
 
+**Result (2026-12-05) ⏭️ SKIP — refused by session safety check, deferred to Aziz** — exact call: `add_calendar_acl(calendar_id=<QA-anky-J-renamed scratch cal>, role="freeBusyReader", scope_type="default", send_notifications=false)` was denied by the auto-mode classifier ("Undermining Oversight"). Not retried. (The approval names an anyone-with-link reader share, but a public calendar rule may not read as covered.)
+
+**Result (2026-12-06) ✅ PASS — ankylosaurus release pass, Aziz on `mcp-gee-sweet-kai-oauth`** — throwaway calendar from `create_calendar`; `add_calendar_acl(role=freeBusyReader, scope_type=default, no scope_value, send_notifications=false)` → `id: "default"`, `role: "freeBusyReader"`, `scope_type: "default"` (Google fills `scope_value` with its public principal). Rule removed, calendar deleted.
+
 ---
 
 ### TC-CAL77: scope_value rejected when scope_type is 'default' (issue #458)
@@ -699,6 +759,10 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "scope_value must not be set when scope_type is 'default'."}`; fixture ACL unchanged (still 2 rules).
 
+**Result (2026-12-05) ⏭️ SKIP — refused by session safety check, deferred to Aziz** — exact call: `add_calendar_acl(calendar_id=<TEST_CALENDAR_ID>, role="freeBusyReader", scope_type="default", scope_value="someone@example.com")` was denied by the auto-mode classifier. Not retried. (The tool short-circuits before any API call per earlier passes, but I couldn't observe it.)
+
+**Result (2026-12-06) ✅ PASS — ankylosaurus release pass, Aziz on `mcp-gee-sweet-kai-oauth`** — on the same throwaway calendar (default rule already removed): `add_calendar_acl(role=freeBusyReader, scope_type=default, scope_value=someone@example.com)` → `{"error": "scope_value must not be set when scope_type is 'default'."}`; `list_calendar_acl` afterwards shows only the two owner rules.
+
 ---
 
 ### TC-CAL64: Invalid role rejected without calling the API
@@ -719,6 +783,8 @@ add_calendar_acl role="admin" -> {"error":"Invalid role 'admin'. Must be one of:
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "Invalid role 'admin'. Must be one of: reader, writer, owner, freeBusyReader"}`; fixture ACL unchanged.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "Invalid role 'admin'. Must be one of: reader, writer, owner, freeBusyReader"}`; fixture ACL unchanged (still 2 owner rules).
 
 ---
 
@@ -741,6 +807,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "scope_value is required when scope_type is 'user'."}`; fixture ACL unchanged.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "scope_value is required when scope_type is 'user'."}`; fixture ACL unchanged.
+
 ---
 
 ### TC-CAL66: Non-existent calendar ID
@@ -760,6 +828,8 @@ add_calendar_acl on invalid calendar ID -> {"error":"<HttpError 404 ... notFound
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "<HttpError 404 ... notFound>"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "<HttpError 404 ... acl?sendNotifications=false ... notFound>"}`.
 
 ---
 
@@ -786,6 +856,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"calendar_id": ..., "rule_id": "user:test@example.com", "action": "removed"}` (and the CAL63 `default` rule likewise); follow-up list back to the 2 owner rules.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"calendar_id": ..., "rule_id": "user:test@example.com", "action": "removed"}`; follow-up list back to the 2 owner rules.
+
 ---
 
 ### TC-CAL68: Non-existent rule ID
@@ -805,6 +877,8 @@ remove_calendar_acl rule_id="totally-invalid-rule-id" -> {"error":"<HttpError 40
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "<HttpError 400 ... Invalid resource id value.>"}`, not an exception.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "<HttpError 400 ... Invalid resource id value.>"}`, not an exception.
 
 ---
 
@@ -840,6 +914,8 @@ After the pydantic 2.14.1 re-lock, reconnected: no-filter `list_events` returned
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — returned only events from now on (first: weekly instance 2026-11-09, then 11-16, the throwaway 11-20 one-off, 11-23), ordered by start, each with id/summary/start/end/status; past July events and the Sept fixture event excluded.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — with two future throwaway events added (Dec 10 lunch, Dec 20 dinner), the no-filter call returned exactly those two in start order, each with id/summary/start/end/status; the Sept fixture event and July events excluded.
+
 ---
 
 ### TC-CAL10: time_min + time_max window
@@ -860,6 +936,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — June 2026 window returned `[]` (no error); a 2026-07-01..07-05 window returned exactly the three events created there, none outside.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — June 2026 window → `[]` (no error); a 2026-07-01..07-05 window returned exactly the two shard-J events dated there, nothing outside.
+
 ---
 
 ### TC-CAL11: query string search
@@ -879,6 +957,8 @@ list_events query="dinner" -> {"result":[]} — no matches, empty not an error.
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `query="dinner"` returned only `QA-S2-Future dinner`; a non-matching term returned `[]`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `query="dinner"` returned only `QA-anky-J-Future dinner` (lunch excluded); a non-matching term → `[]`.
 
 ---
 
@@ -901,6 +981,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `QA-AllDay-Test` lists as start `2026-07-02`, end `2026-07-03`, no `T`/offset.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `QA-anky-J-AllDay-2` lists as start `2026-12-15`, end `2026-12-16`, no `T`/offset (and CAL21's event listed as `2026-07-02`/`2026-07-03` before it was deleted).
+
 ---
 
 ### TC-CAL13: Timed event format
@@ -919,6 +1001,8 @@ QA-Timed-Test in list_events: start="2026-07-01T13:00:00-04:00" — contains "T"
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — timed events list as e.g. `2026-07-01T10:00:00-07:00` (contains `T` and offset).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — timed events list as e.g. `2026-07-01T14:00:00-07:00` (contains `T` and offset).
 
 ---
 
@@ -939,6 +1023,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `max_results=0` returned exactly 1 event. `max_results=3000` returned normally (6 events in Nov); the request URL in an error response for the same arg (invalid calendar) shows `maxResults=2500`, confirming the clamp.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `max_results=0` returned exactly 1 event (2 upcoming exist). `max_results=3000` returned normally; the request URL in the error for the same arg on an invalid calendar shows `maxResults=2500`, confirming the clamp.
+
 ---
 
 ### TC-CAL15: Non-existent calendar ID
@@ -957,6 +1043,8 @@ list_events on 'invalid-cal-id@example.com' -> [{"error":"<HttpError 404 ... not
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `[{"error": "<HttpError 404 ... notFound>"}]`, from the Calendar API.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `[{"error": "<HttpError 404 ... calendars/invalid-cal-id%40example.com/events ... notFound>"}]`, from the Calendar API.
 
 ---
 
@@ -982,6 +1070,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — fixture event returned all 13 keys; organizer is the calendar's own ID string; created/updated populated. html_link opens Calendar (verified with another event's link in TC-CAL20).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — fixture event: all 13 keys; organizer is the calendar's own ID string; created/updated populated. html_link opens the event in Calendar (verified with CAL20's link in the QA browser).
+
 ---
 
 ### TC-CAL17: Attendees populated
@@ -1002,6 +1092,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 create_event with attendees gives 403 forbiddenForServiceAccounts under SA.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — on the TC-CAL22 event (the fixture event has none): `attendees: [{"email": "test@example.com", "response": "needsAction"}]`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — on the CAL22 event (the fixture event has none): `attendees: [{"email": "test@example.com", "response": "needsAction"}]`.
 
 ---
 
@@ -1024,6 +1116,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `get_event` on the QA-Weekly-Standup master: `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`; single events (fixture, QA-Full-Test) have `recurrence: null`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `get_event` on the QA-anky-J-Weekly-Standup master: `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`; its expanded instances and single events (fixture, Full-Test) have `recurrence: null`.
+
 ---
 
 ### TC-CAL19: Non-existent event ID
@@ -1042,6 +1136,8 @@ get_event event_id='invalidEventId999xyz' -> {"error":"<HttpError 404 ... notFou
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "<HttpError 404 ... events/invalidEventId999xyz ... notFound>"}` (URL names the bad ID).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "<HttpError 404 ... events/invalidEventId999xyz ... notFound>"}`.
 
 ---
 
@@ -1076,6 +1172,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — created `QA-Timed-Test` 2026-07-01T10:00:00-07:00→11:00:00-07:00, status confirmed, html_link present; log shows `Marked calendar cache dirty for <fixture id>` with the create. Playwright: html_link opened Calendar on that event's week; chip "5pm to 6pm, QA-Timed-Test, Calendar: mcp-gee-sweet-qa, July 1, 2026" (UI in UTC = 10–11 PDT). Screenshot `.playwright-mcp/S2/2026-11-08-tc-cal20-22.png`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — created `QA-anky-J-Timed-Test` 2026-07-01T10:00:00-07:00→11:00:00-07:00, status confirmed, html_link present. Playwright (URL-verified, `J/shots/tc-cal20-22.png`): the html_link opened Calendar's week of Jul 1 with chip "5pm to 6pm, QA-anky-J-Timed-Test, Calendar: mcp-gee-sweet-qa, July 1, 2026" (UI in UTC = 10–11 PDT). Stale wording: the `calendar_cache.mark_dirty` check no longer applies — by design (#1265) event writes don't invalidate the calendar cache, which holds no event data (`create_event` comment, `_invalidate_calendars` docstring); `list_events` isn't cached.
+
 ---
 
 ### TC-CAL21: All-day event ⚠️ destructive
@@ -1097,6 +1195,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Corrected (2026-10-17, #1044 audit):** the Playwright check wasn't run: the fixture-owner browser can't see SA-owned calendars (#886).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — start `2026-07-02`, end `2026-07-03` (no `T`); appears in `list_events` for that window. Playwright: "All day, QA-AllDay-Test ... July 2, 2026" chip (same screenshot).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — start `2026-07-02`, end `2026-07-03` (no `T`); in `list_events` for that window. Playwright: "All day, QA-anky-J-AllDay-Test, Calendar: mcp-gee-sweet-qa, July 2, 2026" (same screenshot).
 
 ---
 
@@ -1120,6 +1220,8 @@ create_event with attendees gives 403 forbiddenForServiceAccounts under SA.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `get_event`: description `QA test event`, location `Conference Room A`, attendees `[{"email": "test@example.com", "response": "needsAction"}]`. Playwright: chip "QA-Full-Test ... Location: Conference Room A, July 3, 2026" (same screenshot).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `get_event`: description `QA test event`, location `Conference Room A`, attendees `[{"email": "test@example.com", "response": "needsAction"}]`. Playwright: chip "9pm to 10pm, QA-anky-J-Full-Test ... Location: Conference Room A, July 3, 2026" (same screenshot).
+
 ---
 
 ### TC-CAL23: Invalid calendar ID
@@ -1138,6 +1240,8 @@ create_event on 'invalid-cal@example.com' -> {"error":"<HttpError 404 ... notFou
 API checks pass; the Playwright step was skipped (the fixture-owner browser can't see SA-owned calendars).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "<HttpError 404 ... calendars/invalid-cal%40example.com/events ... notFound>"}`, no event created.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "<HttpError 404 ... calendars/invalid-cal%40example.com/events ... notFound>"}`, no event created.
 
 ---
 
@@ -1163,6 +1267,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — response summary `QA-Timed-Updated`; `get_event` start/end/location/description unchanged; `Marked calendar cache dirty` logged. Playwright: chip "QA-Timed-Updated ... July 1, 2026" (`.playwright-mcp/S2/2026-11-08-tc-cal24-26.png`, taken after TC-CAL25's move).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — response summary `QA-anky-J-Timed-Updated`; `get_event` start/end/location/description unchanged. Playwright (URL-verified, `J/shots/tc-cal24-26.png`, taken after CAL25's move): chip "QA-anky-J-Timed-Updated ... July 1". `mark_dirty` check stale as noted in CAL20.
+
 ---
 
 ### TC-CAL25: Update start and end ⚠️ destructive
@@ -1183,6 +1289,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Corrected (2026-10-17, #1044 audit):** the Playwright check wasn't run: the fixture-owner browser can't see SA-owned calendars (#886).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — response start `2026-07-01T14:00:00-07:00`, end `15:00:00-07:00`, summary unchanged. Playwright: chip "9pm to 10pm, QA-Timed-Updated ... July 1" (UTC = 2–3pm PDT), same screenshot.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — response start `2026-07-01T14:00:00-07:00`, end `15:00:00-07:00`, summary unchanged. Playwright: chip "9pm to 10pm, QA-anky-J-Timed-Updated ... July 1" (UTC = 2–3pm PDT).
 
 ---
 
@@ -1206,6 +1314,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `get_event`: description `Updated desc`, location `Room B`, summary and attendee (`test@example.com`) unchanged. Playwright: chip "QA-Full-Test ... Location: Room B, July 3" (same screenshot).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `get_event`: description `Updated desc`, location `Room B`, summary and attendee `test@example.com` unchanged. Playwright: chip "QA-anky-J-Full-Test ... Location: Room B, July 3, 2026".
+
 ---
 
 ### TC-CAL27: Non-existent event ID
@@ -1223,6 +1333,8 @@ update_event on 'invalidEventId999xyz' -> {"error":"<HttpError 404 ... notFound 
 API checks pass; the Playwright step was skipped (the fixture-owner browser can't see SA-owned calendars).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "<HttpError 404 ... events/invalidEventId999xyz ... notFound>"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "<HttpError 404 ... events/invalidEventId999xyz ... notFound>"}`.
 
 ---
 
@@ -1248,6 +1360,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — deleted `QA-AllDay-Test`: `{"calendar_id": ..., "event_id": ..., "action": "deleted"}`; `list_events` for Jul 2 now `[]`; the delete path marks the cache dirty (`mark_dirty` logged for every event write this run). Playwright: week of Jul 1 shows QA-Timed-Updated, QA-S2-Cal2-Overlap, QA-Full-Test and no all-day chip (`.playwright-mcp/S2/2026-11-08-tc-cal28.png`).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — deleted `QA-anky-J-AllDay-Test`: `{"calendar_id": ..., "event_id": ..., "action": "deleted"}`; `list_events` for Jul 2 → `[]`. Playwright (URL-verified, `J/shots/tc-cal28.png`): week of Jul 1 shows "No all day events, Thursday, July 2" and the remaining shard-J timed events. `mark_dirty` check stale as noted in CAL20.
+
 ---
 
 ### TC-CAL29: Non-existent event ID
@@ -1266,6 +1380,8 @@ delete_event on 'invalidEventId999xyz' -> {"error":"<HttpError 404 ... notFound 
 API checks pass; the Playwright step was skipped (the fixture-owner browser can't see SA-owned calendars).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `{"error": "<HttpError 404 ... notFound>"}`, no side effects.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `{"error": "<HttpError 404 ... notFound>"}`, no side effects.
 
 ---
 
@@ -1288,6 +1404,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — 2026-07-04: `busy[fixture] == []`, `free_slots == [{start: 2026-07-04T00:00:00Z, end: 2026-07-04T23:59:59Z}]`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — 2026-07-04: `busy[fixture] == []`, `free_slots == [{start: 2026-07-04T00:00:00Z, end: 2026-07-04T23:59:59Z}]`.
+
 ---
 
 ### TC-CAL31: Single calendar — events in window
@@ -1307,6 +1425,8 @@ find_free_slots SACAL 2026-07-01 16:00-00:00Z (9am-5pm PT) -> busy[SACAL]=[{21:0
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — Jul 1 9–17 PT: busy `14:00–15:00-07:00` (the moved TC-CAL25 event); free_slots 09:00–14:00 and 15:00–17:00, RFC 3339.
+
+**Result (2026-12-05) ❌ FAIL — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — With `timezone="America/Los_Angeles"` it's right: busy `14:00–15:00-07:00`, free_slots 09:00–14:00 and 15:00–17:00. But the same Jul 1 9am–5pm PT window with the default `timezone` (UTC) — `find_free_slots([fixture], "2026-07-01T09:00:00-07:00", "2026-07-01T17:00:00-07:00")` — returns busy `21:00–22:00Z` and only one free slot `{start: 09:00:00-07:00, end: 21:00:00Z}`: the free 15:00–17:00 PT slot after the event is dropped. Cause (`calendar.py` ~l.1006-1021): the merge and the free-slot walk compare RFC 3339 strings lexically (`cursor < busy_start`, `cursor < time_max`, `max(...)`), so `"...T22:00:00Z" < "...T17:00:00-07:00"` is False when the API returns busy times in a different offset than the caller's bounds. Returned free slots also mix offsets. **UNFILED** (no matching issue; #985 is unrelated).
 
 ---
 
@@ -1329,6 +1449,8 @@ find_free_slots [SACAL, MINCAL] same window -> busy has a key per calendar; MINC
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — fixture + scratch calendar: with the scratch one empty, its busy list was `[]` and no error; after adding a 14:30–15:30 PT event there, busy has both keys and free_slots are 09:00–14:00 and 15:30–17:00 (union of the overlapping periods).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — fixture + scratch `QA-anky-J-cal2` (with `timezone="America/Los_Angeles"`): with cal2 empty, its busy list `[]` and no error; after adding 14:30–15:30 and 15:30–16:00 PT events there, busy has both keys and free_slots are 09:00–14:00 and 16:00–17:00 (union of overlapping and adjacent periods). Not affected by the CAL31 bug only because every bound and busy time shared one offset.
 
 ---
 
@@ -1353,6 +1475,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `busy["invalid-cal@example.com"] == [{"calendar_id": "invalid-cal@example.com", "calendar_summary": "invalid-cal@example.com", "error": "notFound (global)"}]`; fixture busy still populated (21:00–22:00Z); no top-level error.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — next-hour window: `busy["invalid-cal@example.com"] == [{"calendar_id": "invalid-cal@example.com", "calendar_summary": "invalid-cal@example.com", "error": "notFound (global)"}]`, fixture busy `[]`, free_slots the full window, no top-level error. With the Jul 1 window the fixture's busy was populated (21:00–22:00Z) alongside the same error entry (that call's free_slots showed the CAL31 defect).
+
 ---
 
 ### TC-CAL34: free_slots covers full window when no busy times
@@ -1371,6 +1495,8 @@ find_free_slots SACAL 2026-07-10T00:00:00Z..01:00:00Z, no events -> free_slots e
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `free_slots == [{"start": "2026-07-10T00:00:00Z", "end": "2026-07-10T01:00:00Z"}]`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `free_slots == [{"start": "2026-07-10T00:00:00Z", "end": "2026-07-10T01:00:00Z"}]`.
 
 ---
 
@@ -1394,6 +1520,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — back-to-back events 10–11 and 11–12 PT on Jul 8: one busy period 10:00–12:00 (freebusy already joins them) and free_slots 09–10, 12–13 with no zero-length gap. The tool's own merge is shown by TC-CAL32's cross-calendar overlap (14:00–15:00 + 14:30–15:30 → one gap ending 15:30).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — back-to-back events 10–11 and 11–12 PT on Jul 8 → one busy period 10:00–12:00 (freebusy joins them) and free_slots 09–10, 12–13, no zero-length gap. The tool's own merge shown in CAL32 (14:00–15:00 + 14:30–16:00 across calendars → one gap ending 16:00).
+
 ---
 
 ### TC-CAL78: find_free_slots error shape — summary fallback and no extra API call on the happy path (issue #691) (unit test)
@@ -1412,6 +1540,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — unit-level evidence: the four named `TestFindFreeSlots` tests pass (`uv run python -m pytest tests/test_calendar.py -k ...` 44 passed; full file 104 passed).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — the four named `TestFindFreeSlots` tests pass (run explicitly by node ID).
 
 ---
 
@@ -1458,6 +1588,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — on fresh `QA-OwnerAcl`: remove primary-owner rule → exact `cannotChangeOwnerAcl` message naming `delete_calendar`; add reader on that rule → exact `cannotChangeOwnerAcl ... always stays 'owner'` message without `delete_calendar`; remove/add on the account's own rule → exact `cannotChangeOwnAcl` message both times; follow-up list still 2 owner rules; invalid rule id still raw `HttpError 400`. Calendar deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — on fresh owned `QA-anky-J-minimal`: remove primary-owner rule → exact `cannotChangeOwnerAcl` message naming `delete_calendar`; add reader on it → exact `...; that rule always stays 'owner'.` without `delete_calendar`; remove/add on the account's own rule → exact `cannotChangeOwnAcl` message both times; follow-up list still 2 owner rules; `totally-invalid-rule-id` still raw `HttpError 400`. Calendar deleted (CAL51).
+
 ---
 
 ### TC-CAL80: `list_calendar_acl` returns a complete list with no partial marker on a normal calendar (issue #615)
@@ -1475,6 +1607,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — fixture calendar: same 2 rules as TC-CAL60, each with the four fields, no `error`/`partial` key.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — fixture calendar: same 2 rules as TC-CAL60, each with the four fields, no `error`/`partial` key.
 
 ---
 
@@ -1497,6 +1631,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — unit-level evidence: the five named `TestListCalendarAcl` tests pass, and `tests/drive/test_files.py::TestListDrives::test_never_ending_page_token_is_bounded` passes.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — the five named `TestListCalendarAcl` tests and `tests/drive/test_files.py::TestListDrives::test_never_ending_page_token_is_bounded` pass (explicit node IDs).
+
 ---
 
 ### TC-CAL82: `get_event` shape unchanged after sharing `_shape_event` (issue #627)
@@ -1518,6 +1654,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — fixture event: exactly the 13 listed keys; created `2026-09-03T05:32:14.000Z`, updated `...14.740Z`; start/end/organizer/attendees identical to its `list_events` entry.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — fixture event: exactly the 13 listed keys; created `2026-09-03T05:32:14.000Z`, updated `2026-09-03T05:32:14.740Z`; start/end/organizer/attendees identical to its `list_events` entry (time_min 2026-01-01 listing).
+
 ---
 
 ### TC-CAL83: `_shape_event` null guards and collision guard (issue #627) (unit test)
@@ -1536,6 +1674,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — unit-level evidence: `TestShapeEvent` (two named tests), `TestGetEvent::test_null_organizer_does_not_crash`, `TestCreateUpdateEventNullTimes` all pass.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `TestShapeEvent` (two named tests), `TestGetEvent::test_null_organizer_does_not_crash`, `TestCreateUpdateEventNullTimes` pass.
+
 ---
 
 ### TC-CAL84: `list_all_events` fan-out cap is process-wide and configurable; calendar summaries match `find_free_slots` (issues #626, #726) (unit test)
@@ -1553,6 +1693,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — unit-level evidence: `test_fan_out_cap_is_shared_across_concurrent_invocations`, `TestListAllEventsConcurrencyEnv`, `test_empty_string_summary_matches_list_all_events` pass.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `test_fan_out_cap_is_shared_across_concurrent_invocations`, `TestListAllEventsConcurrencyEnv`, `test_empty_string_summary_matches_list_all_events` pass.
 
 ---
 
@@ -1582,6 +1724,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — started 2026-07-06 (the Monday; the case's 07-07 is a Tuesday) 09:00–09:30 America/Los_Angeles: response `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`, html_link present; `get_event` master recurrence non-null; expanded list shows Monday instances. Playwright: July month view shows QA-Weekly-Standup on Jul 6/13/20/27 (`.playwright-mcp/S2/2026-11-08-tc-cal36-40.png`).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — started 2026-07-06 (the Monday; the case's 07-07 is a Tuesday — stale wording) 09:00–09:30 America/Los_Angeles: response `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`, html_link present, master id has no date suffix; `get_event` master recurrence non-null; expanded list shows Monday instances. Playwright (URL-verified, `J/shots/tc-cal36-40.png`): July month view shows QA-anky-J-Weekly-Standup on Jul 6/13/20/27.
+
 ---
 
 ### TC-CAL37: Create a daily recurring event with COUNT limit ⚠️ destructive
@@ -1606,6 +1750,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — response `RRULE:FREQ=DAILY;COUNT=5`; expanded list for Jul 7–28 shows exactly 5 instances (Jul 14–18), none after. Playwright: 5 QA-Daily-5x chips Jul 14–18 (same screenshot).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — response `RRULE:FREQ=DAILY;COUNT=5`; expanded list for Jul 7–28 shows exactly 5 instances (Jul 14–18), none after. Playwright: 5 QA-anky-J-Daily-5x chips Jul 14–18 (same screenshot).
+
 ---
 
 ### TC-CAL38: Recurrence absent when not provided
@@ -1629,6 +1775,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Corrected (2026-10-17, #1044 audit):** the Playwright check wasn't run: the fixture-owner browser can't see SA-owned calendars (#886).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `QA-OneOff` response `recurrence: null`; appears as a single plain event, never as a series. Playwright: single chip Jul 21 (same screenshot).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `QA-anky-J-OneOff` response `recurrence: null`; in `list_events(expand_recurring=False)` it's one plain entry, recurrence null. Playwright: single chip Jul 21 (same screenshot).
 
 ---
 
@@ -1659,6 +1807,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — no time filter: returned the QA-Weekly-Standup master once (id `93frfanrt24vsfboi5b4tcnjn4`, no `_date` suffix, recurrence RRULE) plus the future one-off `QA-S2-Future dinner` once. (QA-Daily-5x ended in July, so is correctly absent for time_min=now.) Playwright: the series in the UI (same month screenshot).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — no time filter: returned the Weekly-Standup master once (id `qp7mm1vu...` with no `_date` suffix, recurrence RRULE) plus the future one-offs (lunch, dinner, AllDay-2) once each; no instance IDs. With `time_min` Jul 1 and `query="QA-anky-J"`, Daily-5x also appears once as master (`RRULE:FREQ=DAILY;COUNT=5`). Playwright: same month screenshot.
+
 ---
 
 ### TC-CAL40: expand_recurring=True (default) expands instances
@@ -1684,6 +1834,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Corrected (2026-10-17, #1044 audit):** the Playwright check wasn't run: the fixture-owner browser can't see SA-owned calendars (#886).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — Jul 7–28 window: Monday instances Jul 13, 20, 27 (3, since Jul 7 is a Tuesday), ids `93frfanrt24vsfboi5b4tcnjn4_2026MMDDT160000Z`, each `recurrence: null`. Playwright: same month screenshot.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — Jul 7–28 window: Monday instances Jul 13, 20, 27 (3, since the series starts Jul 6), ids `qp7mm1vu..._2026MMDDT160000Z`, each `recurrence: null`. Playwright: same month screenshot.
 
 ---
 
@@ -1711,6 +1863,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — response `recurrence: ["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO"]`, summary/start/end unchanged; 4-week window Jul 6–Aug 2 now returns 2 instances (Jul 6, Jul 20) instead of 4.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — response `recurrence: ["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO"]`, summary/start/end unchanged; 4-week window Jul 6–Aug 2 now returns 2 instances (Jul 6, Jul 20) instead of 4.
+
 ---
 
 ### TC-CAL42: Remove recurrence by passing an empty list ⚠️ destructive
@@ -1734,6 +1888,8 @@ update_event(master, recurrence=[]) -> response recurrence: null. list_events(ex
 API checks pass; the Playwright step was skipped (the fixture-owner browser can't see SA-owned calendars).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `recurrence=[]` → response `recurrence: null`; `expand_recurring=False` lists it with `recurrence: null`; expanded Jul 5–Dec list has only the single Jul 6 occurrence.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `recurrence=[]` → response `recurrence: null`; `expand_recurring=False` lists it once with `recurrence: null`; expanded Jul 5–Dec 31 list has only the single Jul 6 occurrence.
 
 ---
 
@@ -1759,6 +1915,8 @@ update_event(instance jkk1ai0c..._20260714T150000Z, summary="QA-Daily-5x (Modifi
 API checks pass; the Playwright step was skipped (the fixture-owner browser can't see SA-owned calendars).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — instance `..._20260714T150000Z` renamed `QA-Daily-5x (Modified)`; Jul 15–18 instances still `QA-Daily-5x`; master `get_event` summary unchanged with `RRULE:FREQ=DAILY;COUNT=5`; non-expanded list shows the override as a separate exception entry.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — instance `..._20260714T150000Z` renamed `QA-anky-J-Daily-5x (Modified)`; Jul 15–18 instances still `QA-anky-J-Daily-5x`; master `get_event` summary unchanged with `RRULE:FREQ=DAILY;COUNT=5`.
 
 ---
 
@@ -1787,6 +1945,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — no calendar_ids, Jul 1 window: flat list with the fixture's event (`QA-Timed-Updated`, i.e. TC-CAL20's event after TC-CAL24's rename) tagged `calendar_summary: "mcp-gee-sweet-qa"`, and the scratch calendar's `QA-S2-Cal2-Overlap` tagged `mcp-gee-sweet-qa-renamed`; every entry has both fields.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — no calendar_ids, Jul 1 window: flat list with the fixture's `QA-anky-J-Timed-Updated` (TC-CAL20's event after the rename) tagged `calendar_summary: "mcp-gee-sweet-qa"`, and the scratch calendar's two events tagged `QA-anky-J-cal2`; every entry has both fields.
+
 ---
 
 ### TC-CAL70: Explicit calendar_ids restricts the fan-out
@@ -1807,6 +1967,8 @@ list_all_events calendar_ids=[SACAL] -> only SACAL's event; QA-MinCal-Event (on 
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — only the fixture event returned; the scratch calendar's same-window event absent.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — only the fixture event returned; the scratch calendar's same-window events absent.
 
 ---
 
@@ -1835,6 +1997,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — dict keyed `mcp-gee-sweet-qa` and `mcp-gee-sweet-qa-renamed`, each with its own event carrying matching calendar_id/calendar_summary. Duplicate-summary disambiguation not exercised live (no such pair); covered by `test_group_by_calendar_disambiguates_colliding_summaries` (passes).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — dict keyed `mcp-gee-sweet-qa` (1 event) and `QA-anky-J-cal2` (2 events), each event's calendar_id/calendar_summary matching its key. Duplicate-summary disambiguation not exercised live (no such pair); `test_group_by_calendar_disambiguates_colliding_summaries` passes.
+
 ---
 
 ### TC-CAL72: One invalid calendar_id does not abort the batch (flat list)
@@ -1857,6 +2021,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — flat list: fixture event present, plus one `{"calendar_id": "invalid-cal@example.com", "calendar_summary": "invalid-cal@example.com", "error": "<HttpError 404 ...>"}` with no event fields.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — flat list: fixture event present, plus one `{"calendar_id": "invalid-cal@example.com", "calendar_summary": "invalid-cal@example.com", "error": "<HttpError 404 ...>"}` with no event fields; no top-level error.
 
 ---
 
@@ -1883,6 +2049,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `result["invalid-cal@example.com"] == {"error": "<HttpError 404 ...>", "calendar_id": "invalid-cal@example.com"}`; `mcp-gee-sweet-qa` still maps to its event list.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `result["invalid-cal@example.com"] == {"error": "<HttpError 404 ...>", "calendar_id": "invalid-cal@example.com"}`; `mcp-gee-sweet-qa` still maps to its event list.
+
 ---
 
 ### TC-CAL74: query is forwarded to every calendar in the fan-out
@@ -1905,6 +2073,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `query="QA-Timed-Updated"` (the TC-CAL20 event's current title) over fixture + scratch calendar for 2026: one hit from the fixture; nothing from the scratch calendar, whose `QA-S2-Cal2-Overlap` would otherwise be in range.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `query="QA-anky-J-Timed-Updated"` (TC-CAL20's event's current title) over fixture + scratch calendar for 2026: one hit from the fixture; nothing from the scratch calendar, whose two Jul 1 events would otherwise be in range.
 
 ---
 
@@ -1935,6 +2105,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 - The calendar-list fetch backing `summary_by_id` (`calendar.py`, before `_fetch_one`) had no try/except and could abort the whole batch on a transient failure even when `calendar_ids` was given explicitly (so the fetch was only needed for display names). Now caught: with explicit `calendar_ids`, the call proceeds using the bare IDs as display names; with no `calendar_ids` (so there's no other way to know what to query), it returns a single top-level `{"error": ...}` instead of raising. Forcing a live `calendarList().list()` failure isn't something QA can safely trigger against a real account — covered by `test_calendar_list_fetch_failure_with_explicit_calendar_ids_does_not_abort` and `test_calendar_list_fetch_failure_without_calendar_ids_returns_top_level_error` in `tests/test_calendar.py` only. Documented scoping decision, not an oversight.
 - `time_min`'s default (`datetime.now(timezone.utc)`) was computed independently inside each concurrent per-calendar task, so calendars in the same call could query against slightly different "now" instants under real contention. Now computed once before the fan-out and reused by every task. Not distinguishable via a single live call's response (there's no observable difference unless an event's start time falls in the microseconds-wide window between two independent `datetime.now()` calls) — covered by `test_default_time_min_is_computed_once_for_the_whole_batch` in `tests/test_calendar.py` only.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `list_all_events([fixture], expand_recurring=false, query="Standup")` (narrower query than the case's `"QA-"`, run before CAL42): `QA-anky-J-Weekly-Standup` appeared once as its master (id without date suffix, `recurrence` RRULE populated), not as instances.
+
 ---
 
 ## Cache invalidation for cancelled writes
@@ -1962,6 +2134,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-11-14) ✅ PASS — PR #1492 round 1 (Kit) @ 520a3830, OAuth on `mcp-gee-sweet-kit`** — step 1 printed `calendar cache marked dirty for {CALENDAR_ID} (write landed: no)`, `cancelled create_event while its write was in flight; the tool returned nothing`, then `(write landed: yes)` and `writes sent: 1; landed: 1`, all on the first run. Step 2: `list_events` returned `TC-1265 event` (all-day, 2030-01-01). Event deleted.
 
 **Result (2026-11-14) ✅ PASS — PR #1492 round 2 (Kit) @ 29d6297c, OAuth on `mcp-gee-sweet-kit`, the `update_calendar` version of this case** — step 1: `description` = `QA fixture calendar for mcp-gee-sweet integration tests. Do not delete.` Step 2 printed `calendar cache: every calendar marked dirty (write landed: no)`, `cancelled update_calendar while its write was in flight; the tool returned nothing`, then `(write landed: yes)` and `writes sent: 1; landed: 1`, on the first run. Step 3: `description` = `TC-1265 description`. Cleanup restored the original description. Extra live probes on the same server: (a) `get_calendar("primary")`, then `update_calendar(calendar_id=<primary address>, description=…)`, then `get_calendar("primary")` showed the new description with no `refresh_cache`; (b) `update_calendar({CALENDAR_ID}, description=…, color_id="999")` returned the 400 `Invalid color.` error, and the next `get_calendar` showed the description that landed, not the cached one. Both descriptions restored.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth` + `scripts/qa_cancel_inflight_write.py` run from Aziz's worktree with its own in-place OAuth token** — step 1 description `QA fixture calendar for mcp-gee-sweet integration tests. Do not delete.` Step 2 printed, first run: `calendar cache: every calendar marked dirty (write landed: no)`, `cancelled update_calendar while its write was in flight; the tool returned nothing`, `calendar cache: every calendar marked dirty (write landed: yes)`, `writes sent: 1; landed: 1`. Step 3 after `refresh_cache`: description `TC-1265 description`. Cleanup restored the original description.
 
 ---
 
@@ -1992,6 +2166,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-12-03) ⚠️ PARTIAL — PR #1733 round 1 (Sky) @ 927e34d5, OAuth on `mcp-gee-sweet-sky`** — step 1 succeeded, and step 3 showed `{EVENT_A}` with `description` `["agenda", "notes"]` and `location` `{"room": 4}`. Steps 2 and 4 ran but didn't reach the server as text: Claude Code sent `null` as a JSON null (Client note), so `{EVENT_B}` had no description and step 4 left the summary unchanged. Verified on the server's argument path instead: `pre_parse_json` + `model_validate` gave `'null'` for both `summary` and `description`, and a JSON null gave None. Step 5: after `description="to be cleared"`, `description=""` left `{EVENT_B}` with no description. Extra: `create_event(summary="null")` stored the text `null`, and `copy_sheet` on a tab named `[2024]` worked through both the new names (`spreadsheet_id`/`sheet`/`new_name`) and the deprecated `src_spreadsheet`/`src_sheet`/`dst_sheet` (the `renamed_params` path). All events and tabs deleted.
 
 **Result (2026-12-03) ✅ PASS — PR #1733 round 2 (Sky) @ 93e0e8e8, OAuth on `mcp-gee-sweet-sky`** — steps 1, 3 and 5 live: `{EVENT_A}` kept `description` `["agenda", "notes"]` and `location` `{"room": 4}`, and `description=""` cleared `{EVENT_B}`'s `to be cleared`. Steps 2 and 4 by the Client note's argument-path check: `update_event`'s model gave `summary` `'null'` and `description` `'[1, 2]'`. Round 1's send-backs, checked through each registered tool's `pre_parse_json` + `model_validate`: the text `null` in `get_sheet_data(local_path=)`, `create_doc(folder_id=)` and `list_events(time_min=)` is now None (`NullableRef`), while `copy_sheet(spreadsheet_id="null")`, a renamed required parameter, keeps it as text. Live `list_events` with a real `time_min`/`time_max` returned the fixture event, and `copy_sheet` on a tab named `[2024]` worked through both the new and the deprecated names. All events and tabs deleted.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — Step 1 succeeded; step 3: `{EVENT_A}` has description `["agenda", "notes"]` and location `{"room": 4}`. Steps 2 and 4, as the case's Client note predicts, didn't reach the server as text (Claude Code sent `null` as JSON null: `{EVENT_B}` got no description; step 4 left the summary unchanged, description/location unchanged). Verified on the server's argument path per the Client note (fresh interpreter, `ENABLED_TOOLS=all`): `update_event` `pre_parse_json`+`model_validate` gave `summary == description == 'null'`; `create_event` gave description `'null'`, location `'[1, 2]'`. Step 5: after `description="to be cleared"`, `description=""` left `{EVENT_B}` with description null. Both events deleted.
 
 ---
 
@@ -2026,3 +2202,14 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-12-05) ❌ FAIL — PR #1774 round 1 (Rio) @ 3793eedd, OAuth on `mcp-gee-sweet-rio`** — run with dates in 2026-12 instead of 2030. Steps 2–4 pass: the 11:00–11:30 window returned the 10:00–12:00 event, the 12:00–13:00 and 09:00–10:00 windows returned nothing, and `list_all_events` with `time_min` 11:59 returned it. Steps 5–6 pass: `description=""`/`location=""` read back `null` on the event and on the calendar, and the fixture description was restored. Step 7: the start stayed 10:00Z (`02:00-08:00`), so the docstring's "applied to the start and end" overstates what `timezone` does (the code only sets `timeZone`). Steps 8 and 9 fail: both return `HttpError 400 "Invalid start time."`, because the patch sends `date` without clearing the stored `dateTime`, or the reverse. Both events deleted.
 
 **Result (2026-12-05) ✅ PASS — PR #1774 round 2 (Rio) @ 5380256a, OAuth on `mcp-gee-sweet-rio`** — every step run as written, with the 2030 dates. Steps 2–4: the 11:00–11:30 window and `list_all_events` from 11:59 returned `{EVENT_A}`, and the 12:00–13:00 and 09:00–10:00 windows returned nothing. Steps 5–6: `""` cleared the event's description and location and the calendar's description (fixture description restored). Step 7: start stayed `02:00-08:00` (10:00Z), and a timed-to-timed move still works with `date: null` in the patch. Step 8: `{EVENT_A}` became all-day `2030-03-02`/`2030-03-03`, and a later all-day move to `2030-03-04` worked. Step 9: `{EVENT_B}` became timed `2030-03-02T10:00:00-08:00`–`11:00`, confirmed with `get_event`. Both events deleted.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — every step as written with 2030 dates. Steps 2–4: the 11:00–11:30 window and `list_all_events` from 11:59 returned `{EVENT_A}`; the 12:00–13:00 and 09:00–10:00 windows returned nothing. Steps 5–6: `""` cleared the event's description and location (read back null) and the calendar's description (null; fixture description restored). Step 7: start stayed `02:00-08:00` (10:00Z). Step 8: `{EVENT_A}` became all-day `2030-03-02`/`2030-03-03`; step 9: `{EVENT_B}` became timed `2030-03-02T10:00:00-08:00`–`11:00`, both confirmed with `get_event`. Both events deleted.
+
+---
+## Cleanup
+All shard-J events deleted (fixture calendar again holds only `QA Test Event`, unchanged); scratch calendars `QA-anky-J-renamed`, `QA-anky-J-minimal`, `QA-anky-J-cal2` deleted; Japan/Canada holiday subscriptions removed (list back to the original 3); fixture calendar description restored after CAL85 and CAL87; `user:test@example.com` ACL removed. No Drive files created, so no run folder. Browser tab closed. Screenshots: `/Users/kevin/.claude/jobs/84e7e10e/tmp/J/shots/` (tc-cal20-22, tc-cal24-26, tc-cal28, tc-cal36-40). Side effect: dismissed Calendar's one-time "dark mode now available" dialog with "Got it" (Light kept) in the QA browser.
+
+## Stale case wording (not defects)
+- TC-CAL20/24/28: "`calendar_cache.mark_dirty` called" — event writes deliberately don't touch the calendar cache since #1265 (`_invalidate_calendars` docstring); the check should be dropped.
+- TC-CAL36: "starting 2026-07-07" is a Tuesday; used Monday 2026-07-06 as the last pass did.
+- TC-CAL31/32 prompts don't say to pass `timezone`; with the default UTC and PT bounds, TC-CAL31's defect shows (see its entry).

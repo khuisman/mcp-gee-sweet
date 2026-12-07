@@ -33,6 +33,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `get_sheet_data(Sales)` returned 6 rows × 4 columns (Product/Q1/Q2/Q3). Totals came back computed as 650/670/705, not formula strings. No error.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `get_sheet_data(Sales)` returned 6 rows × 4 columns (Product/Q1/Q2/Q3); Totals computed 650/670/705, not formulas. No error.
+
 ---
 
 ### TC-R02: Explicit range
@@ -54,6 +56,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `range="A1:C3"` returned 3×3: Product/Q1/Q2, Widget/100/120, Gadget/200/180.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `range="A1:C3"` returned 3×3: Product/Q1/Q2, Widget/100/120, Gadget/200/180.
+
 ---
 
 ### TC-R03: Grid data with an explicit range
@@ -73,6 +77,8 @@ rowData present; range A1:D6 honored; no auto-detect probe (range given)
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `range="A1:D6", include_grid_data=True` was written to scratch via `local_path` (20,507 bytes, range `Sales!A1:D6`). `sheets[0].data[0].rowData` held 6 rows × 4 values, Totals formattedValue 650/670/705. The returned range is the one given.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `range="A1:D6", include_grid_data=True` written via `local_path` (20,504 bytes, range `Sales!A1:D6`); `sheets[0].data[0].rowData` held 6×4, Totals formattedValue 650/670/705. Returned range is the one given.
 
 ---
 
@@ -97,6 +103,8 @@ No range + grid data: rowData scoped to used 6×4 range only (grid is 1000×26);
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — With no `range`, the call returned range `Sales!A1:D6` (20,507 bytes, the same as TC-R03's explicit range). `rowData` covered only 6 rows × 4 columns, against the copy's real 996×28 grid. No error. The probe request itself isn't visible to the client; the scoped range shows it ran.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — No range: returned range `Sales!A1:D6` (20,504 bytes, identical to TC-R03); rowData 6×4 against the fixture's 996×28 grid. No error. (Probe request not visible to the client; scoped range shows it ran.)
 
 ---
 
@@ -125,6 +133,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Ran on a scratch tab `S5-SizeScratch` on the copy, formatted A1:Z200 as in the Setup. `get_sheet_data(range="A1:Z200", include_grid_data=True)` raised: "the response is 4085944 characters, over the 1000000-character safety cap … Narrow the range, or Pass local_path … or set MAX_TOOL_RESPONSE_CHARS". The exact size shows the fetch completed before the check. Scratch tab deleted. Side observation (cosmetic, UNFILED): the message reads "Narrow the range, or Pass local_path" with a capital P mid-sentence. `data.py`'s hint ends "Narrow the range, or " and the shared `enforce_response_size_cap` text starts with "Pass".
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Scratch tab `F-SizeScratch` on the copy, A1:Z200 formatted per Setup. `get_sheet_data(range="A1:Z200", include_grid_data=True)` raised "the response is 4085936 characters, over the 1000000-character safety cap … Narrow the range. Pass local_path … or set MAX_TOOL_RESPONSE_CHARS". Exact size shows fetch completed first. Scratch tab deleted. (The ornithomimus "or Pass" capitalization nit is fixed: now two sentences.)
+
 ---
 
 ### TC-R03d: Grid data with local_path writes to disk instead of returning inline (issue #235)
@@ -148,6 +158,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — The same call with `local_path=<scratch>/qa_grid_data.json` returned `{local_path, bytes_written: 4085944, spreadsheet_id, sheet, range}` and no error. `wc -c` on the file matched 4,085,944. It held 200×26 `rowData` with bold, background {0.898, 0.949, 1} and NUMBER format. File deleted afterward.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Same call with `local_path=<scratch>/qa_grid_data.json` returned `{local_path, bytes_written: 4085936, spreadsheet_id, sheet, range}`, no error. `wc -c` matched 4,085,936; file held 200×26 rowData with bold, background {0.898, 0.949, 1}, NUMBER. File deleted.
+
 ---
 
 ### TC-R03e: MAX_TOOL_RESPONSE_CHARS raises the cap (issue #235)
@@ -168,6 +180,20 @@ Requires server restart with changed MAX_TOOL_RESPONSE_CHARS env var — not pos
 Needs a server restart with a changed MAX_TOOL_RESPONSE_CHARS.
 
 **Result (2026-11-08) ⏭️ SKIP — ornithomimus release pass, shard S5 on `kai-sa`** — Needs a server restart with `MAX_TOOL_RESPONSE_CHARS=200000`; deferred to Aziz. Unit-level evidence: the tests the case names, `test_cap_is_configurable` (tests/sheets/test_data.py) and `test_env_var_sets_cap_at_import_time` (tests/test_response_limits.py), passed (2 passed) in Aziz's worktree @ f98c67b7.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M on throwaway stdio SA servers (`CACHE_DB_PATH=:memory:`)** — Scratch sheet `R03e scratch` in the shard copy, `A1:Z23` formatted as TC-R38 says. Default server: `get_sheet_data(..., include_grid_data=True)` succeeded with `rowData` and `bold: true` present (the cap measured it under 1,000,000). `MAX_TOOL_RESPONSE_CHARS=200000` server, same call: `get_sheet_data(include_grid_data=True): the response is 472119 characters, over the 200000-character safety cap. ...` — the cap is read from the env. The env var was set only in that child process; scratch sheet deleted.
+
+# Stale wording (not defects)
+- TC-I05/I06: lists now include `search_tools`/`run_read_tool`/`run_tool` (#1750).
+- TC-I31: 15 Gmail tools, not 11.
+- TC-I40/I44: error texts; `list_spreadsheets` isn't in the per-client default view, so the case needs `ENABLED_TOOLS=all`.
+- TC-I59 step 5, TC-I69 check 4, TC-I70 checks 1/3/4: counts predate #1750 / the current tool total (now +3 search tools; off+all is 147, not 134).
+- TC-I72 check 1: `share_file` is in `sheets` by design (`groups=("sheets",)`, the replacement for the deprecated `share_spreadsheet`).
+
+# Wrap-up
+- I trashed the run folder `QA-anky-M-2026-12-05` with `delete_file`, so it isn't permanently deleted. That covers the shard copy and every Drive file this shard created. No Drive files were kept: the TC-I23 FAIL evidence is in the local logs at `tmp/M/logs/i23*.log`.
+- The TC-I67 150 MB file was deleted. No scratch file over 10 MB remains.
+- No harness servers are still running.
 
 ---
 
@@ -196,6 +222,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Scratch tab `S5-R38Scratch`, A1:Z23 formatted as in the Setup. The inline `get_sheet_data(include_grid_data=True)` raised no server ValueError. The response was 428,787 characters (between 40,000 and 1,000,000); Claude Code's own client cap spilled it to a file. `rowData` had 23×26 cells with effectiveFormat bold=true, background {0.898, 0.949, 1} and NUMBER format. Scratch tab deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Scratch tab `F-R38Scratch`, A1:Z23 formatted per Setup. Inline `get_sheet_data(include_grid_data=True)` raised no server ValueError; response 428,781 chars (between 40k and 1M), spilled to a file only by Claude Code's own client cap. rowData 23×26 with bold=true, background {0.898,0.949,1}, NUMBER. Scratch tab deleted.
+
 ---
 
 ### TC-R04: Non-existent sheet name
@@ -216,6 +244,8 @@ Nonexistent sheet → HttpError 400 "Unable to parse range: DoesNotExist" — cl
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Returned `{"error": "<HttpError 400 … Unable to parse range: DoesNotExist …>"}`, a clean error dict that names the sheet.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Returned `{"error": "<HttpError 400 … Unable to parse range: DoesNotExist>"}`, a clean dict naming the sheet.
 
 ---
 
@@ -238,6 +268,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Returned `{"error": "<HttpError 404 … Requested entity was not found. …>"}`. No crash and no silent empty result.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Returned `{"error": "<HttpError 404 … Requested entity was not found.>"}`; no crash, no silent empty.
+
 ---
 
 ### TC-R06: Range beyond data bounds
@@ -256,6 +288,8 @@ A100:Z200 → values: [], no error
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `A100:Z200` returned `values: []` with no error.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `A100:Z200` returned `values: []`, no error.
 
 ---
 
@@ -276,6 +310,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `Notes & Misc` resolved (range `'Notes & Misc'`). 2 rows: Date/Note, then `11/9/2026`/"Setup complete". The date is TODAY() computed in the spreadsheet's `Etc/GMT` time zone; it was already 11/9 in UTC at run time.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `Notes & Misc` resolved (range `'Notes & Misc'`); 2 rows: Date/Note, `12/5/2026`/"Setup complete" (TODAY() computed, today's date).
 
 ---
 
@@ -299,6 +335,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Returned `{"error": "<HttpError 400 … ?ranges=Sales!!!!BadRange!!!&includeGridData=true … Unable to parse range: Sales!!!!BadRange!!!>"}`, not a raw exception. No size-cap check fired.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Returned `{"error": "<HttpError 400 … ?ranges=Sales!!!!BadRange!!!&includeGridData=true … Unable to parse range>"}`; no size-cap check fired.
+
 ---
 
 ### TC-R43: Malformed sheet name during auto-detection returns a clean error (issue #757)
@@ -320,6 +358,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `sheet="DoesNotExist", include_grid_data=True`, no range: returned `{"error": …}`. The failing URL is the values probe (`/values/DoesNotExist`), so the includeGridData call was never made.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `sheet="DoesNotExist", include_grid_data=True`, no range: `{"error": …}` whose URL is the values probe (`/values/DoesNotExist`), so the includeGridData call never ran.
 
 ---
 
@@ -348,6 +388,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Row 6 came back as `=SUM(B2:B5)`/`=SUM(C2:C5)`/`=SUM(D2:D5)`. Data rows came back as literal ints (100, 120, …).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `get_sheet_formulas(Sales)` (deprecated alias, still listed) returned row 6 as `=SUM(B2:B5)`/`=SUM(C2:C5)`/`=SUM(D2:D5)`; data rows literal ints (100, 120, …).
+
 ---
 
 ### TC-R09: Sheet with no formulas
@@ -365,6 +407,8 @@ Empty sheet formulas → []
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `get_sheet_formulas(Empty)` returned `[]`, no error.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `get_sheet_formulas(Empty)` returned `[]`, no error.
 
 ---
 
@@ -386,6 +430,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — A2 returned `=TODAY()`; B2 returned the literal "Setup complete".
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — A2 `=TODAY()`, B2 literal "Setup complete".
+
 ---
 
 ### TC-R11: No range provided — fetches entire sheet
@@ -405,6 +451,8 @@ No range → all 6 rows, row 6 formula strings; matches TC-R08
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — With no range, all 6 rows came back and row 6 was formula strings, identical to TC-R08 (the same call).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — No range: all 6 rows, row 6 formula strings; identical to TC-R08 (same call).
 
 ---
 
@@ -426,6 +474,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Returned `{"result": {"error": "<HttpError 400 … Unable to parse range: Sales!!!!BadRange!!! …>"}}`, not a raw exception. The error dict sits under `result` because the tool's return type is wrapped.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Returned `{"result": {"error": "<HttpError 400 … valueRenderOption=FORMULA … Unable to parse range: Sales!!!!BadRange!!!>"}}`, not a raw exception.
 
 ---
 
@@ -449,6 +499,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Returned 2 results: Sales (6 rows, Totals 650/670/705) and Notes & Misc (Date/Note, 11/9/2026/Setup complete). Neither had an error.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — 2 results: Sales (6 rows, Totals 650/670/705) and Notes & Misc (Date/Note, 12/5/2026/Setup complete); no errors.
+
 ---
 
 ### TC-R13: One query with missing required keys
@@ -467,6 +519,8 @@ Sales ok; 2nd query (no sheet) → error "Missing required keys (spreadsheet_id,
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — The Sales query returned its data. The second query (no `sheet`) returned `error: "Missing required keys (spreadsheet_id, sheet)"` without affecting the first.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Sales returned data; the no-`sheet` query returned `error: "Missing required keys (spreadsheet_id, sheet)"` without affecting the first.
 
 ---
 
@@ -487,6 +541,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — FakeSheet1 and FakeSheet2 came back as a list of 2 entries, each with an `error` (HttpError 400 "Unable to parse range"). No top-level error.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — List of 2 entries, each with `error` (HttpError 400 Unable to parse range: FakeSheet1/FakeSheet2). No top-level error.
+
 ---
 
 ### TC-R15: Empty queries list
@@ -504,6 +560,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Returned `[]`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Returned `[]`.
 
 ---
 
@@ -538,6 +596,8 @@ Three 5-range orderings returned cell-exact, in-order results.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Within-call concurrency, 2 runs. A1/B1/C1/A2/B2 returned Product/Q1/Q2/Widget/100 in order. The reversed order B2/A2/C1/B1/A1 returned 100/Widget/Q2/Q1/Product. Zero errors.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Within-call, 2 runs. A1/B1/C1/A2/B2 → Product/Q1/Q2/Widget/100 in order; reversed B2/A2/C1/B1/A1 → 100/Widget/Q2/Q1/Product. Zero errors.
+
 ---
 
 ### TC-R39: `get_multiple_sheet_data` emits `notifications/progress` updates as each query completes (issue #355)
@@ -560,6 +620,8 @@ None.
 Correct results; progress notifications aren't visible in this client.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `Sales!A1:B2` + `Notes & Misc!A1` returned 2 results (Product/Q1, Widget/100; Date) and no error. Progress notifications aren't visible in this client; the case allows that.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `Sales!A1:B2` + `Notes & Misc!A1` returned 2 results (Product/Q1, Widget/100; Date), no error. Progress notifications aren't visible in this client; the case allows that.
 
 ---
 
@@ -589,6 +651,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — All 3 sheets came back. Sales had headers Product/Q1/Q2/Q3 and 4 first rows. Notes & Misc had Date/Note. Empty had `headers: []`, `first_rows: []`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Summary of the copy returned all 3 sheets: Sales headers Product/Q1/Q2/Q3 + 4 first rows; Notes & Misc Date/Note; Empty `headers: []`, `first_rows: []`.
+
 ---
 
 ### TC-R37: Concurrent summary across multiple distinct spreadsheets — no cross-attribution ⚠️ requires-oauth (issue #183)
@@ -617,6 +681,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Created QA-Summary-183-B/-C in the run folder, with A1 `marker-B`/`marker-C`. One call over [copy, B, C] returned 3 entries in order. Each entry's title and headers were its own (marker-B/colB with rowB; marker-C/colC with rowC). No errors. Both throwaways trashed. Ran on the service account, despite the requires-oauth tag.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Created QA-Summary-183-B/-C in the run folder (A1 `marker-B`/`marker-C`). One call over [copy, B, C] returned 3 entries in order, each with its own title and headers (marker-B/colB + rowB; marker-C/colC + rowC). No errors. Both throwaways trashed. Ran on the service account per assignment despite the requires-oauth tag.
+
 ---
 
 ### TC-R17: Cache hit — second call skips API
@@ -639,6 +705,8 @@ Second call identical; the cache-hit log line isn't visible to the client.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — The second summary returned identical data. `/tmp/mcp-gee-sweet.log` showed 3 `Sheet data cache hit: <copy>/<sheetId>` lines at 20:26:34 for sheets 0/456535548/547522895. Those followed the first call's `Cached sheet data` lines at 20:26:29. The copy's ID is unique to this shard.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Second summary returned identical data. `/tmp/mcp-gee-sweet.log` showed `Cached sheet data for <copy>/0, /456535548, /547522895` at 14:52:38 (first call) then three `Sheet data cache hit: <copy>/<sheetId>` lines at 14:52:41 (second call). Copy ID is unique to this shard.
+
 ---
 
 ### TC-R18: rows_to_fetch=1 — only header returned
@@ -657,6 +725,8 @@ rows_to_fetch=1 → headers present, first_rows []
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Sales headers were present with `first_rows: []`, and the same held for the other sheets.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Sales headers present, `first_rows: []`; same for the other sheets.
 
 ---
 
@@ -680,6 +750,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — This ran on a warm cache, after rows_to_fetch=5 calls (the #254 scenario). The result matched TC-R18: headers present, `first_rows: []` for every sheet.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Run on a warm cache (after rows_to_fetch=5 calls, the #254 scenario): identical to TC-R18 — headers present, `first_rows: []` for every sheet. 🔍 Clamping to 1 observed.
+
 ---
 
 ### TC-R20: Spreadsheet with empty sheet
@@ -699,6 +771,8 @@ Empty sheet entry headers [] / first_rows []; no error; other sheets fine
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — The Empty entry had `headers: []`, `first_rows: []`, `error: null`. Sales and Notes & Misc were unaffected (from the TC-R16 call).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Empty entry `headers: []`, `first_rows: []`, `error: null`; Sales/Notes & Misc unaffected (TC-R16 call).
 
 ---
 
@@ -720,6 +794,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — The copy got a normal summary. `invalidid123xyz` got `error: "Error fetching spreadsheet invalidid123xyz: <HttpError 404 … Requested entity was not found.>"`. Both entries were present, with no top-level error.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Copy got a normal summary; `invalidid123xyz` got `error: "Error fetching spreadsheet invalidid123xyz: <HttpError 404 … Requested entity was not found.>"`. Both present, no top-level error.
+
 ---
 
 ### TC-R22: Range format verification
@@ -739,6 +815,8 @@ rows_to_fetch=3 → Sales header + 2 data rows (Widget, Gadget); cols B/C/D pres
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — With rows_to_fetch=3, Sales returned its header plus Widget 100/120/140 and Gadget 200/180/220. Columns B–D were present.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — rows_to_fetch=3: Sales header + Widget 100/120/140, Gadget 200/180/220; columns B–D present. 🔍 `A1:3` returns all columns.
 
 ---
 
@@ -762,6 +840,8 @@ None.
 Correct results; progress notifications aren't visible in this client.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — This is the same call as TC-R21 (an identical prompt): 2 entries, the invalid one with `error`, no top-level error. Progress notifications aren't visible in this client; the case allows that.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Same call as TC-R21: 2 entries, invalid one with `error`, no top-level error. Progress notifications not visible in this client; case allows that.
 
 ---
 
@@ -790,6 +870,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Returned one match: `{sheet: Sales, cell: A3, value: Gadget}`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — One match `{sheet: Sales, cell: A3, value: Gadget}`.
+
 ---
 
 ### TC-R24: Match across all sheets
@@ -808,6 +890,8 @@ Match in 'Notes & Misc' B2; all sheets searched
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — With no sheet filter, the match was Notes & Misc B2 "Setup complete".
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — No sheet filter: Notes & Misc B2 "Setup complete".
 
 ---
 
@@ -828,6 +912,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `gadget` matched Sales A3 "Gadget".
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `gadget` matched Sales A3 "Gadget".
+
 ---
 
 ### TC-R26: Case-sensitive match
@@ -846,6 +932,8 @@ case_sensitive=true 'gadget' → []
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `gadget` with `case_sensitive=true` returned `[]`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `gadget`, `case_sensitive=true` → `[]`.
 
 ---
 
@@ -866,6 +954,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `Q` with `max_results=2` returned exactly 2 matches (B1 Q1, C1 Q2).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `Q`, `max_results=2` → exactly 2 (B1 Q1, C1 Q2).
+
 ---
 
 ### TC-R28: No matches
@@ -883,6 +973,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Returned `[]`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `[]`.
 
 ---
 
@@ -903,6 +995,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Returned `[{"error": "Sheet 'DoesNotExist' not found"}]`.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `[{"error": "Sheet 'DoesNotExist' not found"}]`.
+
 ---
 
 ### TC-R30: Multiple column matches in same row
@@ -921,6 +1015,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — `Q` in Sales returned 3 separate results: B1 Q1, C1 Q2, D1 Q3.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `Q` in Sales → 3 separate results B1 Q1, C1 Q2, D1 Q3.
 
 ---
 
@@ -959,6 +1055,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — After the repeatCell bold on A1: `effectiveFormat.textFormat.bold=true`, `italic=false`, formattedValue "Product". Grid data was read via `local_path` to keep context small. userEnteredFormat cleared afterward.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — On the copy, after repeatCell bold on A1: `effectiveFormat.textFormat.bold=true`, `italic=false`, formattedValue "Product" (read via local_path). userEnteredFormat cleared afterward.
+
 ---
 
 ### TC-R32: Background color and italic readable via effectiveFormat
@@ -990,6 +1088,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — B1 read back `italic=true`, `bold=false`, and backgroundColor `{red:1, green:0.8980392, blue:0.6}`. Cleared afterward.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — B1: `italic=true`, `bold=false`, backgroundColor `{red:1, green:0.8980392, blue:0.6}`. Cleared afterward.
+
 ---
 
 ### TC-R33: Number format and formattedValue readable via effectiveFormat
@@ -1020,6 +1120,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — B2 read back numberFormat `{CURRENCY, "$#,##0.00"}`, formattedValue "$100.00", and `effectiveValue.numberValue` 100. Cleared afterward.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — B2: numberFormat `{CURRENCY, "$#,##0.00"}`, formattedValue "$100.00", `effectiveValue.numberValue` 100. Cleared afterward.
+
 ---
 
 ### TC-R34: get_multiple_sheet_data — queries that are each under the cap trip it together (issue #242)
@@ -1048,6 +1150,8 @@ local_path part passes; the 200-query cap check is stale since #519 and was not 
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Wrote `=REPT("PADTEST marker ", 2000)` to Empty!A1:A40 on the copy. Two queries (A1:A20, A21:A40) raised "the response is 1200471 characters, over the 1000000-character safety cap … MAX_TOOL_RESPONSE_CHARS". With `local_path`, the call returned `{local_path, bytes_written: 1200471, query_count: 2}`. The file held both queries with 20 rows each of 30,000-char values.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `=REPT("PADTEST marker ", 2000)` in copy's Empty!A1:A40. Two queries (A1:A20, A21:A40) raised "the response is 1200471 characters, over the 1000000-character safety cap … MAX_TOOL_RESPONSE_CHARS". With `local_path`: `{local_path, bytes_written: 1200471, query_count: 2}`; file held both queries, 20 rows × 30,000-char values each.
+
 ---
 
 ### TC-R35: find_in_spreadsheet — max_results bounds count, not size (issue #242)
@@ -1075,6 +1179,8 @@ Stale: references retired 40,000 cap; ~42k-char 10-match response no longer trip
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Used the same setup. `find_in_spreadsheet("PADTEST")` raised "the response is 1201911 characters, over the 1000000-character safety cap" with 40 matches, under max_results 50. With `local_path`, it returned `{local_path, spreadsheet_id, query, match_count: 40, bytes_written: 1201911}`, and the file held all 40 matches (A1–A40). Teardown `clear_values(Empty, A1:A40)` done; scratch files deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Same setup. `find_in_spreadsheet("PADTEST")` raised "the response is 1201911 characters, over the 1000000-character safety cap" (40 matches < max_results 50). With `local_path`: `{local_path, spreadsheet_id, query, match_count: 40, bytes_written: 1201911}`; file held A1–A40. Teardown `clear_values(Empty, A1:A40)` done; scratch files deleted.
+
 
 ---
 
@@ -1101,6 +1207,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Ran under the shard scratch dir instead of `/tmp`, with tabs `../x` and `a/b` on the copy. Step 1 returned `<dir>/qa-990-sheet/out/.._x_data.json` (117 bytes). Step 2 returned `<dir>/qa-990-sheet/out/a_b_data.json` (116 bytes). `qa-990-sheet` listed only `out`, and `out` listed exactly those two files: no `a/` subdirectory, nothing beside `out`. Both tabs deleted, dir removed.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Ran under shard scratch dir instead of `/tmp`, tabs `../x` and `a/b` on the copy. Step 1 → `<dir>/qa-990-sheet/out/.._x_data.json` (117 B); step 2 → `<dir>/qa-990-sheet/out/a_b_data.json` (116 B). `qa-990-sheet` listed only `out`; `out` listed exactly those two files; nothing written beside `qa-990-sheet`. Tabs deleted, dir removed.
+
 ---
 
 ### TC-R45: get_sheet_data's value_render returns displayed values, underlying values, or formulas (#1526)
@@ -1123,6 +1231,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-11-18) ✅ PASS — PR #1544 round 1, Sky on `mcp-gee-sweet-sky` @ a6bdcfaa** — Each returned `{spreadsheetId, valueRanges}`. 1: `["11/19/2026", "Setup complete"]` (the sheet's time zone is `Etc/GMT`, so its TODAY() can be a day ahead of local time). 2: `[46345, "Setup complete"]`. 3: `["=TODAY()", "Setup complete"]`. 4: row 6 `=SUM(B2:B5)`, `=SUM(C2:C5)`, `=SUM(D2:D5)`, data rows as numbers, identical to `get_sheet_formulas(sheet="Sales")`'s bare list.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — All four returned `{spreadsheetId, valueRanges}`. 1: `["12/5/2026","Setup complete"]`; 2: `[46361,"Setup complete"]`; 3: `["=TODAY()","Setup complete"]`; 4: row 6 `=SUM(B2:B5)`/`=SUM(C2:C5)`/`=SUM(D2:D5)`, data rows numeric, same as `get_sheet_formulas(Sales)`'s bare list (TC-R08).
+
 ---
 
 ### TC-R46: value_render is validated, ignored with include_grid_data, and get_sheet_formulas is deprecated (#1526)
@@ -1141,6 +1251,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 - `get_sheet_formulas` isn't in the `default` group: `docs/tools.md` lists it under `sheets` only
 
 **Result (2026-11-18) ✅ PASS — PR #1544 round 1, Sky on `mcp-gee-sweet-sky` @ a6bdcfaa** — Descriptions as stated. 1 rejected: `Input should be 'formatted', 'unformatted' or 'formula'`. 2: B6 `userEnteredValue.formulaValue` `=SUM(B2:B5)`, `effectiveValue.numberValue` 650. 3: `[["=SUM(B2:B5)"]]`. `docs/tools.md` lists `get_sheet_formulas` with group `sheets` only.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `get_sheet_formulas` description begins "Deprecated: use `get_sheet_data` with `value_render='formula'` … Removed in the next feature release."; `get_sheet_data`'s doesn't, and documents value_render. 1 rejected by schema: "Input should be 'formatted', 'unformatted' or 'formula'". 2: B6 `userEnteredValue.formulaValue` `=SUM(B2:B5)`, `effectiveValue.numberValue` 650. 3: `[["=SUM(B2:B5)"]]`. `docs/tools.md` lists it with group `sheets` only. (Stale wording: the description now has a parenthetical "(it returns `{spreadsheetId, valueRanges…}` …)" between `'formula'` and "instead", so the check's exact-prefix string no longer matches verbatim; behavior is correct.)
 
 ---
 
@@ -1168,3 +1280,7 @@ PR #1544 QA round 1 found a `formula` dump and a `formatted` dump of one sheet w
 Cleanup: run folder QA-orn-S5-2026-11-08 trashed (it held the fixture copy; the two QA-Summary-183 throwaways were trashed first). Nothing kept. Remaining local scratch: small grid JSONs r03/r03b/r31–r33 in tmp/S5 (≤21 KB each).
 Counts: 48 cases — 47 PASS, 0 FAIL, 0 PARTIAL, 1 SKIP (TC-R03e).
 Filed as #1430 (cosmetic): get_sheet_data(include_grid_data=True) cap error reads "Narrow the range, or Pass local_path …" (capital P mid-sentence; `tools/sheets/data.py` hint + `enforce_response_size_cap` text).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `<dir>` = shard scratch. 1 → `<dir>/Sales_data.json`, `value_render: formatted`; 2 → `<dir>/Sales_formula_data.json`, `value_render: formula`, Totals `=SUM(B2:B5)`/`=SUM(C2:C5)`/`=SUM(D2:D5)` while step 1's file still holds 650/670/705; 3 → `<dir>/grid/Sales_data.json`, range `Sales!A1:B2`, no `value_render` key. Dir removed.
+
+Write copy: QA-anky-F copy W ({SPREADSHEET_ID}). Browser tab 232963C5E5A6A991A3F32001754CD2CD; account check passed (title "mcp-gee-sweet-qa-fixtures-doc - Google Docs").

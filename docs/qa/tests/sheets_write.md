@@ -34,6 +34,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — On copy W, `update_cells(Sales, A7:D7, [[Test,A,B,C]])` updated 4 cells, no error. Re-read: row 7 = Test/A/B/C, rows 1–6 unchanged.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — On copy W, `update_cells(Sales, A7:D7, [[Test,A,B,C]])` updated 4 cells, no error. Re-read: row 7 Test/A/B/C, rows 1–6 unchanged.
+
 ---
 
 ### TC-W02: Write a formula via USER_ENTERED ⚠️ destructive
@@ -54,6 +56,8 @@ Prompt formula `=A2&' '&A3` (single-quote string delims) → E2 = `#ERROR!` "For
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — On copy W, `update_cells(Sales, E2, [['=A2&" "&A3']])`; E2 reads "Widget Gadget" and `get_sheet_formulas` returns the formula `=A2&" "&A3` (stored as a formula, so USER_ENTERED).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `update_cells(Sales, E2, [['=A2&" "&A3']])`: E2 reads "Widget Gadget"; grid read-back `userEnteredValue.formulaValue` `=A2&" "&A3` (stored as formula → USER_ENTERED).
 
 ---
 
@@ -77,6 +81,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — 4 values into A8:A9 returned `{"error": "<HttpError 400 ... Requested writing within range [Sales!A8:A9], but tried writing to row [10]>"}` (clean error dict). Re-read: A8:A9 empty, nothing written. Product decision: tool passes through to the API rather than truncating.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — 4 values into A8:A9 → `{"error": "<HttpError 400 … Requested writing within range [Sales!A8:A9], but tried writing to row [10]>"}`. Re-read A1:G10: rows 8–9 empty. 🔍 Tool passes through to the API rather than truncating.
+
 ---
 
 ### TC-W04: Cache invalidated after write
@@ -99,6 +105,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — Warmed with `get_multiple_spreadsheet_summary(rows_to_fetch=10)` (row 7 = "Test"), then `update_cells(A7, CacheTest)`, then the same summary showed row 7 = "CacheTest", not stale. mark_dirty inferred from the fresh read (server log not inspected).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Warm summary (rows_to_fetch=10) showed row 7 "Test"; `update_cells(A7, CacheTest)`; same summary then showed "CacheTest". Log: `Marked all sheet data dirty for <copy W>` at 14:56:35, then fresh `Cached sheet data …/0, /456535548, /547522895` at 14:56:38 for the re-fetch. (Stale wording, as noted before: default rows_to_fetch=5 doesn't reach A7.)
+
 ---
 
 ### TC-W05: Non-existent sheet name
@@ -119,6 +127,8 @@ Sheet "NoSuchSheet" → HttpError 400 "Unable to parse range: NoSuchSheet!A1"; n
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — Returned a clean `{"error": "<HttpError 400 ... Unable to parse range: NoSuchSheet!A1>"}`; no sheet created (list_sheets still Sales / Notes & Misc / Empty).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"error": "<HttpError 400 … Unable to parse range: NoSuchSheet!A1>"}`; list_sheets still Sales / Notes & Misc / Empty.
 
 ---
 
@@ -144,6 +154,8 @@ F2 stringValue "See the docs"; textFormatRuns [{format:{}}, {startIndex:4, link.
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — F2 stringValue "See the docs"; textFormatRuns `[{"format":{}}, {"startIndex":4, format.link.uri "https://example.com"}]`; userEnteredFormat.hyperlinkDisplayType LINKED. Playwright (copy W, Sales, URL ID checked) `.playwright-mcp/S4/2026-11-08-tc-w33.png`: only "the docs" is blue/underlined, "See " plain (copy has no chart, so the grid was visible).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — F2 stringValue "See the docs"; textFormatRuns `[{"format":{}}, {"startIndex":4, format.link.uri "https://example.com"}]`; hyperlinkDisplayType LINKED. Playwright (copy W Sales, URL-verified before/after) `F/shots/tc-w33.png`: only "the docs" blue/underlined, "See " plain.
 
 ---
 
@@ -174,6 +186,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — One call returned `{"values_update": {...responses:[{updatedRange:"Sales!F3"}]}, "rich_text_update": {replies:[{}]}}`, both present; plain write scoped to F3 only. Read-back: F3 "PlainValue" (PLAIN_TEXT); G3 "Link", hyperlinkDisplayType LINKED, hyperlink https://example.com/g3. Same screenshot (tc-w33.png): G3 blue/underlined, F3 plain.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — One call returned `{"values_update": {…responses:[{updatedRange:"Sales!F3"}]}, "rich_text_update": {replies:[{}]}}`; plain write scoped to F3. Read-back: F3 "PlainValue"; G3 "Link", hyperlinkDisplayType LINKED, `hyperlink` https://example.com/g3. Same screenshot (tc-w33.png, URL-verified): G3 blue/underlined, F3 plain.
+
 ---
 
 ### TC-W35: Rich-text run missing "text" key returns an error
@@ -194,6 +208,8 @@ Run `{"hyperlink":...}` no text → {"error":"Rich-text cell runs must be dicts 
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — Returned `{"error": "Rich-text cell runs must be dicts with a string 'text' key, ..."}`; F4 empty on read-back.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"error": "Rich-text cell runs must be dicts with a string 'text' key, …"}`; F4 empty on read-back.
 
 ---
 
@@ -227,6 +243,8 @@ The spot-check was recorded as pending in `docs_content.md`'s v0.9.2 record. TC-
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — F5 stringValue "🚀link"; textFormatRuns[1].startIndex 2 with link.uri https://example.com. Same screenshot (tc-w33.png): the underline starts at "link", the 🚀 is not underlined.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — F5 stringValue "🚀link"; textFormatRuns[1].startIndex 2, link.uri https://example.com. Same screenshot (tc-w33.png, URL-verified): underline starts at "link"; 🚀 not underlined.
+
 ---
 
 ### TC-W37: Rich-text run with a wrong-typed "text" value returns an error, not a crash
@@ -247,6 +265,8 @@ The spot-check was recorded as pending in `docs_content.md`'s v0.9.2 record. TC-
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `{"text": null, ...}` → `{"error": "...string 'text' key..."}`, no crash; F6 empty.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"text": null, …}` → `{"error": "…string 'text' key…"}`, no crash; F6 empty.
 
 ---
 
@@ -269,6 +289,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `[[[]]]` → `{"error": "Rich-text cell runs list cannot be empty"}`; F7 empty.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `[[[]]]` → `{"error": "Rich-text cell runs list cannot be empty"}`; F7 empty.
+
 ---
 
 ### TC-W39: Empty `data` returns an error, not a silent no-op
@@ -290,6 +312,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `data=[]` → `{"error": "data cannot be empty"}`; F8 empty.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `data=[]` → `{"error": "data cannot be empty"}`; F8 empty.
+
 ---
 
 ### TC-W40: Invalid A1 notation range returns a clean error, not a raw exception (issue #747)
@@ -309,6 +333,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 Error text now repr-quotes the range ('Sheet1!F9'); TC wording stale.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `range="Sheet1!F9"` mixed call → `{"error": "Invalid A1 notation: 'Sheet1!F9'"}`; F9 empty. (Check text shows the range quoted, which now matches.)
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `range="Sheet1!F9"` mixed call → `{"error": "Invalid A1 notation: 'Sheet1!F9'"}`; F9 empty.
 
 ---
 
@@ -332,6 +358,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — F10000000 → `{"error": "<HttpError 400 ... Range (Sales!F10000000) exceeds grid limits. Max rows: 996, max columns: 28>"}`; nothing written.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — F10000000 → `{"error": "<HttpError 400 … Range (Sales!F10000000) exceeds grid limits. Max rows: 996, max columns: 28>"}`; nothing written.
+
 ---
 
 ### TC-W44: Mixed call — one branch's HttpError doesn't drop the other branch's result (issue #757, unit test)
@@ -351,6 +379,8 @@ Not written as a live prompt: reliably forcing one specific branch to fail while
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — Unit-level: `uv run python -m pytest tests/sheets/test_data.py -k "mixed_cells_rich_text_httperror_preserves_plain_success or mixed_cells_plain_httperror_still_attempts_rich_text"` in Aziz's worktree: 2 passed.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `uv run python -m pytest tests/sheets/test_data.py -k "mixed_cells_rich_text_httperror_preserves_plain_success or mixed_cells_plain_httperror_still_attempts_rich_text"` in Aziz's worktree @ c106f956: 2 passed.
 
 ---
 
@@ -379,6 +409,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — One `batch_update_cells({A8:[[Batch1]], A9:[[Batch2]]})` call, totalUpdatedCells 2; summary read showed A8=Batch1, A9=Batch2.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — One `batch_update_cells({A8:[[Batch1]], A9:[[Batch2]]})`, totalUpdatedCells 2; re-read A8=Batch1, A9=Batch2.
+
 ---
 
 ### TC-W07: Ranges on the same sheet
@@ -397,6 +429,8 @@ B8=999, C8=888 in one batch; no same-sheet conflict
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — One call B8=999, C8=888 (totalUpdatedCells 2); re-read shows both, no conflict.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — One call B8=999, C8=888 (totalUpdatedCells 2); re-read shows both.
 
 ---
 
@@ -428,6 +462,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-01) ✅ PASS — PR #1708 QA round 2 (Sky), head `33310b3a`, mcp-gee-sweet-sky** — Call 1 (baseline) → `values: []`. Call 2 (`ranges={}`) → `{"error": "ranges holds no cells to write"}`. Call 3 (`{"A20": [], "B20": [[]]}`) → `{"error": "ranges holds no cells to write"}`. Call 4 → `values: []`, the same as call 1.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Call 1 baseline A20:B20 `values: []`. Call 2 `ranges={}` → `{"error": "ranges holds no cells to write"}`. Call 3 `{"A20": [], "B20": [[]]}` → same error. Call 4 `values: []`, same as call 1.
+
 ---
 
 ### TC-W09: Cache invalidated after batch write
@@ -448,6 +484,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — Warmed summary showed A8 "Batch1"; `batch_update_cells(A8=dirty)`; next summary showed "dirty". mark_dirty inferred from the fresh read.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Warm summary (rows_to_fetch=10) showed A8 "Batch1"; `batch_update_cells(A8=dirty)`; next summary showed "dirty".
+
 ### TC-W10: Trailing empty-array rows are normalized
 
 **Prompt**
@@ -462,6 +500,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_rows(Sales, 1)` → row 1 blank, "Product" header now row 2. inheritFromBefore=False per code (structure.py:896, `start_row is not None and start_row > 0`); not separately observable live.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"A8:B10": [["hello","world"],[],[]]}` → updatedRange `Sales!A8:B10`, updatedCells 6. Re-read A7:D12: row 8 hello/world, A9 (was "Batch2") and A10 blank, no appended duplicate row. (Stale: the ID TC-W10 is used twice in this file — also for add_rows' first case below.)
 
 ---
 
@@ -487,6 +527,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 (Between add_rows/add_columns cases the inserted rows/columns were removed with a raw deleteDimension so each case started from the canonical layout.)
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"!!!BadRange!!!": [["x"]]}` → `{"error": "<HttpError 400 … Invalid data[0]: Unable to parse range: Sales!!!!BadRange!!!>"}`; no write.
+
 ---
 
 ## `add_rows`
@@ -502,6 +544,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_rows(Sales, 1)` (deprecated alias, still listed) → row 1 blank, "Product" header in row 2. inheritFromBefore=False is code-level (index 0 has no row above), not separately observable.
 
 ---
 
@@ -521,6 +565,8 @@ add 1 row start_row=3 → inserted, data shifted, formulas auto-adjusted; rowCou
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_rows(count=1, start_row=3)` → row 4 blank, Donut/Gizmo/Totals shifted to rows 5–7.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — (layout restored first) `add_rows(count=1, start_row=3)` → row 4 blank; Donut/Gizmo/Totals shifted to rows 5–7; Totals formulas auto-adjusted to `=SUM(B2:B6)`.
 
 ---
 
@@ -542,6 +588,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `start_row=0` → blank row 1, header to row 2: same result as no position. inheritFromBefore=False per code (structure.py:896). Product decision: start_row=0 and None behave identically.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `start_row=0` inserted another blank row at the top (header moved from row 2 to row 3): same as no position. 🔍 start_row=0 and None behave identically.
+
 ---
 
 ### TC-W13: start_row=1 — inheritFromBefore=True
@@ -560,6 +608,8 @@ add 1 row start_row=1 → inserted at index 1; inheritFromBefore=True request sh
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `start_row=1` → blank row 2. Live evidence of inheritance: new B2 has userEnteredFormat horizontalAlignment LEFT (from header B1), while the Widget row's B has RIGHT + number format, so the row inherited from the row above.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `start_row=1` → blank row 2. New row's cells have userEnteredFormat horizontalAlignment LEFT (from header row 1); the Widget row's B–D have RIGHT + NUMBER, so it inherited from the row above.
 
 ---
 
@@ -580,6 +630,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_rows(count=5, start_row=996)` (end) → rowCount 996→1001; data rows unchanged.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_rows(count=5, start_row=996)` (end) succeeded; with TC-W16 after it rowCount went 996→2001 (996+5+1000). Data rows 1–6 unchanged.
+
 ---
 
 ### TC-W15: Invalid sheet name
@@ -599,6 +651,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `{"error": "Sheet 'NoSuchSheet' not found"}`, no exception.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"error": "Sheet 'NoSuchSheet' not found"}`, no exception.
+
 ---
 
 ### TC-W16: Large count value
@@ -617,6 +671,8 @@ add 1000 rows → succeeds, no cap enforced, no API-limit error. Tool does not c
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_rows(count=1000, start_row=1001)` succeeded (rowCount → 2001), no cap, no API error. Inserted at the end rather than the default top to keep the copy usable. Product decision: tool doesn't cap count.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_rows(count=1000, start_row=1001)` succeeded (rowCount → 2001), no cap, no API error. Inserted at the end to keep the copy usable. 🔍 Tool doesn't cap count.
 
 ---
 
@@ -639,6 +695,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_columns(Sales, 1)` → A blank, Product in B.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_columns(Sales, 1)` (deprecated alias) → A blank, Product in B.
+
 ---
 
 ### TC-W18: start_column=0 — inheritFromBefore=False
@@ -657,6 +715,8 @@ add 1 col start_column=0 → inserted leftmost
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `start_column=0` → another blank leftmost column (Product moved to C). inheritFromBefore=False per code (structure.py:962).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `start_column=0` → another blank leftmost column (Product moved to C). inheritFromBefore=False is code-level.
 
 ---
 
@@ -677,6 +737,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — (after restoring) `start_column=1` → blank B, Q1 in C. Live evidence: new B2 has no number format/RIGHT alignment (C2 "100" has both) and B's width is 52 px like A's, so it inherited from the column before.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — (after restoring) `start_column=1` → blank B, Q1 in C. New B2 has no number format/alignment (like A2) while C2 "100" has RIGHT + NUMBER, and B's width is 52 px like A's: inherited from the column before.
+
 ---
 
 ### TC-W20: Add multiple columns
@@ -695,6 +757,8 @@ add 3 cols start_column=2 → 3 blank cols inserted, data shifted right (Product
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_columns(count=3, start_column=2)` → C, D, E blank; Q1/Q2/Q3 moved to F/G/H.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — (after restoring) `add_columns(count=3, start_column=2)` → C, D, E blank; Q2/Q3 moved to F/G (Product/Q1 stay A/B). Columns removed afterward.
 
 ---
 
@@ -717,6 +781,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — raw addSheet "RawAdded" → reply carries full properties (sheetId 334791919, title, index 3, gridProperties); list_sheets includes it.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — raw addSheet "RawAdded" → reply has full properties (sheetId 1062928309, title, index 3, gridProperties); list_sheets includes it.
+
 ---
 
 ### TC-W22: Rename a sheet via raw request
@@ -736,6 +802,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — raw updateSheetProperties (sheetId 547522895, fields title) Empty → RawRenamed; list_sheets right after shows "RawRenamed" (structure cache invalidated).
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — raw updateSheetProperties (sheetId 547522895, fields title) Empty → RawRenamed; list_sheets right after (structure cache warm from W21) shows "RawRenamed".
+
 ---
 
 ### TC-W23: Insert dimension via raw request
@@ -754,6 +822,8 @@ raw insertDimension 2 ROWS at index 1 in Sales → replies [{}]; data shifted do
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — raw insertDimension ROWS 1–3 → rows 2–3 blank, Widget moved to row 4. Rows removed again afterwards.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — raw insertDimension ROWS 1–3 → rows 2–3 blank, Widget moved to row 4. Rows removed afterward.
 
 ---
 
@@ -775,6 +845,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — After a warm summary (row 7 = CacheTest), raw deleteDimension ROWS 6–7 → replies [{}]; list_sheets returned the current sheet list and the next summary no longer had CacheTest (row 7 now "hello/world"), so the data cache was invalidated too. Cache-call confirmation inferred from fresh reads; server log not inspected.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — After a warm summary (row 7 = CacheTest), raw deleteDimension ROWS 6–7 → replies [{}]. Log at 14:59:23: `Marked cache dirty for <copy W>` and `Marked all sheet data dirty for <copy W>` (both caches). list_sheets returned current state; next summary no longer had CacheTest (row 7 now hello/world).
+
 ---
 
 ### TC-W25: Empty requests list
@@ -793,6 +865,8 @@ requests=[] → {"error":"requests list cannot be empty"}, no API call
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `{"error": "requests list cannot be empty"}`.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"error": "requests list cannot be empty"}` (0.000 s in the access log: no API call).
 
 ---
 
@@ -813,6 +887,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `requests=["notadict"]` refused by the MCP schema layer ("Input should be a valid dictionary"); not forwarded to the API. (A tool error rather than an `error` field, same as prior passes.)
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `requests=["notadict"]` refused by the schema layer ("Input should be a valid dictionary"); not forwarded to the API (tool error, not an `error` field, as in prior passes).
+
 ---
 
 ### TC-W27: Invalid request structure
@@ -831,6 +907,8 @@ requests=[{"unknownKey":{}}] → HttpError 400 from Sheets API "Unknown name 'un
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `[{"unknownKey": {}}]` → Sheets API HttpError 400 `Unknown name "unknownKey" at 'requests[0]': Cannot find field.` propagated as a tool error; server kept serving. Note: unlike the #757 tools in data.py, `batch_update` raises the HttpError rather than returning `{"error": ...}`; the case's checks accept that.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `[{"unknownKey": {}}]` → Sheets HttpError 400 `Unknown name "unknownKey" at 'requests[0]': Cannot find field.` propagated as a tool error; server kept serving. No cache invalidation logged for it (4xx skips). Side note: the access log records this call as status 500 although Google answered 400 (raised exception → 500); cosmetic, not a defect of the tool.
 
 ---
 
@@ -851,6 +929,8 @@ raw addSheet "CacheCheck" then list_sheets includes it AND summary reflects it �
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — raw addSheet "CacheCheck", then list_sheets includes CacheCheck and the summary lists a CacheCheck sheet (both caches were warm beforehand).
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — With both caches warm, raw addSheet "CacheCheck"; list_sheets then included CacheCheck and the summary listed a CacheCheck sheet.
 
 ---
 
@@ -878,6 +958,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — Before: B2 = 100 with numberFormat NUMBER "0" + RIGHT alignment. `clear_values(Sales, A1:C5)` → clearedRange "Sales!A1:C5", no error. After: A1:C5 empty, column D and row 6 intact (B6/C6 SUMs now 0, D6 705); B2 keeps numberFormat "0" and RIGHT alignment.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Before: B2 = 100 with numberFormat NUMBER "0" + RIGHT. `clear_values(Sales, A1:C5)` → clearedRange "Sales!A1:C5", no error. After: A1:C5 empty, column D and row 6 intact (B6/C6 now 0, D6 705); B2 keeps NUMBER "0" and RIGHT.
+
 ---
 
 ### TC-W30: Clear entire sheet ⚠️ destructive
@@ -900,6 +982,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `clear_values("Notes & Misc")` with no range → clearedRange "'Notes & Misc'!A1:Z1000", no error; sheet now has no values. The sheet and its grid/column widths remain (not deleted); it had no explicit cell formatting to preserve (compared against the untouched charts copy), so format preservation rests on TC-W29.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `clear_values("Notes & Misc")` with no range → clearedRange "'Notes & Misc'!A1:Z1000", no error; re-read `values: []`; tab still listed (not deleted). The tab has no explicit cell formatting to preserve; format preservation rests on TC-W29.
+
 ---
 
 ### TC-W31: Clear values — sheet name with spaces
@@ -921,6 +1005,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — clearedRange "'Notes & Misc'!B2:D4" (quoted); "Setup complete" in B2 cleared, A2 kept.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — clearedRange "'Notes & Misc'!B2:D4" (quoted), no error. (Run before TC-W30.)
+
 ---
 
 ### TC-W32: Clear non-existent range — API behaviour
@@ -940,6 +1026,8 @@ clear Z100:Z200 of Sales → {"clearedRange":"Sales!Z100:Z200"} — out-of-bound
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `{"clearedRange": "Sales!Z100:Z200"}`, no error.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"clearedRange": "Sales!Z100:Z200"}`, no error.
 
 ---
 
@@ -962,6 +1050,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — clean `{"error": "<HttpError 400 ... Unable to parse range ... BadRange ...>"}`, not a raw exception; nothing cleared.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"error": "<HttpError 400 … :clear … Unable to parse range: Sales!!!!BadRange!!!>"}`; nothing cleared.
 
 ---
 
@@ -994,4 +1084,9 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 **Result (2026-11-14) ✅ PASS — PR #1492 round 1 (Kit) @ 520a3830, OAuth on `mcp-gee-sweet-kit`, scratch spreadsheet on the Shared Drive** — step 1: `sheet data cache marked dirty … (write landed: no)`, `cancelled update_cells while its write was in flight; the tool returned nothing`, then `(write landed: yes)`, `writes sent: 1; landed: 1`. Step 2: the same sequence with `sheet structure cache marked dirty` and `create_sheet`. Step 3: `A1` = `INFLIGHT1265`; `list_sheets` → `["Sheet1", "TC-1265 sheet"]`. Each step passed on its first run. Scratch spreadsheet trashed.
 
 **Result (2026-11-14) ✅ PASS — PR #1492 round 2 (Kit) @ 29d6297c, OAuth on `mcp-gee-sweet-kit`, scratch spreadsheet on the Shared Drive** — re-run after the `invalidating`/`execute_in_thread` change. Both script steps printed the same sequence as round 1 on their first run, ending `writes sent: 1; landed: 1`. Step 3: `A1` = `INFLIGHT1265`; `list_sheets` → `["Sheet1", "TC-1265 sheet"]`. Scratch spreadsheet trashed.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — Scratch spreadsheet `TC-W45` in the run folder (Shared Drive); script run from Aziz's worktree with its own OAuth token. Step 1: `sheet data cache marked dirty … (write landed: no)`, `cancelled update_cells while its write was in flight; the tool returned nothing`, then `(write landed: yes)`, `writes sent: 1; landed: 1`. Step 2: same sequence with `sheet structure cache marked dirty` and `create_sheet`. Step 3: A1 = `INFLIGHT1265`; list_sheets → `["Sheet1", "TC-1265 sheet"]`. Both steps passed on the first run.
+
+## Teardown
+Run folder trashed (all case files were inside it, including TC-D302's uploaded images and the TC-D280 import-variant Doc). Nothing kept. Browser tab closed. Local scratch removed except shots/ and scripts/link_headings.py.
 

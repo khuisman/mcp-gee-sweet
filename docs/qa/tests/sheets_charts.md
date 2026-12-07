@@ -39,6 +39,8 @@ Run 2 (kai-oauth): every chart type and error case matched; all 13 charts delete
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_chart(COLUMN, A1:D5, "Sales by Quarter")` → chartId 1097585336, basicChart.chartType COLUMN. Playwright (copy C URL checked) `.playwright-mcp/S4/2026-11-08-tc-c01.png`: "Sales by Quarter" column chart on Sales, Q1/Q2/Q3 grouped by Widget/Gadget/Donut/Gizmo. Deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_chart(COLUMN, A1:D5, "Sales by Quarter")` → chartId 760134065, basicChart.chartType COLUMN. Playwright (URL-verified before/after) `F/shots/tc-c01.png`: "Sales by Quarter" column chart on Sales, Q1/Q2/Q3 grouped by Widget/Gadget/Donut/Gizmo. Deleted.
+
 ---
 
 ### TC-C02: BAR chart
@@ -62,6 +64,8 @@ Run 2 (kai-oauth): every chart type and error case matched; all 13 charts delete
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — chartId 460565049, chartType BAR. Deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — chartId 10352762, chartType BAR. Deleted.
+
 ---
 
 ### TC-C03: LINE chart
@@ -83,6 +87,8 @@ Run 2 (kai-oauth): every chart type and error case matched; all 13 charts delete
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — chartId 758338615, chartType LINE. Deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — chartId 375235871, chartType LINE. Deleted.
+
 ---
 
 ### TC-C04: AREA chart
@@ -103,6 +109,8 @@ add_chart(AREA, A1:D5) → chartId 1920190609, chartType AREA. Deleted after
 Run 2 (kai-oauth): every chart type and error case matched; all 13 charts deleted.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — chartId 437275636, chartType AREA. Deleted.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — chartId 1304995171, chartType AREA. Deleted.
 
 ---
 
@@ -126,6 +134,8 @@ Run 2 (kai-oauth): every chart type and error case matched; all 13 charts delete
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `PIE, A1:B5` → chartId 937917322, spec uses `pieChart` (single domain col 0, single series col 1; no axis). Deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `PIE, A1:B5` → chartId 501618743, spec uses `pieChart` (domain col 0, series col 1, no axis). Deleted.
+
 ---
 
 ### TC-C06: SCATTER chart
@@ -146,6 +156,8 @@ add_chart(SCATTER, B1:C5) → chartId 1210711819, chartType SCATTER. Deleted aft
 Run 2 (kai-oauth): every chart type and error case matched; all 13 charts deleted.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `SCATTER, B1:C5` → chartId 1968051945, chartType SCATTER. Deleted.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `SCATTER, B1:C5` → chartId 2106346816, chartType SCATTER. Deleted.
 
 ---
 
@@ -168,6 +180,8 @@ Run 2 (kai-oauth): every chart type and error case matched; all 13 charts delete
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — chartId 612816217, chartType COMBO, series types COLUMN/COLUMN/LINE. Deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — chartId 2036778870, chartType COMBO, series types COLUMN/COLUMN/LINE. Deleted.
+
 ---
 
 ### TC-C08: HISTOGRAM chart
@@ -189,6 +203,8 @@ Run 2 (kai-oauth): every chart type and error case matched; all 13 charts delete
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `HISTOGRAM, B2:B5` → chartId 162167517, `histogramChart` key. Deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `HISTOGRAM, B2:B5` → chartId 1279703615, `histogramChart` key. Deleted.
+
 ---
 
 ### TC-C09: Invalid chart type
@@ -208,6 +224,8 @@ add_chart(chart_type="DONUT") → {"error":"Invalid chart type 'DONUT'. Must be 
 Run 2 (kai-oauth): every chart type and error case matched; all 13 charts deleted.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `{"error": "Invalid chart type 'DONUT'. Must be one of: COLUMN, BAR, LINE, AREA, PIE, SCATTER, COMBO, HISTOGRAM"}`, no chartId.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"error": "Invalid chart type 'DONUT'. Must be one of: COLUMN, BAR, LINE, AREA, PIE, SCATTER, COMBO, HISTOGRAM"}`, no chartId.
 
 ---
 
@@ -230,6 +248,8 @@ Run 2 (kai-oauth): every chart type and error case matched; all 13 charts delete
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `chart_type="column"` → chartId 1998082987, chartType COLUMN. Deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `chart_type="column"` → chartId 412342249, chartType COLUMN. Deleted.
+
 ---
 
 ### TC-C11: Sheet not found
@@ -248,6 +268,8 @@ add_chart(sheet="NoSuchSheet") → {"error":"Sheet 'NoSuchSheet' not found in sp
 Run 2 (kai-oauth): every chart type and error case matched; all 13 charts deleted.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `{"error": "Sheet 'NoSuchSheet' not found in spreadsheet"}`, no chart.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"error": "Sheet 'NoSuchSheet' not found in spreadsheet"}`, no chart.
 
 ---
 
@@ -272,6 +294,8 @@ Run 2 (kai-oauth): every chart type and error case matched; all 13 charts delete
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `LINE, A1:D5, x=100, y=200, 400x300` → chartId 1566204555, overlayPosition {offsetXPixels 100, offsetYPixels 200, widthPixels 400, heightPixels 300}. Product decision: pixels. Playwright `.playwright-mcp/S4/2026-11-08-tc-c12.png`: a 400x300 line chart offset ~100 px right / 200 px down from A1 (top edge at row 10), and the earlier 8 charts gone. Deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `LINE, A1:D5, x=100, y=200, 400x300` → chartId 671744424, overlayPosition {offsetXPixels 100, offsetYPixels 200, widthPixels 400, heightPixels 300}. 🔍 Pixels. Playwright (URL-verified) `F/shots/tc-c12.png`: a 400×300 line chart offset ~100 px right / 200 px down from A1 (top edge at row 10), data A1:D6 visible, the 8 earlier charts gone. Deleted.
+
 ---
 
 ### TC-C13: Range with no end column is rejected (#954)
@@ -291,6 +315,8 @@ add_chart(data_range="B2:5") → {"error":"data_range 'B2:5' has no end column; 
 Run 2 (kai-oauth): every chart type and error case matched; all 13 charts deleted.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `B2:5` → `{"error": "data_range 'B2:5' has no end column; add_chart needs explicit column bounds (e.g. 'A1:C10' or 'A:C')"}`; `1:5` → same naming '1:5'. No chartId/result in either.
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `B2:5` → `{"error": "data_range 'B2:5' has no end column; add_chart needs explicit column bounds (e.g. 'A1:C10' or 'A:C')"}`; `1:5` → same naming '1:5'. No chartId/result.
 
 ---
 
@@ -316,6 +342,8 @@ Run 2 (kai-oauth): every chart type and error case matched; all 13 charts delete
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `A:D` → chartId 1484793642; domains = 1 source (col 0), series = 3 (cols 1, 2, 3), rows 0–996. Deleted.
 
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `A:D` → chartId 605386824; domains = 1 source (col 0), series = 3 (cols 1, 2, 3), rows 0–996. Deleted.
+
 
 ---
 
@@ -336,6 +364,8 @@ add_chart(PIE, "A1:D5") → {"error":"data_range 'A1:D5' spans 4 column(s); a PI
 Run 2 (kai-oauth): every chart type and error case matched; all 13 charts deleted.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `A1:D5` → "data_range 'A1:D5' spans 4 column(s); a PIE chart needs exactly 2 (labels, then values)"; `B1:B5` → "... spans 1 column(s) ...". No chartId/result. (A1:B5 PIE success shown in TC-C05.)
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `A1:D5` → "data_range 'A1:D5' spans 4 column(s); a PIE chart needs exactly 2 (labels, then values)"; `B1:B5` → "… spans 1 column(s) …". No chartId/result.
 
 ---
 
@@ -360,3 +390,9 @@ Run 2 (kai-oauth): every chart type and error case matched; all 13 charts delete
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — COLUMN `B2:B5` → "data_range 'B2:B5' spans 1 column; a COLUMN chart needs at least 2 (...)", no chartId. HISTOGRAM `B2:B5` → chartId 492374035, `histogramChart.series` = 1 source (col 1, rows 1–5). Deleted.
 
 Cleanup: run folder QA-orn-S4-2026-11-08 trashed (delete_file, not permanent); nothing kept. Playwright tab closed via page.close().
+
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — COLUMN `B2:B5` → "data_range 'B2:B5' spans 1 column; a COLUMN chart needs at least 2 (…)", no chartId. HISTOGRAM `B2:B5` → chartId 1858084981, `histogramChart.series` = 1 source (col 1, rows 1–5). Deleted.
+
+---
+Cleanup: run folder QA-anky-F-2026-12-05 trashed (held both fixture copies; the QA-Summary-183-B/-C throwaways were trashed first). Nothing kept. Browser tab closed. Local scratch: small grid JSONs (≤21 KB) r03/r03b/r31–r33/r46/w13/w14/w19/w33 and shots/tc-w33.png, tc-c01.png, tc-c12.png in tmp/F.
+Counts: 113 cases — 111 PASS, 0 FAIL, 0 PARTIAL, 2 SKIP (TC-R03e restart, TC-W45 OAuth).

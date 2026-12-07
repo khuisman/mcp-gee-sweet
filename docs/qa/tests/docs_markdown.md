@@ -120,6 +120,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M1**
 
+**Result (2026-12-05) ✅ PASS — 16/16 case×EP cells pass; failures: none — ankylosaurus release pass, shard N1 on `mcp-gee-sweet-oauth`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
+
 ### TC-MD002: Project plan ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -142,6 +144,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M1**
 
+**Result (2026-12-05) ✅ PASS — 16/16 case×EP cells pass; failures: none — ankylosaurus release pass, shard N1 on `mcp-gee-sweet-oauth`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
+
 ### TC-MD003: Spec / PRD ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -161,6 +165,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 **Result (2026-11-05, develop @ 2cf72ae3) ❌ FAIL — 5/8 case×EP cells pass, identical in both runs; EP-1–EP-4 and EP-8 pass; EP-5–EP-7 fail on F1. Grid: [`results/2026-11-05-markdown.md`](../results/2026-11-05-markdown.md)**
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M1**
+
+**Result (2026-12-05) ✅ PASS — 16/16 case×EP cells pass; failures: none — ankylosaurus release pass, shard N1 on `mcp-gee-sweet-oauth`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
 
 ### TC-MD004: README ⚠️ destructive
 **Prompt**
@@ -189,6 +195,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 3/3 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — The SVG badge's empty line is now named in `docs/known-limitations.md` (#1429). Check 1's "a FAIL under D4 until #1113" is now stale.
 
+**Result (2026-12-05) ✅ PASS — 16/16 case×EP cells pass; failures: none — ankylosaurus release pass, shard N1 on `mcp-gee-sweet-oauth`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
+
 ### TC-MD005: Status report ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -209,6 +217,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 **Result (2026-11-05, develop @ 2cf72ae3) ✅ PASS — 8/8 case×EP cells pass, identical in both runs. Grid: [`results/2026-11-05-markdown.md`](../results/2026-11-05-markdown.md)**
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M1**
+
+**Result (2026-12-05) ✅ PASS — 16/16 case×EP cells pass; failures: none — ankylosaurus release pass, shard N1 on `mcp-gee-sweet-oauth`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
 
 ### TC-MD006: How-to with numbered steps and code ⚠️ destructive
 **Prompt**
@@ -239,6 +249,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M1**
 
+**Result (2026-12-05) ✅ PASS — 16/16 case×EP cells pass; failures: none — ankylosaurus release pass, shard N1 on `mcp-gee-sweet-oauth`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
+
 ### TC-MD007: Comparison with tables ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -256,6 +268,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 **Result (2026-11-05, develop @ 2cf72ae3) ✅ PASS — 8/8 case×EP cells pass, identical in both runs. Grid: [`results/2026-11-05-markdown.md`](../results/2026-11-05-markdown.md)**
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M1**
+
+**Result (2026-12-05) ✅ PASS — 16/16 case×EP cells pass; failures: none — ankylosaurus release pass, shard N1 on `mcp-gee-sweet-oauth`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
 
 ### TC-MD008: Research summary with quotes and links ⚠️ destructive
 **Prompt**
@@ -277,6 +291,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 **Result (2026-11-05, develop @ 2cf72ae3) ✅ PASS — 8/8 case×EP cells pass, identical in both runs. Grid: [`results/2026-11-05-markdown.md`](../results/2026-11-05-markdown.md)**
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M1**
+
+**Result (2026-12-05) ✅ PASS — 16/16 case×EP cells pass; failures: none — ankylosaurus release pass, shard N1 on `mcp-gee-sweet-oauth`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
 
 ### TC-MD009: Changelog ⚠️ destructive
 **Prompt**
@@ -300,6 +316,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M2**
 
+**Result (2026-12-05) ✅ PASS — 8/8 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N2 on `mcp-gee-sweet-jay`** — EP-1 and EP-5 read by eye (r14–r16 on 100-dpi PDF renders after the shard lost its editor captures); EP and run-to-run comparisons made on the Docs PDF exports, not editor screenshots (a method deviation recorded in `docs/qa/runs/` for this pass). Run 2 pixel-identical to Run 1 in all 64 pairs.
+
 ### TC-MD010: Checklist-heavy task plan ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -321,6 +339,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M2**
 
+**Result (2026-12-05) ✅ PASS — 8/8 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N2 on `mcp-gee-sweet-jay`** — EP-1 and EP-5 read by eye (r14–r16 on 100-dpi PDF renders after the shard lost its editor captures); EP and run-to-run comparisons made on the Docs PDF exports, not editor screenshots (a method deviation recorded in `docs/qa/runs/` for this pass). Run 2 pixel-identical to Run 1 in all 64 pairs.
+
 ### TC-MD011: Incident postmortem ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -341,6 +361,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 **Result (2026-11-05, develop @ 2cf72ae3) ❌ FAIL — 5/8 case×EP cells pass, identical in both runs; EP-1–EP-4 and EP-8 pass; EP-5–EP-7 fail on F1. Grid: [`results/2026-11-05-markdown.md`](../results/2026-11-05-markdown.md)**
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M2**
+
+**Result (2026-12-05) ✅ PASS — 8/8 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N2 on `mcp-gee-sweet-jay`** — EP-1 and EP-5 read by eye (r14–r16 on 100-dpi PDF renders after the shard lost its editor captures); EP and run-to-run comparisons made on the Docs PDF exports, not editor screenshots (a method deviation recorded in `docs/qa/runs/` for this pass). Run 2 pixel-identical to Run 1 in all 64 pairs.
 
 ### TC-MD012: Interview guide (numbered in numbered) ⚠️ destructive
 **Prompt**
@@ -364,6 +386,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M2**
 
+**Result (2026-12-05) ✅ PASS — 8/8 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N2 on `mcp-gee-sweet-jay`** — EP-1 and EP-5 read by eye (r14–r16 on 100-dpi PDF renders after the shard lost its editor captures); EP and run-to-run comparisons made on the Docs PDF exports, not editor screenshots (a method deviation recorded in `docs/qa/runs/` for this pass). Run 2 pixel-identical to Run 1 in all 64 pairs.
+
 ### TC-MD013: API reference ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -385,6 +409,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M2**
 
+**Result (2026-12-05) ✅ PASS — 8/8 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N2 on `mcp-gee-sweet-jay`** — EP-1 and EP-5 read by eye (r14–r16 on 100-dpi PDF renders after the shard lost its editor captures); EP and run-to-run comparisons made on the Docs PDF exports, not editor screenshots (a method deviation recorded in `docs/qa/runs/` for this pass). Run 2 pixel-identical to Run 1 in all 64 pairs.
+
 ### TC-MD014: Study notes ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -405,6 +431,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 **Result (2026-11-05, develop @ 2cf72ae3) ✅ PASS — 8/8 case×EP cells pass, identical in both runs. Grid: [`results/2026-11-05-markdown.md`](../results/2026-11-05-markdown.md)**
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M2**
+
+**Result (2026-12-05) ✅ PASS — 8/8 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N2 on `mcp-gee-sweet-jay`** — EP-1 and EP-5 read by eye (r14–r16 on 100-dpi PDF renders after the shard lost its editor captures); EP and run-to-run comparisons made on the Docs PDF exports, not editor screenshots (a method deviation recorded in `docs/qa/runs/` for this pass). Run 2 pixel-identical to Run 1 in all 64 pairs.
 
 ### TC-MD015: Travel itinerary ⚠️ destructive
 **Prompt**
@@ -432,6 +460,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 **Result (2026-11-09, PR #1434 QA round 2 @ a789c122, Sky) ⚠️ PARTIAL — #1427's "Hotel:" gap only, at EP-4; other checks, other EPs and run 2 not run.** "Hotel:" keeps `spaceAbove` 10 (sits clear of the Flights table) on a replace into a Doc whose NORMAL_TEXT sets only `space_below`. Into a Doc that also sets `space_above`, the doc's own spacing takes over.
 
 **Result (2026-11-11) ✅ PASS — 8/8 case×EP cells pass, identical in both runs; failures: none — v0.9.6 re-run, develop `4a86b88b`, shards R1 (EP-5–7) and F1 (EP-1–4, EP-8) on `oauth`** — #1427 fixed: "**Hotel:**" sits clear of the Flights table on screen at every converter EP (`spaceAbove` 10pt). Every other check holds: Thursday 1–4 and Friday 1–2 with no restart, Saturday's nested level, Packing ☐☐☐☑, Budget right-aligned with a bold Total row, accented names.
+
+**Result (2026-12-05) ✅ PASS — 8/8 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N2 on `mcp-gee-sweet-jay`** — EP-1 and EP-5 read by eye (r14–r16 on 100-dpi PDF renders after the shard lost its editor captures); EP and run-to-run comparisons made on the Docs PDF exports, not editor screenshots (a method deviation recorded in `docs/qa/runs/` for this pass). Run 2 pixel-identical to Run 1 in all 64 pairs.
 
 ### TC-MD016: Planning notes (the #1044 report document) ⚠️ destructive
 **Prompt**
@@ -463,6 +493,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 
 **Result (2026-11-11) ✅ PASS — 8/8 case×EP cells pass, identical in both runs; failures: none — v0.9.6 re-run, develop `4a86b88b`, shards R1 (EP-5–7) and F1 (EP-1–4, EP-8) on `oauth`** — #1100 fixed: at every converter EP the PDF export and the editor show one page, nothing blank after the Logistics table, and the paragraph after the closing table is collapsed in `documents().get()` (`lineSpacing` 1, 0pt above and below, no font size of its own). EP-5's Doc is two pages because Drive splits the table across a page break; nothing is blank. Agenda 1–4 with no restart, sub-bullets at level 1, Prep tasks ☐☐☑, fence lines literal monospace.
 
+**Result (2026-12-05) ✅ PASS — 8/8 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N2 on `mcp-gee-sweet-jay`** — EP-1 and EP-5 read by eye (r14–r16 on 100-dpi PDF renders after the shard lost its editor captures); EP and run-to-run comparisons made on the Docs PDF exports, not editor screenshots (a method deviation recorded in `docs/qa/runs/` for this pass). Run 2 pixel-identical to Run 1 in all 64 pairs.
+
 ## Phase 2 — Syntax coverage
 
 Each TC renders one fixture; the cases are the `###` sections inside it. "Expected" is what a reader sees, per the conventions above.
@@ -489,6 +521,8 @@ Each TC renders one fixture; the cases are the `###` sections inside it. "Expect
 
 **Result (2026-11-08) ✅ PASS — 64/64 case×EP cells pass; failures: none — ornithomimus release pass, shard M3 + R3**
 
+**Result (2026-12-05) ✅ PASS — 64/64 case×EP cells pass; failures: none — ankylosaurus release pass, shard N3 on `kai-sa`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
+
 ### TC-MD102: Emphasis and strikethrough ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -511,6 +545,8 @@ Each TC renders one fixture; the cases are the `###` sections inside it. "Expect
 
 **Result (2026-11-08) ✅ PASS — 64/64 case×EP cells pass; failures: none — ornithomimus release pass, shard M3 + R3**
 
+**Result (2026-12-05) ✅ PASS — 64/64 case×EP cells pass; failures: none — ankylosaurus release pass, shard N3 on `kai-sa`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
+
 ### TC-MD103: Inline code ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -528,6 +564,8 @@ Each TC renders one fixture; the cases are the `###` sections inside it. "Expect
 **Result (2026-10-18) ❌ FAIL — 24/48 case×EP cells pass, in both runs; failures: #1101, #1102. Grid: [`results/2026-10-18-markdown-phase2.md`](../results/2026-10-18-markdown-phase2.md).**
 
 **Result (2026-11-08) ✅ PASS — 48/48 case×EP cells pass; failures: none — ornithomimus release pass, shard M3 + R3**
+
+**Result (2026-12-05) ✅ PASS — 48/48 case×EP cells pass; failures: none — ankylosaurus release pass, shard N3 on `kai-sa`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
 
 ### TC-MD104: Code blocks ⚠️ destructive
 **Prompt**
@@ -550,6 +588,8 @@ Each TC renders one fixture; the cases are the `###` sections inside it. "Expect
 **Result (2026-10-18) ❌ FAIL — 40/80 case×EP cells pass, in both runs; failures: #1101, #1102. Grid: [`results/2026-10-18-markdown-phase2.md`](../results/2026-10-18-markdown-phase2.md).**
 
 **Result (2026-11-08) ✅ PASS — 80/80 case×EP cells pass; failures: none — ornithomimus release pass, shard M3 + R3**
+
+**Result (2026-12-05) ✅ PASS — 80/80 case×EP cells pass; failures: none — ankylosaurus release pass, shard N3 on `kai-sa`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
 
 ### TC-MD105: List markers and numbering ⚠️ destructive
 **Prompt**
@@ -580,6 +620,8 @@ Each TC renders one fixture; the cases are the `###` sections inside it. "Expect
 **Result (2026-11-08) ❌ FAIL — 61/64 case×EP cells pass; failures: #1113 (Drive import; #1429): LM-01 — ornithomimus release pass, shard M3 + R3**
 
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 24/24 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — LM-01's `+` and ● glyphs are now documented (#1429).
+
+**Result (2026-12-05) ✅ PASS — 64/64 case×EP cells pass; failures: none — ankylosaurus release pass, shard N3 on `kai-sa`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
 
 ### TC-MD106: Nesting widths × list-type combinations ⚠️ destructive
 **Prompt**
@@ -620,6 +662,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 48/48 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — LN-04's glued grandchildren are now documented (#1429).
 
+**Result (2026-12-05) ✅ PASS — 128/128 case×EP cells pass; failures: none — ankylosaurus release pass, shard N3 on `kai-sa`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
+
 ### TC-MD107: Loose lists and blocks inside list items ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -658,6 +702,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 **Result (2026-10-30, PR #1301 @ 2fd4a8da, round 2, EP-3) ❌ FAIL — 10/11, identical to round 1 (LB-07's table on screen at the item's indent); LB-10's rule #1096. Grid: [`results/2026-10-30-markdown-pr1301.md`](../results/2026-10-30-markdown-pr1301.md) §"Round 2"**
 
 **Result (2026-11-08) ✅ PASS — 88/88 case×EP cells pass; failures: none — ornithomimus release pass, shard M3 + R3**
+
+**Result (2026-12-05) ✅ PASS — 88/88 case×EP cells pass; failures: none — ankylosaurus release pass, shard N3 on `kai-sa`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
 
 ### TC-MD108: List boundaries ⚠️ destructive
 **Prompt**
@@ -713,6 +759,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 
 **Result (2026-11-10) ❌ FAIL — EP-5–7 re-graded under D4: 66/72 cells pass, identical in both runs; failures: #1113, #1444 (Drive import, undocumented): LX-05, LX-24; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — LX-14, LX-21 and LX-22 now pass under D4 (#1429). LX-05: Drive's import makes the two lists separated by an HTML comment one list (one `listId`, no gap). LX-24: the glued "Loose in the listLoose two" is documented, but "Loose three" lands in a separate Docs list starting at 3 (it reads 3. on screen). Neither is in `docs/known-limitations.md`; filed as #1444. Not a regression, and not a v0.9.6 blocker (maintainer, 2026-11-10).
 
+**Result (2026-12-05) ❌ FAIL — 186/192 case×EP cells pass; failures: #1444 (under #1113): LX-05, LX-24 at EP-5/6/7 — ankylosaurus release pass, shard N3 on `kai-sa`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
+
 ### TC-MD109: Task lists ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -734,6 +782,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 **Result (2026-11-08) ❌ FAIL — 45/48 case×EP cells pass; failures: #1113 (Drive import; #1429): TK-04 — ornithomimus release pass, shard M3 + R3**
 
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 18/18 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — TK-04's restart at 1. is now documented (#1429).
+
+**Result (2026-12-05) ✅ PASS — 48/48 case×EP cells pass; failures: none — ankylosaurus release pass, shard N3 on `kai-sa`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
 
 ### TC-MD110: Blockquotes ⚠️ destructive
 **Prompt**
@@ -762,6 +812,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 27/27 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — BQ-05's code box at the margin in a quote is now documented (#1429).
 
+**Result (2026-12-05) ✅ PASS — 72/72 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
+
 ### TC-MD111: Links ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -789,6 +841,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 **Result (2026-11-08) ❌ FAIL — 141/144 case×EP cells pass; failures: #1113 (Drive import; #1429): LK-12 — ornithomimus release pass, shard M4 + R4a**
 
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 36/36 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — LK-12's `http://./guide.md` and the dead `#lk-01` are now documented (#1429).
+
+**Result (2026-12-05) ✅ PASS — 144/144 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
 
 ### TC-MD112: Images ⚠️ destructive
 **Prompt**
@@ -828,6 +882,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 45/45 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — IM-10 to IM-14 are now documented (#1429). Graded IM-10 against the fixture (a local path containing a space), not #1429's "reference-style" label. IM-11's "FAIL until #1113" note, which IM-12 inherits, is now stale.
 
+**Result (2026-12-05) ✅ PASS — 111/111 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
+
 ### TC-MD113: Tables ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -854,6 +910,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 
 **Result (2026-11-08) ✅ PASS — 96/96 case×EP cells pass; failures: none — ornithomimus release pass, shard M4 + R4a**
 
+**Result (2026-12-05) ✅ PASS — 96/96 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
+
 ### TC-MD114: Breaks and thematic breaks ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -877,6 +935,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 
 **Result (2026-11-08) ✅ PASS — 144/144 case×EP cells pass; failures: none — ornithomimus release pass, shard M4 + R4a + R4b**
 
+**Result (2026-12-05) ✅ PASS — 72/72 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
+
 ### TC-MD115: Escapes and entities ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -897,6 +957,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 **Result (2026-10-25, PR #1228 @ 7ad1576b) ✅ PASS — 28/28 EP-1–EP-4 cells pass, identical in both runs. Grid: [`results/2026-10-25-markdown.md`](../results/2026-10-25-markdown.md)**
 
 **Result (2026-11-08) ✅ PASS — 112/112 case×EP cells pass; failures: none — ornithomimus release pass, shard M4 + R4a + R4b**
+
+**Result (2026-12-05) ✅ PASS — 56/56 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
 
 ### TC-MD116: Inline HTML ⚠️ destructive
 **Prompt**
@@ -921,6 +983,8 @@ CommonMark passes raw HTML through, and every entry point turns HTML into a Doc,
 
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 21/21 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — HT-03's `<br>` split is now documented (#1429).
 
+**Result (2026-12-05) ✅ PASS — 56/56 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
+
 ### TC-MD117: Unicode ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -941,6 +1005,8 @@ CommonMark passes raw HTML through, and every entry point turns HTML into a Doc,
 ---
 
 **Result (2026-10-18) ❌ FAIL — 32/56 case×EP cells pass, in both runs; failures: #1101, #1102. UN-04/UN-05 PARTIAL: the fixture lacked the characters (fixed in this PR). Grid: [`results/2026-10-18-markdown-phase2.md`](../results/2026-10-18-markdown-phase2.md).**
+
+**Result (2026-12-05) ✅ PASS — 56/56 case×EP cells pass, both runs; failures: none (UN-04/05 at EP-1/2/8 rendered by a script from the fixture's bytes) — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
 
 ## Phase 2 — Matrices
 
@@ -1062,6 +1128,8 @@ Not expressible, so not in the matrix:
 
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 240/240 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — CT-66, CT-75 and CT-76 are now documented (#1429).
 
+**Result (2026-12-05) ✅ PASS — 640/640 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N5 on `mcp-gee-sweet-kai-oauth`** — EP-1 and EP-5 of Run 1 read by eye on every page; EP-2/3/4/8 pixel-match EP-1 and EP-6/7 match EP-5; Run 2 pixel-identical to Run 1.
+
 ### TC-MD202: Adjacency matrix, no blank line ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -1181,6 +1249,8 @@ Every block construct directly followed by every other, with no blank line betwe
 **Result (2026-11-08) ❌ FAIL — 787/800 case×EP cells pass; failures: #1113 (Drive import; #1429): AJ-028/038/048/068; #1428: AJ-099 at EP-8 Run 2 only (one image fetch failed, written as alt text) — ornithomimus release pass, shard M6**
 
 **Result (2026-11-10) ❌ FAIL — EP-5–7 re-graded under D4: 300/300 cells pass, both runs; the 2026-11-08 failure (AJ-099, #1428, our converter) wasn't re-run and stands — v0.9.6 re-run, shard R2 on `kai-oauth`** — AJ-028/038/048/068 (table glued as literal text) are now documented (#1429). AJ-099's image embedded in all six Drive-import renders.
+
+**Result (2026-12-05) ✅ PASS — 800/800 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N5 on `mcp-gee-sweet-kai-oauth`** — EP-1 and EP-5 of Run 1 read by eye on every page; EP-2/3/4/8 pixel-match EP-1 and EP-6/7 match EP-5; Run 2 pixel-identical to Run 1. AJ-099 embedded at EP-8 in both runs (#1428 didn't recur; still OPEN).
 
 ### TC-MD203: Adjacency matrix, blank line ⚠️ destructive
 **Prompt**
@@ -1302,6 +1372,8 @@ The same 100 pairs separated by one blank line.
 
 **Result (2026-11-08) ✅ PASS — 800/800 case×EP cells pass; failures: none — ornithomimus release pass, shard M6 + R6**
 
+**Result (2026-12-05) ✅ PASS — 800/800 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N5 on `mcp-gee-sweet-kai-oauth`** — EP-1 and EP-5 of Run 1 read by eye on every page; EP-2/3/4/8 pixel-match EP-1 and EP-6/7 match EP-5; Run 2 pixel-identical to Run 1.
+
 ### TC-MD204: Inline formatting matrix ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -1354,6 +1426,8 @@ IN-01 to IN-20: each inline style (bold, italic, strikethrough, code, link) cont
 
 **Result (2026-10-18) ❌ FAIL — 89/256 case×EP cells pass, in both runs; failures: #1077, #1116, #1056, #1122, #1101, #1102. Grid: [`results/2026-10-18-markdown-phase2.md`](../results/2026-10-18-markdown-phase2.md).**
 
+**Result (2026-12-05) ✅ PASS — 256/256 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N5 on `mcp-gee-sweet-kai-oauth`** — EP-1 and EP-5 of Run 1 read by eye on every page; EP-2/3/4/8 pixel-match EP-1 and EP-6/7 match EP-5; Run 2 pixel-identical to Run 1.
+
 ## Document boundaries
 
 ### TC-MD301: Documents that start or end with a non-paragraph block, and degenerate input ⚠️ destructive
@@ -1396,6 +1470,8 @@ IN-01 to IN-20: each inline style (bold, italic, strikethrough, code, link) cont
 
 **Result (2026-11-11) ⚠️ PARTIAL — 125/128 case×EP cells pass in both runs (3 not run); failures: none; DS-13 (CRLF) at EP-1/2/8 not run: this client can't send CRLF inline — v0.9.6 re-run, shards R3 and F2 on `sa`** — DS-08 meets #1100's done-when at EP-1–4 and EP-8 (fresh Docs on the post-#1100 server): the final paragraph after the table has `lineSpacing` 1 and 0pt above and below, the PDF is one page, nothing shows after the table and nothing overprints. DS-08 at EP-5–7 passes under D4.
 
+**Result (2026-12-05) ❌ FAIL — 122/128 case×EP cells pass in both runs (3 not run: DS-13 at EP-1/2/8, CRLF can't be sent inline); failures: DS-04 at EP-5/6/7, a leading empty paragraph above Drive's code box that the D4 list doesn't name (known gap of Drive's import, #1113 OPEN; `docs/known-limitations.md` names extra empty paragraphs around paragraphs, rules, lists and tables but not a code block, a docs gap Aziz records for follow-up) — ankylosaurus release pass, shard N7 on `mcp-gee-sweet-oauth`** (renders made by N5 on `kai-oauth`, same commit). The 2026-11-08 and 2026-11-11 passes graded these cells as D4; graded FAIL here because the list doesn't name code blocks.
+
 ### TC-MD302: Long document ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -1414,6 +1490,18 @@ IN-01 to IN-20: each inline style (bold, italic, strikethrough, code, link) cont
 
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 3/3 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — Completes; the second copies of r06/r16 match standalone EP-5 renders exactly; rules visible; badge documented.
 
+**Result (2026-12-05) ✅ PASS — 8/8 case×EP cells pass, identical in both runs; failures: none — ankylosaurus release pass, shard N7 on `mcp-gee-sweet-oauth`** (12 of 16 renders by N5 on `kai-oauth`, same commit; 3 Run 2 renders, all capture, comparison and verdicts mine). The 2026-10-22 failures (#1096 invisible breaks, #1071, #1072, #1093, #1094, #1097, #1099, #1101, #1102) did not recur.
+
+## Determinism
+Run 2 vs Run 1: every MD301/302/303 cell pixel SAME or caret-only (DS: 128 pairs per run-pair set; LONG: 586 screen pairs; MD303: 32); LONG exports byte-identical across runs.
+
+## Cleanup
+- Trashed my run folder QA-anky-N7-2026-12-05 ({FILE_ID_1}), which held my 3 Run 2 LONG Docs.
+- Trashed N5's QA-MD-2026-12-05-N5-run1 ({FILE_ID_2}) and -run2 ({FILE_ID_3}). A read-only listing first showed that they and their EP5/6/7 subfolders held only N5's MD301–303 Docs (264 + N5's unused Run 2 EP-2 LONG blank), nothing else.
+- Kept N5's parent folder {FOLDER_ID} and the partial Doc {DOC} inside it: no N5 report confirming its MD201–204 Docs are out had reached me.
+- DS-04 EP-5–7 evidence: the Docs are in the trash (recoverable), and the captures are at N7/shots/run{1,2}/EP{5,6,7}/DS-04-p1.png.
+- Browser tab EDC5AA8A39DFEA8A18EF8CA047798D6B closed. No disk incidents (89 GiB free). No browser incidents.
+
 ### TC-MD303: A `.md` file with a long name through the Drive-import entry points ⚠️ destructive
 **Setup:** copy `docs/qa/fixtures/md/realistic/r01-meeting-notes.md` to a temp directory as a file whose name is 110 ASCII bytes (`qa-md303-` padded with `x`, ending `.md`), and a second copy whose name is 45 CJK characters plus `.md` (over 130 UTF-8 bytes). Don't commit either name.
 
@@ -1430,6 +1518,8 @@ IN-01 to IN-20: each inline style (bold, italic, strikethrough, code, link) cont
 **Result (2026-10-22) ❌ FAIL — 0/8 cells pass. The long-name checks pass for both names in both runs (no error, one Doc per upload, second sync `skipped`); the meeting-notes render fails on #1071, #1093, #1098 (EP-3) and #1101 (EP-5–7). Grid: [`results/2026-10-22-markdown-boundaries-state.md`](../results/2026-10-22-markdown-boundaries-state.md).**
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M7**
+
+**Result (2026-12-05) ✅ PASS — 8/8 case×EP cells pass, identical in both runs; failures: none — ankylosaurus release pass, shard N7 on `mcp-gee-sweet-oauth`** (renders by N5 on `kai-oauth`, same commit; second syncs, listings and captures mine).
 
 ---
 
@@ -1452,6 +1542,8 @@ These use our converter's write paths (EP-2 and EP-4); the Drive-import entry po
 
 **Result (2026-11-10) ✅ PASS — 2/2 case×EP cells pass, both runs; failures: none — v0.9.6 re-run, shard R4 on `kai-sa`** — r06 written over an r07 Doc is pixel-identical (0 px) to r06 written into a blank Doc at EP-2 and EP-4, and identical in `documents().get()`: nothing of r07 remains, and the 10pt paragraph gaps are kept.
 
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — EP-2 and EP-4: an r07 Doc overwritten with r06 is pixel-identical to r06 written into a blank Doc.
+
 ### TC-MD402: Writing into a Doc with a theme and non-default named styles ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -1469,6 +1561,8 @@ These use our converter's write paths (EP-2 and EP-4); the Drive-import entry po
 
 **Result (2026-11-10) ✅ PASS — 2/2 case×EP cells pass, both runs; failures: none — v0.9.6 re-run, shard R4 on `kai-sa`** — Theme fonts as set (Montserrat headings, H1/H2 blue bold, H3 gray italic; Georgia body and table text); lists, numbering and the table match the unthemed r02 render element for element. Note: r02 has nothing a paragraph-gap check could apply to, so this case can't see #1427.
 
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — EP-2 and EP-4: Montserrat headings (H1/H2 blue bold, H3 gray italic), Georgia body.
+
 ### TC-MD403: `update_doc_from_file` twice in a row ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -1484,6 +1578,8 @@ These use our converter's write paths (EP-2 and EP-4); the Drive-import entry po
 
 **Result (2026-11-10) ✅ PASS — 1/1 case×EP cells pass, both runs; failures: none — v0.9.6 re-run, shard R4 on `kai-sa`** — The Doc after the first update and after the second are pixel- and structure-identical (33 elements, same list grouping). The `lists` map keeps 6 orphaned definitions after the second update, which Docs keeps after content is deleted; nothing visible.
 
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — First and second update render pixel-identical with identical raw paragraphs.
+
 ### TC-MD404: Determinism across runs ⚠️ destructive
 **Prompt**
 > Not a separate render: this TC records the Run 1 vs. Run 2 comparison from "Running this suite" step 7 for every case in this file.
@@ -1496,6 +1592,8 @@ These use our converter's write paths (EP-2 and EP-4); the Drive-import entry po
 **Result (2026-11-08) ❌ FAIL — every cell of every TC identical in Run 1 and Run 2 but one ; failures: #1428: TC-MD202 AJ-099 at EP-8 differs (Run 2's one-off image fetch failure) — ornithomimus release pass, shard Aziz, from every shard's Run 1 vs Run 2**
 
 **Result (2026-11-11) ✅ PASS — for the v0.9.6 re-run's cases, develop `4a86b88b`** — Every Run 2 render matched Run 1, in pixels and by `documents().get()` structure, for TC-MD015, 016, 004, 105, 106, 108–112, 116, 201, 202, 302 (EP-5–7), 301, 401–403, 506, 508 and 509; each comparison had a negative control reporting DIFFERENT. TC-MD202's converter cells weren't re-run, so the 2026-11-08 AJ-099 difference (#1428, a transient image fetch) wasn't re-checked; #1428 stays open.
+
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — Run 2 re-rendered every Run 1 capture (87/87) pixel-identical; exports, round trips, `dropped_links`, fallback texts and theme request counts identical.
 
 ---
 
@@ -1523,6 +1621,8 @@ What our converter tells the caller about the conversion, and the link targets i
 
 **Result (2026-11-08) ✅ PASS — 4/4 case×EP cells pass; failures: none — ornithomimus release pass, shard M7**
 
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — EP-1 to EP-4: `dropped_links` exact; the second call has no `dropped_links` key.
+
 ### TC-MD502: A bare `www.` autolink gets https, like a written `www.` link ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -1536,6 +1636,8 @@ What our converter tells the caller about the conversion, and the link targets i
 **Result (2026-10-30, PR #1298 @ 833b076c, Kit, round 1) ✅ PASS — 5/5 case×EP cells pass.** EP-1 to EP-4 and EP-8 each stored `[www.example.com](https://www.example.com)`, `[y](https://www.example.com)` and `[www.example.com:8443/x](https://www.example.com:8443/x)` (`get_doc_as_markdown`); no response had a `dropped_links` key. Screenshots of EP-1 and EP-8 show all three linked. Out-of-case probe: EP-5 (`upload_local_file(convert=True)`, Drive's importer) stores all three as `http://…`, the written link included, so the engines differ on the scheme; LK-06 now records that.
 
 **Result (2026-11-08) ✅ PASS — 5/5 case×EP cells pass; failures: none — ornithomimus release pass, shard M7**
+
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — EP-1 to EP-4 and EP-8: every link is https.
 
 ---
 
@@ -1564,6 +1666,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders inline styling tags.
 
 **Result (2026-11-23)** pending — no browser in this session, so no on-screen check (Rule 1). Run in an isolated service-account sandbox on a Shared Drive, against `develop` with PR #1436 merged (`faab6cc`), `inline-scope.md` only, one run. Read from the stored text styles (raw `documents().get()`): IS-01's runs are identical through EP-1 to EP-4 and EP-8. `x`, `y`, `hij` and `v` are `strikethrough: true`; ` and ~~~w~~~; ~q~~.` is plain, tildes kept. `get_doc_as_markdown` gives `~~x~~ and ~~y~~; ~~hij~~k. ~~v~~ and \~\~\~w\~\~\~; \~q\~\~.`. IS-02 to IS-04 weren't checked for this PR.
 
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — EP-1 to EP-4 and EP-8.
+
 ### TC-MD511: A tilde inside a bare URL stays part of the link; a single-tilde pair around a URL strikes it (#1335, #1502) ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -1585,6 +1689,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders inline styling tags.
 **Result (2026-11-23)** pending — no browser in this session, so no on-screen check (Rule 1). Run in an isolated service-account sandbox on a Shared Drive, against `develop` with PR #1436 merged (`faab6cc`), EP-1, one run. Read from the stored text styles (raw `documents().get()`), every check holds. Line 1: one run linked to `https://cs.example.edu/~alice/paper~v2.pdf`, no strike. Line 2: one run linked to `https://example.com/a_b/~site/doc~v2.pdf`, no strike. Line 3: `https://x.com/a` with `strikethrough` and the link. Line 4: `x` struck. Line 5: `a ~~b` italic, ` c~~` plain.
 
 **Result (2026-11-28) ✅ PASS (API); on-screen check not run — no browser in this session.** Re-run under PR #1617's pairing change, in an isolated service-account sandbox on a Shared Drive, against `develop` at `1f2d703` (#1617 merged as `ddc4410`). Lines 1 to 5 were TC-MD515's L11 to L13, L9 and L10, through EP-1 to EP-4 and EP-8. Read from the stored text styles (raw `documents().get()`), every check holds as on 2026-11-23, identically on all five entry points.
+
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — EP-1.
 
 ### TC-MD515: A `~` run paired with a `~~` run stays literal, as on GitHub; `~~` in a bare URL stays in the link; autolinks off keeps URL text as written (#1612) ⚠️ destructive
 **Prompt**
@@ -1608,6 +1714,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders inline styling tags.
 
 **Result (2026-11-29) ✅ PASS — Rio, QA round 1 on PR #1672, `mcp-gee-sweet-rio` (OAuth, Shared Drive default folder) at `840233f5` (on `develop` `1f2d703`)**
 EP-1 only, one run, with the on-screen check the run above couldn't do. `get_doc_structure`: every line reads exactly as the run above records it, L1 to L13 and the autolinks-off line. On screen (URL-verified, both docs): L1 and L2 plain with every tilde shown; L3 `b` struck; L4 only `gone2` struck; L5 `x a ~b c` struck with `a ~b` italic; L6 one link over `https://x.com/~~a~~/b`, nothing struck; L7 `see https://x.com/a/b` linked with `a` struck; L8 `v`, L9 `x` struck; L10 `a ~~b` italic, ` c~~` plain; L11 and L12 one link over the whole URL; L13 `https://x.com/a` linked and struck; autolinks off shows plain unlinked text. EP-2 to EP-4 and EP-8 rest on the run above. Docs trashed.
+
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — EP-1 to EP-4 and EP-8, plus `autolink_urls=False`.
 
 ---
 
@@ -1641,6 +1749,8 @@ EP-1 only, one run, with the on-screen check the run above couldn't do. `get_doc
 
 **Result (2026-11-29, PR #1675 QA round 2 @ 49d05958, Sky) ✅ PASS — EP-1, lines 1–9, one run.** Lines 1–6 export as in round 1. Line 7 is `[https://example.com/docs/\_build/\~x\~/y](https://example.com/docs/_build/~x~/y)`, line 8 `[www.a.com/](https://www.a.com/)[*https://b.com/\~x*](https://b.com/~x)*\~*`, and line 9 `[www.a.com/a\*b\~\~c](https://www.a.com/a*b~~c)\~\~`. The screenshot (URL-verified) shows lines 1 and 3–9 as the checks say; a link popup covered line 2, which the export confirms. Doc trashed.
 
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — EP-1; Docs' link chip covered line 2 on screen, confirmed with `get_doc_structure`.
+
 ---
 
 ## Line breaks
@@ -1669,6 +1779,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 
 **Result (2026-11-08) ✅ PASS — 45/45 case×EP cells pass; failures: none — ornithomimus release pass, shard M7**
 
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — EP-1 to EP-4 and EP-8; round trip identical.
+
 ### TC-MD505: A list's start number survives every Docs entry point ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -1691,6 +1803,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 **Result (2026-11-04, PR #1368 QA round 4 @ d4908a51, Sky) ⚠️ PARTIAL — every check passes, in one run. LM-04 and LX-09: on screen at EP-1; EP-8 has the same paragraphs, indents and bullets through `documents().get()`; EP-3 and EP-4 match each other across the whole fixture (LX-09 to LX-24 and LM-04); EP-2's existing-Doc run with LM-04 kept the header and the changed named style. Round trip as listed. HTML: `reversed` 3. 2. 1. and `value` 5. 6. by structure and export at EP-1. Hand-numbered heading: `1.<tab>Introduction` keeps its number and its `#1-introduction` link. LX-23 exports as the plain paragraph the table now expects, the maintainer's scope cut. Not run: the second run, LX-09 through EP-2 at this head, and the TC-MD105/TC-MD108 grids.**
 
 **Result (2026-11-08) ✅ PASS — 10/10 case×EP cells pass; failures: none — ornithomimus release pass, shard M7**
+
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — LM-04 and LX-09 as new Docs and over an existing Doc (header and changed H3 kept); HTML numbering 3 2 1 then 5 6; link to a hand-numbered heading.
 
 ### TC-MD506: A gap between paragraphs, on its own and under a theme ⚠️ destructive
 **Prompt**
@@ -1723,6 +1837,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 
 **Result (2026-11-11) ✅ PASS — 8/8 case×EP cells pass in both runs; failures: none — v0.9.6 re-run, shards R3 and F2 on `sa`** — r06 and paragraph-gaps at EP-1–4 pass on screen and by structure, with every theme check (read, after, before at EP-2/EP-4, font-only both orders) and the round trip. Run 2 pixel-identical to Run 1, theme Docs included.
 
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — r06 and the paragraph-gaps fixture at EP-1 to EP-4; theme reads and writes as the case says; a font-only theme keeps all 7 gaps in both orders.
+
 ### TC-MD507: A list's markers look the same whatever its items' text looks like
 **Prompt**
 **Playwright: required**
@@ -1742,6 +1858,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 **Result (2026-11-07, PR #1399 QA round 2 @ f51e67cf, Sky) ⚠️ PARTIAL — every check passes at EP-3; EP-1, EP-2 and EP-4 not run. The fixture through `create_doc_from_file`: every marker plain on screen and `{"underline": false}` alone in `paragraph.bullet.textStyle`, every item keeping its own style, no `\u200b` in any item text. Round 1's HTML failure is fixed: `create_doc` with a pretty-printed HTML list (`<li>\n\t\t<b>one</b>\n\t</li>`, an `<li><b>bold</b>\n</li>`, and the same shape inside a `<blockquote>`) succeeds, bold and italic land on exactly their own characters, every marker is plain and the quote bar spans its list. The empty bulleted paragraphs that shape still makes are #1229.**
 
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M7**
+
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — Plain markers at EP-1 to EP-4, no U+200B in item text, export matches the fixture.
 
 ### TC-MD508: A gap on both sides of a list ⚠️ destructive
 **Prompt**
@@ -1772,6 +1890,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 **Result (2026-11-08) ✅ PASS — 8/8 case×EP cells pass; failures: none — ornithomimus release pass, shard M7**
 
 **Result (2026-11-11) ✅ PASS — 8/8 case×EP cells pass in both runs; failures: none — v0.9.6 re-run, shards R3 and F2 on `sa`** — list-gaps and r06 at EP-1–4: `spaceBelow` 10 exactly where LG-01–07 name, nothing added, screen matches; the theme leaves no 10pt and shows 20pt; round trip identical. Run 2 pixel-identical to Run 1, the themed copy included.
+
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — 10pt gaps exactly at LG-01 to LG-07 (COLLAPSE_LISTS); theme leaves no 10pt; round trip identical.
 
 ### TC-MD509: A gap between a table and the paragraphs beside it ⚠️ destructive
 **Prompt**
@@ -1806,6 +1926,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 
 **Result (2026-11-11) ✅ PASS — 8/8 case×EP cells pass in both runs; failures: none — v0.9.6 re-run, shards R3 and F2 on `sa`** — md-table-gaps at EP-1–4 passes every check on screen and by structure: theme below-only and above-only (the hand-set `spaceAbove` kept), own spacing, round trip. r15 at EP-1–4 (fresh Docs on the post-#1100 server): "**Hotel:**" has `spaceAbove` 10 and sits clear of the Flights table; the paragraph after the final Budget table is collapsed. Side observation, not a check: under a 20pt NORMAL_TEXT theme TG-05's quote bar breaks at the quoted table, the theme's own spacing on quoted paragraphs (the class noted for PG-03).
 
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — Table gaps and r15 at EP-1 to EP-4 (r15 also EP-5); theme above-only/below-only and own spacing keep the gaps the case names.
+
 ---
 
 ### TC-MD510: Adjacent struck runs round-trip through `get_doc_as_markdown` ⚠️ destructive
@@ -1833,6 +1955,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 **Result (2026-11-14, PR #1476 QA round 1 @ c6e3445d, Kit) ✅ PASS — one run, before #1436 merged.** Step 2: two runs "a" and "b", both struck. Step 3: `x ~~ab~~ y`. Step 4: the text is `x ab y`, with "ab" as one struck run and no `~`; the second export is `x ~~ab~~ y`. Step 5: the old reading: "a ~b~ c" struck, then " and ~a ", "b" struck, " c~"; it exports as `~~a \~b\~ c~~ and \~a ~~b~~ c\~`. QA fixed the step 2 check: it named a `get_doc_structure` call the step never made and a color that tool doesn't report.
 
 **Result (2026-11-14, PR #1476 QA round 2 @ 4cfa8d2e, Kit) ✅ PASS — steps 1–7, one run, before #1436 merged.** Steps 1–5 are unchanged from round 1. Step 6: three struck runs ("AT&", "amp", ";T\n"); the export is `~~AT\&amp;T~~`; after the update the text is `AT&amp;T`, one struck run. Step 7: two bold struck runs; the export is `x **~~ab~~** y`; after the update "ab" is one bold struck run, with no `*` or `~`. QA added steps 6 and 7 for round 1's send-backs.
+
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — Steps 1–7; with #1436 merged, step 5 shows "a b c" struck in both halves.
 
 ---
 
@@ -1870,6 +1994,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 **Cleanup:** trash both Docs.
 
 **Result (2026-11-25, PR #1622 QA round 1 @ 7652bfeb, Rio) ✅ PASS — steps 1–2, one run, server on markdown-it-py 4.3.0.** Step 1: four paragraphs "a" (level 0), "b visible" (level 1), "after" (level 0), one list, then the unbulleted "Last paragraph."; nothing from the comment appears. Step 2: `images` has four entries, each with an `error` (`No file found at …`) and `fallback_text` `a * b`, `a & b ©`, `see code here`, `line break`; the Doc's four paragraphs read the same. Both Docs trashed.
+
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — Comment hidden; the four images fall back to their exact alt texts.
 
 ---
 
@@ -1914,6 +2040,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 
 **Result (2026-11-28, PR #1656 QA round 3 @ f6b94194, Sky) ✅ PASS — steps 1–5, one run.** Steps 1–4: same structure and markdown as rounds 1 and 2. Step 5, tasks: source has ☐ (0), ☑ (0), ☐ x (1), ☐ a (0), ☐ (1), ☐ y (2), ☐ c (1) in one list; the export is `- [ ] <!-- -->\n- [x] <!-- -->\n\n  - [ ] x\n- [ ] a\n  - [ ] <!-- -->\n\n    - [ ] y\n  - [ ] c`; the copy matches the source item for item, with no `[ ]`/`[x]` text. Step 5, paragraph: same as round 2, the copy "a" (0), "p" (1), "b" (0), nothing else. All Docs trashed.
 
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — Steps 1–5; the paragraph shape loses its empty item on the round trip, the known loss #1658 records.
+
 ### TC-MD514: An exported ordered list renders with the Doc's numbers: a sublist starting past 1, a numbered task list, adjacent lists, and numbers no marker holds (#1370) ⚠️ destructive
 **Prompt**
 > #1370, the five cases. Before it, `get_doc_as_markdown` wrote a sublist starting at 3 as `1.`, a numbered task item as `- [x]`, two adjacent numbered lists as one Markdown list, and an item numbered `-1` or with 10 digits as text that joined the item before it.
@@ -1945,6 +2073,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 **Result (2026-11-28, PR #1661 QA round 1 @ 0710ce85, Sky) ✅ PASS — steps 1–4, one run.** Step 2's export is `- Parent\n  <!-- -->\n  3. Child three\n  4. Child four\n- Next\n\nsep one\n\n3. [x] Done\n4. [ ] Not done\n\nsep two\n\n3. a\n7) b\n\nsep three\n\n1. r one\n0) r zero\n\n-1. r minus one\n\nsep four\n\n1234567890. huge\n\n`, with no `1. Child three`, `- [x]` or `\[x\]`. Step 3: CommonMark renders the items 3, 4 (inside "Parent"'s item, no `<p>` in that list, the comment kept as a comment), 3, 4, 3, 7, 1, 0, and `-1. r minus one` and `1234567890. huge` as `<p>`. Step 4: the copy's export is identical to step 2's. Outside the case, the same pass found a Doc whose list starts at nesting level 1 (`<ol><ol><li>x</li></ol><li>y</li><li>z</li></ol>`) exporting `1. x\n1. y\n2. z`, which renders 1, 2, 3 where the Doc shows 1, 1, 2: that's round 1's send-back, not part of this case's checks. All Docs trashed.
 
 **Result (2026-11-28, PR #1661 QA round 2 @ 1ff5c820, Sky) ✅ PASS — steps 1–5, one run.** Steps 1–4: step 2's export and step 4's copy are character for character the same as round 1's, so step 3 renders the same. Step 5's export is `- a\n  <!-- -->\n  3. x\n  <!-- -->\n  -1. y\n  <!-- -->\n  7. z\n- b\n\nsep\n\n1. x\n1) y\n2) z\n\n`. CommonMark renders 3 and 7 inside "a"'s item with no `<p>` in that list and `-1. y` as its text, then 1, then 1, 2 as a separate list. All Docs trashed.
+
+**Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — Steps 1–5; round-trip export byte-identical; CommonMark render numbers match.
 
 ---
 
