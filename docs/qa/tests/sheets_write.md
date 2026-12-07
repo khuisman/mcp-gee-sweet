@@ -1121,3 +1121,5 @@ Run folder trashed (all case files were inside it, including TC-D302's uploaded 
 **Result (2026-12-06) ✅ PASS — PR #1798 round 2 (Kit) @ 9049ad3a, OAuth on `mcp-gee-sweet-kit`** — run on TC-R48's scratch spreadsheet. 1 → `clearedRange` `'Q1'!A1:Z1000`. 2 → `values: []`. 3 → range `Sheet1!Q1`, `[["marker-Sheet1-Q1"]]`. Scratch spreadsheet trashed.
 
 **Result (2026-12-06) ✅ PASS — ankylosaurus release pass, #1792 re-check by Aziz @ e97e1ec5, same server and scratch spreadsheet as TC-R48** — 1 → `clearedRange` `'Q1'!A1:Z1000`. 2 → `'Q1'!A1:B2`, `values: []`. 3 → `Sheet1!Q1`, `[["marker-Sheet1-Q1"]]` still there. Scratch spreadsheet trashed.
+
+**Result (2026-12-07) ✅ PASS — PR #1806 round 1 (Rio) @ 638967f4, on `mcp-gee-sweet-rio`, its own scratch spreadsheet on the Shared Drive, setup run as written** — 1 → `clearedRange` `'Q1'!A1:Z1000`. 2 → `'Q1'!A1:B2`, `values: []`. 3 → `Sheet1!Q1`, `[["marker-Sheet1-Q1"]]`. Scratch spreadsheet trashed.
