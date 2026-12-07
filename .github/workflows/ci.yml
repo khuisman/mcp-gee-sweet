@@ -39,6 +39,12 @@ jobs:
       - name: Format check
         run: uv run ruff format --check .
 
+      # Once, not per interpreter: pyrightconfig.json pins pythonVersion to the
+      # 3.11 floor, so every matrix entry would check the same thing.
+      - name: Type check
+        if: matrix.python-version == '3.11'
+        run: uv run pyright
+
       - name: Run tests
         run: uv run python -m pytest --tb=short
 

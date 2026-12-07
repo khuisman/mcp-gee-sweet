@@ -27,6 +27,11 @@ docker run --rm -p 8000:8000 \
 
 Tests live in `tests/` and can be run with `uv run pytest`.
 
+Type check (a CI gate: `src/` must have zero errors; `tests/` is exempt; rules in `docs/style-guide.md`, "Type checking — pyright"):
+```bash
+uv run pyright
+```
+
 ## Architecture
 
 Logic is split across `src/mcp_gee_sweet/`: `server.py` (MCP setup, tool decorator, resources), `auth.py` (lifespan, `SpreadsheetContext`), and `tools/` (domain-based layout).
@@ -192,6 +197,7 @@ Set `AUTH_METHOD` to pin a specific method with no fallback — removes ambiguit
 - The test process runs with `ENABLED_TOOLS=all` (`tests/conftest.py`, set before the package import), so suite-wide checks see every tool. Test the default or another selection in a fresh interpreter or through `tool_groups` directly. Team MCP servers set `ENABLED_TOOLS=all` too (`scripts/write_team_mcp_configs.sh`).
 
 **Async execution** (`execute_in_thread` + `thread_http`, in `http_transport.py`; full rationale in `docs/decisions/decision-async-tool-execution.md`, [History](docs/design/module-history.md#async-execution)):
+- An injected `ctx` is `ctx: ToolContext = INJECTED` (both in `auth.py`), never the bare `Context` or `Context = None`, and a helper that takes it annotates `ToolContext`; mcp still finds it, since a parameterized `Context` is a subclass (#1652). `ToolAnnotations` takes the snake_case hint keywords.
 - Every `@tool()` function must be `async def`, even one with no API calls: `_timed` awaits it, so a plain `def` raises `TypeError` (`test_server.py::TestAllToolsAreAsync` guards this).
 - Wrap every `.execute()` as `await execute_in_thread(chain.execute, service)`. Never write `asyncio.to_thread(chain.execute, http=thread_http(service))`: the kwarg is evaluated on the event-loop thread, so concurrent calls share one non-thread-safe `httplib2` transport.
 - A per-thread transport's pooled connection goes stale while the server idles (#1052). `thread_http` builds `_RefreshTrackingHttp` over `_StaleConnectionHttp`, whose `_conn_request` override tracks staleness per connection, because a busy transport can still hold an idle token-endpoint connection. It closes a connection idle longer than `_IDLE_RECONNECT_SECONDS` before reuse, by wall-clock time, since `time.monotonic()` stops during system sleep. It also closes one that fails with a `_CONNECTION_ERRORS` error, since httplib2 itself drops a connection only on a socket timeout. `_RefreshTrackingHttp` resends a read once (GET, HEAD, or a POST carrying `x-http-method-override: GET`, which googleapiclient sends for a URI over 2048 characters), and `_ResendingRefreshRequest` resends a token refresh once. Never resend a write: the server may have applied it before the connection died.

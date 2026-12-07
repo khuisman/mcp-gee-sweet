@@ -25,7 +25,6 @@ from typing import Any
 
 import anyio
 from mcp.server.elicitation import render_elicitation_schema
-from mcp.server.mcpserver import Context
 from mcp.shared.exceptions import NoBackChannelError
 from mcp.types import (
     ElicitRequest,
@@ -37,7 +36,7 @@ from mcp.types import (
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import BaseModel, Field, ValidationError
 
-from ..auth import execute_in_thread, get_gmail_unauthorized_message
+from ..auth import INJECTED, ToolContext, execute_in_thread, get_gmail_unauthorized_message
 from ..local_files import check_read, check_write
 from ..reauth import _session as reauth_session
 from .concurrency import gather_with_fallback
@@ -908,7 +907,9 @@ def _carried_parts(msg: Message) -> tuple[list[Message], list[Message]]:
     claimed: set[str] = set()
 
     def walk(part: Message) -> None:
-        for child in part.get_payload():
+        # Only a multipart part is walked, and its payload is its list of parts.
+        children: list[Message] = part.get_payload()  # pyright: ignore[reportAssignmentType]
+        for child in children:
             if child.get_content_maintype() == "multipart":
                 walk(child)
                 continue
@@ -916,7 +917,7 @@ def _carried_parts(msg: Message) -> tuple[list[Message], list[Message]]:
             slot = _BODY_SLOTS.get(child.get_content_type())
             is_body = slot and disposition != "attachment" and not child.get_filename()
             if is_body and slot not in claimed:
-                claimed.add(slot)
+                claimed.add(slot)  # pyright: ignore[reportArgumentType]  # is_body implies slot
                 continue
             if child["Content-ID"] and disposition != "attachment":
                 inline.append(child)
@@ -1577,14 +1578,14 @@ async def _send_if_unchanged(
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="List Messages", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="List Messages", read_only_hint=True), default=True)
     async def list_messages(
         query: NullableText = None,
         label_ids: list[str] | None = None,
         max_results: int = 50,
         page_token: NullableRef = None,
         include_spam_trash: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         List messages in the authenticated user's mailbox.
@@ -1626,12 +1627,12 @@ def register(tool):
         ]
         return _list_page(result, "messages", messages, "list_messages")
 
-    @tool(annotations=ToolAnnotations(title="Get Message", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="Get Message", read_only_hint=True))
     async def get_message(
         message_id: str,
         local_path: NullableRef = None,
         include_body: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Fetch a single message by ID, including headers, body, and attachment metadata.
@@ -1702,14 +1703,14 @@ def register(tool):
         enforce_response_size_cap(shaped, tool_name="get_message", hint=hint)
         return shaped
 
-    @tool(annotations=ToolAnnotations(title="List Threads", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="List Threads", read_only_hint=True))
     async def list_threads(
         query: NullableText = None,
         label_ids: list[str] | None = None,
         max_results: int = 50,
         page_token: NullableRef = None,
         include_spam_trash: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         List conversation threads in the authenticated user's mailbox.
@@ -1750,12 +1751,12 @@ def register(tool):
         ]
         return _list_page(result, "threads", threads, "list_threads")
 
-    @tool(annotations=ToolAnnotations(title="Get Thread", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Get Thread", read_only_hint=True), default=True)
     async def get_thread(
         thread_id: str,
         local_path: NullableRef = None,
         include_body: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Fetch all messages in a conversation thread.
@@ -1834,8 +1835,8 @@ def register(tool):
         enforce_response_size_cap(shaped, tool_name="get_thread", hint=hint)
         return shaped
 
-    @tool(annotations=ToolAnnotations(title="List Labels", readOnlyHint=True), default=True)
-    async def list_labels(ctx: Context = None) -> list[dict[str, Any]] | dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="List Labels", read_only_hint=True), default=True)
+    async def list_labels(ctx: ToolContext = INJECTED) -> list[dict[str, Any]] | dict[str, Any]:
         """
         List all labels in the authenticated user's mailbox (system and user-defined).
 
@@ -1856,7 +1857,7 @@ def register(tool):
 
         return [_shape_label(label) for label in result.get("labels", [])]
 
-    @tool(annotations=ToolAnnotations(title="Send Message", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Send Message", destructive_hint=True), default=True)
     async def send_message(
         to: str | list[str],
         subject: str,
@@ -1865,7 +1866,7 @@ def register(tool):
         bcc: str | list[str] | None = None,
         body_html: NullableText = None,
         attachments: list[dict[str, Any]] | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any] | InputRequiredResult:
         """
         Send a new email message, after the user confirms it (by default).
@@ -1937,7 +1938,7 @@ def register(tool):
         logger.debug("Sent message %s", sent.get("id"))
         return {**_message_summary(sent), "sent": True}
 
-    @tool(annotations=ToolAnnotations(title="Create Draft", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Create Draft", destructive_hint=True), default=True)
     async def create_draft(
         to: str | list[str],
         subject: str,
@@ -1946,7 +1947,7 @@ def register(tool):
         bcc: str | list[str] | None = None,
         body_html: NullableText = None,
         attachments: list[dict[str, Any]] | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Create a draft email without sending it.
@@ -1992,9 +1993,9 @@ def register(tool):
         logger.debug("Created draft %s", draft.get("id"))
         return _draft_summary(draft)
 
-    @tool(annotations=ToolAnnotations(title="Send Draft", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Send Draft", destructive_hint=True), default=True)
     async def send_draft(
-        draft_id: str, ctx: Context = None
+        draft_id: str, ctx: ToolContext = INJECTED
     ) -> dict[str, Any] | InputRequiredResult:
         """
         Send an existing draft by ID, after the user confirms it (by default).
@@ -2041,13 +2042,13 @@ def register(tool):
         logger.debug("Sent draft %s as message %s", draft_id, sent.get("id"))
         return {**_message_summary(sent), "sent": True}
 
-    @tool(annotations=ToolAnnotations(title="List Drafts", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="List Drafts", read_only_hint=True))
     async def list_drafts(
         query: NullableText = None,
         max_results: int = 50,
         page_token: NullableRef = None,
         include_spam_trash: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         List drafts in the authenticated user's mailbox.
@@ -2096,12 +2097,12 @@ def register(tool):
         )
         return _list_page(result, "drafts", drafts, "list_drafts")
 
-    @tool(annotations=ToolAnnotations(title="Get Draft", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="Get Draft", read_only_hint=True))
     async def get_draft(
         draft_id: str,
         local_path: NullableRef = None,
         include_body: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Fetch a single draft by ID, including headers, body, and attachment metadata.
@@ -2165,7 +2166,7 @@ def register(tool):
         enforce_response_size_cap(shaped, tool_name="get_draft", hint=hint)
         return shaped
 
-    @tool(annotations=ToolAnnotations(title="Update Draft", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Update Draft", destructive_hint=True))
     async def update_draft(
         draft_id: str,
         to: str | list[str],
@@ -2176,7 +2177,7 @@ def register(tool):
         body_html: NullableText = None,
         attachments: list[dict[str, Any]] | None = None,
         keep_attachments: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Replace a draft's content without sending it. The draft keeps its ID.
@@ -2264,8 +2265,8 @@ def register(tool):
         logger.debug("Updated draft %s", draft_id)
         return _draft_summary(updated)
 
-    @tool(annotations=ToolAnnotations(title="Delete Draft", destructiveHint=True))
-    async def delete_draft(draft_id: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Delete Draft", destructive_hint=True))
+    async def delete_draft(draft_id: str, ctx: ToolContext = INJECTED) -> dict[str, Any]:
         """
         Permanently delete a draft. Unlike trash_message, it can't be recovered.
 
@@ -2291,13 +2292,15 @@ def register(tool):
         logger.debug("Deleted draft %s", draft_id)
         return {"id": draft_id, "action": "deleted"}
 
-    @tool(annotations=ToolAnnotations(title="Reply to Message", destructiveHint=True), default=True)
+    @tool(
+        annotations=ToolAnnotations(title="Reply to Message", destructive_hint=True), default=True
+    )
     async def reply_to_message(
         message_id: str,
         body: str,
         body_html: NullableText = None,
         reply_all: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any] | InputRequiredResult:
         """
         Send a reply in an existing thread, after the user confirms it (by default).
@@ -2420,13 +2423,13 @@ def register(tool):
         logger.debug("Replied to message %s with %s", message_id, sent.get("id"))
         return {**_message_summary(sent), "sent": True, **extra}
 
-    @tool(annotations=ToolAnnotations(title="Modify Labels", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Modify Labels", destructive_hint=True), default=True)
     async def modify_labels(
         add_label_ids: list[str] | None = None,
         remove_label_ids: list[str] | None = None,
         message_id: NullableRef = None,
         thread_id: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Add or remove labels on a message or an entire thread.
@@ -2494,8 +2497,8 @@ def register(tool):
         except Exception as e:
             return {"error": str(e)}
 
-    @tool(annotations=ToolAnnotations(title="Trash Message", destructiveHint=True))
-    async def trash_message(message_id: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Trash Message", destructive_hint=True))
+    async def trash_message(message_id: str, ctx: ToolContext = INJECTED) -> dict[str, Any]:
         """
         Move a message to trash (recoverable).
 

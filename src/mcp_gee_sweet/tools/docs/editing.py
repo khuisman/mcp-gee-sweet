@@ -2,10 +2,9 @@ import logging
 from dataclasses import replace
 from typing import Any
 
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread
+from ...auth import INJECTED, ToolContext, execute_in_thread
 from ..params import NullableRef
 from .emitter import collapsed_trailing_paragraph
 from .indices import utf16_len
@@ -88,13 +87,13 @@ async def _trailing_paragraph_reset(
 
 def register(tool):
     @tool(
-        annotations=ToolAnnotations(title="Insert Document Text", destructiveHint=True),
+        annotations=ToolAnnotations(title="Insert Document Text", destructive_hint=True),
         default=True,
     )
     async def insert_doc_text(
         doc_id: str,
         insertions: list[dict],
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Insert text at one or more positions in a Google Doc.
@@ -154,13 +153,13 @@ def register(tool):
         return result
 
     @tool(
-        annotations=ToolAnnotations(title="Delete Document Range", destructiveHint=True),
+        annotations=ToolAnnotations(title="Delete Document Range", destructive_hint=True),
         default=True,
     )
     async def delete_doc_range(
         doc_id: str,
         deletions: list[dict],
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Delete one or more content ranges from a Google Doc.
@@ -221,11 +220,11 @@ def register(tool):
         logger.debug("delete_doc_range: %d deletions in doc %s", len(requests), doc_id)
         return {"docId": doc_id, "deletions": len(requests)}
 
-    @tool(annotations=ToolAnnotations(title="Insert Page Break", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Insert Page Break", destructive_hint=True))
     async def insert_page_break(
         doc_id: str,
         index: int,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Insert an explicit page break at a specific index in a Google Doc.
@@ -258,13 +257,13 @@ def register(tool):
         logger.debug("insert_page_break: at index %d in doc %s", index, doc_id)
         return {"docId": doc_id, "index": index}
 
-    @tool(annotations=ToolAnnotations(title="Insert Soft-Break Paragraph", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Insert Soft-Break Paragraph", destructive_hint=True))
     async def insert_softbreak_paragraph(
         doc_id: str,
         index: int,
         lines: list[dict],
         named_style_type: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Insert a single paragraph built from multiple lines joined by soft line

@@ -9,10 +9,16 @@ from urllib.parse import unquote
 
 import anyio
 from googleapiclient.errors import HttpError
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import SpreadsheetContext, after_abandoned_calls, execute_in_thread, invalidating
+from ...auth import (
+    INJECTED,
+    SpreadsheetContext,
+    ToolContext,
+    after_abandoned_calls,
+    execute_in_thread,
+    invalidating,
+)
 from ...auth import is_rejection as _was_rejected
 from ...cache import CACHE_VALIDATE_MODIFIED_TIME
 from ...deprecation import deprecated_tool
@@ -710,9 +716,10 @@ async def _create_doc_with_content(
     applied = AppliedContent()
     if converted is not None:
         try:
+            # Drive's files.create response always carries the new file's id.
             applied = await _apply_doc_content(
                 lc,
-                doc_id,
+                doc_id,  # pyright: ignore[reportArgumentType]
                 converted,
                 target_folder_id=_image_folder(target_folder_id, parents),
                 revoke_sharing=revoke_sharing,
@@ -720,7 +727,7 @@ async def _create_doc_with_content(
                 source_dir=source_dir,
             )
         except DocEditError as e:
-            return _doc_edit_failure_result(e, doc_id)
+            return _doc_edit_failure_result(e, doc_id)  # pyright: ignore[reportArgumentType]
 
     result: dict[str, Any] = {
         "docId": doc_id,
@@ -1690,7 +1697,7 @@ async def _resolve_heading_anchors(
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="Create Document", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Create Document", destructive_hint=True), default=True)
     async def create_doc(
         title: str,
         content: NullableText = None,
@@ -1699,7 +1706,7 @@ def register(tool):
         autolink_urls: bool = True,
         revoke_sharing: bool = True,
         auto_downscale: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Create a new Google Doc, optionally with initial content.
@@ -1784,7 +1791,7 @@ def register(tool):
         )
 
     @tool(
-        annotations=ToolAnnotations(title="Create Document from File", destructiveHint=True),
+        annotations=ToolAnnotations(title="Create Document from File", destructive_hint=True),
         local_only=True,
     )
     async def create_doc_from_file(
@@ -1794,7 +1801,7 @@ def register(tool):
         autolink_urls: bool = True,
         revoke_sharing: bool = True,
         auto_downscale: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Create a Google Doc from a local .md or .html file.
@@ -1870,7 +1877,7 @@ def register(tool):
             source_dir=Path(local_path).parent,
         )
 
-    @tool(annotations=ToolAnnotations(title="Get Document Content", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="Get Document Content", read_only_hint=True))
     @deprecated_tool(
         use="`get_doc_as_markdown` for the Doc's content (with `local_path` for a large "
         "Doc); `export_file` with `export_format='txt'` for plain text, or "
@@ -1879,7 +1886,7 @@ def register(tool):
         removed_in="the next feature release",
     )
     async def get_doc_content(
-        file_id: str, local_path: NullableRef = None, ctx: Context = None
+        file_id: str, local_path: NullableRef = None, ctx: ToolContext = INJECTED
     ) -> dict[str, Any]:
         """
         Get the plain text content of a Google Doc.
@@ -1973,7 +1980,7 @@ def register(tool):
         return result
 
     @tool(
-        annotations=ToolAnnotations(title="Write Document Content", destructiveHint=True),
+        annotations=ToolAnnotations(title="Write Document Content", destructive_hint=True),
         default=True,
     )
     async def write_doc_content(
@@ -1985,7 +1992,7 @@ def register(tool):
         auto_downscale: bool = False,
         allow_no_backup: bool = False,
         folder_id: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Replace the full content of an existing Google Doc.
@@ -2067,7 +2074,7 @@ def register(tool):
         )
 
     @tool(
-        annotations=ToolAnnotations(title="Update Document from File", destructiveHint=True),
+        annotations=ToolAnnotations(title="Update Document from File", destructive_hint=True),
         local_only=True,
     )
     async def update_doc_from_file(
@@ -2079,7 +2086,7 @@ def register(tool):
         auto_downscale: bool = False,
         allow_no_backup: bool = False,
         folder_id: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Replace an existing Google Doc's content in place from a local .md or .html file.
@@ -2169,9 +2176,10 @@ def register(tool):
         )
 
     @tool(
-        annotations=ToolAnnotations(title="Get Document Structure", readOnlyHint=True), default=True
+        annotations=ToolAnnotations(title="Get Document Structure", read_only_hint=True),
+        default=True,
     )
-    async def get_doc_structure(doc_id: str, ctx: Context = None) -> dict[str, Any]:
+    async def get_doc_structure(doc_id: str, ctx: ToolContext = INJECTED) -> dict[str, Any]:
         """
         Return the full structural map of a Google Doc body with element indices.
 
@@ -2348,7 +2356,7 @@ def register(tool):
             "elements": elements,
         }
 
-    @tool(annotations=ToolAnnotations(title="Find in Document", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Find in Document", read_only_hint=True), default=True)
     async def find_in_doc(
         doc_id: str,
         query: str,
@@ -2356,7 +2364,7 @@ def register(tool):
         case_sensitive: bool = False,
         max_results: int = 50,
         local_path: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
         Search a Google Doc's text and return match locations as document

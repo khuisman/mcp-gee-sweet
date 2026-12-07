@@ -5,10 +5,9 @@ import weakref
 from datetime import UTC, datetime
 from typing import Any
 
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ..auth import execute_in_thread
+from ..auth import INJECTED, ToolContext, execute_in_thread
 from ..http_transport import invalidating
 from .http_errors import http_error_has_reason
 from .pagination import iter_pages
@@ -226,8 +225,8 @@ def _event_time_patch(value: str, timezone: str | None) -> dict[str, str | None]
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="List Calendars", readOnlyHint=True), default=True)
-    async def list_calendars(ctx: Context = None) -> list[dict[str, Any]]:
+    @tool(annotations=ToolAnnotations(title="List Calendars", read_only_hint=True), default=True)
+    async def list_calendars(ctx: ToolContext = INJECTED) -> list[dict[str, Any]]:
         """
         List all calendars accessible to the authenticated user.
 
@@ -239,8 +238,8 @@ def register(tool):
         lc = ctx.request_context.lifespan_context
         return await _get_cached_calendar_list(lc)
 
-    @tool(annotations=ToolAnnotations(title="Get Calendar", readOnlyHint=True))
-    async def get_calendar(calendar_id: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Get Calendar", read_only_hint=True))
+    async def get_calendar(calendar_id: str, ctx: ToolContext = INJECTED) -> dict[str, Any]:
         """
         Fetch metadata for a single calendar.
 
@@ -277,12 +276,12 @@ def register(tool):
         cache.store(calendar_id, result, epoch=epoch)
         return result
 
-    @tool(annotations=ToolAnnotations(title="Create Calendar", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Create Calendar", destructive_hint=True))
     async def create_calendar(
         summary: str,
         description: NullableText = None,
         timezone: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Create a new secondary calendar owned by the authenticated user.
@@ -321,14 +320,14 @@ def register(tool):
             "time_zone": c.get("timeZone"),
         }
 
-    @tool(annotations=ToolAnnotations(title="Update Calendar", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Update Calendar", destructive_hint=True))
     async def update_calendar(
         calendar_id: str,
         summary: NullableText = None,
         description: NullableText = None,
         timezone: NullableRef = None,
         color_id: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Update fields on an existing calendar using patch semantics. Only the
@@ -396,8 +395,8 @@ def register(tool):
             "color_id": result_color_id,
         }
 
-    @tool(annotations=ToolAnnotations(title="Delete Calendar", destructiveHint=True))
-    async def delete_calendar(calendar_id: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Delete Calendar", destructive_hint=True))
+    async def delete_calendar(calendar_id: str, ctx: ToolContext = INJECTED) -> dict[str, Any]:
         """
         Permanently delete a calendar. For calendars you own, this deletes the
         calendar entirely for all users it is shared with — use with caution.
@@ -423,11 +422,11 @@ def register(tool):
         logger.debug("Deleted calendar %s", calendar_id)
         return {"calendar_id": calendar_id, "action": "deleted"}
 
-    @tool(annotations=ToolAnnotations(title="Add Calendar To List", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Add Calendar To List", destructive_hint=True))
     async def add_calendar_to_list(
         calendar_id: str,
         color_id: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Subscribe the authenticated user (or service account) to a calendar,
@@ -473,8 +472,10 @@ def register(tool):
             "color_id": c.get("colorId"),
         }
 
-    @tool(annotations=ToolAnnotations(title="Remove Calendar From List", destructiveHint=True))
-    async def remove_calendar_from_list(calendar_id: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Remove Calendar From List", destructive_hint=True))
+    async def remove_calendar_from_list(
+        calendar_id: str, ctx: ToolContext = INJECTED
+    ) -> dict[str, Any]:
         """
         Unsubscribe from a calendar, removing it from the authenticated user's
         calendar list. The calendar itself is not deleted and is unaffected for
@@ -502,8 +503,10 @@ def register(tool):
         logger.debug("Removed calendar %s from calendar list", calendar_id)
         return {"calendar_id": calendar_id, "action": "removed_from_list"}
 
-    @tool(annotations=ToolAnnotations(title="List Calendar ACL", readOnlyHint=True))
-    async def list_calendar_acl(calendar_id: str, ctx: Context = None) -> list[dict[str, Any]]:
+    @tool(annotations=ToolAnnotations(title="List Calendar ACL", read_only_hint=True))
+    async def list_calendar_acl(
+        calendar_id: str, ctx: ToolContext = INJECTED
+    ) -> list[dict[str, Any]]:
         """
         List the access control rules (sharing entries) on a calendar. Every
         page is fetched (250 rules each), up to a 100-page safety bound.
@@ -546,14 +549,14 @@ def register(tool):
         enforce_response_size_cap(rules, tool_name="list_calendar_acl", local_path_available=False)
         return rules
 
-    @tool(annotations=ToolAnnotations(title="Add Calendar ACL", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Add Calendar ACL", destructive_hint=True))
     async def add_calendar_acl(
         calendar_id: str,
         role: str,
         scope_type: str = "user",
         scope_value: NullableRef = None,
         send_notifications: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Grant access to a calendar by adding an access control rule.
@@ -613,9 +616,9 @@ def register(tool):
         logger.debug("Added ACL rule %s to calendar %s", r.get("id"), calendar_id)
         return _shape_acl_rule(r)
 
-    @tool(annotations=ToolAnnotations(title="Remove Calendar ACL", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Remove Calendar ACL", destructive_hint=True))
     async def remove_calendar_acl(
-        calendar_id: str, rule_id: str, ctx: Context = None
+        calendar_id: str, rule_id: str, ctx: ToolContext = INJECTED
     ) -> dict[str, Any]:
         """
         Revoke an access control rule from a calendar.
@@ -644,7 +647,7 @@ def register(tool):
         logger.debug("Removed ACL rule %s from calendar %s", rule_id, calendar_id)
         return {"calendar_id": calendar_id, "rule_id": rule_id, "action": "removed"}
 
-    @tool(annotations=ToolAnnotations(title="List Events", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="List Events", read_only_hint=True), default=True)
     async def list_events(
         calendar_id: str,
         time_min: NullableRef = None,
@@ -652,7 +655,7 @@ def register(tool):
         query: NullableText = None,
         max_results: int = 50,
         expand_recurring: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]]:
         """
         List events in a calendar.
@@ -701,8 +704,10 @@ def register(tool):
 
         return [_shape_event(e) for e in result.get("items", [])]
 
-    @tool(annotations=ToolAnnotations(title="Get Event", readOnlyHint=True))
-    async def get_event(calendar_id: str, event_id: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Get Event", read_only_hint=True))
+    async def get_event(
+        calendar_id: str, event_id: str, ctx: ToolContext = INJECTED
+    ) -> dict[str, Any]:
         """
         Fetch a single event by calendar ID and event ID.
 
@@ -725,7 +730,7 @@ def register(tool):
 
         return _shape_event(e, created=e.get("created"), updated=e.get("updated"))
 
-    @tool(annotations=ToolAnnotations(title="Create Event", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Create Event", destructive_hint=True), default=True)
     async def create_event(
         calendar_id: str,
         summary: str,
@@ -736,7 +741,7 @@ def register(tool):
         attendees: list[str] | None = None,
         timezone: NullableRef = None,
         recurrence: list[str] | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Create a new event in a calendar.
@@ -800,7 +805,7 @@ def register(tool):
         logger.debug("Created event %s in calendar %s", e["id"], calendar_id)
         return _shape_written_event(e)
 
-    @tool(annotations=ToolAnnotations(title="Update Event", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Update Event", destructive_hint=True), default=True)
     async def update_event(
         calendar_id: str,
         event_id: str,
@@ -812,7 +817,7 @@ def register(tool):
         attendees: list[str] | None = None,
         timezone: NullableRef = None,
         recurrence: list[str] | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Update fields on an existing event using a partial update (patch semantics).
@@ -886,8 +891,10 @@ def register(tool):
         logger.debug("Updated event %s in calendar %s", event_id, calendar_id)
         return _shape_written_event(e)
 
-    @tool(annotations=ToolAnnotations(title="Delete Event", destructiveHint=True), default=True)
-    async def delete_event(calendar_id: str, event_id: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Delete Event", destructive_hint=True), default=True)
+    async def delete_event(
+        calendar_id: str, event_id: str, ctx: ToolContext = INJECTED
+    ) -> dict[str, Any]:
         """
         Delete or cancel an event.
 
@@ -913,13 +920,13 @@ def register(tool):
         logger.debug("Deleted event %s from calendar %s", event_id, calendar_id)
         return {"calendar_id": calendar_id, "event_id": event_id, "action": "deleted"}
 
-    @tool(annotations=ToolAnnotations(title="Find Free Slots", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Find Free Slots", read_only_hint=True), default=True)
     async def find_free_slots(
         calendar_ids: list[str],
         time_min: str,
         time_max: str,
         timezone: str = "UTC",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Query busy times for a list of calendars and return free slots within the window.
@@ -1022,7 +1029,7 @@ def register(tool):
 
         return {"busy": busy, "free_slots": free_slots}
 
-    @tool(annotations=ToolAnnotations(title="List All Events", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="List All Events", read_only_hint=True))
     async def list_all_events(
         time_min: NullableRef = None,
         time_max: NullableRef = None,
@@ -1031,7 +1038,7 @@ def register(tool):
         max_results_per_calendar: int = 50,
         expand_recurring: bool = True,
         group_by_calendar: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
         List events across multiple calendars in one call, fanning out to each
@@ -1142,7 +1149,7 @@ def register(tool):
         # returns a tagged dict, but this also lets any genuinely unexpected exception
         # finish alongside the rest of the batch instead of orphaning in-flight tasks.
         raw = await asyncio.gather(*(_fetch_one(cid) for cid in target_ids), return_exceptions=True)
-        per_calendar = [
+        per_calendar: list[dict[str, Any]] = [
             r
             if not isinstance(r, BaseException)
             else {

@@ -2,7 +2,7 @@
 
 Code-level convention: how source and tests are organized, and what tooling enforces automatically. For product/architecture policy (what belongs in this server, when to build a composite tool), see [Design Principles](design.md). For the reasoning behind a specific past decision, see the [Decision Log](decisions/index.md).
 
-This is a v0, written after months of fast iteration with no retroactive documentation of the conventions that emerged. It codifies what the codebase already does in practice, plus a couple of low-churn additions — it isn't a wishlist of everything a style guide could cover. Sections not yet here (docstring conventions beyond the tool-docstring check below, error handling outside the modules [Error handling](#error-handling) covers, naming, type-hint policy) are gaps to assess later, not omissions decided against.
+This is a v0, written after months of fast iteration with no retroactive documentation of the conventions that emerged. It codifies what the codebase already does in practice, plus a couple of low-churn additions — it isn't a wishlist of everything a style guide could cover. Sections not yet here (docstring conventions beyond the tool-docstring check below, error handling outside the modules [Error handling](#error-handling) covers, naming) are gaps to assess later, not omissions decided against.
 
 ---
 
@@ -45,13 +45,25 @@ The Ruff version is the project's own locked dev dependency (`uv.lock`). CI and 
 
 Expanding the rule set further is tracked, not decided here:
 - #378 — `ASYNC` (needs a manual per-call-site look, not a blanket enable)
-- #379 — `ANN` (needs a phased adoption plan, not a flag flip)
+- #379 — `ANN`: decided against. Annotation presence checks the wrong thing; pyright checks the types instead (see [Type checking](#type-checking--pyright)).
 
 ---
 
 ## Formatting
 
 `ruff format` runs via pre-commit (`.pre-commit-config.yaml`) alongside `ruff check --fix`, both as `uv run --frozen` hooks on the locked Ruff version. Nothing further to configure here — formatting is already automatic and enforced at commit time.
+
+---
+
+## Type checking — pyright
+
+`src/` must pass pyright in basic mode with no errors. CI's `Lint and test` job runs `uv run pyright` once, on the lowest supported Python, and fails on any error. Run it locally the same way before pushing. The config is `pyrightconfig.json` (`include: ["src"]`, `pythonVersion: "3.11"`, the floor, so a construct newer than 3.11 is caught). pyright is a locked dev dependency, installed as `pyright[nodejs]` so Node comes from a wheel and nothing is downloaded when it runs. `tests/` is exempt. Why basic and not strict, and why not Ruff's `ANN` rules: [decision-type-checking.md](decisions/decision-type-checking.md).
+
+- **An injected `ctx` is `ctx: ToolContext = INJECTED`**, both from `auth.py`, and a helper that takes one annotates it `ToolContext`. The bare `Context` hides `SpreadsheetContext`'s fields from the checker, and `Context = None` isn't a valid default for it.
+- **`ToolAnnotations` takes the snake_case keywords** (`read_only_hint=`, `destructive_hint=`, `idempotent_hint=`, `open_world_hint=`). The camelCase names are pydantic aliases the checker can't see; the wire format is camelCase either way.
+- **An error the checker gets wrong takes a line-level ignore that names its rule, with the reason in a comment**: `x = f(y)  # pyright: ignore[reportArgumentType]`, with a comment line above it (or after the ignore) saying why the code is right, such as the check earlier in the function that the checker can't follow. Never a bare `# pyright: ignore` or `# type: ignore`, and never a file-level one. `reportUnnecessaryTypeIgnoreComment` is on, so an ignore that stops being needed fails the check and has to go.
+- **Prefer a fix over an ignore** when one says the same thing: a wrong annotation corrected (a function that can return `None` says so), a declared type on a literal (`file_body: dict[str, Any] = {...}`), or a local name the checker can narrow.
+- **An error that is a real bug is fixed in its own ticket**, not hidden behind an ignore.
 
 ---
 

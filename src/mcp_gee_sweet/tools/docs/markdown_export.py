@@ -19,10 +19,9 @@ from typing import Any
 import anyio
 import anyio.lowlevel
 from googleapiclient.http import MediaInMemoryUpload
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread, thread_http
+from ...auth import INJECTED, ToolContext, execute_in_thread, thread_http
 from ...cache import CACHE_VALIDATE_MODIFIED_TIME
 from ...local_files import check_write
 from ..drive.comments import _COMMENT_FIELDS, _map_comment
@@ -355,14 +354,14 @@ async def _read_document(lc, doc_id: str) -> dict:
 
 def register(tool):
     @tool(
-        annotations=ToolAnnotations(title="Get Document as Markdown", readOnlyHint=True),
+        annotations=ToolAnnotations(title="Get Document as Markdown", read_only_hint=True),
         default=True,
     )
     async def get_doc_as_markdown(
         doc_id: str,
         include_comments: bool = False,
         local_path: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Export a Google Doc's content as GitHub-flavored Markdown.

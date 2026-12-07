@@ -2,10 +2,9 @@ import logging
 from typing import Any
 
 from googleapiclient.errors import HttpError
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread
+from ...auth import INJECTED, ToolContext, execute_in_thread
 from ..params import NullableRef
 from ..response_limits import clamp_max_results, finish_list_page
 
@@ -56,12 +55,12 @@ def _parse_action(primary: dict) -> str:
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="List File Activity", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="List File Activity", read_only_hint=True))
     async def list_file_activity(
         file_id: str,
         page_size: int = 50,
         page_token: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Return the activity timeline for a Google Drive file.

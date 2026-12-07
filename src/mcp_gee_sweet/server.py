@@ -77,7 +77,7 @@ from google.auth.exceptions import GoogleAuthError, RefreshError  # noqa: E402
 from googleapiclient.errors import Error as GoogleApiClientError  # noqa: E402
 from httplib2 import HttpLib2Error  # noqa: E402
 from mcp import UrlElicitationRequiredError  # noqa: E402
-from mcp.server.mcpserver import Context, MCPServer  # noqa: E402
+from mcp.server.mcpserver import MCPServer  # noqa: E402
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError  # noqa: E402
 from mcp.types import InputRequiredResult, ToolAnnotations  # noqa: E402
 from starlette.requests import Request  # noqa: E402
@@ -93,6 +93,7 @@ from . import (  # noqa: E402
 )
 from .auth import (  # noqa: E402
     MissingOAuthScopesError,
+    ToolContext,
     execute_in_thread,
     get_gmail_unauthorized_message,
     get_lifespan_context,
@@ -359,7 +360,8 @@ def _enforce_strict_tool_args(tool_name: str) -> None:
     tests/test_server.py::TestToolStrictArgs will fail loudly in CI.
     """
     registered = mcp._tool_manager.get_tool(tool_name)
-    arg_model = registered.fn_metadata.arg_model
+    # Called right after `tool_name` registered, so the lookup always finds it.
+    arg_model = registered.fn_metadata.arg_model  # pyright: ignore[reportOptionalMemberAccess]
     arg_model.model_config["extra"] = "forbid"
     arg_model.model_rebuild(force=True)
 
@@ -900,7 +902,7 @@ def get_auth_status() -> str:
 
 
 @mcp.resource("spreadsheet://{spreadsheet_id}/info")
-async def get_spreadsheet_info(spreadsheet_id: str, ctx: Context) -> str:
+async def get_spreadsheet_info(spreadsheet_id: str, ctx: ToolContext) -> str:
     """
     Get basic information about a Google Spreadsheet.
 

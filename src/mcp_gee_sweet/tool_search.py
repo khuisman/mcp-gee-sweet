@@ -27,13 +27,13 @@ import re
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 
-from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.tools.base import Tool
 from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field, ValidationError
 
 from . import auth, tool_groups
+from .auth import INJECTED, ToolContext
 from .tools.params import NullableRef
 
 AUTO = "auto"
@@ -385,7 +385,7 @@ async def search_tools(
         NullableRef,
         Field(description="Only tools in this group: sheets, drive, docs, calendar, gmail, ..."),
     ] = None,
-    ctx: Context = None,
+    ctx: ToolContext = INJECTED,
 ) -> dict[str, Any]:
     """Find tools this server has but doesn't list, by keyword.
 
@@ -400,7 +400,7 @@ async def run_read_tool(
     arguments: Annotated[
         dict[str, Any] | None, Field(description="The tool's arguments, per its input_schema.")
     ] = None,
-    ctx: Context = None,
+    ctx: ToolContext = INJECTED,
 ) -> CallToolResult:
     """Run a read-only tool found with search_tools. Refuses a tool that can change
     data or writes local files: use run_tool for that."""
@@ -412,18 +412,18 @@ async def run_tool(
     arguments: Annotated[
         dict[str, Any] | None, Field(description="The tool's arguments, per its input_schema.")
     ] = None,
-    ctx: Context = None,
+    ctx: ToolContext = INJECTED,
 ) -> CallToolResult:
     """Run any tool found with search_tools, including one that changes data."""
     return await run(name, arguments, ctx, read_only=False)
 
 
 SEARCH_TOOLS = (
-    (search_tools, ToolAnnotations(title="Search Tools", readOnlyHint=True)),
-    (run_read_tool, ToolAnnotations(title="Run Read-Only Tool", readOnlyHint=True)),
+    (search_tools, ToolAnnotations(title="Search Tools", read_only_hint=True)),
+    (run_read_tool, ToolAnnotations(title="Run Read-Only Tool", read_only_hint=True)),
     (
         run_tool,
-        ToolAnnotations(title="Run Tool", readOnlyHint=False, destructiveHint=True),
+        ToolAnnotations(title="Run Tool", read_only_hint=False, destructive_hint=True),
     ),
 )
 SEARCH_TOOL_NAMES = tuple(func.__name__ for func, _ in SEARCH_TOOLS)

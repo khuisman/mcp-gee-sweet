@@ -24,7 +24,7 @@ from google.auth.transport.requests import Request
 from google.oauth2 import gdch_credentials, service_account
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow, WSGITimeoutError
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 
 from .cache import (
     CalendarCache,
@@ -230,6 +230,19 @@ class SpreadsheetContext:
     drive_folder_cache: DriveFolderCache = field(default_factory=DriveFolderCache)
     doc_cache: DocContentCache = field(default_factory=DocContentCache)
     calendar_cache: CalendarCache = field(default_factory=CalendarCache)
+
+
+# The type of the `ctx` mcp injects into a tool, and of every helper that takes one.
+# The bare `Context` leaves the lifespan type unknown, so a type checker can't see
+# `SpreadsheetContext`'s fields through `ctx.request_context.lifespan_context`.
+# mcp's `find_context_parameter` still finds it: a parameterized pydantic generic is
+# a real subclass of `Context`.
+ToolContext = Context[SpreadsheetContext, Any]
+
+# The default of an injected `ctx` parameter, typed `Any` so it satisfies
+# `ToolContext`. mcp always passes `ctx`; the default only lets the parameter follow
+# defaulted ones.
+INJECTED: Any = None
 
 
 def _is_service_account_credential(creds: Any) -> bool:
@@ -639,7 +652,9 @@ class _ConsentListener:
             )
         finally:
             self.server.server_close()
-        return self.flow.credentials
+        # A flow built from an OAuth client file (_new_flow) yields user credentials;
+        # only an external_account_authorized_user config yields the other type.
+        return self.flow.credentials  # pyright: ignore[reportReturnType]
 
     def close(self) -> None:
         self.server.server_close()
@@ -1003,7 +1018,8 @@ def adopt_published_credentials(context: SpreadsheetContext) -> bool:
     newer than the one the context has. True if it adopted one."""
     if not context.oauth_reauthorizable or context.oauth_generation >= _oauth_generation:
         return False
-    apply_oauth_credentials(context, _oauth_latest_creds, _oauth_generation)
+    # The generation check above means a publish has happened, which set the creds.
+    apply_oauth_credentials(context, _oauth_latest_creds, _oauth_generation)  # pyright: ignore[reportArgumentType]
     return True
 
 
@@ -1170,7 +1186,9 @@ def run_consent_flow(scopes: list[str], **run_kwargs: Any) -> Credentials:
     creds = flow.run_local_server(port=0, **run_kwargs)
     _write_token(creds)
     logger.debug("OAuth flow completed successfully")
-    return creds
+    # A flow built from an OAuth client file (_new_flow) yields user credentials;
+    # only an external_account_authorized_user config yields the other type.
+    return creds  # pyright: ignore[reportReturnType]
 
 
 def run_auth_command(open_browser: bool = True) -> int:
@@ -1256,8 +1274,8 @@ def _unusable_fallbacks_note(adc_error: Exception) -> str:
     return f" The fallbacks weren't usable either: {'; '.join(notes)}."
 
 
-def _service_account_creds() -> service_account.Credentials:
-    """Load service account credentials from env or file."""
+def _service_account_creds() -> service_account.Credentials | None:
+    """Load service account credentials from env or file; None when neither is set."""
     if CREDENTIALS_CONFIG:
         return service_account.Credentials.from_service_account_info(
             json.loads(base64.b64decode(CREDENTIALS_CONFIG)), scopes=required_scopes()

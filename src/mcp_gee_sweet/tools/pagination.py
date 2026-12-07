@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
 from ..auth import execute_in_thread
@@ -19,7 +19,7 @@ async def iter_pages(
     service: Any,
     *,
     max_pages: int,
-) -> AsyncIterator[dict[str, Any]]:
+) -> AsyncGenerator[dict[str, Any], None]:
     """Yield each page of a Google list endpoint, following nextPageToken.
 
     `build_request(page_token)` returns the unexecuted request for one page; it

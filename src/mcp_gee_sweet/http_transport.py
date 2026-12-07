@@ -230,7 +230,9 @@ class _StaleConnectionHttp(httplib2.Http):
         if last_used is not None and abs(time.time() - last_used) > _IDLE_RECONNECT_SECONDS:
             conn.close()  # httplib2 reconnects a connection whose socket is None
         try:
-            return super()._conn_request(conn, *args, **kwargs)
+            # httplib2's typeshed stub leaves out its private _conn_request, which
+            # httplib2.Http defines and every request goes through.
+            return super()._conn_request(conn, *args, **kwargs)  # pyright: ignore[reportAttributeAccessIssue]
         except _CONNECTION_ERRORS:
             # httplib2 drops a failed connection only on a socket timeout. Left pooled,
             # the dead socket would fail the next request to this host too.
