@@ -572,6 +572,12 @@ Moved from `kai.md`'s "Coordinating sessions" and Release scoping rule 2 when PR
 - **The merge-back conflicted in `CHANGELOG.md`.** The fix PR's `[0.9.5] — Unreleased` entry met the hotfix branch's dated one. Kai resolved it to the dated entry with the maintainer's approval. The hotfix section now says to expect this.
 - **A locked next-version fill.** In the same day's triage, the rubric sent non-urgent defects to "the next version", ornithomimus, whose fill was locked. That would have meant eight `needs-version-call`s. The maintainer approved placing them in ankylosaurus instead, now `kai.md`'s "Release scoping" definition of "next version".
 
+### v0.9.7 cut: asks for sessions already running, and the release's slow steps
+
+- **Kai asked the user to start sessions that were already running, three times on 2026-12-06,** during the ankylosaurus blocker merges. Each ask was carried over from an earlier report without re-reading the session's status file or `ListAgents`. The user: "they're both running, why don't you know that?", "I keep having to tell my orchestrator things he should know", "three for three". `kai.md`'s status-file rule covered acting on a PR or ticket, not an ask about a session. Hence the "Before you tell the user a session isn't running" bullet in "Coordinating sessions".
+- **The registry login moved to publish time.** For v0.9.6 an up-front `mcp-publisher login` had expired by step 7, and the user asked for the login to start at the publish step instead ("don't ask ahead of time"). For v0.9.7 Kai started the device login in the background right after creating the release, and the publish went through as soon as PyPI confirmed. `release.md`'s precondition said the opposite until this retro.
+- **The `next-release` move ran about 150 sequential `gh issue edit` calls,** outlasted the foreground timeout, and left three velociraptor tickets unlabeled, caught by step 10's count check. The user asked why everything was taking three minutes. `release.md` step 10 now runs the loops in the background and reconciles a mismatch.
+
 ## `bob.md`
 
 ### Why this role exists
