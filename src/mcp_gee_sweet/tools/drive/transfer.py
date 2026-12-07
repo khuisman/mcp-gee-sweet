@@ -2545,15 +2545,29 @@ async def _sync_level(
                     )
             return result
 
-        # return_exceptions=True: every failure path inside _run_one is already caught
-        # and converted into a *_fail result dict, but this also lets every in-flight
-        # transfer finish before surfacing an unexpected exception, instead of
-        # orphaning in-flight uploads/downloads. Thread-pool default (~32 workers)
-        # means very large plans queue rather than fully parallelizing — timing stays
-        # accurate, just with diminishing returns past that.
-        raw = await asyncio.gather(
-            *(_run_one_with_progress(step) for step in plan), return_exceptions=True
-        )
+        # An anyio task group, never asyncio.gather: gather cancels its children
+        # with a native task.cancel(), which an anyio shield doesn't hold against,
+        # so a cancelled sync could skip a converted upload's shielded restamp
+        # (_restamp_modified_time, #1415) — the same way a cancelled
+        # upload_local_folder could before PR #1800 moved its uploads into a
+        # task group. Through a task group the request's anyio cancellation
+        # reaches each transfer as the only kind, as it did when they ran in the
+        # host task, and the shield holds (#1801). Every failure path inside
+        # _run_one is already caught and converted into a *_fail result dict;
+        # an unexpected exception is stored per step so it fails only its own
+        # file (return_exceptions=True's per-item isolation, kept), letting
+        # every in-flight transfer finish instead of orphaning them.
+        raw: list[dict[str, Any] | BaseException | None] = [None] * len(plan)
+
+        async def _run_store(i: int, step: _SyncStep) -> None:
+            try:
+                raw[i] = await _run_one_with_progress(step)
+            except Exception as e:
+                raw[i] = e
+
+        async with anyio.create_task_group() as tg:
+            for i, step in enumerate(plan):
+                tg.start_soon(_run_store, i, step)
 
         level_changed = recorded_metadata
         for step, o in zip(plan, raw, strict=True):
@@ -2761,13 +2775,25 @@ async def _sync_level(
                 )
 
         # Sibling subfolders are independent — descend into all of them concurrently
-        # instead of awaiting one at a time, same rationale as the file-level gather
-        # above. Shared accumulator lists are safe to append into concurrently since
+        # instead of awaiting one at a time, same rationale as the file-level task
+        # group above, and the same move for the same reason (#1801): a native
+        # gather would cancel a descended level with task.cancel(), which a
+        # shielded step inside that level's transfers doesn't hold against.
+        # Shared accumulator lists are safe to append into concurrently since
         # asyncio coroutines never actually run in parallel, only interleaved at
-        # await points.
-        child_results = await asyncio.gather(
-            *(_descend(*c) for c in child_calls), return_exceptions=True
-        )
+        # await points. Each outcome is stored per child, so one level's
+        # unexpected exception fails its own subfolder only.
+        child_results: list[int | BaseException | None] = [None] * len(child_calls)
+
+        async def _descend_store(i: int, c: tuple[str | None, Path, str]) -> None:
+            try:
+                child_results[i] = await _descend(*c)
+            except Exception as e:
+                child_results[i] = e
+
+        async with anyio.create_task_group() as tg:
+            for i, c in enumerate(child_calls):
+                tg.start_soon(_descend_store, i, c)
         for (_, _, child_rel_prefix), r in zip(child_calls, child_results, strict=True):
             if isinstance(r, BaseException):
                 failed.append({"name": child_rel_prefix, "error": str(r)})

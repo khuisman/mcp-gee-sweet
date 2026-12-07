@@ -2840,6 +2840,115 @@ class TestSyncFolderCancelledWriteInvalidation:
         ctx.request_context.lifespan_context.drive_folder_cache.mark_dirty.assert_not_called()
 
 
+class TestSyncFolderCancelledRestamp:
+    """#1801: _sync_level ran its transfers (and its subfolder descents) through
+    asyncio.gather, which cancels a child with a native task.cancel() — a kind an
+    anyio shield doesn't hold against — so a sync cancelled mid-converted-upload
+    could skip the shielded import wait and modifiedTime restamp (#1415), the
+    same way a cancelled upload_local_folder could before PR #1800. Both gathers
+    are now anyio task groups: the request's anyio cancellation is the only kind
+    that reaches a transfer or a descended level, and the shield holds."""
+
+    def _ctx(self, fs: _FakeDriveFS):
+        ctx = MagicMock()
+        ctx.request_context.lifespan_context.drive_service = fs.svc
+        ctx.request_context.lifespan_context.drive_folder_cache = MagicMock()
+        ctx.report_progress = AsyncMock()
+        return ctx
+
+    async def _cancel_mid_restamp(self, fs, ctx, tmp_path, monkeypatch, expected: int, **kwargs):
+        entered: list[str] = []
+        finished: list[str] = []
+
+        async def _shielded_restamp(drive_service, file_id, lmtime_str, created_version):
+            # The real restamp shields its whole wait-then-restamp block
+            # (_restamp_modified_time); this stands in for it, so the test
+            # measures only which cancellation kind reaches it. Every shield is
+            # confirmed entered before the cancel fires — a transfer still in its
+            # unshielded preamble (its front-matter read) is legitimately
+            # cancellable, and must not make the shield check flaky.
+            with anyio.CancelScope(shield=True):
+                entered.append(file_id)
+                await anyio.sleep(0.2)
+                finished.append(file_id)
+            return None
+
+        monkeypatch.setattr(transfer_module, "_restamp_modified_time", _shielded_restamp)
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(
+                partial(
+                    _transfer_tools["sync_folder"],
+                    folder_id="root",
+                    local_path=str(tmp_path),
+                    direction="upload",
+                    convert_markdown=True,
+                    ctx=ctx,
+                    **kwargs,
+                )
+            )
+            with anyio.fail_after(10):
+                while len(entered) < expected:
+                    await anyio.sleep(0.01)
+            tg.cancel_scope.cancel()
+        return finished
+
+    async def test_cancel_mid_restamp_lets_the_shielded_work_finish(self, tmp_path, monkeypatch):
+        (tmp_path / "a.md").write_text("# a")
+        (tmp_path / "b.md").write_text("# b")
+        fs = _FakeDriveFS({"root": []})
+        ctx = self._ctx(fs)
+
+        finished = await self._cancel_mid_restamp(fs, ctx, tmp_path, monkeypatch, expected=2)
+
+        assert sorted(finished) == ["new-file-1", "new-file-2"]
+
+    async def test_cancel_mid_restamp_in_a_subfolder_lets_the_shielded_work_finish(
+        self, tmp_path, monkeypatch
+    ):
+        (tmp_path / "sub").mkdir()
+        (tmp_path / "sub" / "a.md").write_text("# a")
+        fs = _FakeDriveFS({"root": [_drive_folder("sub", "sub-id")]})
+        ctx = self._ctx(fs)
+
+        finished = await self._cancel_mid_restamp(
+            fs, ctx, tmp_path, monkeypatch, expected=1, recursive=True
+        )
+
+        assert finished == ["new-file-1"]
+
+    async def test_an_unexpected_restamp_exception_fails_only_its_file(self, tmp_path, monkeypatch):
+        # return_exceptions=True's per-item isolation, kept through the task-group
+        # move: an exception nothing inside _run_one catches is that file's
+        # failure; the level's other transfers still finish and report.
+        (tmp_path / "a.md").write_text("# a")
+        (tmp_path / "b.md").write_text("# b")
+        fs = _FakeDriveFS({"root": []})
+
+        async def _flaky_restamp(drive_service, file_id, lmtime_str, created_version):
+            if file_id == "new-file-1":
+                raise RuntimeError("boom")
+            return None
+
+        monkeypatch.setattr(transfer_module, "_restamp_modified_time", _flaky_restamp)
+        ctx = self._ctx(fs)
+
+        result = await _transfer_tools["sync_folder"](
+            folder_id="root",
+            local_path=str(tmp_path),
+            direction="upload",
+            convert_markdown=True,
+            ctx=ctx,
+        )
+
+        assert len(result["uploaded"]) == 1
+        assert len(result["failed"]) == 1  # exactly one failure
+        assert result["failed"][0]["error"] == "boom"
+        assert result["failed"][0]["name"] != result["uploaded"][0]
+        ctx.request_context.lifespan_context.drive_folder_cache.mark_dirty.assert_called_once_with(
+            "root"
+        )
+
+
 class TestSyncFolderRecursive:
     """Issue #315: sync_folder silently ignored every subfolder, one level deep,
     reporting a clean 'in sync' result instead of surfacing the gap. `recursive=True`
