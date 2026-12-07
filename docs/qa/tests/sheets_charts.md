@@ -395,4 +395,3 @@ Cleanup: run folder QA-orn-S4-2026-11-08 trashed (delete_file, not permanent); n
 
 ---
 Cleanup: run folder QA-anky-F-2026-12-05 trashed (held both fixture copies; the QA-Summary-183-B/-C throwaways were trashed first). Nothing kept. Browser tab closed. Local scratch: small grid JSONs (≤21 KB) r03/r03b/r31–r33/r46/w13/w14/w19/w33 and shots/tc-w33.png, tc-c01.png, tc-c12.png in tmp/F.
-Counts: 113 cases — 111 PASS, 0 FAIL, 0 PARTIAL, 2 SKIP (TC-R03e restart, TC-W45 OAuth).

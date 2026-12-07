@@ -122,6 +122,4 @@ Stale case wording noticed: TC-D31's 'test' query returns nothing for the SA, so
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — sanity: `list_file_activity({SPREADSHEET_ID}, page_size=5)` → normal 10-entry list with next_page_token, no cap error. Cap trigger is unit-tested only (by design, #242).
 
-Stale wording (activity): TC-D166 still titled "(unit test)" though it runs live and the API answers 500, not 403/404.
-
 ---
