@@ -907,9 +907,14 @@ def _carried_parts(msg: Message) -> tuple[list[Message], list[Message]]:
     claimed: set[str] = set()
 
     def walk(part: Message) -> None:
-        # Only a multipart part is walked, and its payload is its list of parts.
-        children: list[Message] = part.get_payload()  # pyright: ignore[reportAssignmentType]
+        children = part.get_payload()
+        # A multipart part with no boundary parameter can't be split, so the parser
+        # leaves its payload as one string: it holds no parts to carry.
+        if not isinstance(children, list):
+            return
         for child in children:
+            if not isinstance(child, Message):
+                continue
             if child.get_content_maintype() == "multipart":
                 walk(child)
                 continue
