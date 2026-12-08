@@ -2206,3 +2206,33 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — every step as written with 2030 dates. Steps 2–4: the 11:00–11:30 window and `list_all_events` from 11:59 returned `{EVENT_A}`; the 12:00–13:00 and 09:00–10:00 windows returned nothing. Steps 5–6: `""` cleared the event's description and location (read back null) and the calendar's description (null; fixture description restored). Step 7: start stayed `02:00-08:00` (10:00Z). Step 8: `{EVENT_A}` became all-day `2030-03-02`/`2030-03-03`; step 9: `{EVENT_B}` became timed `2030-03-02T10:00:00-08:00`–`11:00`, both confirmed with `get_event`. Both events deleted.
 
 ---
+
+### TC-CAL88: `find_free_slots` compares times across offsets (#1791) ⚠️ destructive
+
+**Background:** Google writes busy periods in the request's `timezone` (UTC by default), while the bounds keep the caller's offset. #1791 compared them as text, which dropped the free time after a busy period and mixed offsets in `free_slots`. The tool now compares them as instants and writes every free slot in `time_min`'s offset.
+
+**Prompt**
+> (none: the steps below are tool calls)
+
+**Steps**
+1. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL88 busy", start="2030-04-01T14:00:00-07:00", end="2030-04-01T15:00:00-07:00")`. Record its `id` as `{EVENT_A}`
+2. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01T09:00:00-07:00", time_max="2030-04-01T17:00:00-07:00")` (default `timezone`)
+3. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01T09:00:00-07:00", time_max="2030-04-01T17:00:00-07:00", timezone="America/Los_Angeles")`
+4. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01t16:00:00z", time_max="2030-04-01T17:00:00-07:00")`
+5. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01T09:00:00", time_max="2030-04-01T17:00:00-07:00")`
+6. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01T09:00:00-07:00", time_max="2030-02-30T17:00:00-07:00")`
+
+**Checks**
+- Step 2: `busy[{CALENDAR_ID}]` is `21:00:00Z`–`22:00:00Z`, and `free_slots` is exactly `09:00:00-07:00`–`14:00:00-07:00` and `15:00:00-07:00`–`17:00:00-07:00`
+- Step 3: `busy` is in `-07:00`, and `free_slots` is the same two slots as step 2
+- Step 4: `free_slots` is exactly `2030-04-01T16:00:00Z`–`21:00:00Z` and `22:00:00Z`–`2030-04-02T00:00:00Z`, every value ending in `Z`
+- Step 5: returns `{"error"}` starting `time_min: not an RFC 3339 date-time` and naming RFC 3339 with an offset; no `busy` key
+- Step 6: returns exactly `{"error": "time_max: day is out of range for month: '2030-02-30T17:00:00-07:00'"}`, with no format hint; no `busy` key
+
+**Cleanup:** `delete_event` for `{EVENT_A}`.
+
+**Result (2026-12-08) ✅ PASS — PR #1819 QA round 1 (Sky) @ 3febc604, `mcp-gee-sweet-sky` (OAuth)** — every step as written. Step 2: busy `21:00:00Z`–`22:00:00Z`, free slots `09:00-07:00`–`14:00-07:00` and `15:00-07:00`–`17:00-07:00` (the 15:00–17:00 slot #1791 dropped is back). Step 3: busy `14:00-07:00`–`15:00-07:00`, same two slots. Step 4: `16:00Z`–`21:00Z` and `22:00Z`–`2030-04-02T00:00Z`, all ending `Z`. Step 5: `{"error": "not an RFC 3339 date-time: '2030-04-01T09:00:00'. Use RFC 3339 with an offset, ..."}`, no `busy`. Event deleted. Also run outside the steps: an impossible date in `time_max` (`2030-02-30T17:00:00-07:00`) returned `{"error": "day is out of range for month. Use RFC 3339 with an offset, ..."}`. That message names neither bound and tells the caller to add an offset they already gave (sent back in round 1).
+
+**Result (2026-12-08) ✅ PASS — PR #1819 QA round 2 (Sky) @ 10d14280, `mcp-gee-sweet-sky` (OAuth)** — every step as written. Steps 2–4: the same busy periods and free slots as round 1. Step 5: `{"error": "time_min: not an RFC 3339 date-time: '2030-04-01T09:00:00'. Use RFC 3339 with an offset, ..."}`. Step 6: exactly `{"error": "time_max: day is out of range for month: '2030-02-30T17:00:00-07:00'"}`, with no format hint. Also run outside the steps: `time_min="2030-04-01T25:00:00-07:00"` returned `time_min: hour must be in 0..23: '…'`, and `time_max="…T17:00:00+24:00"` returned `time_max: offset must be a timedelta strictly between …: '…'`. Both name the bound and the value. Event deleted.
+
+---

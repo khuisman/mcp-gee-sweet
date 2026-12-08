@@ -1385,6 +1385,145 @@ class TestFindFreeSlots:
         assert all_events[0]["calendar_summary"] == ""
 
 
+class TestFindFreeSlotsOffsets:
+    """#1791: bounds and busy periods are compared as instants, not text, and
+    every free slot is written in time_min's offset."""
+
+    def _cal_svc(self, calendars):
+        mock = MagicMock()
+        mock.freebusy.return_value.query.return_value.execute.return_value = {
+            "calendars": {
+                cal_id: {"busy": [{"start": s, "end": e} for s, e in periods]}
+                for cal_id, periods in calendars.items()
+            }
+        }
+        return mock
+
+    async def _free(self, calendars, time_min, time_max):
+        ctx = _make_ctx(calendar_service=self._cal_svc(calendars))
+        return await _cal_tools["find_free_slots"](
+            calendar_ids=list(calendars), time_min=time_min, time_max=time_max, ctx=ctx
+        )
+
+    async def test_busy_in_utc_with_bounds_in_another_offset(self):
+        """TC-CAL31 as observed live: 09:00-17:00 PT bounds, busy returned as
+        21:00Z-22:00Z (14:00-15:00 PT). Text comparison dropped 15:00-17:00."""
+        result = await self._free(
+            {"primary": [("2026-07-01T21:00:00Z", "2026-07-01T22:00:00Z")]},
+            "2026-07-01T09:00:00-07:00",
+            "2026-07-01T17:00:00-07:00",
+        )
+        assert result["free_slots"] == [
+            {"start": "2026-07-01T09:00:00-07:00", "end": "2026-07-01T14:00:00-07:00"},
+            {"start": "2026-07-01T15:00:00-07:00", "end": "2026-07-01T17:00:00-07:00"},
+        ]
+        # The busy periods are reported as Google wrote them.
+        assert result["busy"]["primary"] == [
+            {"start": "2026-07-01T21:00:00Z", "end": "2026-07-01T22:00:00Z"}
+        ]
+
+    async def test_busy_periods_in_different_offsets_merge_by_instant(self):
+        """10:00-11:00 PT (17:00Z-18:00Z) and 17:30Z-19:00Z overlap; in text order
+        "...T10:00:00-07:00" sorts before "...T17:30:00Z" but "...T11:00:00-07:00"
+        compares below the second start, so they didn't merge."""
+        result = await self._free(
+            {
+                "a": [("2026-07-01T10:00:00-07:00", "2026-07-01T11:00:00-07:00")],
+                "b": [("2026-07-01T17:30:00Z", "2026-07-01T19:00:00Z")],
+            },
+            "2026-07-01T16:00:00Z",
+            "2026-07-01T20:00:00Z",
+        )
+        assert result["free_slots"] == [
+            {"start": "2026-07-01T16:00:00Z", "end": "2026-07-01T17:00:00Z"},
+            {"start": "2026-07-01T19:00:00Z", "end": "2026-07-01T20:00:00Z"},
+        ]
+
+    async def test_slots_use_time_min_offset_when_bounds_differ(self):
+        result = await self._free(
+            {"primary": []}, "2026-07-01T16:00:00Z", "2026-07-01T17:00:00-07:00"
+        )
+        assert result["free_slots"] == [
+            {"start": "2026-07-01T16:00:00Z", "end": "2026-07-02T00:00:00Z"}
+        ]
+
+    async def test_lowercase_separators_and_long_fraction_are_accepted(self):
+        """Google accepts 't', 'z' and a nanosecond fraction (checked live). As
+        text, 't' sorts after every 'T', so the old code returned no slots."""
+        result = await self._free(
+            {"primary": []}, "2026-07-01t09:00:00.123456789z", "2026-07-01T17:00:00-07:00"
+        )
+        assert result["free_slots"] == [
+            {"start": "2026-07-01T09:00:00.123456Z", "end": "2026-07-02T00:00:00Z"}
+        ]
+
+    async def test_busy_past_the_window_is_clipped(self):
+        result = await self._free(
+            {"primary": [("2026-07-01T16:00:00Z", "2026-07-01T20:00:00Z")]},
+            "2026-07-01T09:00:00-07:00",
+            "2026-07-01T10:00:00-07:00",
+        )
+        assert result["free_slots"] == []
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "2026-07-01T09:00:00",  # no offset
+            "2026-07-01",  # bare date
+            "2026-07-01 09:00:00Z",  # space separator
+            "2026-07-01T09:00:00+0700",  # offset without colon
+            "tomorrow",
+        ],
+    )
+    async def test_unparseable_bound_is_refused_before_the_api_call(self, bad):
+        cal_svc = self._cal_svc({"primary": []})
+        ctx = _make_ctx(calendar_service=cal_svc)
+        result = await _cal_tools["find_free_slots"](
+            calendar_ids=["primary"], time_min=bad, time_max="2026-07-01T17:00:00Z", ctx=ctx
+        )
+        assert result["error"].startswith("time_min: not an RFC 3339 date-time: ")
+        assert "Use RFC 3339 with an offset" in result["error"]
+        cal_svc.freebusy.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "2030-02-30T17:00:00-07:00",  # no Feb 30
+            "2030-04-01T24:00:00Z",  # hour out of range
+            "2030-04-01T17:00:00+25:00",  # offset out of range
+        ],
+    )
+    async def test_impossible_bound_names_the_parameter_without_format_hint(self, bad):
+        """PR #1819 round 1: a bound in the right shape that names no real time
+        reports its own reason under the parameter's name, not a format hint the
+        caller already followed."""
+        cal_svc = self._cal_svc({"primary": []})
+        ctx = _make_ctx(calendar_service=cal_svc)
+        result = await _cal_tools["find_free_slots"](
+            calendar_ids=["primary"],
+            time_min="2030-04-01T09:00:00-07:00",
+            time_max=bad,
+            ctx=ctx,
+        )
+        assert result["error"].startswith("time_max: ")
+        assert result["error"].endswith(f": {bad!r}")
+        assert "Use RFC 3339" not in result["error"]
+        cal_svc.freebusy.assert_not_called()
+
+    async def test_impossible_date_message(self):
+        cal_svc = self._cal_svc({"primary": []})
+        ctx = _make_ctx(calendar_service=cal_svc)
+        result = await _cal_tools["find_free_slots"](
+            calendar_ids=["primary"],
+            time_min="2030-04-01T09:00:00-07:00",
+            time_max="2030-02-30T17:00:00-07:00",
+            ctx=ctx,
+        )
+        assert result == {
+            "error": "time_max: day is out of range for month: '2030-02-30T17:00:00-07:00'"
+        }
+
+
 class TestListAllEvents:
     """list_all_events fans events().list() out across calendars via asyncio.gather."""
 
