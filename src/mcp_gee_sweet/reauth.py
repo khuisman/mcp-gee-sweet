@@ -165,7 +165,7 @@ async def before_call(ctx: Any) -> None:
             # the offer repeats. It's still the answer when no offer can be made.
             await _offer_consent(
                 ctx,
-                f"No usable OAuth token at {auth.TOKEN_PATH!r}.",
+                f'No usable OAuth token at "{auth.TOKEN_PATH}".',
                 unavailable_message=context.unauthorized_message,
             )
     await auth.ensure_cache_principal(context)

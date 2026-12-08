@@ -1,17 +1,17 @@
 import logging
 from typing import Any
 
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
+from ..auth import INJECTED, ToolContext
 from .params import NullableRef
 
 logger = logging.getLogger(__name__)
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="Get Cache TTL", readOnlyHint=True))
-    async def get_cache_ttl(ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Get Cache TTL", read_only_hint=True))
+    async def get_cache_ttl(ctx: ToolContext = INJECTED) -> dict[str, Any]:
         """
         Read the cache TTL currently in effect for the calling client.
 
@@ -26,7 +26,7 @@ def register(tool):
         return {"ttl_seconds": lc.cache.get_ttl()}
 
     @tool(annotations=ToolAnnotations(title="Set Cache TTL"))
-    async def set_cache_ttl(ttl_seconds: int, ctx: Context = None) -> dict[str, Any]:
+    async def set_cache_ttl(ttl_seconds: int, ctx: ToolContext = INJECTED) -> dict[str, Any]:
         """
         Change the cache time-to-live at runtime, without restarting the server.
 
@@ -73,13 +73,13 @@ def register(tool):
         )
         return {"ttl_seconds": ttl_seconds}
 
-    @tool(annotations=ToolAnnotations(title="Refresh Cache", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="Refresh Cache", read_only_hint=True))
     async def refresh_cache(
         spreadsheet_id: NullableRef = None,
         doc_id: NullableRef = None,
         folder_id: NullableRef = None,
         calendar_id: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Invalidate caches, forcing a fresh fetch on next use.

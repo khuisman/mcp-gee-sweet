@@ -12,10 +12,9 @@ import logging
 from typing import Any, Literal
 
 from googleapiclient.errors import HttpError
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread
+from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...deprecation import deprecated_tool, renamed_params
 from ..params import OptionalText
 from ..response_limits import clamp_max_results, enforce_response_size_cap, finish_list_page
@@ -195,7 +194,7 @@ async def _deleted_edit_target(
 
 def register(tool):
     @tool(
-        annotations=ToolAnnotations(title="List File Comments", readOnlyHint=True),
+        annotations=ToolAnnotations(title="List File Comments", read_only_hint=True),
         groups=("comments",),
     )
     @renamed_params(doc_id="file_id", removed_in=COMMENTS_RENAMED_IN)
@@ -204,7 +203,7 @@ def register(tool):
         page_size: int = 20,
         page_token: OptionalText = "",
         include_deleted: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         List the comments (and their replies) on a Drive file: a Google Doc, Sheet,
@@ -256,7 +255,7 @@ def register(tool):
         )
 
     @tool(
-        annotations=ToolAnnotations(title="Add File Comment", destructiveHint=True),
+        annotations=ToolAnnotations(title="Add File Comment", destructive_hint=True),
         groups=("comments",),
     )
     @renamed_params(doc_id="file_id", removed_in=COMMENTS_RENAMED_IN)
@@ -265,7 +264,7 @@ def register(tool):
         content: str,
         quoted_text: OptionalText = "",
         anchor: OptionalText = "",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Add a comment to a Drive file: a Google Doc, Sheet, or Slides deck, or any
@@ -324,7 +323,7 @@ def register(tool):
         }
 
     @tool(
-        annotations=ToolAnnotations(title="Reply to Comment", destructiveHint=True),
+        annotations=ToolAnnotations(title="Reply to Comment", destructive_hint=True),
         groups=("comments",),
     )
     async def reply_to_comment(
@@ -332,7 +331,7 @@ def register(tool):
         comment_id: str,
         content: OptionalText = "",
         action: Literal["resolve", "reopen"] | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Reply to a comment on a Drive file, and optionally resolve or reopen it.
@@ -377,14 +376,14 @@ def register(tool):
         }
 
     @tool(
-        annotations=ToolAnnotations(title="Get File Comment", readOnlyHint=True),
+        annotations=ToolAnnotations(title="Get File Comment", read_only_hint=True),
         groups=("comments",),
     )
     async def get_file_comment(
         file_id: str,
         comment_id: str,
         include_deleted: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Get one comment on a Drive file, with every reply on it.
@@ -430,7 +429,7 @@ def register(tool):
         return result
 
     @tool(
-        annotations=ToolAnnotations(title="Update Comment", destructiveHint=True),
+        annotations=ToolAnnotations(title="Update Comment", destructive_hint=True),
         groups=("comments",),
     )
     async def update_comment(
@@ -438,7 +437,7 @@ def register(tool):
         comment_id: str,
         content: str,
         reply_id: OptionalText = "",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Replace the text of a comment on a Drive file, or of one reply to it.
@@ -527,14 +526,14 @@ def register(tool):
         }
 
     @tool(
-        annotations=ToolAnnotations(title="Delete Comment", destructiveHint=True),
+        annotations=ToolAnnotations(title="Delete Comment", destructive_hint=True),
         groups=("comments",),
     )
     async def delete_comment(
         file_id: str,
         comment_id: str,
         reply_id: OptionalText = "",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Delete a comment on a Drive file, with its replies, or one reply to it.
@@ -579,7 +578,7 @@ def register(tool):
         }
 
     @tool(
-        annotations=ToolAnnotations(title="Resolve Document Comment", destructiveHint=True),
+        annotations=ToolAnnotations(title="Resolve Document Comment", destructive_hint=True),
         groups=("comments",),
     )
     @deprecated_tool(
@@ -593,7 +592,7 @@ def register(tool):
         doc_id: str,
         comment_id: str,
         reply_content: OptionalText = "",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Mark a comment on a Google Doc as resolved, by posting a reply with a

@@ -4,10 +4,9 @@ from contextlib import nullcontext
 from itertools import groupby
 from typing import Any, Literal, NamedTuple
 
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread
+from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...cache import fetch_sheets
 from ...deprecation import deprecated_tool, renamed_params
 from ...http_transport import invalidating
@@ -986,8 +985,8 @@ async def _delete_orphan_copy(sheets_service, spreadsheet_id: str, sheet_id: int
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="List Sheets", readOnlyHint=True), default=True)
-    async def list_sheets(spreadsheet_id: str, ctx: Context = None) -> list[str]:
+    @tool(annotations=ToolAnnotations(title="List Sheets", read_only_hint=True), default=True)
+    async def list_sheets(spreadsheet_id: str, ctx: ToolContext = INJECTED) -> list[str]:
         """
         List all sheets in a Google Spreadsheet.
 
@@ -1004,7 +1003,7 @@ def register(tool):
         sheets = await fetch_sheets(lc.sheets_service, spreadsheet_id, lc.cache, lc.drive_service)
         return [s.title for s in sheets]
 
-    @tool(annotations=ToolAnnotations(title="Copy Sheet", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Copy Sheet", destructive_hint=True))
     @renamed_params(
         removed_in=_COPY_SHEET_REMOVED_IN,
         src_spreadsheet="spreadsheet_id",
@@ -1018,7 +1017,7 @@ def register(tool):
         destination_spreadsheet_id: NullableRef = None,
         new_name: NullableText = None,
         insert_index: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Copy a sheet tab, within its own spreadsheet or into another one.
@@ -1056,7 +1055,7 @@ def register(tool):
             lc, spreadsheet_id, sheet, destination_spreadsheet_id, new_name, insert_index
         )
 
-    @tool(annotations=ToolAnnotations(title="Duplicate Sheet", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Duplicate Sheet", destructive_hint=True))
     @deprecated_tool(
         use="`copy_sheet` with no `destination_spreadsheet_id`",
         removed_in=_COPY_SHEET_REMOVED_IN,
@@ -1066,7 +1065,7 @@ def register(tool):
         sheet: str,
         new_name: NullableText = None,
         insert_index: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Duplicate a sheet tab within the same spreadsheet.
@@ -1088,9 +1087,9 @@ def register(tool):
             ctx.request_context.lifespan_context, spreadsheet_id, sheet, new_name, insert_index
         )
 
-    @tool(annotations=ToolAnnotations(title="Rename Sheet", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Rename Sheet", destructive_hint=True))
     async def rename_sheet(
-        spreadsheet: str, sheet: str, new_name: str, ctx: Context = None
+        spreadsheet: str, sheet: str, new_name: str, ctx: ToolContext = INJECTED
     ) -> dict[str, Any]:
         """
         Rename a sheet in a Google Spreadsheet.
@@ -1134,8 +1133,10 @@ def register(tool):
 
         return result
 
-    @tool(annotations=ToolAnnotations(title="Create Sheet", destructiveHint=True))
-    async def create_sheet(spreadsheet_id: str, title: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Create Sheet", destructive_hint=True))
+    async def create_sheet(
+        spreadsheet_id: str, title: str, ctx: ToolContext = INJECTED
+    ) -> dict[str, Any]:
         """
         Create a new sheet tab in an existing Google Spreadsheet.
 
@@ -1168,14 +1169,14 @@ def register(tool):
             "spreadsheetId": spreadsheet_id,
         }
 
-    @tool(annotations=ToolAnnotations(title="Add Rows or Columns", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Add Rows or Columns", destructive_hint=True))
     async def add_rows_or_columns(
         spreadsheet_id: str,
         sheet: str,
         dimension: Literal["rows", "columns"],
         count: int,
         start: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Add (insert) rows or columns to a sheet in a Google Spreadsheet.
@@ -1203,7 +1204,7 @@ def register(tool):
             "start",
         )
 
-    @tool(annotations=ToolAnnotations(title="Add Rows", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Add Rows", destructive_hint=True))
     @deprecated_tool(
         use="`add_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
@@ -1213,7 +1214,7 @@ def register(tool):
         sheet: str,
         count: int,
         start_row: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Add rows to a sheet in a Google Spreadsheet.
@@ -1238,7 +1239,7 @@ def register(tool):
             "start_row",
         )
 
-    @tool(annotations=ToolAnnotations(title="Add Columns", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Add Columns", destructive_hint=True))
     @deprecated_tool(
         use="`add_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
@@ -1248,7 +1249,7 @@ def register(tool):
         sheet: str,
         count: int,
         start_column: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Add columns to a sheet in a Google Spreadsheet.
@@ -1273,8 +1274,10 @@ def register(tool):
             "start_column",
         )
 
-    @tool(annotations=ToolAnnotations(title="Delete Sheet", destructiveHint=True))
-    async def delete_sheet(spreadsheet_id: str, sheet: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Delete Sheet", destructive_hint=True))
+    async def delete_sheet(
+        spreadsheet_id: str, sheet: str, ctx: ToolContext = INJECTED
+    ) -> dict[str, Any]:
         """
         Delete a sheet tab from a Google Spreadsheet.
 
@@ -1307,14 +1310,14 @@ def register(tool):
 
         return result
 
-    @tool(annotations=ToolAnnotations(title="Delete Rows or Columns", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Delete Rows or Columns", destructive_hint=True))
     async def delete_rows_or_columns(
         spreadsheet_id: str,
         sheet: str,
         dimension: Literal["rows", "columns"],
         start: int,
         end: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Delete rows or columns from a sheet.
@@ -1342,7 +1345,7 @@ def register(tool):
             "end",
         )
 
-    @tool(annotations=ToolAnnotations(title="Delete Rows", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Delete Rows", destructive_hint=True))
     @deprecated_tool(
         use="`delete_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
@@ -1352,7 +1355,7 @@ def register(tool):
         sheet: str,
         start_row: int,
         end_row: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Delete rows from a sheet.
@@ -1379,7 +1382,7 @@ def register(tool):
             "end_row",
         )
 
-    @tool(annotations=ToolAnnotations(title="Delete Columns", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Delete Columns", destructive_hint=True))
     @deprecated_tool(
         use="`delete_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
@@ -1389,7 +1392,7 @@ def register(tool):
         sheet: str,
         start_column: int,
         end_column: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Delete columns from a sheet.
@@ -1416,7 +1419,9 @@ def register(tool):
             "end_column",
         )
 
-    @tool(annotations=ToolAnnotations(title="Hide or Unhide Rows or Columns", destructiveHint=True))
+    @tool(
+        annotations=ToolAnnotations(title="Hide or Unhide Rows or Columns", destructive_hint=True)
+    )
     async def hide_rows_or_columns(
         spreadsheet_id: str,
         sheet: str,
@@ -1424,7 +1429,7 @@ def register(tool):
         start: int,
         end: int | None = None,
         hidden: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Hide rows or columns in a sheet from view, or unhide (show) them again.
@@ -1455,7 +1460,7 @@ def register(tool):
             "end",
         )
 
-    @tool(annotations=ToolAnnotations(title="Hide Rows", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Hide Rows", destructive_hint=True))
     @deprecated_tool(
         use="`hide_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
@@ -1465,7 +1470,7 @@ def register(tool):
         sheet: str,
         start_row: int,
         end_row: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Hide rows in a sheet from view.
@@ -1493,7 +1498,7 @@ def register(tool):
             "end_row",
         )
 
-    @tool(annotations=ToolAnnotations(title="Unhide Rows", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Unhide Rows", destructive_hint=True))
     @deprecated_tool(
         use="`hide_rows_or_columns` with `dimension='rows', hidden=False` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
@@ -1503,7 +1508,7 @@ def register(tool):
         sheet: str,
         start_row: int,
         end_row: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Unhide previously hidden rows in a sheet.
@@ -1531,7 +1536,7 @@ def register(tool):
             "end_row",
         )
 
-    @tool(annotations=ToolAnnotations(title="Hide Columns", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Hide Columns", destructive_hint=True))
     @deprecated_tool(
         use="`hide_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
@@ -1541,7 +1546,7 @@ def register(tool):
         sheet: str,
         start_column: int,
         end_column: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Hide columns in a sheet from view.
@@ -1569,7 +1574,7 @@ def register(tool):
             "end_column",
         )
 
-    @tool(annotations=ToolAnnotations(title="Unhide Columns", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Unhide Columns", destructive_hint=True))
     @deprecated_tool(
         use="`hide_rows_or_columns` with `dimension='columns', hidden=False` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
@@ -1579,7 +1584,7 @@ def register(tool):
         sheet: str,
         start_column: int,
         end_column: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Unhide previously hidden columns in a sheet.
@@ -1607,7 +1612,7 @@ def register(tool):
             "end_column",
         )
 
-    @tool(annotations=ToolAnnotations(title="Resize Rows or Columns", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Resize Rows or Columns", destructive_hint=True))
     async def resize_rows_or_columns(
         spreadsheet_id: str,
         sheet: str,
@@ -1616,7 +1621,7 @@ def register(tool):
         end: int | None = None,
         pixel_size: int | None = None,
         auto_resize: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Set an explicit pixel height for rows or width for columns, or auto-fit
@@ -1654,7 +1659,7 @@ def register(tool):
             "end",
         )
 
-    @tool(annotations=ToolAnnotations(title="Resize Rows", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Resize Rows", destructive_hint=True))
     @deprecated_tool(
         use="`resize_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
@@ -1666,7 +1671,7 @@ def register(tool):
         end_row: int | None = None,
         pixel_size: int | None = None,
         auto_resize: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Set an explicit pixel height for rows, or auto-fit them to content.
@@ -1700,7 +1705,7 @@ def register(tool):
             "end_row",
         )
 
-    @tool(annotations=ToolAnnotations(title="Resize Columns", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Resize Columns", destructive_hint=True))
     @deprecated_tool(
         use="`resize_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
         removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
@@ -1712,7 +1717,7 @@ def register(tool):
         end_column: int | None = None,
         pixel_size: int | None = None,
         auto_resize: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Set an explicit pixel width for columns, or auto-fit them to content.
@@ -1746,7 +1751,7 @@ def register(tool):
             "end_column",
         )
 
-    @tool(annotations=ToolAnnotations(title="Format Cells", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Format Cells", destructive_hint=True))
     async def format_cells(
         spreadsheet_id: str,
         sheet: str,
@@ -1761,7 +1766,7 @@ def register(tool):
         vertical_alignment: NullableRef = None,
         number_format_type: NullableRef = None,
         number_format_pattern: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Apply formatting to a cell range (background color, font, alignment, number format).
@@ -1870,7 +1875,7 @@ def register(tool):
                 sheets_service,
             )
 
-    @tool(annotations=ToolAnnotations(title="Update Borders", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Update Borders", destructive_hint=True))
     async def update_borders(
         spreadsheet_id: str,
         sheet: str,
@@ -1881,7 +1886,7 @@ def register(tool):
         right: dict | None = None,
         inner_horizontal: dict | None = None,
         inner_vertical: dict | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Apply or clear borders on the edges of a cell range.
@@ -1963,7 +1968,7 @@ def register(tool):
         input_message: NullableText = None,
         strict: bool = True,
         show_custom_ui: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         lc = ctx.request_context.lifespan_context
         sheets_service = lc.sheets_service
@@ -2009,15 +2014,15 @@ def register(tool):
     # actually registers.
     add_data_validation.__doc__ = _ADD_DATA_VALIDATION_DOCSTRING
     add_data_validation = tool(
-        annotations=ToolAnnotations(title="Add Data Validation", destructiveHint=True)
+        annotations=ToolAnnotations(title="Add Data Validation", destructive_hint=True)
     )(add_data_validation)
 
-    @tool(annotations=ToolAnnotations(title="Get Data Validation", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="Get Data Validation", read_only_hint=True))
     async def get_data_validation(
         spreadsheet_id: str,
         sheet: str,
         range: str,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
         Read existing data validation rules for a cell range.
@@ -2084,12 +2089,12 @@ def register(tool):
 
         return matches
 
-    @tool(annotations=ToolAnnotations(title="Clear Data Validation", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Clear Data Validation", destructive_hint=True))
     async def clear_data_validation(
         spreadsheet_id: str,
         sheet: str,
         range: str,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Clear any data validation rule from a cell range.
@@ -2111,13 +2116,13 @@ def register(tool):
             sheets_service, spreadsheet_id, sheet, range, lc.cache, lc.drive_service, None
         )
 
-    @tool(annotations=ToolAnnotations(title="Merge Cells", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Merge Cells", destructive_hint=True))
     async def merge_cells(
         spreadsheet_id: str,
         sheet: str,
         range: str,
         merge_type: str = "MERGE_ALL",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Merge a range of cells into one cell.
@@ -2164,12 +2169,12 @@ def register(tool):
                 sheets_service,
             )
 
-    @tool(annotations=ToolAnnotations(title="Unmerge Cells", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Unmerge Cells", destructive_hint=True))
     async def unmerge_cells(
         spreadsheet_id: str,
         sheet: str,
         range: str,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Unmerge all merged cells in a range.
@@ -2209,7 +2214,7 @@ def register(tool):
         sheet: str,
         rows: int = 0,
         columns: int = 0,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Freeze rows and/or columns in a sheet.
@@ -2264,7 +2269,7 @@ def register(tool):
         tab_color: dict | None = None,
         show_gridlines: bool | None = None,
         right_to_left: bool | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Update sheet-level display properties: tab color, gridline visibility,
@@ -2345,7 +2350,7 @@ def register(tool):
         sheet: str,
         range: str,
         sort_order: list[dict] | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Sort a range by one or more columns.
@@ -2402,7 +2407,8 @@ def register(tool):
         if error:
             return error
 
-        col_start = grid_range["startColumnIndex"]
+        # No error means the range resolved.
+        col_start = grid_range["startColumnIndex"]  # pyright: ignore[reportOptionalSubscript]
         sort_specs = [
             {"dimensionIndex": col_start + column_index, "sortOrder": order}
             for column_index, order in validated_orders
@@ -2428,7 +2434,7 @@ def register(tool):
                 sheets_service,
             )
 
-    @tool(annotations=ToolAnnotations(title="Add Chart", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Add Chart", destructive_hint=True))
     async def add_chart(
         spreadsheet_id: str,
         sheet: str,
@@ -2441,7 +2447,7 @@ def register(tool):
         position_y: int = 0,
         width: int = 600,
         height: int = 400,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Add a chart to a Google Spreadsheet.
@@ -2519,7 +2525,8 @@ def register(tool):
         error, range_indices = _parse_a1_notation_or_error(data_range)
         if error:
             return error
-        error = _chart_range_error(chart_type, data_range, range_indices)
+        # No error means the range parsed.
+        error = _chart_range_error(chart_type, data_range, range_indices)  # pyright: ignore[reportArgumentType]
         if error:
             return error
 
@@ -2529,7 +2536,7 @@ def register(tool):
         if sheet_id is None:
             return {"error": f"Sheet '{sheet}' not found in spreadsheet"}
 
-        col_ranges = _per_column_ranges(sheet_id, range_indices)
+        col_ranges = _per_column_ranges(sheet_id, range_indices)  # pyright: ignore[reportArgumentType]
         domain_col = col_ranges[0]
         series_cols = col_ranges[1:]
 

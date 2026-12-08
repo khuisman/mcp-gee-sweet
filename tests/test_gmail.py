@@ -1750,6 +1750,33 @@ class TestExistingDraftFromRaw:
         assert existing.thread_id == "t1"
         assert existing.attachments == []
 
+    def test_multipart_without_boundary_carries_no_parts(self):
+        # With no boundary the parser can't split the body, so the payload is one
+        # string; walking it crashed on its characters (PR #1813 QA round 1).
+        raw = b"From: a@example.com\r\nContent-Type: multipart/mixed\r\n\r\nhello\r\n"
+        existing = gmail_module._existing_draft_from_raw({"raw": _b64(raw)})
+        assert existing.attachments == []
+        assert existing.inline == []
+
+    def test_nested_multipart_without_boundary_keeps_its_siblings(self):
+        raw = (
+            b"From: a@example.com\r\n"
+            b'Content-Type: multipart/mixed; boundary="outer"\r\n'
+            b"\r\n"
+            b"--outer\r\n"
+            b"Content-Type: multipart/alternative\r\n"
+            b"\r\n"
+            b"unsplittable\r\n"
+            b"--outer\r\n"
+            b"Content-Type: text/plain\r\n"
+            b'Content-Disposition: attachment; filename="a.txt"\r\n'
+            b"\r\n"
+            b"attached\r\n"
+            b"--outer--\r\n"
+        )
+        existing = gmail_module._existing_draft_from_raw({"raw": _b64(raw)})
+        assert [a.get_filename() for a in existing.attachments] == ["a.txt"]
+
     def test_attachment_inside_attached_message_stays_with_it(self):
         inner = gmail_module._build_raw_message(
             to="x@example.com",

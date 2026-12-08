@@ -45,11 +45,17 @@ import anyio
 import anyio.lowlevel
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaInMemoryUpload, MediaIoBaseDownload
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 from PIL import Image
 
-from ...auth import after_abandoned_calls, execute_in_thread, is_rejection, thread_http
+from ...auth import (
+    INJECTED,
+    ToolContext,
+    after_abandoned_calls,
+    execute_in_thread,
+    is_rejection,
+    thread_http,
+)
 from ...local_files import LocalFileAccessError, check_read
 from ..drive import _quota_error_text
 from ..drive.transfer import _upload_local_file
@@ -994,7 +1000,7 @@ async def _insert_inline_image(
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="Insert Inline Image", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Insert Inline Image", destructive_hint=True))
     async def insert_inline_image(
         doc_id: str,
         index: int,
@@ -1004,7 +1010,7 @@ def register(tool):
         height: float | None = None,
         auto_downscale: bool = False,
         revoke_sharing: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Insert an inline image at a specific index in a Google Doc.
@@ -1094,7 +1100,7 @@ def register(tool):
             lifecycle.release()
 
     @tool(
-        annotations=ToolAnnotations(title="Insert Local Images by Marker", destructiveHint=True),
+        annotations=ToolAnnotations(title="Insert Local Images by Marker", destructive_hint=True),
         local_only=True,
     )
     async def insert_local_images(
@@ -1103,7 +1109,7 @@ def register(tool):
         folder_id: NullableRef = None,
         revoke_sharing: bool = True,
         auto_downscale: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Upload local image files to Drive and swap each into a Google Doc at a
@@ -1203,7 +1209,7 @@ def register(tool):
         # same position (e.g. both "IMG1" and "IMG10" are real, distinct markers
         # present in the doc), the longer one wins there rather than the shorter
         # one swallowing part of it.
-        marker_texts = {img.get("marker") for img in images if img.get("marker")}
+        marker_texts = {marker for img in images if (marker := img.get("marker"))}
         located: dict[str, list[int]] = {m: [] for m in marker_texts}
         if marker_texts:
             alternation = "|".join(
