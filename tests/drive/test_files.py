@@ -1797,7 +1797,7 @@ class TestImportCsvToSheet:
         assert update_call.call_count == 1
         kwargs = update_call.call_args.kwargs
         assert kwargs["spreadsheetId"] == "sheet123"
-        assert kwargs["range"] == "Sheet1!A1"
+        assert kwargs["range"] == "'Sheet1'!A1"
         assert kwargs["valueInputOption"] == "USER_ENTERED"
         assert kwargs["body"]["values"] == [
             ["name", "age"],
@@ -2168,7 +2168,7 @@ class TestImportCsvToSheet:
         assert result["rows_written"] == 4
         assert update.return_value.execute.call_count == 6
         ranges = {c.kwargs["range"] for c in update.call_args_list}
-        assert ranges == {"Sheet1!A1", "Sheet1!A2", "Sheet1!A3", "Sheet1!A4"}
+        assert ranges == {"'Sheet1'!A1", "'Sheet1'!A2", "'Sheet1'!A3", "'Sheet1'!A4"}
 
     def _quota_ctx(self, monkeypatch, delay):
         monkeypatch.setattr(drive_files_module, "_CSV_RATE_LIMIT_BASE_DELAY", delay)
@@ -2230,7 +2230,7 @@ class TestImportCsvToSheet:
         # (and thus call_args_list order) isn't guaranteed to match submission order —
         # compare as a set instead of an ordered list.
         ranges = {c.kwargs["range"] for c in update_call.call_args_list}
-        assert ranges == {"Sheet1!A1", "Sheet1!A3", "Sheet1!A5"}
+        assert ranges == {"'Sheet1'!A1", "'Sheet1'!A3", "'Sheet1'!A5"}
 
     async def test_reports_progress_per_chunk(self, tmp_path, monkeypatch):
         """#355: extends #316/#319's per-item ctx.report_progress pattern to
@@ -2295,7 +2295,7 @@ class TestImportCsvToSheet:
 
         def _make_update_mock(**update_kwargs):
             m = MagicMock()
-            if update_kwargs.get("range") == "Sheet1!A3":
+            if update_kwargs.get("range") == "'Sheet1'!A3":
                 m.execute.side_effect = RuntimeError("simulated API failure")
             else:
                 m.execute.return_value = {}
@@ -2506,7 +2506,7 @@ class TestImportCsvFailureCleanup:
         monkeypatch.setattr(drive_files_module, "_CSV_CHUNK_MAX_CELLS", 1)
         ctx, drive_svc, sheets_svc, _ = self._ctx()
         refusal = _http_error(400)
-        self._chunk_effects(sheets_svc, {"Sheet1!A1": refusal, "Sheet1!A2": _http_error(403)})
+        self._chunk_effects(sheets_svc, {"'Sheet1'!A1": refusal, "'Sheet1'!A2": _http_error(403)})
         result = await self._run(ctx, tmp_path)
         assert result == {
             "error": f"All 2 row writes were refused ({refusal}). No rows were written, "
@@ -2519,7 +2519,7 @@ class TestImportCsvFailureCleanup:
         monkeypatch.setattr(drive_files_module, "_CSV_CHUNK_MAX_CELLS", 1)
         ctx, drive_svc, sheets_svc, _ = self._ctx()
         self._chunk_effects(
-            sheets_svc, {"Sheet1!A1": _http_error(400), "Sheet1!A2": _http_error(500)}
+            sheets_svc, {"'Sheet1'!A1": _http_error(400), "'Sheet1'!A2": _http_error(500)}
         )
         result = await self._run(ctx, tmp_path)
         assert result["spreadsheetId"] == "sheet123"
@@ -2529,7 +2529,7 @@ class TestImportCsvFailureCleanup:
     async def test_some_rows_written_keeps_the_spreadsheet(self, tmp_path, monkeypatch):
         monkeypatch.setattr(drive_files_module, "_CSV_CHUNK_MAX_CELLS", 1)
         ctx, drive_svc, sheets_svc, _ = self._ctx()
-        self._chunk_effects(sheets_svc, {"Sheet1!A1": _http_error(400)})
+        self._chunk_effects(sheets_svc, {"'Sheet1'!A1": _http_error(400)})
         result = await self._run(ctx, tmp_path)
         assert result["written_ranges"] == [{"start_row": 2, "end_row": 2}]
         assert "rejected" not in result["failed_ranges"][0]
@@ -2538,7 +2538,7 @@ class TestImportCsvFailureCleanup:
     async def test_unexpected_chunk_exception_keeps_the_spreadsheet(self, tmp_path):
         """A non-HttpError says nothing about whether the write landed."""
         ctx, drive_svc, sheets_svc, _ = self._ctx()
-        self._chunk_effects(sheets_svc, {"Sheet1!A1": RuntimeError("boom")})
+        self._chunk_effects(sheets_svc, {"'Sheet1'!A1": RuntimeError("boom")})
         result = await self._run(ctx, tmp_path)
         assert result["failed_ranges"][0]["error"] == "boom"
         drive_svc.files.return_value.delete.assert_not_called()
@@ -2971,7 +2971,7 @@ class TestCsvChunks:
         assert result["rows_written"] == 7
         update = sheets_svc.spreadsheets.return_value.values.return_value.update
         sent = {c.kwargs["range"]: c.kwargs["body"]["values"] for c in update.call_args_list}
-        assert sorted(sent) == ["Sheet1!A1", "Sheet1!A3", "Sheet1!A5", "Sheet1!A7"]
+        assert sorted(sent) == ["'Sheet1'!A1", "'Sheet1'!A3", "'Sheet1'!A5", "'Sheet1'!A7"]
         for values in sent.values():
             assert len(json.dumps(values)) <= 2_500
         firsts = [sent[r][0][0][:4] for r in sorted(sent)]

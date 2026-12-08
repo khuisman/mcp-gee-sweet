@@ -81,6 +81,15 @@ _SYNC_MTIME_TOLERANCE = 5  # seconds — absorbs clock skew and upload-time drif
 # hundreds of whole-file reads against the same disk at once (PR #841 QA).
 _SYNC_HASH_CONCURRENCY = 8
 
+# upload_local_folder's uploads in flight at once (#1416). One at a time took
+# about 2 s a file, so a 1,005-file folder ran past a client's 30-minute
+# timeout. Each upload holds a thread of the default executor, which every
+# execute_in_thread call shares and which has min(32, cpu + 4) threads: 5 on a
+# 1-CPU host. Kept below that, as files.py's _CSV_WRITE_CONCURRENCY is, so
+# another tool call on the same server doesn't queue behind a folder upload
+# (PR #1800 QA round 1).
+_UPLOAD_FOLDER_CONCURRENCY = 4
+
 # Custom Drive file property set on a Google Doc created via convert_markdown's
 # native import conversion, recording the exact local filename it was created
 # from. Matching converted-md Docs back to their local file by this property
@@ -3390,6 +3399,12 @@ def register(tool):
         Upload all files in a local directory (non-recursive) to a Google Drive folder.
         Not available when the server runs with LOCAL_FILE_ACCESS=off.
 
+        Several files upload at once. A progress notification is sent as each
+        file finishes, counting against the number of files to upload (those not
+        skipped), so a large folder doesn't look idle to the client. Every
+        failed file is logged as a warning on the server, as well as listed in
+        'failed'.
+
         Args:
             local_path: Absolute path to the local directory.
             parent_folder_id: ID of the destination Drive folder.
@@ -3492,6 +3507,11 @@ def register(tool):
             # One deny-list snapshot for every entry this walk checks (#796). A
             # cancelled upload can still land after the call unwinds (#1030).
             with many_checks(), invalidating(invalidate, on_success=False):
+                # Skips are decided first, from the one bulk listing above, so the
+                # uploads below can run concurrently: none of them changes what
+                # another is checked against, since every check reads that same
+                # snapshot, as it did when they ran one at a time (#1416).
+                to_upload: list[Path] = []
                 for p in sorted(candidates):
                     # Gated explicitly on skip_if_exists here, rather than relying on
                     # existing_by_name being empty when it's False — a future change
@@ -3557,27 +3577,87 @@ def register(tool):
                                     )
                                 continue
 
-                    # skip_if_exists=False here — existence was already decided above from the
-                    # single bulk list() call, so _upload_local_file doesn't need its own
-                    # per-file check (preserves the one-list-call-per-run contract, TC-D100).
-                    try:
-                        result = await _upload_local_file(
-                            drive_service,
-                            str(p),
-                            parent_folder_id,
-                            skip_if_exists=False,
-                            convert=convert,
-                        )
-                    except Exception as e:
-                        # _upload_local_file raises ValueError uncaught if the file no
-                        # longer exists at call time (e.g. deleted between the directory
-                        # scan above and this file's turn in the loop) — without this,
-                        # one missing file crashed the whole call, discarding every
-                        # already-accumulated uploaded/skipped/failed result instead of
-                        # recording a single failed entry (PR #505 review, issue #411).
-                        failed.append({"name": p.name, "error": str(e)})
-                        continue
+                    to_upload.append(p)
 
+                total = len(to_upload)
+                done = [0]
+                sem = anyio.Semaphore(_UPLOAD_FOLDER_CONCURRENCY)
+                outcomes: list[dict[str, Any] | Exception | None] = [None] * total
+
+                async def _upload_one(i: int, p: Path) -> None:
+                    try:
+                        outcomes[i] = await _upload_and_report(p)
+                    except Exception as e:
+                        # Anything _upload_and_report doesn't turn into a result:
+                        # kept per file, so it can't cancel the other uploads.
+                        outcomes[i] = e
+
+                async def _upload_and_report(p: Path) -> dict[str, Any]:
+                    async with sem:
+                        # skip_if_exists=False: existence was already decided above
+                        # from the single bulk list() call, so _upload_local_file
+                        # doesn't need its own per-file check (preserves the
+                        # one-list-call-per-run contract, TC-D100).
+                        try:
+                            result = await _upload_local_file(
+                                drive_service,
+                                str(p),
+                                parent_folder_id,
+                                skip_if_exists=False,
+                                convert=convert,
+                            )
+                        except Exception as e:
+                            # _upload_local_file raises ValueError if the file no
+                            # longer exists at call time (deleted after the scan
+                            # above): one missing file must not discard every other
+                            # file's result (PR #505 review, issue #411). Nothing was
+                            # sent for it, so it doesn't count as a change.
+                            result = {"error": str(e), "_not_sent": True}
+                    if "error" in result:
+                        # Logged here, not only returned: a client that gave up
+                        # waiting never sees the result's 'failed' list (#1416).
+                        logger.warning(
+                            "upload_local_folder: %s failed: %s", p.name, result["error"]
+                        )
+                    else:
+                        logger.debug("Uploaded %s", p.name)
+                    done[0] += 1
+                    try:
+                        await ctx.report_progress(
+                            done[0],
+                            total,
+                            f"{p.name}: {'failed' if 'error' in result else 'uploaded'}",
+                        )
+                    except Exception:
+                        # The upload already succeeded or failed on its own terms;
+                        # a broken notification channel must not change that.
+                        logger.debug("report_progress failed for %s", p.name, exc_info=True)
+                    return result
+
+                # An anyio task group, never asyncio.gather: gather cancels its
+                # children with a native task.cancel(), which an anyio shield
+                # doesn't hold against, so a cancelled call could skip a converted
+                # file's restamp (_restamp_modified_time, #1415). Through a task
+                # group the request's anyio cancellation reaches each upload as
+                # the only kind, as it did when they ran in the host task (PR
+                # #1800 QA round 1).
+                async with anyio.create_task_group() as tg:
+                    for i, p in enumerate(to_upload):
+                        tg.start_soon(_upload_one, i, p)
+
+                for p, result in zip(to_upload, outcomes, strict=True):
+                    assert result is not None  # every task stored its outcome
+                    if isinstance(result, Exception):
+                        # Whatever the upload was sending may have landed (#1030).
+                        may_have_changed = True
+                        logger.warning("upload_local_folder: %s failed: %s", p.name, result)
+                        failed.append(
+                            {"name": p.name, "error": str(result) or type(result).__name__}
+                        )
+                        continue
+                    if result.pop("_not_sent", False):
+                        failed.append({"name": p.name, "error": result["error"]})
+                        continue
                     # An error result counts for cache invalidation below even though
                     # it never reaches `uploaded`: a create() can fail after Drive
                     # applied it (a timeout), and one carrying "fileId" genuinely
@@ -3593,7 +3673,6 @@ def register(tool):
                         failed.append(entry)
                     else:
                         uploaded.append(p.name)
-                        logger.debug("Uploaded %s", p.name)
 
             if may_have_changed:
                 invalidate()
