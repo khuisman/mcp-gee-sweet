@@ -35,9 +35,12 @@ def register(tool):
     )
     @deprecated_tool(
         use=(
-            "`share_file` with each recipient as "
+            "`share_file` (`spreadsheet_id` becomes `file_id`, `recipients` becomes "
+            "`permissions`) with each recipient as "
             "`{'type': 'user', 'email_address': ..., 'role': ...}`, setting this tool's "
-            "default `'role': 'writer'` explicitly"
+            "default `'role': 'writer'` explicitly (`share_file` defaults to 'reader'; "
+            "its failure entries have no `email_address` of their own, the recipient "
+            "is under `entry.email_address`)"
         ),
         removed_in="the next feature release",
     )
@@ -307,8 +310,9 @@ def register(tool):
             organization.
 
         Note:
-            Requires OAuth auth — service accounts have no personal Drive identity
-            to transfer ownership to/from, so Drive's API rejects the transfer.
+            Requires a user identity (OAuth, or ADC with user credentials): a
+            service identity has no personal Drive to transfer ownership to or
+            from, so Drive rejects the transfer.
             Check server://auth-status for your current auth method.
         """
         drive_service = ctx.request_context.lifespan_context.drive_service

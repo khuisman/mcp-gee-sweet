@@ -7,9 +7,29 @@ from mcp_gee_sweet.tools.sheets.helpers import (
     _get_sheet_index,
     _letter_to_column_index,
     _parse_a1_notation,
+    _quote_sheet_name,
 )
 
 from ..fakes import FakeSheetsService
+
+
+class TestQuoteSheetName:
+    """A tab name is always quoted (#1792): a bare name shaped like a cell
+    reference is read by Sheets as that cell of the first sheet."""
+
+    @pytest.mark.parametrize("name", ["Q1", "S28", "A1", "FY24", "R1C1", "XFD1048576"])
+    def test_cell_reference_shaped_name_is_quoted(self, name):
+        assert _quote_sheet_name(name) == f"'{name}'"
+
+    @pytest.mark.parametrize("name", ["Sheet1", "Sales", "data_2024"])
+    def test_word_only_name_is_quoted(self, name):
+        assert _quote_sheet_name(name) == f"'{name}'"
+
+    def test_name_with_spaces_is_quoted(self):
+        assert _quote_sheet_name("My Data") == "'My Data'"
+
+    def test_single_quote_inside_is_doubled(self):
+        assert _quote_sheet_name("Bob's Q1") == "'Bob''s Q1'"
 
 
 class TestColumnIndexToLetter:

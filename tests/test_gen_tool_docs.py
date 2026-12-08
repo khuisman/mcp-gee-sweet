@@ -144,9 +144,7 @@ class TestRenderFilteringBlock:
         groups = _groups_by_name()
         default = [name for name, g in groups.items() if "default" in g]
         rendered = gen_tool_docs.render_filtering_block(groups).replace("\n", " ")
-        assert f"registers the `default` tool group, {len(default)} of the {len(groups)}" in (
-            rendered
-        )
+        assert f"lists the `default` tool group, {len(default)} of the {len(groups)}" in rendered
 
     def test_one_row_per_group_with_its_count(self):
         from mcp_gee_sweet import tool_groups

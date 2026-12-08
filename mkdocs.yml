@@ -44,6 +44,7 @@ extra:
 
 nav:
   - Home: index.md
+  - Getting started with Claude Desktop: getting-started.md
   - Reference:
     - Tools: tools.md
     - Authentication: auth.md

@@ -138,8 +138,8 @@ def register(tool):
                 padded grid instead of just your data can produce a response large enough to break the
                 client connection.
                 Default is False (returns values only, more efficient).
-                Raises ValueError if the actual response size exceeds a safety cap (see
-                MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured default —
+                Raises ValueError if the actual response size exceeds a safety cap (set by the
+                server's MAX_TOOL_RESPONSE_CHARS —
                 raise it to match a higher MAX_MCP_OUTPUT_TOKENS in your MCP client) and
                 local_path is not set — narrow the range, retry, or pass local_path to
                 bypass the cap entirely.
@@ -157,15 +157,22 @@ def register(tool):
                 'formatted' (default) as displayed in the sheet, e.g. "$1,234.50" or "3/14/2026";
                 'unformatted' as the underlying value, e.g. 1234.5, with dates and times
                 as serial numbers; 'formula' as the cell's formula (e.g. "=SUM(A1:A3)"),
-                or its value for a cell without one. Ignored with include_grid_data=True,
+                or its underlying (unformatted) value for a cell without one, e.g. 1234.5
+                rather than "$1,234.50", with dates and times as serial numbers.
+                Ignored with include_grid_data=True,
                 whose grid already carries each cell's formula (userEnteredValue),
                 underlying value (effectiveValue) and displayed text (formattedValue).
 
         Returns:
             Grid data structure with either full metadata or just values from Google Sheets API,
-            depending on include_grid_data parameter. If local_path is set, returns
+            depending on include_grid_data parameter. Without include_grid_data,
+            valueRanges[0].range is the range Sheets read, as Sheets writes it: a
+            plain tab name bare (Sales!A1:Z1000), one that needs quotes quoted
+            ('Q1'!A1:Z1000, 'My Data'!A1:B2). If local_path is set, returns
             {local_path, spreadsheet_id, sheet, range, bytes_written} instead, plus
-            value_render when include_grid_data is False.
+            value_render when include_grid_data is False; range there is that same
+            range, or with include_grid_data the range requested, its tab name
+            always quoted.
         """
         if local_path:
             # Before any fetch, so a refused destination costs no API call (#796).
@@ -240,6 +247,10 @@ def register(tool):
             )
             if error:
                 return error
+            # Echo the range Sheets says it read, not the one sent: every tab name
+            # goes out quoted (#1792), and Sheets writes a plain one bare
+            # (`Sales!A1:B2`), as update_cells and clear_values report it.
+            full_range = values_result.get("range", full_range)
             result = {
                 "spreadsheetId": spreadsheet_id,
                 "valueRanges": [{"range": full_range, "values": values_result.get("values", [])}],
@@ -270,7 +281,11 @@ def register(tool):
     # Out of `default`: get_sheet_data(value_render="formula") replaces it there (#1526).
     @tool(annotations=ToolAnnotations(title="Get Sheet Formulas", readOnlyHint=True))
     @deprecated_tool(
-        use="`get_sheet_data` with `value_render='formula'`",
+        use=(
+            "`get_sheet_data` with `value_render='formula'` (it returns "
+            "`{spreadsheetId, valueRanges: [{range, values}]}`, so the formulas this "
+            "tool returned are in its `valueRanges[0].values`)"
+        ),
         removed_in=_GET_SHEET_FORMULAS_REMOVED_IN,
     )
     async def get_sheet_formulas(
@@ -333,8 +348,8 @@ def register(tool):
         Returns:
             A list of dictionaries, each containing the original query parameters
             and the fetched 'data' or an 'error'. Raises ValueError if the response
-            exceeds a safety cap (see MAX_TOOL_RESPONSE_CHARS in docs/configuration.md
-            for the configured default) and local_path is not set — split into fewer queries per call,
+            exceeds a safety cap (set by the server's MAX_TOOL_RESPONSE_CHARS) and local_path is not
+            set — split into fewer queries per call,
             or pass local_path. If local_path is set, returns
             {local_path, query_count, bytes_written} instead.
         """
@@ -455,8 +470,8 @@ def register(tool):
             Includes spreadsheet title, sheet summaries (title, headers, first rows), or an error.
             Results are cached; call refresh_cache(spreadsheet_id=<id>) to invalidate,
             or refresh_cache() to clear all caches. Raises ValueError if the response
-            exceeds a safety cap (see MAX_TOOL_RESPONSE_CHARS in docs/configuration.md
-            for the configured default) and local_path is not set — summarize fewer spreadsheets per
+            exceeds a safety cap (set by the server's MAX_TOOL_RESPONSE_CHARS) and local_path is not
+            set — summarize fewer spreadsheets per
             call, lower rows_to_fetch, or pass local_path. If local_path is set, returns
             {local_path, spreadsheet_count, bytes_written} instead.
         """
@@ -664,8 +679,8 @@ def register(tool):
             List of found cells with their location (sheet, cell in A1 notation) and value.
             max_results bounds match count, not response size — matched cell values can
             still be large. Raises ValueError if the response exceeds a safety cap
-            (see MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured
-            default) and local_path is not set — lower max_results, or pass local_path. If local_path
+            (set by the server's MAX_TOOL_RESPONSE_CHARS) and local_path is not set — lower
+            max_results, or pass local_path. If local_path
             is set, returns {local_path, spreadsheet_id, query, match_count, bytes_written}
             instead.
         """
@@ -955,6 +970,11 @@ def register(tool):
             sheet: The name of the sheet
             ranges: Dictionary mapping range strings to 2D arrays of values
                    e.g., {'A1:B2': [[1, 2], [3, 4]], 'D1:E2': [['a', 'b'], ['c', 'd']]}
+                   An empty row ([]) is not skipped: it is written as blank cells,
+                   as wide as the widest row in its array, clearing those cells.
+                   To leave a row as it is, split the write into two ranges.
+                   An array whose rows are all empty has no width, so it writes
+                   nothing and clears nothing; to clear a range, use clear_values.
 
         Returns:
             Result of the batch update operation, or {"error": ...} if `ranges`

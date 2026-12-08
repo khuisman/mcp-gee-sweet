@@ -51,3 +51,20 @@ def _no_http_auth_settings(monkeypatch):
     """A developer's .env may set the HTTP auth settings; tests start from neither."""
     monkeypatch.delenv("MCP_SERVER_TOKEN", raising=False)
     monkeypatch.delenv("ALLOW_UNAUTHENTICATED_HTTP", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _own_hidden_tools(monkeypatch):
+    """Tests that call server.tool() under a narrower selection record into the
+    hidden-tool registry (#1750). Give each test its own copy, so the suite-wide
+    `all` state (nothing hidden) holds for the next one."""
+    from mcp_gee_sweet import tool_search
+
+    original = tool_search.HIDDEN
+    monkeypatch.setattr(
+        tool_search,
+        "HIDDEN",
+        tool_search.HiddenTools(
+            dict(original.tools), set(original.registered), set(original.excluded_local_only)
+        ),
+    )

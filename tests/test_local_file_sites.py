@@ -89,7 +89,9 @@ class TestUploads:
 
     async def test_upload_local_folder_outside_root_refused(self, root, tmp_path):
         svc = MagicMock()
-        with pytest.raises(LocalFileAccessError, match="outside this server's LOCAL_FILE_ROOTS"):
+        with pytest.raises(
+            LocalFileAccessError, match="outside the directories this server allows"
+        ):
             await _transfer_tools["upload_local_folder"](
                 local_path=str(tmp_path), parent_folder_id="parent", ctx=_ctx(svc)
             )
@@ -107,7 +109,7 @@ class TestUploads:
 
         assert result["uploaded"] == ["ok.txt"]
         assert [f["name"] for f in result["failed"]] == ["escape.txt"]
-        assert "outside this server's LOCAL_FILE_ROOTS" in result["failed"][0]["error"]
+        assert "outside the directories this server allows" in result["failed"][0]["error"]
         assert [b["name"] for b in fs.created_files] == ["ok.txt"]
 
 
@@ -269,7 +271,7 @@ class TestSyncFolder:
             by_name = {a["name"]: a for a in result["actions"]}
             assert by_name["ok.txt"]["action"] == "upload"
             assert by_name["escape.txt"]["action"] == "local_read_fail"
-            assert "outside this server's LOCAL_FILE_ROOTS" in by_name["escape.txt"]["reason"]
+            assert "outside the directories this server allows" in by_name["escape.txt"]["reason"]
             assert fs.created_files == []
         else:
             assert result["uploaded"] == ["ok.txt"]
@@ -426,7 +428,7 @@ class TestOtherReaders:
         result = content._read_doc_source_file(
             str(tmp_path / "notes.md"), None, format_overridable=False
         )
-        assert "outside this server's LOCAL_FILE_ROOTS" in result["error"]
+        assert "outside the directories this server allows" in result["error"]
 
     @needs_symlinks
     def test_doc_source_file_symlink_keeps_its_own_suffix(self, root, tmp_path):
@@ -572,7 +574,7 @@ class TestOtherReaders:
         result = await images.upload_and_share_local_image(
             svc, str(tmp_path / "outside.txt"), "folder", auto_downscale=False
         )
-        assert "outside this server's LOCAL_FILE_ROOTS" in result["error"]
+        assert "outside the directories this server allows" in result["error"]
         svc.files.assert_not_called()
 
 

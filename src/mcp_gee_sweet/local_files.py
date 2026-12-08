@@ -4,7 +4,7 @@ tool makes on the server's own filesystem.
 `LOCAL_FILE_ACCESS=full|roots|off` picks the mode, defaulting to `full` under stdio
 and `off` under any network transport, since a network-facing server's caller isn't
 necessarily its operator. `roots` limits paths to the directories in
-`LOCAL_FILE_ROOTS`. The server's own credential, config, cache and log files are
+`LOCAL_FILE_ROOTS` and `LOCAL_FILE_ROOT`. The server's own credential, config, cache and log files are
 refused in every mode. Design: docs/design/local-file-access-policy.md.
 """
 
@@ -51,7 +51,8 @@ class Policy:
     # Whether LOCAL_FILE_ACCESS was set, rather than defaulted from the transport.
     explicit: bool
     transport: str
-    # (configured spelling, realpath) per LOCAL_FILE_ROOTS entry; empty unless roots.
+    # (configured spelling, realpath) per LOCAL_FILE_ROOTS entry, then LOCAL_FILE_ROOT;
+    # empty unless roots.
     roots: tuple[tuple[str, str], ...] = ()
     # realpaths of the files refused in every mode (_deny_list_paths).
     deny_list: tuple[str, ...] = field(default=(), repr=False)
@@ -108,18 +109,20 @@ def _deny_list_dirs(env) -> list[str]:
     return [os.path.realpath(os.path.dirname(cache.CACHE_DB_PATH))]
 
 
-def _config_error(mode: LocalFileAccess, raw_roots: list[str]) -> str | None:
+def _config_error(mode: LocalFileAccess, raw_roots: list[str], single_root: str) -> str | None:
     """Why the roots configuration is invalid, or None."""
     if mode is not LocalFileAccess.ROOTS:
         return None
-    if not raw_roots:
+    if not raw_roots and not single_root:
         return (
             "LOCAL_FILE_ACCESS=roots needs LOCAL_FILE_ROOTS, a "
-            f"{os.pathsep!r}-separated list of directories"
+            f"{os.pathsep!r}-separated list of directories, or LOCAL_FILE_ROOT, one directory"
         )
     for root in raw_roots:
         if not os.path.isdir(root):
             return f"LOCAL_FILE_ROOTS entry {root!r} isn't an existing directory"
+    if single_root and not os.path.isdir(single_root):
+        return f"LOCAL_FILE_ROOT {single_root!r} isn't an existing directory"
     return None
 
 
@@ -138,6 +141,10 @@ def resolve_policy(env, argv: list[str]) -> Policy:
     raw_roots = [
         r.strip() for r in (env.get("LOCAL_FILE_ROOTS") or "").split(os.pathsep) if r.strip()
     ]
+    # One directory, taken whole: neither split nor stripped, so a folder whose name
+    # holds os.pathsep or edge spaces can be a root. The bundle's folder picker sets
+    # it (#1770); a picked macOS folder named "a/b" is the POSIX path "a:b".
+    single_root = env.get("LOCAL_FILE_ROOT") or ""
     if not explicit:
         mode = LocalFileAccess.FULL if transport == "stdio" else LocalFileAccess.OFF
     else:
@@ -146,16 +153,19 @@ def resolve_policy(env, argv: list[str]) -> Policy:
         except ValueError:
             error = f"LOCAL_FILE_ACCESS={raw_mode!r} isn't valid (use full, roots, or off)"
             return Policy(LocalFileAccess.OFF, True, transport, (), deny_list, error, deny_dirs)
-    if error := _config_error(mode, raw_roots):
+    if error := _config_error(mode, raw_roots, single_root):
         return Policy(LocalFileAccess.OFF, True, transport, (), deny_list, error, deny_dirs)
 
     roots: tuple[tuple[str, str], ...] = ()
     if mode is LocalFileAccess.ROOTS:
-        roots = tuple((root, os.path.realpath(root)) for root in raw_roots)
-    elif raw_roots:
-        logger.warning(
-            "LOCAL_FILE_ROOTS is set but ignored: it applies only when LOCAL_FILE_ACCESS=roots"
-        )
+        all_roots = [*raw_roots, single_root] if single_root else raw_roots
+        roots = tuple((root, os.path.realpath(root)) for root in all_roots)
+    else:
+        for name, value in (("LOCAL_FILE_ROOTS", raw_roots), ("LOCAL_FILE_ROOT", single_root)):
+            if value:
+                logger.warning(
+                    "%s is set but ignored: it applies only when LOCAL_FILE_ACCESS=roots", name
+                )
     return Policy(mode, explicit, transport, roots, deny_list, deny_dirs=deny_dirs)
 
 
@@ -331,7 +341,10 @@ def _check(path: str | os.PathLike, verb: str) -> Path:
     ):
         allowed = ", ".join(spelling for spelling, _ in POLICY.roots)
         raise LocalFileAccessError(
-            f"{shown} is outside this server's LOCAL_FILE_ROOTS. Allowed directories: {allowed}"
+            # Names both settings: a root can come from either, and the bundle sets
+            # only LOCAL_FILE_ROOT (#1770).
+            f"{shown} is outside the directories this server allows "
+            f"(LOCAL_FILE_ROOTS, LOCAL_FILE_ROOT): {allowed}"
         )
     if _is_denied(real):
         raise LocalFileAccessError(

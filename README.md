@@ -14,7 +14,7 @@ mcp-gee-sweet gives AI clients deep, direct access to Google Sheets, Docs, Drive
 A few highlights:
 - **Caching** — repeated reads return in ~2ms from a local cache instead of a round-trip API call every time.
 - **Formula access** — reads raw `=VLOOKUP()`, `=SUM()`, and `=IF()` expressions, not just the values they produce.
-- **Local sync** — two-way sync between a local folder and Google Drive (add the `local-files` tool group to `ENABLED_TOOLS`; see [Choosing which tools load](#choosing-which-tools-load)).
+- **Local sync** — two-way sync between a local folder and Google Drive (the `local-files` tool group lists its tools; see [Choosing which tools load](#choosing-which-tools-load)).
 
 <img src="https://raw.githubusercontent.com/khuisman/mcp-gee-sweet/develop/docs/assets/readme-demo.png" alt="A Markdown file in an editor beside the Google Doc that create_doc_from_file produces from it, with the heading, table, nested list, quote, and code block intact" width="100%">
 
@@ -46,9 +46,9 @@ uvx --prerelease=allow mcp-gee-sweet
 
 ## Quick start
 
-### Option A: `uvx` in Claude Desktop — the fastest way in
+### Option A: Claude Desktop with `uvx`
 
-This path goes from nothing to a first tool call in Claude Desktop on macOS. It runs the published package with `uvx`, so there's nothing to clone.
+This path goes from nothing to a first tool call in Claude Desktop on macOS. It runs the published package with `uvx`, so there's nothing to clone. For the same steps with more detail, including the Google Cloud setup and what to do if it doesn't connect, see [Getting started with Claude Desktop](https://khuisman.github.io/mcp-gee-sweet/latest/getting-started/).
 
 **1. Install `uv`.** It provides the `uvx` command. In a terminal:
 
@@ -99,7 +99,7 @@ command -v uvx    # e.g. /Users/you/.local/bin/uvx
 }
 ```
 
-If the file already has an `mcpServers` block, add the `"mcp-gee-sweet"` entry inside it instead of adding a second block. Write full paths: the server doesn't expand `~`. For a `develop` build, use `"args": ["--prerelease=allow", "mcp-gee-sweet"]`. `ENABLED_TOOLS` picks the tools: `default,local-files` is the everyday set plus the tools that work on files on your Mac, such as `create_doc_from_file` and `sync_folder` (see [Choosing which tools load](#choosing-which-tools-load)).
+If the file already has an `mcpServers` block, add the `"mcp-gee-sweet"` entry inside it instead of adding a second block. Write full paths: the server doesn't expand `~`. For a `develop` build, use `"args": ["--prerelease=allow", "mcp-gee-sweet"]`. `ENABLED_TOOLS` picks the tools Claude Desktop lists: `default,local-files` is the everyday set plus the tools that work on files on your Mac, such as `create_doc_from_file` and `sync_folder`. Leaving out `local-files` doesn't keep Claude away from your files; `LOCAL_FILE_ACCESS=off` does (see [Choosing which tools load](#choosing-which-tools-load)).
 
 **6. Restart Claude Desktop and try it.** Quit Claude Desktop completely (⌘Q, not just closing the window), reopen it, and ask something like "List my most recently modified Google Drive files."
 
@@ -186,13 +186,12 @@ Service accounts (recommended for headless server deployments, see Option C abov
 **Claude Code — stdio (cloned repo):**
 ```bash
 claude mcp add mcp-gee-sweet \
-  -e ENABLED_TOOLS=all \
   -e CREDENTIALS_PATH=/path/to/credentials.json \
   -e TOKEN_PATH=/path/to/token.json \
   -- uv run --directory /path/to/mcp-gee-sweet mcp-gee-sweet
 ```
 
-`ENABLED_TOOLS=all` loads every tool, which suits Claude Code: its tool search loads a tool's full definition only when the model picks it. For a PyPI install, replace everything after `--` with `uvx mcp-gee-sweet`. Run the `auth` command from Configuration above with the same `ENABLED_TOOLS`, since it decides the scopes.
+With `ENABLED_TOOLS` unset, Claude Code lists every tool, which suits it: its tool search loads a tool's full definition only when the model picks it. For a PyPI install, replace everything after `--` with `uvx mcp-gee-sweet`. Run the `auth` command from Configuration above with the same `ENABLED_TOOLS`, if you set one, since it decides the scopes.
 
 **Claude Desktop — SSE (Docker):**
 ```json
@@ -213,17 +212,22 @@ See [Client Setup](https://khuisman.github.io/mcp-gee-sweet/latest/client-setup/
 
 ### Choosing which tools load
 
-With `ENABLED_TOOLS` unset, the server loads the `default` tool group: everyday reading and writing across Sheets, Docs, Drive, Calendar and Gmail, sized for clients that cap how many tools they accept. `ENABLED_TOOLS` takes tool names and group names, and loads their union:
+With `ENABLED_TOOLS` unset, the server chooses per client: Claude Code, whose tool search keeps the full set cheap, lists every tool, and any other client lists the `default` tool group: everyday reading and writing across Sheets, Docs, Drive, Calendar and Gmail, sized for clients that cap how many tools they accept ([Default tool set per client](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#default-tool-set-per-client)). Set, `ENABLED_TOOLS` gives every client one set; it takes tool names and group names, and loads their union:
 
-- `all`: every tool. Use it in Claude Code, whose tool search keeps the full set cheap.
-- `default,local-files`: the default set plus the tools that work on local files: `create_doc_from_file` and `update_doc_from_file` for Markdown files, and local upload, download and `sync_folder`. `default` leaves these out.
+- `all`: every tool.
+- `default`: the default group, for every client, Claude Code included.
+- `default,local-files`: the default set plus the tools that work on local files: `create_doc_from_file` and `update_doc_from_file` for Markdown files, and local upload, download and `sync_folder`. `default` doesn't list these.
 - A service group (`sheets`, `drive`, `docs`, `calendar`, `gmail`) for every tool of that service, e.g. `default,docs`.
+
+A tool left out stays within reach: whenever a client's list leaves tools out, the server also lists `search_tools`, `run_read_tool` and `run_tool`, which let the model find and run the tools it doesn't list, without a config change or a restart. `TOOL_SEARCH=off` turns them off ([Reaching hidden tools](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#reaching-hidden-tools)).
+
+So `ENABLED_TOOLS` decides what a client lists, not what the model can run. Leaving out `local-files` doesn't keep the model away from local files: to do that, set `LOCAL_FILE_ACCESS=off` ([Local file access](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#local-file-access)). To limit what the model can run beyond that, set `ENABLED_TOOLS` and `TOOL_SEARCH=off` together.
 
 The groups, their sizes and the [per-client settings](https://khuisman.github.io/mcp-gee-sweet/latest/client-setup/#choosing-tools-for-your-client) are in [Tool filtering](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#tool-filtering).
 
 ### Using a client with a tool limit
 
-Some MCP clients cap how many tools they accept. The `default` group is under each current cap below (older Cursor builds capped a session at 40, which `default` doesn't exceed), but with every tool registered (`all`) this server is over all of them:
+Some MCP clients cap how many tools they accept. The `default` group is under each current cap below (older Cursor builds capped a session at 40, which `default` with the three tool-search tools doesn't exceed), but with every tool registered (`all`) this server is over all of them:
 
 | Client | Limit |
 |---|---|
@@ -234,7 +238,7 @@ Some MCP clients cap how many tools they accept. The `default` group is under ea
 
 On Windsurf, Cursor and Antigravity, or on VS Code if you see that error, leave `ENABLED_TOOLS` unset or use [tool groups](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#tool-groups) and names whose total stays under your client's cap; every group but `all` is under 100 tools. [Clients with a tool limit](https://khuisman.github.io/mcp-gee-sweet/latest/client-setup/#clients-with-a-tool-limit) has a ready-to-paste config for VS Code, Cursor, and Windsurf.
 
-> **Changed in this release:** an unset `ENABLED_TOOLS` used to load every tool, and now loads only the `default` group. To keep every tool, set `ENABLED_TOOLS=all`. To keep the local-file tools, add `local-files`.
+> **Changed in this release:** an unset `ENABLED_TOOLS` used to list every tool to every client. It still does for Claude Code. Any other client now lists only the `default` group, and reaches the rest through `search_tools`, `run_read_tool` and `run_tool`. To list every tool everywhere, set `ENABLED_TOOLS=all`. To list the local-file tools as well, add `local-files`.
 
 ---
 
