@@ -740,15 +740,36 @@ class TestGetMultipleSpreadsheetSummary:
         assert spreadsheets.get.return_value.execute.call_count == 2
         assert spreadsheets.values.return_value.get.return_value.execute.call_count == 4
 
-    async def test_unreadable_head_reads_everything_live(self, tmp_path):
-        """#1790: a viewer can't read the head revision (Drive answers 404), so no
-        entry can be shown current: every call reads the structure and each sheet
-        live, even with entries cached at some version."""
+    @staticmethod
+    def _http_404():
         resp = MagicMock()
         resp.status = 404
-        ctx, lc, _ = self._ctx_with_real_caches(tmp_path, 2, HttpError(resp=resp, content=b"{}"))
-        lc.cache.store("abc", [SheetInfo("Old", 0)], title="Old", source_version="1@t")
-        lc.sheet_data_cache.store("abc", 0, ["Old"], [], 5, source_version="1@t")
+        return HttpError(resp=resp, content=b"{}")
+
+    async def test_viewer_is_served_by_modified_time(self, tmp_path):
+        """PR #1820 QA round 1: a viewer can't read the head revision (Drive
+        answers 404), so its lookups fall back to modifiedTime and keep the cache:
+        the second call makes no Sheets request."""
+        ctx, lc, _ = self._ctx_with_real_caches(tmp_path, 2, self._http_404())
+        files_get = lc.drive_service.files.return_value.get
+        files_get.return_value.execute.return_value = {"modifiedTime": "m1"}
+        summary = _data_tools["get_multiple_spreadsheet_summary"]
+        await summary(spreadsheet_ids=["abc"], ctx=ctx)
+        result = await summary(spreadsheet_ids=["abc"], ctx=ctx)
+        spreadsheets = lc.sheets_service.spreadsheets.return_value
+        assert spreadsheets.get.return_value.execute.call_count == 1
+        assert spreadsheets.values.return_value.get.return_value.execute.call_count == 2
+        assert files_get.return_value.execute.call_count == 2  # one per call
+        assert [s["headers"] for s in result[0]["sheets"]] == [["H"], ["H"]]
+
+    async def test_refused_check_reads_everything_live_and_stores_nothing(self, tmp_path):
+        """Both reads refused (no access, or the file is gone): every call reads the
+        structure and each sheet live, and none of it is stored (PR #1820 QA
+        round 1), so earlier entries are left as they were."""
+        ctx, lc, _ = self._ctx_with_real_caches(tmp_path, 2, self._http_404())
+        lc.drive_service.files.return_value.get.return_value.execute.side_effect = self._http_404()
+        lc.cache.store("abc", [SheetInfo("Old", 0)], title="Old", source_version="rev:1@t")
+        lc.sheet_data_cache.store("abc", 0, ["Old"], [], 5, source_version="rev:1@t")
         summary = _data_tools["get_multiple_spreadsheet_summary"]
         await summary(spreadsheet_ids=["abc"], ctx=ctx)
         result = await summary(spreadsheet_ids=["abc"], ctx=ctx)
@@ -757,6 +778,9 @@ class TestGetMultipleSpreadsheetSummary:
         assert spreadsheets.values.return_value.get.return_value.execute.call_count == 4
         assert result[0]["title"] == "Big"
         assert [s["headers"] for s in result[0]["sheets"]] == [["H"], ["H"]]
+        assert lc.cache.get_title("abc", current_version="rev:1@t") == "Old"
+        old_data = lc.sheet_data_cache.get("abc", 0, 5, current_version="rev:1@t")
+        assert old_data is not None and old_data["headers"] == ["Old"]
 
     async def test_reports_progress_per_spreadsheet(self):
         """#355: extends #316/#319's per-item ctx.report_progress pattern to

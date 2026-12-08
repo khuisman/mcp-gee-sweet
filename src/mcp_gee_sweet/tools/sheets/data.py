@@ -539,13 +539,14 @@ def register(tool):
                         for s in spreadsheet.get("sheets", [])
                         if s.get("properties", {}).get("title")
                     ]
-                    structure_cache.store(
-                        spreadsheet_id,
-                        sheet_infos,
-                        title=title,
-                        source_version=source.version,
-                        epoch=structure_epoch,
-                    )
+                    if source.storable:
+                        structure_cache.store(
+                            spreadsheet_id,
+                            sheet_infos,
+                            title=title,
+                            source_version=source.version,
+                            epoch=structure_epoch,
+                        )
 
                 # Kept sequential within a spreadsheet — modest sheet counts don't
                 # justify nested gather complexity, and it keeps sheet_summaries
@@ -592,15 +593,16 @@ def register(tool):
                         first_rows = values[1:max_row] if len(values) > 1 else []
                         sheet_summary["headers"] = headers
                         sheet_summary["first_rows"] = first_rows
-                        data_cache.store(
-                            spreadsheet_id,
-                            sheet_info.sheet_id,
-                            headers,
-                            first_rows,
-                            rows_to_fetch,
-                            source_version=source.version,
-                            epoch=data_epoch,
-                        )
+                        if source.storable:
+                            data_cache.store(
+                                spreadsheet_id,
+                                sheet_info.sheet_id,
+                                headers,
+                                first_rows,
+                                rows_to_fetch,
+                                source_version=source.version,
+                                epoch=data_epoch,
+                            )
                     except Exception as sheet_e:
                         sheet_summary["error"] = (
                             f"Error fetching data for sheet {sheet_info.title}: {sheet_e}"

@@ -329,66 +329,110 @@ _SIZED_UPSERT_SQL = (
 )
 
 
-async def get_source_version(drive_service: Any, file_id: str) -> str | None:
-    """The file's head Drive revision as `<id>@<modifiedTime>`, or None when it
-    can't be read.
+async def _head_revision_version(drive_service: Any, file_id: str) -> str | None:
+    """The file's head Drive revision as `rev:<id>@<modifiedTime>`, or None if
+    Drive returns one with no ID. Raises what the read raises.
 
     Drive moves the head revision as soon as a Sheets edit lands, where its
     `modifiedTime` and `version` file fields lag the edit by one to three
     minutes (#1790, checked live for both on an OAuth user and a service
     account). Both parts are kept, so a revision Drive later merges into
-    another still reads as a change. A viewer or commenter can't read a
-    file's revisions: Drive answers 404, and this returns None.
+    another still reads as a change. Only an editor can read it: Drive answers
+    a viewer or commenter 404.
     """
-    if drive_service is None:
-        return None
-    try:
-        revision = await execute_in_thread(
-            drive_service.revisions()
-            .get(fileId=file_id, revisionId="head", fields="id,modifiedTime")
-            .execute,
-            drive_service,
-        )
-    except HttpError as e:
-        status = getattr(e, "status_code", None) or getattr(e.resp, "status", 0)
-        if int(status) == 404:
-            # Expected for a viewer or commenter; also a missing file, which the
-            # live read that follows reports.
-            logger.debug("No head revision readable for %s, reading live", file_id)
-        else:
-            logger.warning("Could not read the head revision of %s, reading live: %s", file_id, e)
-        return None
-    except Exception as e:
-        logger.warning("Could not read the head revision of %s, reading live: %s", file_id, e)
-        return None
+    revision = await execute_in_thread(
+        drive_service.revisions()
+        .get(fileId=file_id, revisionId="head", fields="id,modifiedTime")
+        .execute,
+        drive_service,
+    )
     revision_id = revision.get("id")
     if not revision_id:
         return None
-    return f"{revision_id}@{revision.get('modifiedTime')}"
+    return f"rev:{revision_id}@{revision.get('modifiedTime')}"
+
+
+async def _modified_time_version(drive_service: Any, file_id: str) -> str | None:
+    """The file's Drive modifiedTime as `mtime:<modifiedTime>`, or None if Drive
+    returns none. Raises what the read raises. Lags a Sheets edit by minutes:
+    the fallback for an identity that can't read the head revision."""
+    meta = await execute_in_thread(
+        drive_service.files()
+        .get(fileId=file_id, fields="modifiedTime", supportsAllDrives=True)
+        .execute,
+        drive_service,
+    )
+    modified_time = meta.get("modifiedTime")
+    return f"mtime:{modified_time}" if modified_time else None
 
 
 @dataclass(frozen=True)
 class SourceCheck:
-    """What a sheet-cache lookup may serve, from `check_source`.
+    """What a sheet-cache lookup may serve and store, from `check_source`.
 
-    `servable` False means validation is on but the source's version couldn't
-    be read, so no entry can be shown to be current: read live. `version` is
-    what to compare a cached entry against and to store a fetch under; None
-    when validation is off (or there's no Drive client), where entries are
-    served by TTL alone.
+    `version` is what a cached entry is compared against and a fetch is stored
+    under. None means no version was read: validation is off (or there's no
+    Drive client), or Google didn't answer. Then an entry is served by TTL
+    alone. `servable` False means Google refused both reads (no access, or the
+    file is gone): nothing cached is served, and the live read reports why.
+    `storable` False means a fetch isn't stored, since an entry stored with no
+    version could never be served under validation (PR #1820 QA round 1).
     """
 
     version: str | None
     servable: bool
+    storable: bool
+
+
+_UNVALIDATED = SourceCheck(version=None, servable=True, storable=True)
+# Google didn't answer (a 5xx, 429, rate-limit 403 or transport failure): serve
+# what's cached by TTL, as fetch_sheets' stale fallback does, and store nothing.
+_UNANSWERED = SourceCheck(version=None, servable=True, storable=False)
+_REFUSED = SourceCheck(version=None, servable=False, storable=False)
+
+
+def _unanswered(error: Exception) -> bool:
+    # Imported here: tools/__init__ imports the tool modules, which import this one.
+    from .tools.http_errors import is_rate_limit_403
+
+    return _is_transient(error) or is_rate_limit_403(error)
 
 
 async def check_source(drive_service: Any, file_id: str) -> SourceCheck:
     """The check a sheet-structure or sheet-data cache lookup for `file_id` goes
-    through before serving anything (see `SourceCheck`)."""
+    through before serving or storing anything (see `SourceCheck`).
+
+    It reads the head revision, which moves with the edit. When Drive refuses
+    that (a viewer or commenter gets 404), it falls back to modifiedTime, which
+    lags, as every lookup did before #1790. One read per lookup for an editor,
+    two for a viewer.
+    """
     if not CACHE_VALIDATE_MODIFIED_TIME or drive_service is None:
-        return SourceCheck(version=None, servable=True)
-    version = await get_source_version(drive_service, file_id)
-    return SourceCheck(version=version, servable=version is not None)
+        return _UNVALIDATED
+    try:
+        version = await _head_revision_version(drive_service, file_id)
+    except Exception as e:
+        if _unanswered(e):
+            logger.warning("Could not read the head revision of %s, serving by TTL: %s", file_id, e)
+            return _UNANSWERED
+        if not isinstance(e, HttpError):
+            logger.warning("Could not read the head revision of %s, reading live: %s", file_id, e)
+            return _REFUSED
+        logger.debug("No head revision readable for %s, checking modifiedTime", file_id)
+        version = None
+    if version is not None:
+        return SourceCheck(version=version, servable=True, storable=True)
+    try:
+        version = await _modified_time_version(drive_service, file_id)
+    except Exception as e:
+        if _unanswered(e):
+            logger.warning("Could not read modifiedTime of %s, serving by TTL: %s", file_id, e)
+            return _UNANSWERED
+        logger.debug("Could not read modifiedTime of %s, reading live: %s", file_id, e)
+        return _REFUSED
+    if version is None:
+        return _REFUSED
+    return SourceCheck(version=version, servable=True, storable=True)
 
 
 class _Invalidations:
@@ -645,20 +689,26 @@ class _BaseCache:
 
     def _check_source_version(self, value: dict, current_version: str | None, key: str) -> bool:
         """True if the cached value was stored at `current_version` (or no version
-        was given: validation is off). False means it wasn't, and the entry has
-        been marked dirty.
+        was given: validation is off, or Google didn't answer). False means it
+        wasn't, and the entry has been marked dirty.
 
-        An entry stored with no version, while validation was off or the version
-        couldn't be read, never matches one, unlike `_check_modified_time`, which
-        serves such an entry: nothing shows it's current (#1790).
+        An entry stored with no version (while validation was off, or before
+        #1790 under `modified_time`) never matches one, unlike
+        `_check_modified_time`, which serves such an entry: nothing shows it's
+        current. Its miss logs its own line, not `Source modified since cache`,
+        which QA reads as an edit detected (PR #1820 QA round 1).
         """
         if current_version is None:
             return True
-        if value.get("source_version") != current_version:
+        stored = value.get("source_version")
+        if stored == current_version:
+            return True
+        if stored is None:
+            logger.debug("Cached entry for %s has no source version, marking dirty", key)
+        else:
             logger.debug("Source modified since cache for %s, marking dirty", key)
-            self._mark_dirty_key(key)
-            return False
-        return True
+        self._mark_dirty_key(key)
+        return False
 
     def _check_modified_time(
         self, value: dict, current_modified_time: str | None, key: str
@@ -1023,8 +1073,9 @@ async def fetch_sheets(
     If drive_service is given and CACHE_VALIDATE_MODIFIED_TIME is enabled, a
     cache hit is validated against the spreadsheet's head Drive revision first
     (`check_source`) — an edit from another session invalidates the cache
-    immediately instead of waiting out the TTL. When that revision can't be
-    read (a viewer or commenter, or a failed read), nothing cached is served.
+    immediately instead of waiting out the TTL. A viewer or commenter, who
+    can't read revisions, is checked against modifiedTime instead, which lags.
+    A fetch is stored only under a version `check_source` read.
     """
     source = await check_source(drive_service, spreadsheet_id)
     cached = (
@@ -1055,7 +1106,10 @@ async def fetch_sheets(
             for s in spreadsheet.get("sheets", [])
         ]
         title = spreadsheet.get("properties", {}).get("title")
-        cache.store(spreadsheet_id, sheets, title=title, source_version=source.version, epoch=epoch)
+        if source.storable:
+            cache.store(
+                spreadsheet_id, sheets, title=title, source_version=source.version, epoch=epoch
+            )
         return sheets
     except Exception as e:
         # Fall back to stale cache rather than hard-failing, but only when the API

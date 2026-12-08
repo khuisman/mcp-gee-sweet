@@ -2734,9 +2734,9 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 ---
 
-### TC-I79: a viewer's Sheets lookups read live, and `get_multiple_spreadsheet_summary` sees an outside edit at once (issue #1790) ⚠️ requires-oauth
+### TC-I79: a viewer's Sheets lookups fall back to `modifiedTime`, and `get_multiple_spreadsheet_summary` sees an outside edit at once (issue #1790) ⚠️ requires-oauth
 
-**Background:** the Sheets caches are checked against the spreadsheet's head Drive revision (TC-I23). Only an editor can read a file's revisions: for a viewer or commenter Drive answers 404 (checked live, #1790), so nothing proves a cached entry current, and every lookup reads the spreadsheet live rather than serving the entry. `get_multiple_spreadsheet_summary` reads the head revision once per spreadsheet and uses it for the structure and every sheet's data.
+**Background:** the Sheets caches are checked against the spreadsheet's head Drive revision (TC-I23). Only an editor can read a file's revisions: for a viewer or commenter Drive answers 404 (checked live, #1790), so its lookups fall back to Drive's `modifiedTime`, which lags an edit, as every lookup did before #1790. Until PR #1820 QA round 1 a viewer instead read live on every lookup and stored entries no lookup could serve. `get_multiple_spreadsheet_summary` reads the head revision once per spreadsheet and uses it for the structure and every sheet's data.
 
 **Setup**
 - Two servers at DEBUG with the default `CACHE_TTL` and `CACHE_VALIDATE_MODIFIED_TIME`: an *editor* server (this slot's OAuth server) and a *viewer* server (this slot's service-account server), each with its own scratch `CACHE_DB_PATH`.
@@ -2745,12 +2745,13 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Action**
 1. Viewer server: `list_sheets(spreadsheet_id=<copy>)`, then the same call again.
 2. Viewer server: `get_multiple_spreadsheet_summary(spreadsheet_ids=[<copy>], rows_to_fetch=3)`, twice.
-3. Editor server: `get_multiple_spreadsheet_summary(spreadsheet_ids=[<copy>], rows_to_fetch=3)`, twice.
+3. Editor server: `get_multiple_spreadsheet_summary(spreadsheet_ids=[<copy>], rows_to_fetch=3)`, twice, one after the other (two calls in flight at once both fetch).
 4. Outside the MCP tools: from a fresh interpreter with the editor's credentials, write `I79-<time>` to `A2` of the copy's first sheet with a Sheets API `values().update`. Within 2 seconds, editor server: `get_multiple_spreadsheet_summary(spreadsheet_ids=[<copy>], rows_to_fetch=3)`.
 
 **Checks**
-- 1: both calls return the copy's tab names; neither logs `Cache hit`. Each logs `No head revision readable for <copy>, reading live`, then `Cached N sheets`.
-- 2: both calls return every sheet's headers and rows; each logs `No head revision readable for <copy>, reading live` and no `Sheet data cache hit`.
+- 1: both calls return the copy's tab names, and each logs `No head revision readable for <copy>, checking modifiedTime`. The first then logs `Cached N sheets`; the second logs `Cache hit` and no `Cached` line.
+- 2: both calls return every sheet's headers and rows, and each logs the same `No head revision readable` line. The second logs `Sheet data cache hit` for every sheet and no `Cached` line.
+- 1 and 2: no call logs `has no source version`: every entry the viewer stored carries a version.
 - 3: the second call logs `Sheet data cache hit` for every sheet and no `Cached` line: the structure and the data were both served from the cache.
 - 4: the result shows `I79-<time>` as the first sheet's first data row, and the log shows `Source modified since cache for <copy>, marking dirty` before the fresh `Cached` lines.
 
