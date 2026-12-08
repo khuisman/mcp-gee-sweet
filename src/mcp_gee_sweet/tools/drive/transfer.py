@@ -16,10 +16,9 @@ import anyio
 import anyio.lowlevel
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload, MediaInMemoryUpload, MediaIoBaseDownload
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread, invalidating, thread_http
+from ...auth import INJECTED, ToolContext, execute_in_thread, invalidating, thread_http
 from ...cache import _is_transient
 from ...local_files import (
     LocalFileAccessError,
@@ -1598,7 +1597,7 @@ async def _sync_level(
     failed: list[dict[str, str]],
     actions: list[dict[str, str]],
     folders_skipped: list[str],
-    ctx: Context,
+    ctx: ToolContext,
     progress_count: list[int],
     progress_bytes: list[int],
     resolved: list[str],
@@ -2484,7 +2483,8 @@ async def _sync_level(
                 # download never leaves a "newer" partial in place (#844).
                 drive_ts = _drive_mtime(entry).timestamp()
                 if is_workspace:
-                    target_mime = _EXPORT_MIME[export_format][0]
+                    # A Workspace file without export_format failed above.
+                    target_mime = _EXPORT_MIME[export_format][0]  # pyright: ignore[reportArgumentType]
                     content = await execute_in_thread(
                         drive_service.files().export(fileId=fid, mimeType=target_mime).execute,
                         drive_service,
@@ -2810,11 +2810,11 @@ class _DownloadCandidate:
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="Export File", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Export File", read_only_hint=True), default=True)
     async def export_file(
         file_id: str,
         export_format: str,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Export or download a file from Google Drive.
@@ -2912,8 +2912,8 @@ def register(tool):
         )
         return result
 
-    @tool(annotations=ToolAnnotations(title="List Revisions", readOnlyHint=True))
-    async def list_revisions(file_id: str, ctx: Context = None) -> list[dict[str, Any]]:
+    @tool(annotations=ToolAnnotations(title="List Revisions", read_only_hint=True))
+    async def list_revisions(file_id: str, ctx: ToolContext = INJECTED) -> list[dict[str, Any]]:
         """
         List available revisions for a Google Drive file (Sheets, Docs, or any file).
 
@@ -2955,7 +2955,7 @@ def register(tool):
     # creates and then deletes or trashes (PR #988 QA round 1).
     @tool(
         annotations=ToolAnnotations(
-            title="Export Revision", readOnlyHint=False, destructiveHint=False
+            title="Export Revision", read_only_hint=False, destructive_hint=False
         )
     )
     async def export_revision(
@@ -2964,7 +2964,7 @@ def register(tool):
         range: NullableRef = None,
         sheet: NullableText = None,
         local_path: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Export a historical revision of a Google Sheets file (cell data) or a
@@ -3118,7 +3118,8 @@ def register(tool):
         wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
 
         ws = wb[sheet] if sheet else wb.active
-        sheet_name = ws.title
+        # A Sheets export always holds a sheet, so the workbook has an active one.
+        sheet_name = ws.title  # pyright: ignore[reportOptionalMemberAccess]
         values = _xlsx_range_values(ws, range)
 
         wb.close()
@@ -3130,7 +3131,7 @@ def register(tool):
             "values": values,
         }
 
-    @tool(annotations=ToolAnnotations(title="Upload File", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Upload File", destructive_hint=True), default=True)
     async def upload_file(
         name: str,
         content: str,
@@ -3138,7 +3139,7 @@ def register(tool):
         folder_id: NullableRef = None,
         convert_to_doc: bool = False,
         auto_downscale: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Upload a text file to Google Drive, optionally converting it to a Google Doc.
@@ -3292,7 +3293,7 @@ def register(tool):
         }
 
     @tool(
-        annotations=ToolAnnotations(title="Upload Local File", destructiveHint=True),
+        annotations=ToolAnnotations(title="Upload Local File", destructive_hint=True),
         local_only=True,
     )
     async def upload_local_file(
@@ -3301,7 +3302,7 @@ def register(tool):
         name: NullableText = None,
         skip_if_exists: bool = True,
         convert: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Upload a file from the local filesystem to a Google Drive folder.
@@ -3384,7 +3385,7 @@ def register(tool):
             return {"error": _quota_error_detail(e, drive_service)}
 
     @tool(
-        annotations=ToolAnnotations(title="Upload Local Folder", destructiveHint=True),
+        annotations=ToolAnnotations(title="Upload Local Folder", destructive_hint=True),
         local_only=True,
     )
     async def upload_local_folder(
@@ -3393,7 +3394,7 @@ def register(tool):
         skip_if_exists: bool = True,
         skip_system_files: bool = True,
         convert: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Upload all files in a local directory (non-recursive) to a Google Drive folder.
@@ -3691,14 +3692,14 @@ def register(tool):
             return {"error": _quota_error_detail(e, drive_service)}
 
     @tool(
-        annotations=ToolAnnotations(title="Download File", readOnlyHint=True),
+        annotations=ToolAnnotations(title="Download File", read_only_hint=True),
         local_only=True,
     )
     async def download_file(
         file_id: str,
         local_path: str,
         export_format: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Download a file from Google Drive to the local filesystem.
@@ -3765,7 +3766,12 @@ def register(tool):
         if wants_dir or dest.is_dir():
             # The Drive name becomes the local filename only for a directory
             # target, so a refused name raises ValueError with nothing written.
-            local_name = drive_name + _EXPORT_MIME[export_format][1] if is_workspace else drive_name
+            # A Workspace file without a valid export_format raised above.
+            local_name = (
+                drive_name + _EXPORT_MIME[export_format][1]  # pyright: ignore[reportArgumentType]
+                if is_workspace
+                else drive_name
+            )
             try:
                 target = _safe_local_dest(dest, local_name)
             except ValueError as e:
@@ -3793,8 +3799,9 @@ def register(tool):
             _check_destination(dest)
 
         if is_workspace:
-            # Fetched before the mkdir: an export error is the likeliest failure.
-            target_mime = _EXPORT_MIME[export_format][0]
+            # Fetched before the mkdir: an export error is the likeliest failure. A
+            # Workspace file without a valid export_format raised above.
+            target_mime = _EXPORT_MIME[export_format][0]  # pyright: ignore[reportArgumentType]
             content = await execute_in_thread(
                 drive_service.files().export(fileId=file_id, mimeType=target_mime).execute,
                 drive_service,
@@ -3816,7 +3823,7 @@ def register(tool):
         return {"local_path": str(dest), "name": drive_name, "size_bytes": size}
 
     @tool(
-        annotations=ToolAnnotations(title="Download Folder", readOnlyHint=True),
+        annotations=ToolAnnotations(title="Download Folder", read_only_hint=True),
         local_only=True,
     )
     async def download_folder(
@@ -3826,7 +3833,7 @@ def register(tool):
         mime_type_filter: NullableRef = None,
         skip_if_exists: bool = True,
         progress_unit: Literal["files", "bytes"] = "files",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Download all files in a Google Drive folder (non-recursive) to a local directory.
@@ -4027,7 +4034,8 @@ def register(tool):
                     # Fail a bad destination before the export or download round trip.
                     _check_destination(candidate.dest_file)
                     if candidate.is_workspace:
-                        target_mime = _EXPORT_MIME[export_format][0]
+                        # A Workspace file without a valid export_format isn't a candidate.
+                        target_mime = _EXPORT_MIME[export_format][0]  # pyright: ignore[reportArgumentType]
                         content = await execute_in_thread(
                             drive_service.files()
                             .export(fileId=candidate.file_id, mimeType=target_mime)
@@ -4126,7 +4134,7 @@ def register(tool):
             return {"error": _quota_error_detail(e, drive_service)}
 
     @tool(
-        annotations=ToolAnnotations(title="Sync Folder", destructiveHint=True),
+        annotations=ToolAnnotations(title="Sync Folder", destructive_hint=True),
         local_only=True,
     )
     async def sync_folder(
@@ -4141,7 +4149,7 @@ def register(tool):
         recursive: bool = False,
         result_local_path: NullableRef = None,
         resolve: dict[str, str] | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Sync files between a Google Drive folder and a local directory.
@@ -4245,7 +4253,8 @@ def register(tool):
             # The root here; each entry again in _sync_level, since a symlink inside it
             # can point anywhere (#796).
             # The root is an entry on both sides: its check follows the direction.
-            _sync_local_check(True, True, direction)(local_path)
+            # An entry on both sides always gets a check; only a one-sided one can't.
+            _sync_local_check(True, True, direction)(local_path)  # pyright: ignore[reportOptionalCall]
             dest_dir, _ = validate_local_destination(local_path, is_dir=True)
 
             if result_local_path:
@@ -4335,7 +4344,8 @@ def register(tool):
                 # bad subfolder key sync first. The dry_run pass records nothing
                 # (not even an import revision), so a refused call changed nothing.
                 # A dry_run call is that pass, so it costs no extra reads.
-                checked = _ResolveRequest(modes=dict(resolve))
+                # Every mode was checked against _RESOLVE_MODES above.
+                checked = _ResolveRequest(modes=dict(resolve))  # pyright: ignore[reportArgumentType]
                 preview = await _run(True, checked)
                 problems = checked.problems()
                 if problems:
@@ -4349,7 +4359,7 @@ def register(tool):
                 if dry_run:
                     result = preview
                 else:
-                    applied = _ResolveRequest(modes=dict(resolve))
+                    applied = _ResolveRequest(modes=dict(resolve))  # pyright: ignore[reportArgumentType]
                     result = await _run(False, applied)
                     # A name the check pass found but the real pass didn't (it was
                     # removed in between) still gets a line saying nothing happened.

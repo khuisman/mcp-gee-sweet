@@ -24,7 +24,7 @@ from google.auth.transport.requests import Request
 from google.oauth2 import gdch_credentials, service_account
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow, WSGITimeoutError
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 
 from .cache import (
     CalendarCache,
@@ -232,6 +232,19 @@ class SpreadsheetContext:
     calendar_cache: CalendarCache = field(default_factory=CalendarCache)
 
 
+# The type of the `ctx` mcp injects into a tool, and of every helper that takes one.
+# The bare `Context` leaves the lifespan type unknown, so a type checker can't see
+# `SpreadsheetContext`'s fields through `ctx.request_context.lifespan_context`.
+# mcp's `find_context_parameter` still finds it: a parameterized pydantic generic is
+# a real subclass of `Context`.
+ToolContext = Context[SpreadsheetContext, Any]
+
+# The default of an injected `ctx` parameter, typed `Any` so it satisfies
+# `ToolContext`. mcp always passes `ctx`; the default only lets the parameter follow
+# defaulted ones.
+INJECTED: Any = None
+
+
 def _is_service_account_credential(creds: Any) -> bool:
     """Whether `creds` is backed by a service-account identity (no personal Drive
     storage quota, no personal Drive identity) rather than a real user's own.
@@ -281,7 +294,7 @@ def _missing_scopes_message(missing: list[str]) -> str:
         else ""
     )
     return (
-        f"The OAuth token at {TOKEN_PATH!r} wasn't authorized for scope(s) the "
+        f'The OAuth token at "{TOKEN_PATH}" wasn\'t authorized for scope(s) the '
         f"enabled tools require: {', '.join(missing)}. {reauthorize_instructions()}"
         f"{gmail_hint}"
     )
@@ -299,8 +312,8 @@ def reauthorize_instructions(restart: bool = True, lead: str = "To authorize, ru
     )
     return (
         f"{lead} `mcp-gee-sweet auth` in a terminal (`uvx mcp-gee-sweet auth` for a PyPI "
-        f"install) with the same TOKEN_PATH ({TOKEN_PATH!r}), CREDENTIALS_PATH "
-        f"({CREDENTIALS_PATH!r}) and ENABLED_TOOLS as this server, {after}"
+        f'install) with the same TOKEN_PATH ("{TOKEN_PATH}"), CREDENTIALS_PATH '
+        f'("{CREDENTIALS_PATH}") and ENABLED_TOOLS as this server, {after}'
     )
 
 
@@ -405,7 +418,7 @@ def _oauth_creds(*, defer_consent: bool = False, record_gmail: bool = True) -> C
 
 def _consent_off_error() -> OAuthConsentRequiredError:
     return OAuthConsentRequiredError(
-        f"No usable OAuth token at {TOKEN_PATH!r}, and "
+        f'No usable OAuth token at "{TOKEN_PATH}", and '
         f"{_interactive_consent_off_reason}. {reauthorize_instructions(restart=False)}"
     )
 
@@ -437,7 +450,7 @@ async def _load_token() -> Credentials:
     return await _await_unless_shutdown(
         loading,
         f"No usable OAuth token yet: the server shut down while loading the token at "
-        f"{TOKEN_PATH!r}.",
+        f'"{TOKEN_PATH}".',
     )
 
 
@@ -461,7 +474,7 @@ def _run_server_consent(
         raise
     except WSGITimeoutError as e:
         raise OAuthConsentRequiredError(
-            f"No usable OAuth token at {TOKEN_PATH!r}, and the browser consent wasn't "
+            f'No usable OAuth token at "{TOKEN_PATH}", and the browser consent wasn\'t '
             f"completed within {_CONSENT_TIMEOUT_SECONDS}s. "
             f"{reauthorize_instructions(restart=False)}"
         ) from e
@@ -470,7 +483,7 @@ def _run_server_consent(
         # request consuming the one callback, an unwritable TOKEN_PATH: all leave
         # the server exactly where a timeout does.
         raise OAuthConsentRequiredError(
-            f"No usable OAuth token at {TOKEN_PATH!r}, and the browser consent "
+            f'No usable OAuth token at "{TOKEN_PATH}", and the browser consent '
             f"failed ({type(e).__name__}: {e}). {reauthorize_instructions(restart=False)}"
         ) from e
     logger.debug("OAuth flow completed successfully")
@@ -639,7 +652,9 @@ class _ConsentListener:
             )
         finally:
             self.server.server_close()
-        return self.flow.credentials
+        # A flow built from an OAuth client file (_new_flow) yields user credentials;
+        # only an external_account_authorized_user config yields the other type.
+        return self.flow.credentials  # pyright: ignore[reportReturnType]
 
     def close(self) -> None:
         self.server.server_close()
@@ -857,7 +872,7 @@ async def _await_server_consent(scopes: list[str]) -> Credentials:
         # don't wait on it: start without access, and this connection's first tool
         # call offers the same link. Nor turn consent off (QA round 1 of PR #925).
         raise OAuthConsentRequiredError(
-            f"No usable OAuth token at {TOKEN_PATH!r}, and a re-authorization link a "
+            f'No usable OAuth token at "{TOKEN_PATH}", and a re-authorization link a '
             "tool call offered is still open: call any tool to get it. "
             f"{reauthorize_instructions(restart=False, lead='Or run')}",
             disables_consent=False,
@@ -873,7 +888,7 @@ async def _await_server_consent(scopes: list[str]) -> Credentials:
     try:
         return await _await_unless_shutdown(
             attempt.future,
-            f"No usable OAuth token at {TOKEN_PATH!r}, and the server shut down "
+            f'No usable OAuth token at "{TOKEN_PATH}", and the server shut down '
             f"before the browser consent completed. {reauthorize_instructions(restart=False)}",
         )
     finally:
@@ -1003,7 +1018,8 @@ def adopt_published_credentials(context: SpreadsheetContext) -> bool:
     newer than the one the context has. True if it adopted one."""
     if not context.oauth_reauthorizable or context.oauth_generation >= _oauth_generation:
         return False
-    apply_oauth_credentials(context, _oauth_latest_creds, _oauth_generation)
+    # The generation check above means a publish has happened, which set the creds.
+    apply_oauth_credentials(context, _oauth_latest_creds, _oauth_generation)  # pyright: ignore[reportArgumentType]
     return True
 
 
@@ -1117,7 +1133,7 @@ async def ensure_cache_principal(context: SpreadsheetContext, in_lifespan: bool 
 def _check_client_secrets() -> None:
     if not os.path.exists(CREDENTIALS_PATH):
         raise RuntimeError(
-            f"{CREDENTIALS_PATH!r} not found. Set CREDENTIALS_PATH or provide credentials.json."
+            f'"{CREDENTIALS_PATH}" not found. Set CREDENTIALS_PATH or provide credentials.json.'
         )
 
 
@@ -1127,11 +1143,11 @@ def _check_token_writable() -> None:
     parent = os.path.dirname(os.path.abspath(TOKEN_PATH))
     if not os.path.isdir(parent):
         raise RuntimeError(
-            f"The directory for TOKEN_PATH ({TOKEN_PATH!r}) doesn't exist. Create it first."
+            f'The directory for TOKEN_PATH ("{TOKEN_PATH}") doesn\'t exist. Create it first.'
         )
     target = TOKEN_PATH if os.path.exists(TOKEN_PATH) else parent
     if not os.access(target, os.W_OK):
-        raise RuntimeError(f"TOKEN_PATH ({TOKEN_PATH!r}) isn't writable.")
+        raise RuntimeError(f'TOKEN_PATH ("{TOKEN_PATH}") isn\'t writable.')
 
 
 def write_token_json(token_json: str) -> None:
@@ -1170,7 +1186,9 @@ def run_consent_flow(scopes: list[str], **run_kwargs: Any) -> Credentials:
     creds = flow.run_local_server(port=0, **run_kwargs)
     _write_token(creds)
     logger.debug("OAuth flow completed successfully")
-    return creds
+    # A flow built from an OAuth client file (_new_flow) yields user credentials;
+    # only an external_account_authorized_user config yields the other type.
+    return creds  # pyright: ignore[reportReturnType]
 
 
 def run_auth_command(open_browser: bool = True) -> int:
@@ -1247,7 +1265,7 @@ def _unusable_fallbacks_note(adc_error: Exception) -> str:
     notes = []
     if SERVICE_ACCOUNT_PATH_EXPLICIT and not os.path.exists(SERVICE_ACCOUNT_PATH):
         notes.append(
-            f"no service account key file at SERVICE_ACCOUNT_PATH ({SERVICE_ACCOUNT_PATH!r})"
+            f'no service account key file at SERVICE_ACCOUNT_PATH ("{SERVICE_ACCOUNT_PATH}")'
         )
     if os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"):
         notes.append(f"ADC failed ({adc_error})")
@@ -1256,8 +1274,8 @@ def _unusable_fallbacks_note(adc_error: Exception) -> str:
     return f" The fallbacks weren't usable either: {'; '.join(notes)}."
 
 
-def _service_account_creds() -> service_account.Credentials:
-    """Load service account credentials from env or file."""
+def _service_account_creds() -> service_account.Credentials | None:
+    """Load service account credentials from env or file; None when neither is set."""
     if CREDENTIALS_CONFIG:
         return service_account.Credentials.from_service_account_info(
             json.loads(base64.b64decode(CREDENTIALS_CONFIG)), scopes=required_scopes()

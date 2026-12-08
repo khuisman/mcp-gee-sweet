@@ -555,8 +555,8 @@ def _without_leading_padding(runs: list[Run | Image]) -> list[Run | Image]:
     first = 0
     while (
         first < len(runs)
-        and isinstance(runs[first], Run)
-        and _is_formatting_whitespace(runs[first].text)
+        and isinstance(run := runs[first], Run)
+        and _is_formatting_whitespace(run.text)
     ):
         first += 1
     if first == len(runs):
@@ -564,7 +564,10 @@ def _without_leading_padding(runs: list[Run | Image]) -> list[Run | Image]:
     head = runs[first]
     head_text = head.text if isinstance(head, Run) else ""
     stripped = head_text.lstrip(_ASCII_FORMATTING_WHITESPACE)
-    edge = "".join(r.text for r in runs[:first]) + head_text[: len(head_text) - len(stripped)]
+    edge = (
+        "".join(r.text for r in runs[:first] if isinstance(r, Run))
+        + head_text[: len(head_text) - len(stripped)]
+    )
     if "\n" not in edge:
         return runs
     rest = runs[first + 1 :]
@@ -1912,7 +1915,8 @@ class _AstParser(HTMLParser):
         tag = self._block_tag
         self._trim_source_line_break()
         runs = _without_trailing_line_break(self._flush_pending_runs())
-        self._emit_block_node(tag, runs)
+        # Both callers reach this only while a block is open.
+        self._emit_block_node(tag, runs)  # pyright: ignore[reportArgumentType]
         self._block_tag = None
         self._block_named_style = None
         if not self._p_splits_open:
@@ -1939,7 +1943,8 @@ class _AstParser(HTMLParser):
         tag = self._block_tag
         self._trim_source_line_break()
         runs = _without_trailing_line_break(self._flush_pending_runs())
-        self._emit_block_node(tag, runs)
+        # The one caller reaches this only while a <p>'s block is open.
+        self._emit_block_node(tag, runs)  # pyright: ignore[reportArgumentType]
         self._block_tag = None
         self._block_named_style = None
         if p_element is not None and not p_element.p_split:

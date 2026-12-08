@@ -246,17 +246,19 @@ matching either would guess. The literal anchor keeps the fuzzy fallback, so an 
 non-ASCII stale anchor still slips through on that side. A residual edge of the #1357
 anchor family, recorded under its chain stop.
 
-**Workaround:** A typed anchor needs neither step: the lowercase retry runs for it too, so
-an uppercase one whose literal tokens name no heading (`#Ελλάδα` resolves for an "Ελλάδα"
-heading) resolves as typed. Paste the anchor decoded — the way the address bar shows it
-after the jump — which fixes the space case (`[x](#Getting Started)` resolves through the
-spaced-link rule); a mixed anchor like `#Café`, whose ASCII letters fuzzy-match some
-heading, already resolved through them, and there the retry switches which heading it
-names only when its lowercased form exactly names a different heading. Neither spelling
-fixes a composed/decomposed pair: the pasted anchor still carries its own spelling against
-a heading spelled the other way, whichever case it arrives in. For that case — or instead
-of the paste — spell the anchor exactly as the heading's own slug: `#getting-started`, not
-`#Getting%20Started`.
+**Workaround:** A typed anchor needs neither step where its case is all that mismatches:
+the lowercase retry runs for it too, so an uppercase one whose literal tokens name no
+heading (`#Ελλάδα` resolves for an "Ελλάδα" heading) resolves as typed, and a mixed anchor
+like `#Café`, whose ASCII letters fuzzy-match some heading, already resolved through
+them — there the retry switches which heading it names only when its lowercased form
+exactly names a different heading. A typed decomposed `#Café` still resolves to nothing
+against a composed "Café" heading: neither the retry nor the paste spans the
+composed/decomposed divide, and a pasted anchor carries its own spelling against a
+heading spelled the other way, whichever case it arrives in. Paste the anchor decoded —
+the way the address bar shows it after the jump — which fixes the space case
+(`[x](#Getting Started)` resolves through the spaced-link rule). For a spelling the
+retry can't bridge — or instead of the paste — spell the anchor exactly as the heading's
+own slug: `#getting-started`, not `#Getting%20Started`.
 
 ---
 

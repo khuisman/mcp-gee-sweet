@@ -1,10 +1,9 @@
 import logging
 from typing import Any
 
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread
+from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...deprecation import deprecated_tool
 from .invalidation import doc_invalidating
 
@@ -61,13 +60,13 @@ async def _create_named_range(
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="Create Named Range", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Create Named Range", destructive_hint=True))
     async def create_named_range(
         doc_id: str,
         name: str,
         start_index: int,
         end_index: int | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Create a named range over a span of content in a Google Doc, or over the
@@ -116,7 +115,7 @@ def register(tool):
             )
         return result
 
-    @tool(annotations=ToolAnnotations(title="Create Bookmark", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Create Bookmark", destructive_hint=True))
     @deprecated_tool(
         use=(
             "`create_named_range` with `start_index` set to `index` and `end_index` "
@@ -129,7 +128,7 @@ def register(tool):
         doc_id: str,
         name: str,
         index: int,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Create a lightweight, named anchor point at a single position in a Google Doc.

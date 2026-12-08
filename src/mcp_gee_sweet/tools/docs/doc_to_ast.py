@@ -300,7 +300,8 @@ def _paragraph_to_node(
 
     if bullet or literal:
         if literal:
-            rest = runs[0].text[literal.length :]
+            # A literal marker is read only from a first run that is a Run (above).
+            rest = runs[0].text[literal.length :]  # pyright: ignore[reportAttributeAccessIssue]
             runs = [replace(runs[0], text=rest), *runs[1:]] if rest else runs[1:]
         checked = _read_task_prefix(runs)
         ordered = literal is not None or _is_ordered_level(level_props)
@@ -308,8 +309,13 @@ def _paragraph_to_node(
             depth, number = literal.depth, literal.number
             blockquote_depth = literal.quote_depth
         else:
-            depth = bullet.get("nestingLevel", 0)
-            number = list_counter.number(bullet, level_props, ordered) if list_counter else None
+            # With no literal marker, the paragraph is here because it has a bullet.
+            depth = bullet.get("nestingLevel", 0)  # pyright: ignore[reportOptionalMemberAccess]
+            number = (
+                list_counter.number(bullet, level_props, ordered)  # pyright: ignore[reportArgumentType]
+                if list_counter
+                else None
+            )
         return BulletItem(
             runs=runs,
             depth=depth,

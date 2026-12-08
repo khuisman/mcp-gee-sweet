@@ -107,4 +107,5 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.16.5",
     "packaging>=26.3",
+    "pyright[nodejs]>=1.1.414",
 ]

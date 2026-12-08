@@ -13,10 +13,9 @@ from typing import Any, Literal, TypeVar
 
 import anyio
 from googleapiclient.errors import HttpError
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread, invalidating, is_rejection
+from ...auth import INJECTED, ToolContext, execute_in_thread, invalidating, is_rejection
 from ...deprecation import deprecated_tool
 from ...local_files import LocalFileAccessError, check_read
 from ..concurrency import gather_with_fallback, report_progress_safe
@@ -388,12 +387,12 @@ async def _list_drive_files(
 
 def register(tool):
     @tool(
-        annotations=ToolAnnotations(title="Create Spreadsheet", destructiveHint=True),
+        annotations=ToolAnnotations(title="Create Spreadsheet", destructive_hint=True),
         default=True,
         groups=("sheets",),
     )
     async def create_spreadsheet(
-        title: str, folder_id: NullableRef = None, ctx: Context = None
+        title: str, folder_id: NullableRef = None, ctx: ToolContext = INJECTED
     ) -> dict[str, Any]:
         """
         Create a new Google Spreadsheet.
@@ -417,7 +416,7 @@ def register(tool):
         drive_service = lc.drive_service
         target_folder_id = folder_id or lc.folder_id
 
-        file_body = {
+        file_body: dict[str, Any] = {
             "name": title,
             "mimeType": "application/vnd.google-apps.spreadsheet",
         }
@@ -454,7 +453,7 @@ def register(tool):
         }
 
     @tool(
-        annotations=ToolAnnotations(title="Import CSV to Sheet", destructiveHint=True),
+        annotations=ToolAnnotations(title="Import CSV to Sheet", destructive_hint=True),
         local_only=True,
         groups=("sheets",),
     )
@@ -463,7 +462,7 @@ def register(tool):
         title: str,
         folder_id: NullableRef = None,
         sheet_name: str = "Sheet1",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Create a new Google Spreadsheet populated from a local CSV file.
@@ -606,7 +605,10 @@ def register(tool):
         sheets_service = lc.sheets_service
         target_folder_id = folder_id or lc.folder_id
 
-        file_body = {"name": title, "mimeType": "application/vnd.google-apps.spreadsheet"}
+        file_body: dict[str, Any] = {
+            "name": title,
+            "mimeType": "application/vnd.google-apps.spreadsheet",
+        }
         if target_folder_id:
             file_body["parents"] = [target_folder_id]
 
@@ -870,7 +872,7 @@ def register(tool):
         }
 
     @tool(
-        annotations=ToolAnnotations(title="List Spreadsheets", readOnlyHint=True),
+        annotations=ToolAnnotations(title="List Spreadsheets", read_only_hint=True),
         groups=("sheets",),
     )
     @deprecated_tool(
@@ -883,7 +885,7 @@ def register(tool):
         removed_in=_FINDER_REMOVED_IN,
     )
     async def list_spreadsheets(
-        folder_id: NullableRef = None, max_results: int = 100, ctx: Context = None
+        folder_id: NullableRef = None, max_results: int = 100, ctx: ToolContext = INJECTED
     ) -> list[dict[str, str]]:
         """
         List spreadsheets in a Google Drive folder, newest modified first.
@@ -934,7 +936,7 @@ def register(tool):
 
         return [{"id": f["id"], "title": f["name"]} for f in results.get("files", [])]
 
-    @tool(annotations=ToolAnnotations(title="List Folders", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="List Folders", read_only_hint=True))
     @deprecated_tool(
         use=(
             "`search_files` with `mime_type='application/vnd.google-apps.folder'`, "
@@ -948,7 +950,7 @@ def register(tool):
         removed_in=_FINDER_REMOVED_IN,
     )
     async def list_folders(
-        parent_folder_id: NullableRef = None, max_results: int = 100, ctx: Context = None
+        parent_folder_id: NullableRef = None, max_results: int = 100, ctx: ToolContext = INJECTED
     ) -> list[dict[str, str]]:
         """
         List the folders in a Google Drive folder, sorted by name.
@@ -1004,11 +1006,11 @@ def register(tool):
             for f in results.get("files", [])
         ]
 
-    @tool(annotations=ToolAnnotations(title="List Shared Drives", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="List Shared Drives", read_only_hint=True))
     async def list_drives(
         query: NullableText = None,
         max_results: int = 100,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]]:
         """
         List shared (Team) Drives accessible to the authenticated account.
@@ -1057,12 +1059,12 @@ def register(tool):
         logger.debug("Found %d shared drives", len(drives))
         return drives[:max_results]
 
-    @tool(annotations=ToolAnnotations(title="List Files", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="List Files", read_only_hint=True), default=True)
     async def list_files(
         folder_id: str,
         mime_type: NullableRef = None,
         max_results: int = 100,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]]:
         """
         List files in a Google Drive folder, optionally filtered by MIME type,
@@ -1156,7 +1158,7 @@ def register(tool):
             return [{"error": f"List files failed: {e!s}"}]
 
     @tool(
-        annotations=ToolAnnotations(title="Search Files", readOnlyHint=True),
+        annotations=ToolAnnotations(title="Search Files", read_only_hint=True),
         default=True,
         groups=("sheets",),
     )
@@ -1168,7 +1170,7 @@ def register(tool):
         shared_with_me: bool = False,
         modified_within_days: int | None = None,
         order_by: Literal["modified", "name"] = "modified",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Find files and folders in Google Drive: by name or content, by type, in
@@ -1251,7 +1253,8 @@ def register(tool):
 
         parts = []
         if has_query:
-            safe_query = _escape_drive_query_value(query)
+            # has_query is only true for a non-blank query.
+            safe_query = _escape_drive_query_value(query)  # pyright: ignore[reportArgumentType]
             parts.append(f"(name contains '{safe_query}' or fullText contains '{safe_query}')")
         parts.append("trashed=false")
         if mime_type:
@@ -1318,7 +1321,7 @@ def register(tool):
 
     @tool(
         annotations=ToolAnnotations(
-            title="Search Spreadsheets by Name or Content", readOnlyHint=True
+            title="Search Spreadsheets by Name or Content", read_only_hint=True
         ),
         groups=("sheets",),
     )
@@ -1331,7 +1334,7 @@ def register(tool):
         removed_in=_FINDER_REMOVED_IN,
     )
     async def search_spreadsheets(
-        query: str, max_results: int = 20, ctx: Context = None
+        query: str, max_results: int = 20, ctx: ToolContext = INJECTED
     ) -> list[dict[str, Any]]:
         """
         Search for spreadsheets in Google Drive by name or content, across
@@ -1389,8 +1392,8 @@ def register(tool):
         except Exception as e:
             return [{"error": f"Search failed: {e!s}"}]
 
-    @tool(annotations=ToolAnnotations(title="Get File Metadata", readOnlyHint=True), default=True)
-    async def get_file_metadata(file_id: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Get File Metadata", read_only_hint=True), default=True)
+    async def get_file_metadata(file_id: str, ctx: ToolContext = INJECTED) -> dict[str, Any]:
         """
         Get metadata for any file or folder in Google Drive.
 
@@ -1441,9 +1444,9 @@ def register(tool):
             result["size"] = f["size"]
         return result
 
-    @tool(annotations=ToolAnnotations(title="Create Folder", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Create Folder", destructive_hint=True), default=True)
     async def create_folder(
-        name: str, parent_folder_id: NullableRef = None, ctx: Context = None
+        name: str, parent_folder_id: NullableRef = None, ctx: ToolContext = INJECTED
     ) -> dict[str, Any]:
         """
         Create a new folder in Google Drive.
@@ -1460,7 +1463,7 @@ def register(tool):
         drive_service = lc.drive_service
         target_parent_id = parent_folder_id or lc.folder_id
 
-        file_body = {
+        file_body: dict[str, Any] = {
             "name": name,
             "mimeType": "application/vnd.google-apps.folder",
         }
@@ -1487,12 +1490,12 @@ def register(tool):
             "parent": parents[0] if parents else "root",
         }
 
-    @tool(annotations=ToolAnnotations(title="Create Shortcut", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Create Shortcut", destructive_hint=True))
     async def create_shortcut(
         target_file_id: str,
         folder_id: NullableRef = None,
         name: NullableText = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Create a Drive shortcut pointing to an existing file.
@@ -1556,12 +1559,12 @@ def register(tool):
             "targetMimeType": details.get("targetMimeType"),
         }
 
-    @tool(annotations=ToolAnnotations(title="Copy File", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Copy File", destructive_hint=True), default=True)
     async def copy_file(
         file_id: str,
         new_name: NullableText = None,
         folder_id: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Copy a file in Google Drive.
@@ -1625,9 +1628,9 @@ def register(tool):
             "web_link": copied.get("webViewLink"),
         }
 
-    @tool(annotations=ToolAnnotations(title="Move File", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Move File", destructive_hint=True))
     async def move_file(
-        file_id: str, destination_folder_id: str, ctx: Context = None
+        file_id: str, destination_folder_id: str, ctx: ToolContext = INJECTED
     ) -> dict[str, Any]:
         """
         Move a file or folder to a different folder in Google Drive.
@@ -1676,8 +1679,10 @@ def register(tool):
             "parent": parents[0] if parents else "root",
         }
 
-    @tool(annotations=ToolAnnotations(title="Rename File", destructiveHint=True), default=True)
-    async def rename_file(file_id: str, new_name: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Rename File", destructive_hint=True), default=True)
+    async def rename_file(
+        file_id: str, new_name: str, ctx: ToolContext = INJECTED
+    ) -> dict[str, Any]:
         """
         Rename a file or folder in Google Drive.
 
@@ -1738,7 +1743,9 @@ def register(tool):
         }
 
     @tool(annotations=ToolAnnotations(title="Star File"))
-    async def star_file(file_id: str, starred: bool = True, ctx: Context = None) -> dict[str, Any]:
+    async def star_file(
+        file_id: str, starred: bool = True, ctx: ToolContext = INJECTED
+    ) -> dict[str, Any]:
         """
         Star or unstar a file or folder in Google Drive.
 
@@ -1753,7 +1760,7 @@ def register(tool):
 
     @tool(annotations=ToolAnnotations(title="Unstar File"))
     @deprecated_tool(use="`star_file` with `starred=False`", removed_in=_FINDER_REMOVED_IN)
-    async def unstar_file(file_id: str, ctx: Context = None) -> dict[str, Any]:
+    async def unstar_file(file_id: str, ctx: ToolContext = INJECTED) -> dict[str, Any]:
         """
         Remove a file or folder's starred marker in Google Drive.
 
@@ -1765,7 +1772,7 @@ def register(tool):
         """
         return await _set_starred(ctx.request_context.lifespan_context, file_id, False)
 
-    @tool(annotations=ToolAnnotations(title="List Shared With Me", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="List Shared With Me", read_only_hint=True))
     @deprecated_tool(
         use=(
             "`search_files` with `shared_with_me=True` and this tool's default "
@@ -1777,7 +1784,7 @@ def register(tool):
     async def list_shared_with_me(
         mime_type: NullableRef = None,
         max_results: int = 50,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]]:
         """
         List files explicitly shared with the authenticated user, including
@@ -1806,7 +1813,7 @@ def register(tool):
             drive_service, " and ".join(parts), max_results, "List shared with me"
         )
 
-    @tool(annotations=ToolAnnotations(title="List Recent Files", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="List Recent Files", read_only_hint=True))
     @deprecated_tool(
         use=(
             "`search_files` with `modified_within_days` (`days` becomes "
@@ -1820,7 +1827,7 @@ def register(tool):
         max_results: int = 20,
         days: int | None = None,
         mime_type: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]]:
         """
         List recently modified files in Drive, newest first, across 'My Drive'
@@ -1855,8 +1862,8 @@ def register(tool):
             extra_kwargs=_corpora_kwargs(None),
         )
 
-    @tool(annotations=ToolAnnotations(title="Get Storage Quota", readOnlyHint=True))
-    async def get_storage_quota(ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Get Storage Quota", read_only_hint=True))
+    async def get_storage_quota(ctx: ToolContext = INJECTED) -> dict[str, Any]:
         """
         Get Drive storage usage and limits for the authenticated account.
 
@@ -1885,9 +1892,9 @@ def register(tool):
             "usage_in_trash_bytes": int(quota.get("usageInDriveTrash", 0)),
         }
 
-    @tool(annotations=ToolAnnotations(title="Trash or Delete File", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Trash or Delete File", destructive_hint=True))
     async def delete_file(
-        file_id: str, permanent: bool = False, ctx: Context = None
+        file_id: str, permanent: bool = False, ctx: ToolContext = INJECTED
     ) -> dict[str, Any]:
         """
         Move a file to the trash or permanently delete it.
@@ -1962,8 +1969,8 @@ def register(tool):
         logger.debug("Trashed file %s", file_id)
         return {"fileId": file_id, "action": "trashed"}
 
-    @tool(annotations=ToolAnnotations(title="Restore File", destructiveHint=True))
-    async def restore_file(file_id: str, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Restore File", destructive_hint=True))
+    async def restore_file(file_id: str, ctx: ToolContext = INJECTED) -> dict[str, Any]:
         """
         Restore a trashed file or folder back to its original location — undoes
         `delete_file` when it was called without `permanent=True`. Raises an
@@ -1998,8 +2005,10 @@ def register(tool):
         logger.debug("Restored file %s", file_id)
         return {"fileId": file_id, "action": "restored"}
 
-    @tool(annotations=ToolAnnotations(title="Empty Trash", destructiveHint=True))
-    async def empty_trash(drive_id: NullableRef = None, ctx: Context = None) -> dict[str, Any]:
+    @tool(annotations=ToolAnnotations(title="Empty Trash", destructive_hint=True))
+    async def empty_trash(
+        drive_id: NullableRef = None, ctx: ToolContext = INJECTED
+    ) -> dict[str, Any]:
         """
         Permanently delete every trashed file in a single trash. This cannot
         be undone — unlike `delete_file`'s default (recoverable) trash

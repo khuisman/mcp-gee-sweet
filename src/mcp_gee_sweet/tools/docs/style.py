@@ -4,10 +4,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread
+from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...deprecation import deprecated_tool
 from .doc_to_ast import _infer_blockquote_depth, _list_level_indent_start
 from .emitter import (
@@ -21,7 +20,11 @@ from .emitter import (
     list_level_indents,
 )
 from .emitter import weighted_font_family as _weighted_font_family
-from .indices import element_spans, isolated_bullet_run_wrap_requests
+from .indices import (
+    _paragraph_end,
+    element_spans,
+    isolated_bullet_run_wrap_requests,
+)
 from .invalidation import doc_invalidating
 from .links import REASON_UNSAFE_SCHEME, link_refusal, storable_link_url
 
@@ -520,19 +523,6 @@ def _build_named_style_requests(
     ]
 
 
-def _paragraph_end(para: dict, para_start: int) -> int:
-    """The end of a paragraph item that carries no endIndex of its own: its
-    last element's end — element_spans, the one place element offsets are
-    worked out, so a run with no endIndex is its text's UTF-16 length — or one
-    past the start for a paragraph with no elements, which is still its
-    newline. A paragraph's last run includes the newline that ends it, so the
-    last element's end is the paragraph's end too (#1636)."""
-    end = None
-    for _start, element_end, _element in element_spans(para, para_start):
-        end = element_end
-    return end if end is not None else para_start + 1
-
-
 def _walk_body_items(
     items: list, start: int, on_paragraph: Callable[[dict, int, int], None]
 ) -> int:
@@ -552,11 +542,15 @@ def _walk_body_items(
     marker, a table of contents past its closing marker — or by the item's own
     one-index marker when it has no
     content to walk, so the next item never reuses its start (#1636, #1728).
+    A paragraph with no elements — `{}` and `{"elements": []}` alike — isn't
+    a paragraph start: nothing in it carries a style a probe could read, and
+    the item still advances the walk by its own endIndex or marker (#1740).
     The reconstruction matches the layout Docs really gives: a table, each of
     its rows and each cell take one index for their own structural marker and
     the content starts one past it — a 1x2 index-less table at 1 reads its
     paragraphs at 4 and 7, where Docs has them (#1728) — a row's or cell's
-    own startIndex is trusted the same way when present, and the table's own
+    own startIndex and endIndex are trusted the same way when present (#1740),
+    and the table's own
     closing marker follows its last cell, one past the last cell's endIndex,
     where Docs puts the item after it. A table of
     contents' entries begin one past the TOC's own marker, and its closing
@@ -568,7 +562,7 @@ def _walk_body_items(
         item_start = item.get("startIndex", offset)
         item_end = item.get("endIndex")
         para = item.get("paragraph")
-        if para:
+        if para and para.get("elements"):
             if item_end is None:
                 item_end = _paragraph_end(para, item_start)
             on_paragraph(item, item_start, item_end)
@@ -582,6 +576,10 @@ def _walk_body_items(
                     cell_offset = _walk_body_items(
                         cell.get("content") or [], cell_start + 1, on_paragraph
                     )
+                    if cell.get("endIndex") is not None:
+                        cell_offset = cell["endIndex"]
+                if row.get("endIndex") is not None:
+                    cell_offset = row["endIndex"]
             if item_end is None:
                 item_end = cell_offset + 1
         toc = item.get("tableOfContents")
@@ -599,12 +597,11 @@ def _is_paragraph_start(doc: dict, index: int) -> bool:
     #1584: Docs styles text inserted at such an index from the character
     after index (the paragraph's own first character), not from the newline
     before it, so a style-inheritance read must probe there instead. Walks
-    table cells and a table of contents' entries through _walk_body_items,
-    the same walk _RunLooks.from_document reads, so the probe and the read
-    can't disagree; a missing startIndex is carried forward from the previous
-    item (#1606), and a missing endIndex advances the walk by the item's own
-    content — shapes real API output produces only for a document's first
-    element (#1606, #1636)."""
+    table cells and a table of contents' entries through `_walk_body_items`,
+    the same walk `_RunLooks.from_document` reads, so the probe and the read
+    can't disagree; `_walk_body_items`'s own docstring describes the layout an
+    index-less item gets (#1606, #1636, #1728), including what the walk calls
+    an empty paragraph (#1740)."""
     found = False
 
     def on_paragraph(item: dict, item_start: int, item_end: int) -> None:
@@ -844,12 +841,11 @@ class _RunLooks:
     @classmethod
     def from_document(cls, doc: dict) -> "_RunLooks":
         """Walk the body, table cells (#1289 item 4) and a table of contents'
-        entries (#1289 item 6) through _walk_body_items — the same walk
+        entries (#1289 item 6) through `_walk_body_items` — the same walk
         `_is_paragraph_start` probes, so the read and the probe can't disagree
-        about where a paragraph starts (#1636). A structural element with no
-        startIndex (usually the document's first) starts where the one before
-        it ended; one with no endIndex either advances the walk by its own
-        content (#1636)."""
+        about where a paragraph starts (#1636). `_walk_body_items`'s own
+        docstring describes the layout an index-less item gets (#1636, #1728)
+        and what the walk calls an empty paragraph (#1740)."""
         named_weights = _named_style_weights(doc)
         looks: list[_Look] = []
         paragraphs: list[tuple[int, int, str]] = []
@@ -1552,13 +1548,13 @@ def _nested_lists(run: list[dict]) -> list[list[dict]]:
 
 def register(tool):
     @tool(
-        annotations=ToolAnnotations(title="Style Document Range", destructiveHint=True),
+        annotations=ToolAnnotations(title="Style Document Range", destructive_hint=True),
         default=True,
     )
     async def style_doc_range(
         doc_id: str,
         ranges: list[dict],
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Apply paragraph and/or text styles to one or more index ranges in a Google Doc.
@@ -1718,12 +1714,12 @@ def register(tool):
         logger.debug("style_doc_range: %d requests in doc %s", len(requests), doc_id)
         return {"docId": doc_id, "requests": len(requests)}
 
-    @tool(annotations=ToolAnnotations(title="Style Document Table Cells", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Style Document Table Cells", destructive_hint=True))
     async def style_doc_table_cells(
         doc_id: str,
         table_start_index: int,
         cells: list[dict],
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Apply border, padding, and background styles to table cells in a Google Doc.
@@ -1867,11 +1863,11 @@ def register(tool):
     #   run right after a listed paragraph goes through the anchor wrap with a barrier.
     # - It gives a marker every style its paragraph's whole text shares, so each
     #   remade marker's own style is put back afterwards (_marker_restore_requests).
-    @tool(annotations=ToolAnnotations(title="Create Paragraph Bullets", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Create Paragraph Bullets", destructive_hint=True))
     async def create_paragraph_bullets(
         doc_id: str,
         ranges: list[dict],
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Turn one or more paragraph ranges into a bulleted or numbered list, with
@@ -2084,10 +2080,10 @@ def register(tool):
                 else:
                     resolved_preset = next(
                         (
-                            p
+                            inferred
                             for u in run
                             if u["role"] == "item"
-                            and (p := infer_preset(u["existing_bullet"])) is not None
+                            and (inferred := infer_preset(u["existing_bullet"])) is not None
                         ),
                         "BULLET_DISC_CIRCLE_SQUARE",
                     )
@@ -2157,11 +2153,11 @@ def register(tool):
         logger.debug("create_paragraph_bullets: %d requests in doc %s", len(requests), doc_id)
         return {"docId": doc_id, "requests": len(requests)}
 
-    @tool(annotations=ToolAnnotations(title="Delete Paragraph Bullets", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Delete Paragraph Bullets", destructive_hint=True))
     async def delete_paragraph_bullets(
         doc_id: str,
         ranges: list[dict],
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Remove bullets/numbering from one or more paragraph ranges; text and
@@ -2238,11 +2234,11 @@ def register(tool):
         logger.debug("delete_paragraph_bullets: %d requests in doc %s", len(requests), doc_id)
         return {"docId": doc_id, "requests": len(requests)}
 
-    @tool(annotations=ToolAnnotations(title="Get Document Theme", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="Get Document Theme", read_only_hint=True))
     async def get_doc_theme(
         doc_id: str,
         source: Literal["body", "named_styles", "both"] = "body",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Read a Google Doc's theme: from its actual paragraph styles (source="body",
@@ -2308,14 +2304,14 @@ def register(tool):
             return _read_named_styles(doc)
         return {"body": _read_body_styles(doc), "named_styles": _read_named_styles(doc)}
 
-    @tool(annotations=ToolAnnotations(title="Get Document Named Styles", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="Get Document Named Styles", read_only_hint=True))
     @deprecated_tool(
         use="`get_doc_theme` with `source='named_styles'`",
         removed_in="the next feature release",
     )
     async def get_doc_named_styles(
         doc_id: str,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Read a Google Doc's named style defaults and return them as a theme dict.
@@ -2352,12 +2348,12 @@ def register(tool):
             return {"error": str(e)}
         return _read_named_styles(doc)
 
-    @tool(annotations=ToolAnnotations(title="Apply Document Theme", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Apply Document Theme", destructive_hint=True))
     async def apply_theme(
         doc_id: str,
         theme: dict,
         overwrite: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Apply a theme dict to a Google Doc by updating its named style definitions.

@@ -941,7 +941,7 @@ class TestWriteCappedResultToDisk:
         existing = tmp_path / "out"
         existing.write_text("keep me", encoding="utf-8")
         for local_path in (f"{existing}/sub/", f"{existing}/sub/x.json"):
-            with pytest.raises(ValueError, match=r"non-directory path component at '.*out'"):
+            with pytest.raises(ValueError, match=r'non-directory path component at ".*out"'):
                 await response_limits.write_capped_result_to_disk(
                     {"a": 1}, local_path, default_filename="fallback.json", manifest_extra={}
                 )

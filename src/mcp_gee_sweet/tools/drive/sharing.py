@@ -4,10 +4,9 @@ import logging
 from typing import Any, Literal
 
 from googleapiclient.errors import HttpError
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread
+from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...deprecation import deprecated_tool
 from ..concurrency import report_progress_safe
 from ..http_errors import http_error_has_reason
@@ -30,7 +29,7 @@ def _entry_principal(perm: Any, perm_type: str | None) -> str:
 
 def register(tool):
     @tool(
-        annotations=ToolAnnotations(title="Share Spreadsheet", destructiveHint=True),
+        annotations=ToolAnnotations(title="Share Spreadsheet", destructive_hint=True),
         groups=("sheets",),
     )
     @deprecated_tool(
@@ -48,7 +47,7 @@ def register(tool):
         spreadsheet_id: str,
         recipients: list[dict[str, str]],
         send_notification: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, list[dict[str, Any]]]:
         """
         Share a Google Spreadsheet with multiple users via email, assigning specific roles.
@@ -125,7 +124,8 @@ def register(tool):
                 error_details = str(e)
                 if hasattr(e, "content"):
                     try:
-                        error_content = json.loads(e.content)
+                        # hasattr above; pyright doesn't narrow an Exception by it.
+                        error_content = json.loads(e.content)  # pyright: ignore[reportAttributeAccessIssue]
                         error_details = error_content.get("error", {}).get("message", error_details)
                     except (json.JSONDecodeError, AttributeError, TypeError):
                         # AttributeError/TypeError: e.content parsed as valid JSON
@@ -171,8 +171,8 @@ def register(tool):
 
         return {"successes": successes, "failures": failures}
 
-    @tool(annotations=ToolAnnotations(title="List File Permissions", readOnlyHint=True))
-    async def list_permissions(file_id: str, ctx: Context = None) -> list[dict[str, Any]]:
+    @tool(annotations=ToolAnnotations(title="List File Permissions", read_only_hint=True))
+    async def list_permissions(file_id: str, ctx: ToolContext = INJECTED) -> list[dict[str, Any]]:
         """
         List all permissions on a file or folder in Google Drive.
 
@@ -209,12 +209,12 @@ def register(tool):
             for p in result.get("permissions", [])
         ]
 
-    @tool(annotations=ToolAnnotations(title="Update Permission", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Update Permission", destructive_hint=True))
     async def update_permission(
         file_id: str,
         permission_id: str,
         role: str,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Change the role on an existing permission for a file or folder.
@@ -249,9 +249,9 @@ def register(tool):
         logger.debug("Updated permission %s on %s → %s", permission_id, file_id, role)
         return {"permissionId": result.get("id"), "role": result.get("role")}
 
-    @tool(annotations=ToolAnnotations(title="Remove Permission", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Remove Permission", destructive_hint=True))
     async def remove_permission(
-        file_id: str, permission_id: str, ctx: Context = None
+        file_id: str, permission_id: str, ctx: ToolContext = INJECTED
     ) -> dict[str, Any]:
         """
         Revoke a permission on a file or folder.
@@ -279,12 +279,12 @@ def register(tool):
         logger.debug("Removed permission %s from %s", permission_id, file_id)
         return {"fileId": file_id, "permissionId": permission_id, "action": "removed"}
 
-    @tool(annotations=ToolAnnotations(title="Transfer File Ownership", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Transfer File Ownership", destructive_hint=True))
     async def transfer_ownership(
         file_id: str,
         new_owner_email: str,
         send_notification: Literal[True] = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Transfer ownership of a file or folder to another user.
@@ -377,7 +377,7 @@ def register(tool):
         }
 
     @tool(
-        annotations=ToolAnnotations(title="Share File", destructiveHint=True),
+        annotations=ToolAnnotations(title="Share File", destructive_hint=True),
         default=True,
         # share_spreadsheet's replacement (#665), so `sheets` keeps a sharing tool
         # once it's removed.
@@ -387,7 +387,7 @@ def register(tool):
         file_id: str,
         permissions: list[dict[str, str]],
         send_notification: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, list[dict[str, Any]]]:
         """
         Share any file or folder with one or more principals.
@@ -467,10 +467,11 @@ def register(tool):
                     }
                 else:
                     body: dict[str, str] = {"type": perm_type, "role": role}
+                    # The elif chain above refused a missing email_address or domain.
                     if perm_type in ("user", "group"):
-                        body["emailAddress"] = email_address
+                        body["emailAddress"] = email_address  # pyright: ignore[reportArgumentType]
                     elif perm_type == "domain":
-                        body["domain"] = domain
+                        body["domain"] = domain  # pyright: ignore[reportArgumentType]
 
                     api_result = await execute_in_thread(
                         drive_service.permissions()
@@ -500,7 +501,8 @@ def register(tool):
                 error_details = str(e)
                 if hasattr(e, "content"):
                     try:
-                        error_content = json.loads(e.content)
+                        # hasattr above; pyright doesn't narrow an Exception by it.
+                        error_content = json.loads(e.content)  # pyright: ignore[reportAttributeAccessIssue]
                         error_details = error_content.get("error", {}).get("message", error_details)
                     except (json.JSONDecodeError, AttributeError, TypeError):
                         # AttributeError/TypeError: e.content parsed as valid JSON

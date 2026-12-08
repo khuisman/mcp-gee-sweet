@@ -1,10 +1,9 @@
 import logging
 from typing import Any, Literal
 
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread
+from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...deprecation import deprecated_tool
 from .invalidation import doc_invalidating
 
@@ -102,13 +101,13 @@ async def _delete_table_dimension(
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="Insert Document Table", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Insert Document Table", destructive_hint=True))
     async def insert_doc_table(
         doc_id: str,
         index: int,
         rows: int,
         columns: int,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Insert an empty table at a specific position in a Google Doc.
@@ -213,14 +212,14 @@ def register(tool):
 
         return {"error": "table inserted but could not locate it in re-fetched doc"}
 
-    @tool(annotations=ToolAnnotations(title="Insert Table Row or Column", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Insert Table Row or Column", destructive_hint=True))
     async def insert_table_row_or_column(
         doc_id: str,
         dimension: Literal["row", "column"],
         table_start_index: int,
         index: int,
         after: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Insert a row or a column into an existing table in a Google Doc.
@@ -256,7 +255,7 @@ def register(tool):
             "index": index,
         }
 
-    @tool(annotations=ToolAnnotations(title="Insert Table Row", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Insert Table Row", destructive_hint=True))
     @deprecated_tool(
         use="`insert_table_row_or_column` with `dimension='row'` (`row_index` becomes "
         "`index`, `insert_below` becomes `after`; in the result, `row_index` becomes "
@@ -268,7 +267,7 @@ def register(tool):
         table_start_index: int,
         row_index: int,
         insert_below: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Insert a row into an existing table in a Google Doc.
@@ -298,13 +297,13 @@ def register(tool):
             return error
         return {"docId": doc_id, "table_start_index": table_start_index, "row_index": row_index}
 
-    @tool(annotations=ToolAnnotations(title="Delete Table Row or Column", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Delete Table Row or Column", destructive_hint=True))
     async def delete_table_row_or_column(
         doc_id: str,
         dimension: Literal["row", "column"],
         table_start_index: int,
         index: int,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Delete a row or a column from an existing table in a Google Doc.
@@ -333,7 +332,7 @@ def register(tool):
             "index": index,
         }
 
-    @tool(annotations=ToolAnnotations(title="Delete Table Row", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Delete Table Row", destructive_hint=True))
     @deprecated_tool(
         use="`delete_table_row_or_column` with `dimension='row'` (`row_index` becomes "
         "`index`, in the call and in the result, which also gives `dimension`)",
@@ -343,7 +342,7 @@ def register(tool):
         doc_id: str,
         table_start_index: int,
         row_index: int,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Delete a row from an existing table in a Google Doc.
@@ -365,7 +364,7 @@ def register(tool):
             return error
         return {"docId": doc_id, "table_start_index": table_start_index, "row_index": row_index}
 
-    @tool(annotations=ToolAnnotations(title="Insert Table Column", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Insert Table Column", destructive_hint=True))
     @deprecated_tool(
         use="`insert_table_row_or_column` with `dimension='column'` (`column_index` becomes "
         "`index`, `insert_right` becomes `after`; in the result, `column_index` "
@@ -377,7 +376,7 @@ def register(tool):
         table_start_index: int,
         column_index: int,
         insert_right: bool = True,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Insert a column into an existing table in a Google Doc.
@@ -411,7 +410,7 @@ def register(tool):
             "column_index": column_index,
         }
 
-    @tool(annotations=ToolAnnotations(title="Merge Table Cells", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Merge Table Cells", destructive_hint=True))
     async def merge_table_cells(
         doc_id: str,
         table_start_index: int,
@@ -419,7 +418,7 @@ def register(tool):
         column_index: int,
         row_span: int = 1,
         column_span: int = 1,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Merge a rectangular range of cells in an existing table into one cell.
@@ -491,7 +490,7 @@ def register(tool):
             "column_span": column_span,
         }
 
-    @tool(annotations=ToolAnnotations(title="Delete Table Column", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Delete Table Column", destructive_hint=True))
     @deprecated_tool(
         use="`delete_table_row_or_column` with `dimension='column'` (`column_index` becomes "
         "`index`, in the call and in the result, which also gives `dimension`)",
@@ -501,7 +500,7 @@ def register(tool):
         doc_id: str,
         table_start_index: int,
         column_index: int,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Delete a column from an existing table in a Google Doc.

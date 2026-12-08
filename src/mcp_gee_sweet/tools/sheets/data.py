@@ -4,10 +4,9 @@ from contextlib import nullcontext
 from typing import Any, Literal
 
 from googleapiclient.errors import HttpError
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread
+from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...cache import CACHE_VALIDATE_MODIFIED_TIME, SheetInfo, fetch_sheets, get_modified_time
 from ...deprecation import deprecated_tool
 from ...http_transport import invalidating
@@ -108,7 +107,7 @@ _GET_SHEET_FORMULAS_REMOVED_IN = "the next feature release"
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="Get Sheet Data", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Get Sheet Data", read_only_hint=True), default=True)
     async def get_sheet_data(
         spreadsheet_id: str,
         sheet: str,
@@ -116,7 +115,7 @@ def register(tool):
         include_grid_data: bool = False,
         local_path: NullableRef = None,
         value_render: Literal["formatted", "unformatted", "formula"] = "formatted",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Get data from a specific sheet in a Google Spreadsheet: its values, as
@@ -279,7 +278,7 @@ def register(tool):
         return result
 
     # Out of `default`: get_sheet_data(value_render="formula") replaces it there (#1526).
-    @tool(annotations=ToolAnnotations(title="Get Sheet Formulas", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="Get Sheet Formulas", read_only_hint=True))
     @deprecated_tool(
         use=(
             "`get_sheet_data` with `value_render='formula'` (it returns "
@@ -289,7 +288,7 @@ def register(tool):
         removed_in=_GET_SHEET_FORMULAS_REMOVED_IN,
     )
     async def get_sheet_formulas(
-        spreadsheet_id: str, sheet: str, range: NullableRef = None, ctx: Context = None
+        spreadsheet_id: str, sheet: str, range: NullableRef = None, ctx: ToolContext = INJECTED
     ) -> list[list[Any]] | dict[str, Any]:
         """
         Get formulas from a specific sheet in a Google Spreadsheet.
@@ -320,9 +319,9 @@ def register(tool):
 
         return result.get("values", [])
 
-    @tool(annotations=ToolAnnotations(title="Get Multiple Sheet Data", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="Get Multiple Sheet Data", read_only_hint=True))
     async def get_multiple_sheet_data(
-        queries: list[dict[str, str]], local_path: NullableRef = None, ctx: Context = None
+        queries: list[dict[str, str]], local_path: NullableRef = None, ctx: ToolContext = INJECTED
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
         Get data from multiple specific ranges in Google Spreadsheets.
@@ -439,12 +438,14 @@ def register(tool):
         enforce_response_size_cap(results, tool_name="get_multiple_sheet_data")
         return results
 
-    @tool(annotations=ToolAnnotations(title="Get Multiple Spreadsheet Summary", readOnlyHint=True))
+    @tool(
+        annotations=ToolAnnotations(title="Get Multiple Spreadsheet Summary", read_only_hint=True)
+    )
     async def get_multiple_spreadsheet_summary(
         spreadsheet_ids: list[str],
         rows_to_fetch: int = 5,
         local_path: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
         Get a summary of multiple Google Spreadsheets, including sheet names,
@@ -648,7 +649,7 @@ def register(tool):
         enforce_response_size_cap(summaries, tool_name="get_multiple_spreadsheet_summary")
         return summaries
 
-    @tool(annotations=ToolAnnotations(title="Find Cells", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Find Cells", read_only_hint=True), default=True)
     async def find_in_spreadsheet(
         spreadsheet_id: str,
         query: str,
@@ -656,7 +657,7 @@ def register(tool):
         case_sensitive: bool = False,
         max_results: int = 50,
         local_path: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
         Find cells containing a specific value in a Google Spreadsheet.
@@ -749,12 +750,12 @@ def register(tool):
         enforce_response_size_cap(results, tool_name="find_in_spreadsheet")
         return results
 
-    @tool(annotations=ToolAnnotations(title="Clear Values", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Clear Values", destructive_hint=True))
     async def clear_values(
         spreadsheet_id: str,
         sheet: str,
         range: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Clear cell content in a range without touching formatting.
@@ -784,9 +785,13 @@ def register(tool):
             return error
         return result
 
-    @tool(annotations=ToolAnnotations(title="Update Cells", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Update Cells", destructive_hint=True), default=True)
     async def update_cells(
-        spreadsheet_id: str, sheet: str, range: str, data: list[list[Any]], ctx: Context = None
+        spreadsheet_id: str,
+        sheet: str,
+        range: str,
+        data: list[list[Any]],
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Update cells in a Google Spreadsheet.
@@ -894,8 +899,9 @@ def register(tool):
             # one failing shouldn't silently drop the chance for the other to still
             # succeed, and neither result should be silently dropped either way
             # (this tool's own documented return-shape contract).
-            start_row = indices.get("startRowIndex", 0)
-            start_col = indices.get("startColumnIndex", 0)
+            # rich_text_cells is set here, so indices was parsed above (or returned).
+            start_row = indices.get("startRowIndex", 0)  # pyright: ignore[reportOptionalMemberAccess]
+            start_col = indices.get("startColumnIndex", 0)  # pyright: ignore[reportOptionalMemberAccess]
             plain_data = [
                 {
                     "range": f"{_quote_sheet_name(sheet)}!"
@@ -924,8 +930,9 @@ def register(tool):
             if sheet_id is None:
                 return {"error": f"Sheet '{sheet}' not found"}
 
-            start_row = indices.get("startRowIndex", 0)
-            start_col = indices.get("startColumnIndex", 0)
+            # rich_text_cells is set here, so indices was parsed above (or returned).
+            start_row = indices.get("startRowIndex", 0)  # pyright: ignore[reportOptionalMemberAccess]
+            start_col = indices.get("startColumnIndex", 0)  # pyright: ignore[reportOptionalMemberAccess]
 
             requests = [
                 {
@@ -958,9 +965,12 @@ def register(tool):
             return next(iter(result.values()))
         return result
 
-    @tool(annotations=ToolAnnotations(title="Batch Update Cells", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Batch Update Cells", destructive_hint=True))
     async def batch_update_cells(
-        spreadsheet_id: str, sheet: str, ranges: dict[str, list[list[Any]]], ctx: Context = None
+        spreadsheet_id: str,
+        sheet: str,
+        ranges: dict[str, list[list[Any]]],
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Batch update multiple ranges in a Google Spreadsheet.
@@ -1027,9 +1037,9 @@ def register(tool):
 
         return result
 
-    @tool(annotations=ToolAnnotations(title="Batch Update", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Batch Update", destructive_hint=True), default=True)
     async def batch_update(
-        spreadsheet_id: str, requests: list[dict[str, Any]], ctx: Context = None
+        spreadsheet_id: str, requests: list[dict[str, Any]], ctx: ToolContext = INJECTED
     ) -> dict[str, Any]:
         """
         Execute a batch update on a Google Spreadsheet using the full batchUpdate endpoint.
