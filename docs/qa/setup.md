@@ -63,13 +63,15 @@ A service account has no personal-Drive storage quota, but it **can** create fil
 Shared Drive it's a member of. Add the service account (`service_account.json` →
 `client_email`) to the `mcp-gee-sweet-shared` Shared Drive as **Content manager**, then
 either run `setup_fixtures` or create an empty spreadsheet, Google Doc, and large-content
-Doc in a folder inside that Shared Drive by hand. Continue to Step 2.
+Doc in a folder inside that Shared Drive by hand.
 
 A Content manager can trash a Shared Drive file but not delete it permanently: Drive
 answers the service account's `files.delete` with a 404, as it does any unpermitted
 delete. A scratch script that creates files there as the service account cleans up with
 `files.update(body={"trashed": True}, supportsAllDrives=True)` (#1790's probe left a
 spreadsheet behind on a `delete`).
+
+Continue to Step 2.
 
 ---
 
