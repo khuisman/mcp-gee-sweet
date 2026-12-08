@@ -262,6 +262,22 @@ class TestCompileChangelog:
         assert "### Bug Fixes" in dated
         assert "- Old entry — #1600\n- A fix — #1728" in dated
 
+    def test_a_new_heading_places_around_one_in_another_case(self):
+        # #1741 (review): a heading a fragment opens is placed by its order
+        # against the headings already there, and one carried in another case
+        # kept that place too — `SECTION_ORDER.index` on the file's own
+        # spelling of it stopped the compile with a raw ValueError.
+        compiled = compile_changelog(
+            _changelog("### Bug Fixes", "", "- Old entry — #1600"),
+            "0.9.7",
+            "2026-12-03",
+            {"New tools": ["A tool — #1729"]},
+        )
+        dated = compiled.split("## [0.9.7] — 2026-12-03")[1].split("## [0.9.6]")[0]
+        assert "### New tools" in dated
+        assert dated.index("### New tools") < dated.index("### Bug Fixes")
+        assert "- A tool — #1729" in dated
+
     def test_a_duplicate_subheading_is_refused(self):
         # #1741 (review): _heading_spans keeps the first of a duplicated
         # heading, so a fold split its entries between the two; the compile

@@ -162,6 +162,10 @@ def _fold_entries(body: list[str], entries_by_heading: dict[str, list[str]]) -> 
                 )
             seen.add(heading_text.lower())
     result = list(body)
+    # Where a heading sits, by lowercase name, so a heading the section
+    # carries in another case keeps its place here too: `SECTION_ORDER.index`
+    # on the file's own spelling of it raised a raw ValueError (#1741).
+    positions = {name.lower(): index for index, name in enumerate(SECTION_ORDER)}
     for heading in sorted(entries_by_heading, key=SECTION_ORDER.index):
         bullets = _render_bullets(entries_by_heading[heading])
         spans = _heading_spans(result)
@@ -199,7 +203,7 @@ def _fold_entries(body: list[str], entries_by_heading: dict[str, list[str]]) -> 
         later = [
             start
             for other, (start, _end) in spans.items()
-            if SECTION_ORDER.index(other) > SECTION_ORDER.index(heading)
+            if positions[other.lower()] > positions[heading.lower()]
         ]
         insert_at = min(later) if later else len(result)
         block = [f"### {heading}", "", *bullets]
