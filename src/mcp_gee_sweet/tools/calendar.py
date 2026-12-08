@@ -82,19 +82,45 @@ _RFC3339_DATE_TIME = re.compile(
 )
 
 
+class _NotRfc3339Error(ValueError):
+    """The text isn't shaped like an RFC 3339 date-time at all."""
+
+
 def _parse_rfc3339(value: str) -> datetime:
     """Parse an RFC 3339 date-time into an aware datetime.
 
-    Raises ValueError for anything else. A fraction past microseconds is
+    Raises _NotRfc3339Error for text not shaped like one, and ValueError, with
+    the value in its message, for one shaped right that names no real time (an
+    impossible date, hour or offset). A fraction past microseconds is
     truncated, since datetime holds no finer precision.
     """
     m = _RFC3339_DATE_TIME.fullmatch(value)
     if not m:
-        raise ValueError(f"not an RFC 3339 date-time: {value!r}")
+        raise _NotRfc3339Error(f"not an RFC 3339 date-time: {value!r}")
     date, time, fraction, offset = m.groups()
     fraction = f".{fraction[:6]}" if fraction else ""
     offset = "+00:00" if offset in ("Z", "z") else offset
-    return datetime.fromisoformat(f"{date}T{time}{fraction}{offset}")
+    try:
+        return datetime.fromisoformat(f"{date}T{time}{fraction}{offset}")
+    except ValueError as e:
+        raise ValueError(f"{e}: {value!r}") from None
+
+
+def _window_bound_error(name: str, value: str) -> str | None:
+    """find_free_slots' message for a bound that doesn't parse, naming the
+    parameter, or None when it parses. The format hint goes only with text
+    that isn't RFC 3339; an impossible date in the right shape gets its own
+    reason, since the caller already used the format."""
+    try:
+        _parse_rfc3339(value)
+    except _NotRfc3339Error as e:
+        return (
+            f"{name}: {e}. Use RFC 3339 with an offset, e.g. "
+            "'2026-06-01T09:00:00Z' or '2026-06-01T09:00:00-07:00'."
+        )
+    except ValueError as e:
+        return f"{name}: {e}"
+    return None
 
 
 def _format_rfc3339(value: datetime, zulu: bool) -> str:
@@ -993,14 +1019,11 @@ def register(tool):
         # Times are compared as instants, never as text: text order matches time
         # order only when every timestamp has the same offset, and Google writes
         # busy periods in `timezone`, not the bounds' offset (#1791).
-        try:
-            window_start = _parse_rfc3339(time_min)
-            window_end = _parse_rfc3339(time_max)
-        except ValueError as e:
-            return {
-                "error": f"{e}. Use RFC 3339 with an offset, e.g. "
-                "'2026-06-01T09:00:00Z' or '2026-06-01T09:00:00-07:00'."
-            }
+        for name, value in (("time_min", time_min), ("time_max", time_max)):
+            if error := _window_bound_error(name, value):
+                return {"error": error}
+        window_start = _parse_rfc3339(time_min)
+        window_end = _parse_rfc3339(time_max)
 
         body: dict[str, Any] = {
             "timeMin": time_min,

@@ -2220,12 +2220,14 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 3. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01T09:00:00-07:00", time_max="2030-04-01T17:00:00-07:00", timezone="America/Los_Angeles")`
 4. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01t16:00:00z", time_max="2030-04-01T17:00:00-07:00")`
 5. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01T09:00:00", time_max="2030-04-01T17:00:00-07:00")`
+6. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01T09:00:00-07:00", time_max="2030-02-30T17:00:00-07:00")`
 
 **Checks**
 - Step 2: `busy[{CALENDAR_ID}]` is `21:00:00Z`–`22:00:00Z`, and `free_slots` is exactly `09:00:00-07:00`–`14:00:00-07:00` and `15:00:00-07:00`–`17:00:00-07:00`
 - Step 3: `busy` is in `-07:00`, and `free_slots` is the same two slots as step 2
 - Step 4: `free_slots` is exactly `2030-04-01T16:00:00Z`–`21:00:00Z` and `22:00:00Z`–`2030-04-02T00:00:00Z`, every value ending in `Z`
-- Step 5: returns `{"error"}` naming RFC 3339 with an offset; no `busy` key
+- Step 5: returns `{"error"}` starting `time_min: not an RFC 3339 date-time` and naming RFC 3339 with an offset; no `busy` key
+- Step 6: returns exactly `{"error": "time_max: day is out of range for month: '2030-02-30T17:00:00-07:00'"}`, with no format hint; no `busy` key
 
 **Cleanup:** `delete_event` for `{EVENT_A}`.
 

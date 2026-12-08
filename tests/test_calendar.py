@@ -1481,8 +1481,47 @@ class TestFindFreeSlotsOffsets:
         result = await _cal_tools["find_free_slots"](
             calendar_ids=["primary"], time_min=bad, time_max="2026-07-01T17:00:00Z", ctx=ctx
         )
-        assert "RFC 3339" in result["error"]
+        assert result["error"].startswith("time_min: not an RFC 3339 date-time: ")
+        assert "Use RFC 3339 with an offset" in result["error"]
         cal_svc.freebusy.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "2030-02-30T17:00:00-07:00",  # no Feb 30
+            "2030-04-01T24:00:00Z",  # hour out of range
+            "2030-04-01T17:00:00+25:00",  # offset out of range
+        ],
+    )
+    async def test_impossible_bound_names_the_parameter_without_format_hint(self, bad):
+        """PR #1819 round 1: a bound in the right shape that names no real time
+        reports its own reason under the parameter's name, not a format hint the
+        caller already followed."""
+        cal_svc = self._cal_svc({"primary": []})
+        ctx = _make_ctx(calendar_service=cal_svc)
+        result = await _cal_tools["find_free_slots"](
+            calendar_ids=["primary"],
+            time_min="2030-04-01T09:00:00-07:00",
+            time_max=bad,
+            ctx=ctx,
+        )
+        assert result["error"].startswith("time_max: ")
+        assert result["error"].endswith(f": {bad!r}")
+        assert "Use RFC 3339" not in result["error"]
+        cal_svc.freebusy.assert_not_called()
+
+    async def test_impossible_date_message(self):
+        cal_svc = self._cal_svc({"primary": []})
+        ctx = _make_ctx(calendar_service=cal_svc)
+        result = await _cal_tools["find_free_slots"](
+            calendar_ids=["primary"],
+            time_min="2030-04-01T09:00:00-07:00",
+            time_max="2030-02-30T17:00:00-07:00",
+            ctx=ctx,
+        )
+        assert result == {
+            "error": "time_max: day is out of range for month: '2030-02-30T17:00:00-07:00'"
+        }
 
 
 class TestListAllEvents:
