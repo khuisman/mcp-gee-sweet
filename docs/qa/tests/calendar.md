@@ -2206,3 +2206,27 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — every step as written with 2030 dates. Steps 2–4: the 11:00–11:30 window and `list_all_events` from 11:59 returned `{EVENT_A}`; the 12:00–13:00 and 09:00–10:00 windows returned nothing. Steps 5–6: `""` cleared the event's description and location (read back null) and the calendar's description (null; fixture description restored). Step 7: start stayed `02:00-08:00` (10:00Z). Step 8: `{EVENT_A}` became all-day `2030-03-02`/`2030-03-03`; step 9: `{EVENT_B}` became timed `2030-03-02T10:00:00-08:00`–`11:00`, both confirmed with `get_event`. Both events deleted.
 
 ---
+
+### TC-CAL88: `find_free_slots` compares times across offsets (#1791) ⚠️ destructive
+
+**Background:** Google writes busy periods in the request's `timezone` (UTC by default), while the bounds keep the caller's offset. #1791 compared them as text, which dropped the free time after a busy period and mixed offsets in `free_slots`. The tool now compares them as instants and writes every free slot in `time_min`'s offset.
+
+**Prompt**
+> (none: the steps below are tool calls)
+
+**Steps**
+1. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL88 busy", start="2030-04-01T14:00:00-07:00", end="2030-04-01T15:00:00-07:00")`. Record its `id` as `{EVENT_A}`
+2. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01T09:00:00-07:00", time_max="2030-04-01T17:00:00-07:00")` (default `timezone`)
+3. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01T09:00:00-07:00", time_max="2030-04-01T17:00:00-07:00", timezone="America/Los_Angeles")`
+4. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01t16:00:00z", time_max="2030-04-01T17:00:00-07:00")`
+5. `find_free_slots(calendar_ids=[{CALENDAR_ID}], time_min="2030-04-01T09:00:00", time_max="2030-04-01T17:00:00-07:00")`
+
+**Checks**
+- Step 2: `busy[{CALENDAR_ID}]` is `21:00:00Z`–`22:00:00Z`, and `free_slots` is exactly `09:00:00-07:00`–`14:00:00-07:00` and `15:00:00-07:00`–`17:00:00-07:00`
+- Step 3: `busy` is in `-07:00`, and `free_slots` is the same two slots as step 2
+- Step 4: `free_slots` is exactly `2030-04-01T16:00:00Z`–`21:00:00Z` and `22:00:00Z`–`2030-04-02T00:00:00Z`, every value ending in `Z`
+- Step 5: returns `{"error"}` naming RFC 3339 with an offset; no `busy` key
+
+**Cleanup:** `delete_event` for `{EVENT_A}`.
+
+---

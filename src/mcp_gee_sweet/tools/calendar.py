@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import re
 import weakref
 from datetime import UTC, datetime
 from typing import Any
@@ -70,6 +71,39 @@ _LIST_ALL_EVENTS_MAX_CONCURRENCY = max(
 _fan_out_semaphores: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
     weakref.WeakKeyDictionary()
 )
+
+
+# An RFC 3339 date-time, as the freebusy API accepts it (checked live, #1791):
+# 'T' and 'Z' in either case, a fraction of any length, and an offset of 'Z' or
+# ±hh:mm. A missing offset, a bare date, a space separator and a ±hhmm offset
+# are all refused with a 400, so nothing Google takes is refused here.
+_RFC3339_DATE_TIME = re.compile(
+    r"(\d{4}-\d{2}-\d{2})[Tt](\d{2}:\d{2}:\d{2})(?:\.(\d+))?([Zz]|[+-]\d{2}:\d{2})"
+)
+
+
+def _parse_rfc3339(value: str) -> datetime:
+    """Parse an RFC 3339 date-time into an aware datetime.
+
+    Raises ValueError for anything else. A fraction past microseconds is
+    truncated, since datetime holds no finer precision.
+    """
+    m = _RFC3339_DATE_TIME.fullmatch(value)
+    if not m:
+        raise ValueError(f"not an RFC 3339 date-time: {value!r}")
+    date, time, fraction, offset = m.groups()
+    fraction = f".{fraction[:6]}" if fraction else ""
+    offset = "+00:00" if offset in ("Z", "z") else offset
+    return datetime.fromisoformat(f"{date}T{time}{fraction}{offset}")
+
+
+def _format_rfc3339(value: datetime, zulu: bool) -> str:
+    """Format an aware datetime as RFC 3339, writing a zero offset as 'Z' when
+    `zulu` (the reference time the caller gave was written that way)."""
+    text = value.isoformat()
+    if zulu and text.endswith("+00:00"):
+        text = text[: -len("+00:00")] + "Z"
+    return text
 
 
 def _list_all_events_semaphore() -> asyncio.Semaphore:
@@ -934,10 +968,12 @@ def register(tool):
         Args:
             calendar_ids: List of calendar IDs to check (use 'primary' for the user's
                           primary calendar).
-            time_min: Start of the window to check, RFC 3339 format,
-                      e.g. '2026-06-01T09:00:00Z'.
-            time_max: End of the window to check, RFC 3339 format.
-            timezone: IANA timezone name for the query (default 'UTC').
+            time_min: Start of the window to check, RFC 3339 format with an
+                      offset, e.g. '2026-06-01T09:00:00Z' or
+                      '2026-06-01T09:00:00-07:00'.
+            time_max: End of the window to check, RFC 3339 format with an offset.
+            timezone: IANA timezone name for the query (default 'UTC'). Google
+                      writes the busy periods in this zone.
 
         Returns:
             busy: dict mapping each calendar_id to its list of busy periods
@@ -949,8 +985,22 @@ def register(tool):
                   back to the id when the calendar isn't in the user's list.
             free_slots: list of free periods ({start, end}) across all calendars,
                         computed as the complement of the union of all busy times.
+                        Every slot is written in time_min's offset, whatever
+                        offsets the bounds and busy periods were given in.
         """
         lc = ctx.request_context.lifespan_context
+
+        # Times are compared as instants, never as text: text order matches time
+        # order only when every timestamp has the same offset, and Google writes
+        # busy periods in `timezone`, not the bounds' offset (#1791).
+        try:
+            window_start = _parse_rfc3339(time_min)
+            window_end = _parse_rfc3339(time_max)
+        except ValueError as e:
+            return {
+                "error": f"{e}. Use RFC 3339 with an offset, e.g. "
+                "'2026-06-01T09:00:00Z' or '2026-06-01T09:00:00-07:00'."
+            }
 
         body: dict[str, Any] = {
             "timeMin": time_min,
@@ -1004,28 +1054,38 @@ def register(tool):
                 ]
 
         # Compute union of all busy intervals to derive free slots
-        all_busy: list[tuple[str, str]] = []
+        all_busy: list[tuple[datetime, datetime]] = []
         for periods in busy.values():
             for p in periods:
                 if "error" not in p:
-                    all_busy.append((p["start"], p["end"]))
+                    all_busy.append((_parse_rfc3339(p["start"]), _parse_rfc3339(p["end"])))
 
         all_busy.sort(key=lambda x: x[0])
-        merged: list[tuple[str, str]] = []
+        merged: list[tuple[datetime, datetime]] = []
         for start, end in all_busy:
             if merged and start <= merged[-1][1]:
                 merged[-1] = (merged[-1][0], max(merged[-1][1], end))
             else:
                 merged.append((start, end))
 
+        out_zone = window_start.tzinfo
+        zulu = time_min.endswith(("Z", "z"))
+
+        def _slot(start: datetime, end: datetime) -> dict[str, str]:
+            return {
+                "start": _format_rfc3339(start.astimezone(out_zone), zulu),
+                "end": _format_rfc3339(end.astimezone(out_zone), zulu),
+            }
+
         free_slots: list[dict[str, str]] = []
-        cursor = time_min
+        cursor = window_start
         for busy_start, busy_end in merged:
-            if cursor < busy_start:
-                free_slots.append({"start": cursor, "end": busy_start})
+            slot_end = min(busy_start, window_end)
+            if cursor < slot_end:
+                free_slots.append(_slot(cursor, slot_end))
             cursor = max(cursor, busy_end)
-        if cursor < time_max:
-            free_slots.append({"start": cursor, "end": time_max})
+        if cursor < window_end:
+            free_slots.append(_slot(cursor, window_end))
 
         return {"busy": busy, "free_slots": free_slots}
 
