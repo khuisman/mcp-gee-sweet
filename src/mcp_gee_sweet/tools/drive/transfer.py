@@ -2577,6 +2577,7 @@ async def _sync_level(
                 # Whatever the step was writing may have landed (#1030).
                 level_changed = True
                 continue
+            assert o is not None  # every task stored its outcome
             kind = o["kind"]
             if kind == "skip":
                 skipped.append(rel_name)
@@ -2798,6 +2799,7 @@ async def _sync_level(
             if isinstance(r, BaseException):
                 failed.append({"name": child_rel_prefix, "error": str(r)})
             else:
+                assert r is not None  # every task stored its outcome
                 total_bytes += r
 
     return total_bytes
