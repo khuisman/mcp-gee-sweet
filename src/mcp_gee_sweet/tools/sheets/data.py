@@ -7,7 +7,7 @@ from googleapiclient.errors import HttpError
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ...cache import CACHE_VALIDATE_MODIFIED_TIME, SheetInfo, fetch_sheets, get_modified_time
+from ...cache import SheetInfo, check_source, fetch_sheets
 from ...deprecation import deprecated_tool
 from ...http_transport import invalidating
 from ...local_files import check_write
@@ -496,17 +496,21 @@ def register(tool):
                 "error": None,
             }
             try:
-                current_mtime = (
-                    await get_modified_time(drive_service, spreadsheet_id)
-                    if CACHE_VALIDATE_MODIFIED_TIME
-                    else None
-                )
-                cached_sheets = structure_cache.get_sheets(
-                    spreadsheet_id, current_modified_time=current_mtime
-                )
-                cached_title = structure_cache.get_title(
-                    spreadsheet_id, current_modified_time=current_mtime
-                )
+                # One check for the whole spreadsheet, structure and every sheet's
+                # data: the head revision is a file-level property, identical for
+                # every tab at a given instant. A per-sheet refetch (QA finding,
+                # #183) bought a race-window benefit (catching an edit
+                # mid-request) too marginal to justify N redundant Drive API calls
+                # per spreadsheet as sheet count grows.
+                source = await check_source(drive_service, spreadsheet_id)
+                cached_sheets = cached_title = None
+                if source.servable:
+                    cached_sheets = structure_cache.get_sheets(
+                        spreadsheet_id, current_version=source.version
+                    )
+                    cached_title = structure_cache.get_title(
+                        spreadsheet_id, current_version=source.version
+                    )
 
                 if cached_sheets is not None and cached_title is not None:
                     sheet_infos = cached_sheets
@@ -539,7 +543,7 @@ def register(tool):
                         spreadsheet_id,
                         sheet_infos,
                         title=title,
-                        modified_time=current_mtime,
+                        source_version=source.version,
                         epoch=structure_epoch,
                     )
 
@@ -556,18 +560,15 @@ def register(tool):
                         "error": None,
                     }
 
-                    # Reused from the structure-check above rather than refetched per
-                    # sheet: modifiedTime is a Drive file-level property, identical for
-                    # every sheet tab in the same spreadsheet at a given instant. A
-                    # per-sheet refetch (QA finding, #183) bought a race-window benefit
-                    # (catching an edit mid-request) too marginal to justify N redundant
-                    # Drive API calls per spreadsheet as sheet count grows.
-                    sheet_mtime = current_mtime
-                    cached = data_cache.get(
-                        spreadsheet_id,
-                        sheet_info.sheet_id,
-                        rows_to_fetch,
-                        current_modified_time=sheet_mtime,
+                    cached = (
+                        data_cache.get(
+                            spreadsheet_id,
+                            sheet_info.sheet_id,
+                            rows_to_fetch,
+                            current_version=source.version,
+                        )
+                        if source.servable
+                        else None
                     )
                     if cached is not None:
                         sheet_summary["headers"] = cached["headers"]
@@ -597,7 +598,7 @@ def register(tool):
                             headers,
                             first_rows,
                             rows_to_fetch,
-                            modified_time=sheet_mtime,
+                            source_version=source.version,
                             epoch=data_epoch,
                         )
                     except Exception as sheet_e:

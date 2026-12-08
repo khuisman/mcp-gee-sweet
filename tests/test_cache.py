@@ -3,6 +3,9 @@ import sqlite3
 import time
 from types import SimpleNamespace
 
+from googleapiclient.errors import HttpError
+
+from mcp_gee_sweet import cache as cache_module
 from mcp_gee_sweet.cache import (
     CalendarCache,
     DocContentCache,
@@ -10,12 +13,14 @@ from mcp_gee_sweet.cache import (
     SheetDataCache,
     SheetInfo,
     SheetStructureCache,
+    SourceCheck,
     _env_flag,
     _open,
     _safe_fetchone,
     _safe_write,
+    check_source,
     fetch_sheets,
-    get_modified_time,
+    get_source_version,
 )
 from mcp_gee_sweet.tools.sheets.helpers import _get_sheet_id
 
@@ -122,34 +127,45 @@ class TestSheetStructureCache:
         cache.set_ttl(60)
         assert cache.get_sheets("sid") is not None
 
-    def test_modified_time_mismatch_causes_miss(self):
-        self.cache.store("sid", self.sheets, modified_time="2026-01-01T00:00:00Z")
-        result = self.cache.get_sheets("sid", current_modified_time="2026-02-01T00:00:00Z")
+    def test_source_version_mismatch_causes_miss(self):
+        self.cache.store("sid", self.sheets, source_version="2026-01-01T00:00:00Z")
+        result = self.cache.get_sheets("sid", current_version="2026-02-01T00:00:00Z")
         assert result is None
 
-    def test_modified_time_match_hits(self):
-        self.cache.store("sid", self.sheets, modified_time="2026-01-01T00:00:00Z")
-        result = self.cache.get_sheets("sid", current_modified_time="2026-01-01T00:00:00Z")
+    def test_source_version_match_hits(self):
+        self.cache.store("sid", self.sheets, source_version="2026-01-01T00:00:00Z")
+        result = self.cache.get_sheets("sid", current_version="2026-01-01T00:00:00Z")
         assert result is not None
 
-    def test_no_stored_modified_time_skips_check(self):
-        # Entries stored before this feature (or without a drive_service) have no
-        # modified_time recorded — comparison must not spuriously invalidate them.
+    def test_no_stored_source_version_misses_when_validating(self):
+        # An entry stored with no version (validation off, or the head revision
+        # unreadable when it was fetched) can't be shown current: under
+        # validation it's a miss (#1790).
         self.cache.store("sid", self.sheets)
-        result = self.cache.get_sheets("sid", current_modified_time="2026-01-01T00:00:00Z")
-        assert result is not None
+        assert self.cache.get_sheets("sid", current_version="7@t") is None
 
-    def test_modified_time_mismatch_marks_dirty(self):
-        self.cache.store("sid", self.sheets, modified_time="2026-01-01T00:00:00Z")
-        self.cache.get_sheets("sid", current_modified_time="2026-02-01T00:00:00Z")
-        # Even a plain lookup (no current_modified_time) now misses, since the
+    def test_legacy_modified_time_entry_misses_when_validating(self):
+        # Stored before #1790, under modified_time: no source_version, so a miss.
+        self.cache._replace(
+            "sid", {"sheets": [{"title": "S1", "sheet_id": 0}], "modified_time": "t"}
+        )
+        assert self.cache.get_sheets("sid", current_version="7@t") is None
+
+    def test_no_stored_source_version_hits_without_validation(self):
+        self.cache.store("sid", self.sheets)
+        assert self.cache.get_sheets("sid") is not None
+
+    def test_source_version_mismatch_marks_dirty(self):
+        self.cache.store("sid", self.sheets, source_version="2026-01-01T00:00:00Z")
+        self.cache.get_sheets("sid", current_version="2026-02-01T00:00:00Z")
+        # Even a plain lookup (no current_version) now misses, since the
         # stale-detection path marks the row dirty rather than just skipping it.
         assert self.cache.get_sheets("sid") is None
 
-    def test_title_modified_time_check(self):
-        self.cache.store("sid", self.sheets, title="T1", modified_time="2026-01-01T00:00:00Z")
-        assert self.cache.get_title("sid", current_modified_time="2026-01-01T00:00:00Z") == "T1"
-        assert self.cache.get_title("sid", current_modified_time="2026-02-01T00:00:00Z") is None
+    def test_title_source_version_check(self):
+        self.cache.store("sid", self.sheets, title="T1", source_version="2026-01-01T00:00:00Z")
+        assert self.cache.get_title("sid", current_version="2026-01-01T00:00:00Z") == "T1"
+        assert self.cache.get_title("sid", current_version="2026-02-01T00:00:00Z") is None
 
 
 class TestSheetDataCache:
@@ -226,17 +242,17 @@ class TestSheetDataCache:
         time.sleep(0.01)
         assert self.cache.get("sid", 0, 1) is None
 
-    def test_modified_time_mismatch_causes_miss(self):
+    def test_source_version_mismatch_causes_miss(self):
         self.cache.store(
-            "sid", 0, headers=["A"], first_rows=[], rows_to_fetch=1, modified_time="v1"
+            "sid", 0, headers=["A"], first_rows=[], rows_to_fetch=1, source_version="v1"
         )
-        assert self.cache.get("sid", 0, 1, current_modified_time="v2") is None
+        assert self.cache.get("sid", 0, 1, current_version="v2") is None
 
-    def test_modified_time_match_hits(self):
+    def test_source_version_match_hits(self):
         self.cache.store(
-            "sid", 0, headers=["A"], first_rows=[], rows_to_fetch=1, modified_time="v1"
+            "sid", 0, headers=["A"], first_rows=[], rows_to_fetch=1, source_version="v1"
         )
-        result = self.cache.get("sid", 0, 1, current_modified_time="v1")
+        result = self.cache.get("sid", 0, 1, current_version="v1")
         assert result is not None
         assert result["headers"] == ["A"]
 
@@ -478,39 +494,82 @@ class TestDocContentCache:
         self.cache.close()
 
 
-class TestGetModifiedTime:
+def _http_error(status: int) -> HttpError:
+    return HttpError(SimpleNamespace(status=status, reason="x"), b"{}")
+
+
+class _FakeRevisionsDrive:
+    """A Drive client whose revisions().get answers `result`, or raises it when
+    it's an exception, recording each call's kwargs."""
+
+    _http = SimpleNamespace(credentials=None)
+
+    def __init__(self, result):
+        self.result = result
+        self.calls = []
+
+    def revisions(self):
+        outer = self
+
+        class _Revisions:
+            def get(self, **kwargs):
+                outer.calls.append(kwargs)
+
+                class _Request:
+                    def execute(self, **_):
+                        if isinstance(outer.result, Exception):
+                            raise outer.result
+                        return outer.result
+
+                return _Request()
+
+        return _Revisions()
+
+
+class TestGetSourceVersion:
     async def test_none_drive_service_returns_none(self):
-        assert await get_modified_time(None, "fid") is None
+        assert await get_source_version(None, "fid") is None
 
-    async def test_returns_modified_time_on_success(self):
-        class FakeFiles:
-            def get(self, fileId, fields, supportsAllDrives):
-                class FakeRequest:
-                    def execute(self, **kwargs):
-                        return {"modifiedTime": "2026-01-01T00:00:00Z"}
+    async def test_reads_the_head_revision(self):
+        drive = _FakeRevisionsDrive({"id": "42", "modifiedTime": "2026-01-01T00:00:00Z"})
+        assert await get_source_version(drive, "fid") == "42@2026-01-01T00:00:00Z"
+        assert drive.calls == [{"fileId": "fid", "revisionId": "head", "fields": "id,modifiedTime"}]
 
-                return FakeRequest()
+    async def test_a_merged_revision_still_reads_as_changed(self):
+        # Same id, later modifiedTime: Drive folded an edit into the head revision.
+        a = await get_source_version(_FakeRevisionsDrive({"id": "7", "modifiedTime": "t1"}), "f")
+        b = await get_source_version(_FakeRevisionsDrive({"id": "7", "modifiedTime": "t2"}), "f")
+        assert a != b
 
-        class FakeDriveService:
-            _http = SimpleNamespace(credentials=None)
+    async def test_viewer_404_returns_none(self):
+        # A viewer or commenter can't read revisions: Drive answers 404 (live, #1790).
+        assert await get_source_version(_FakeRevisionsDrive(_http_error(404)), "fid") is None
 
-            def files(self):
-                return FakeFiles()
+    async def test_other_errors_return_none(self):
+        for error in (_http_error(500), _http_error(403), RuntimeError("transport")):
+            assert await get_source_version(_FakeRevisionsDrive(error), "fid") is None
 
-        assert await get_modified_time(FakeDriveService(), "fid") == "2026-01-01T00:00:00Z"
+    async def test_no_revision_id_returns_none(self):
+        assert await get_source_version(_FakeRevisionsDrive({}), "fid") is None
 
-    async def test_returns_none_on_api_error(self):
-        class FakeFiles:
-            def get(self, fileId, fields, supportsAllDrives):
-                raise Exception("API error")
 
-        class FakeDriveService:
-            _http = SimpleNamespace(credentials=None)
+class TestCheckSource:
+    async def test_validation_off_serves_by_ttl(self, monkeypatch):
+        monkeypatch.setattr(cache_module, "CACHE_VALIDATE_MODIFIED_TIME", False)
+        drive = _FakeRevisionsDrive({"id": "1", "modifiedTime": "t"})
+        assert await check_source(drive, "fid") == SourceCheck(version=None, servable=True)
+        assert drive.calls == []
 
-            def files(self):
-                return FakeFiles()
+    async def test_no_drive_service_serves_by_ttl(self):
+        assert await check_source(None, "fid") == SourceCheck(version=None, servable=True)
 
-        assert await get_modified_time(FakeDriveService(), "fid") is None
+    async def test_readable_head_is_the_version(self):
+        drive = _FakeRevisionsDrive({"id": "1", "modifiedTime": "t"})
+        assert await check_source(drive, "fid") == SourceCheck(version="1@t", servable=True)
+
+    async def test_unreadable_head_serves_nothing(self):
+        drive = _FakeRevisionsDrive(_http_error(404))
+        assert await check_source(drive, "fid") == SourceCheck(version=None, servable=False)
 
 
 class TestEnvFlag:
@@ -555,27 +614,15 @@ _NEW_SHEET = {
 }
 
 
-class _FakeDriveService:
-    """Reports modifiedTime='v2' for any file."""
-
-    _http = SimpleNamespace(credentials=None)
-
-    class _Files:
-        class _Request:
-            def execute(self, **kwargs):
-                return {"modifiedTime": "v2"}
-
-        def get(self, fileId, fields, supportsAllDrives):
-            return self._Request()
-
-    def files(self):
-        return self._Files()
+def _FakeDriveService():
+    """Reports head revision 'v2' (modifiedTime 't') for any file."""
+    return _FakeRevisionsDrive({"id": "v2", "modifiedTime": "t"})
 
 
-class TestFetchSheetsModifiedTimeValidation:
+class TestFetchSheetsSourceValidation:
     async def test_stale_cache_triggers_refetch_when_drive_service_given(self):
         cache = SheetStructureCache(db_path=DB, ttl=1000, principal="test")
-        cache.store("sid", [SheetInfo(title="Old", sheet_id=0)], modified_time="v1")
+        cache.store("sid", [SheetInfo(title="Old", sheet_id=0)], source_version="v1")
 
         result = await fetch_sheets(
             FakeSheetsService(result=_NEW_SHEET), "sid", cache, _FakeDriveService()
@@ -586,13 +633,46 @@ class TestFetchSheetsModifiedTimeValidation:
 
     async def test_fresh_cache_skipped_refetch_without_drive_service(self):
         cache = SheetStructureCache(db_path=DB, ttl=1000, principal="test")
-        cache.store("sid", [SheetInfo(title="Old", sheet_id=0)], modified_time="v1")
+        cache.store("sid", [SheetInfo(title="Old", sheet_id=0)], source_version="v1")
 
-        # No drive_service passed → no modifiedTime check → TTL-valid cache hit,
+        # No drive_service passed → no source check → TTL-valid cache hit,
         # even though the Sheets fake would return a different sheet.
         result = await fetch_sheets(FakeSheetsService(result=_NEW_SHEET), "sid", cache)
 
         assert result[0].title == "Old"
+
+    async def test_current_entry_is_served_without_a_sheets_call(self):
+        cache = SheetStructureCache(db_path=DB, ttl=1000, principal="test")
+        cache.store("sid", [SheetInfo(title="Old", sheet_id=0)], source_version="v2@t")
+        sheets = FakeSheetsService(result=_NEW_SHEET)
+        result = await fetch_sheets(sheets, "sid", cache, _FakeDriveService())
+        assert result[0].title == "Old"
+
+    async def test_unreadable_head_reads_live_over_a_current_entry(self):
+        # #1790: a viewer's lookup can't show the entry is current, so it reads live
+        # and never serves the entry, whatever version it was stored at.
+        cache = SheetStructureCache(db_path=DB, ttl=1000, principal="test")
+        cache.store("sid", [SheetInfo(title="Old", sheet_id=0)], source_version="v2@t")
+        viewer_drive = _FakeRevisionsDrive(_http_error(404))
+        result = await fetch_sheets(
+            FakeSheetsService(result=_NEW_SHEET), "sid", cache, viewer_drive
+        )
+        assert result[0].title == "New"
+        # Stored without a version, so a validated lookup still won't serve it.
+        assert cache.get_sheets("sid", current_version="v2@t") is None
+
+    async def test_edit_seen_as_soon_as_the_head_moves(self):
+        cache = SheetStructureCache(db_path=DB, ttl=1000, principal="test")
+        drive = _FakeRevisionsDrive({"id": "5", "modifiedTime": "t5"})
+        sheets = FakeSheetsService(result=_NEW_SHEET)
+        await fetch_sheets(sheets, "sid", cache, drive)
+        drive.result = {"id": "6", "modifiedTime": "t6"}  # an outside edit
+        renamed = {
+            "properties": {"title": "New Title"},
+            "sheets": [{"properties": {"title": "Renamed", "sheetId": 1}}],
+        }
+        result = await fetch_sheets(FakeSheetsService(result=renamed), "sid", cache, drive)
+        assert result[0].title == "Renamed"
 
 
 class TestGetSheetIdModifiedTimePropagation:
@@ -601,14 +681,15 @@ class TestGetSheetIdModifiedTimePropagation:
     etc.), all sharing the same SheetStructureCache row per spreadsheet_id as the
     read-path tools (list_sheets, find_in_spreadsheet). It originally called
     fetch_sheets() without drive_service, so any write-path lookup that missed
-    the cache re-stored the row with modified_time absent from the JSON value —
+    the cache re-stored the row with its version (then modified_time, now
+    source_version, #1790) absent from the JSON value —
     silently disabling staleness detection for every subsequent reader of that
     spreadsheet, since a None-vs-anything comparison always skips the check.
     """
 
-    async def test_write_path_lookup_refreshes_modified_time_tag_on_miss(self):
+    async def test_write_path_lookup_refreshes_source_version_tag_on_miss(self):
         cache = SheetStructureCache(db_path=DB, ttl=1000, principal="test")
-        cache.store("sid", [SheetInfo(title="Old", sheet_id=0)], modified_time="v1")
+        cache.store("sid", [SheetInfo(title="Old", sheet_id=0)], source_version="v1")
         cache.mark_dirty("sid")  # force the next lookup to be a genuine miss
 
         sheet_id = await _get_sheet_id(
@@ -616,12 +697,12 @@ class TestGetSheetIdModifiedTimePropagation:
         )
 
         assert sheet_id == 1
-        # The row was re-stored with a real modified_time ("v2", from
+        # The row was re-stored with a real source_version ("v2@t", from
         # _FakeDriveService) rather than silently omitting the key.
-        assert cache.get_sheets("sid", current_modified_time="v2") is not None
+        assert cache.get_sheets("sid", current_version="v2@t") is not None
         # A later genuine edit (v3) is still detected — the exact capability this
         # bug defeated when drive_service wasn't threaded through.
-        assert cache.get_sheets("sid", current_modified_time="v3") is None
+        assert cache.get_sheets("sid", current_version="v3") is None
 
 
 class TestSharedDb:
@@ -878,11 +959,11 @@ class TestSizedCacheRaces:
     # --- finding 4 (QA round 1): _get_sized check order ---
 
     def test_stale_vs_source_entry_marked_dirty_even_when_request_too_large(self):
-        self.data.store("sid", 0, ["H"], [], rows_to_fetch=5, modified_time="t1")
-        assert self.data.get("sid", 0, 50, current_modified_time="t2") is None
+        self.data.store("sid", 0, ["H"], [], rows_to_fetch=5, source_version="t1")
+        assert self.data.get("sid", 0, 50, current_version="t2") is None
         # Marked dirty, so a smaller refetch replaces it despite the keep-larger rule.
-        self.data.store("sid", 0, ["H2"], [], rows_to_fetch=2, modified_time="t2")
-        hit = self.data.get("sid", 0, 2, current_modified_time="t2")
+        self.data.store("sid", 0, ["H2"], [], rows_to_fetch=2, source_version="t2")
+        hit = self.data.get("sid", 0, 2, current_version="t2")
         assert hit is not None and hit["headers"] == ["H2"]
 
     # --- finding 4: compare-and-set on rows_fetched ---

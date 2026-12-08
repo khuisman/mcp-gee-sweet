@@ -22,7 +22,7 @@ Most infrastructure behaviours are verified by unit tests rather than live QA pr
 | Tool doc generation (issue #94) | `scripts/gen_tool_docs.py` is a build-time/pre-commit script, not an MCP tool — no live prompt applies. Unit-tested in `tests/test_gen_tool_docs.py`: every registered tool is covered by a section and has a docstring, each tool row lists its groups as the server computes them, the Tool filtering block has one row per tool group with its count and fails on an undocumented or unknown group, one at the client cap, a membership its prose states that the tools contradict, or a code-span name that is no tool or group; the capture matches `server._known_tools` and takes exactly `server.tool()`'s flags; and `main()` is idempotent on a second run |
 | TC-I21 (strict tool arg validation, issue #239) | ✅ Unit-tested in `tests/test_server.py::TestToolStrictArgs` (dummy tool + real `list_sheets`) and live-tested — see Result entry below |
 | TC-I22 (`set_cache_ttl`/`get_cache_ttl`, issue #99) | Unit-tested in `tests/test_cache.py` (`set_ttl`/`get_ttl` on all 5 cache classes) — TTL change takes effect on the next lookup without a restart, and is readable back |
-| TC-I23 (`CACHE_VALIDATE_MODIFIED_TIME`, issue #99) | Unit-tested in `tests/test_cache.py` (modified-time comparison in `_get_valid`, `get_modified_time` helper, `fetch_sheets` wiring). Live verification needs an edit path outside the MCP tools' own `mark_dirty` calls (which already invalidate immediately) — see TC-I23 below for the Playwright-based approach |
+| TC-I23, I79 (`CACHE_VALIDATE_MODIFIED_TIME`, issues #99, #1790) | Unit-tested in `tests/test_cache.py` (the source-version comparison, the `get_source_version`/`check_source` helpers, `fetch_sheets` wiring) and `tests/sheets/test_data.py` (`get_multiple_spreadsheet_summary`). Live verification needs an edit path outside the MCP tools' own `mark_dirty` calls (which already invalidate immediately), made with a fresh-interpreter Sheets API script — see TC-I23 and TC-I79 below |
 | TC-I25, I26 (MCP resources reach lifespan context, issue #363; mechanism changed under mcp v2, issue #175) | Unit-tested in `tests/test_server.py::TestResourcesReadLifespanContext` (monkeypatches `auth.get_lifespan_context()` for the static `server://auth-status` resource, passes a fake `ctx: Context` directly for the template `spreadsheet://{id}/info` resource — mcp v2's `MCPServer` dropped `get_context()` with no replacement for static resources, confirmed live against mcp==2.0.0). ✅ Live re-verified post-migration against the real SDK — see Result entries below |
 | TC-I29 (`server.json` registry manifest, issue #586) | Not reachable via any MCP tool or prompt — `server.json` is a static repo-root manifest consumed by the external `mcp-publisher` CLI and the official MCP registry, not the running server. Identity/consistency (name, PyPI identifier, `mcp-name` marker) is unit-tested in `tests/test_server_json.py`. Manual / live QA only — verify once, after each stable release that changes `server.json`'s `version` — see TC-I29 below |
 | TC-I41, I42 (lane context-size hook, issue #847) | `scripts/lane_context_hook.py` is a Claude Code hook, not an MCP tool. Transcript parsing, lane scoping, warning bands and resume gating are unit-tested in `tests/test_lane_context_hook.py`. Live QA runs a headless `claude -p` session from a lane worktree with `--include-hook-events`, so the hook's real input and output are visible in the stream |
@@ -188,20 +188,21 @@ Run 2 (sa); resource reads via an mcp SDK stdio client with the slot's config.
 
 ### TC-I23: `CACHE_VALIDATE_MODIFIED_TIME` — external edit invalidates cache before TTL expires (issue #99)
 
-**Background:** by default, a sheet-structure/data or doc-content cache hit is checked against the source file's live Drive `modifiedTime` before being served. This matters specifically for edits that don't go through this MCP session's own write tools (which already call `mark_dirty` immediately) — e.g. another Claude session, or a person editing the file directly in the Sheets/Docs UI.
+**Background:** by default, a sheet-structure/data cache hit is checked against the spreadsheet's head Drive revision (`revisions.get(revisionId="head")`) before being served. This matters specifically for edits that don't go through this MCP session's own write tools (which already call `mark_dirty` immediately) — e.g. another Claude session, or a person editing the file directly in the Sheets UI. Until #1790 the check read Drive's `modifiedTime`, which lags a Sheets edit by up to ~3 minutes (the ankylosaurus FAILs below); the head revision moves at once (checked live, #1790).
 
 **Setup**
-1. Warm the cache: "List the sheets in {SPREADSHEET_ID}"
-2. Using the browser (Playwright), open {SPREADSHEET_ID} in the Sheets UI and rename one sheet tab directly (not through any MCP tool) — this changes Drive's `modifiedTime` without calling `mark_dirty`.
+1. Run the server at DEBUG (`DEBUG_LEVEL=DEBUG`) with the default `CACHE_TTL` and `CACHE_VALIDATE_MODIFIED_TIME`, as an identity that can edit {SPREADSHEET_ID}.
+2. Warm the cache: `list_sheets(spreadsheet_id={SPREADSHEET_ID})`, twice; the second call logs `Cache hit`.
+3. Outside the MCP tools (no `mark_dirty`): from a fresh interpreter with the same identity's credentials, rename one tab with a Sheets API `spreadsheets.batchUpdate` `updateSheetProperties` request. The Sheets UI through Playwright works too.
 
-**Prompt**
-> "List the sheets in {SPREADSHEET_ID}"
+**Prompt** (within 2 seconds of step 3)
+> `list_sheets(spreadsheet_id={SPREADSHEET_ID})`
 
 **Checks**
-- The renamed sheet's new title is reflected in the result, even though `CACHE_TTL` has not elapsed since step 1 — the `modifiedTime` mismatch invalidated the cache entry immediately
-- Logs show a lightweight `files.get` call (`fields=modifiedTime`) preceding the decision, distinct from the fuller `spreadsheets.get` fetch that follows on the resulting miss
-
-Note: Playwright is used here only as the mechanism to make an edit outside the MCP tool surface (step 2 of Setup) — the actual pass/fail check is a plain API-response comparison, not a visual confirmation. Doesn't fit the existing `Playwright: required` tag definition (visual mutation the API can't confirm), so left untagged; flagging in case this is a second, distinct case the tag convention should eventually cover.
+- The renamed sheet's new title is in the result, on this first call after the edit, even though `CACHE_TTL` hasn't elapsed since step 2
+- The log shows `Source modified since cache for <id>, marking dirty`, then `Cached N sheets`: the version path, not `Cache TTL expired`
+- A further `list_sheets` with no edit between logs `Cache hit` again: an unchanged spreadsheet is still served from the cache
+- Repeat steps 3 and the prompt three times, renaming the tab back on the last: every immediate call shows the new name (the old `modifiedTime` check passed only when Drive happened to catch up quickly)
 
 **Cleanup:** rename the sheet back to its original name.
 
@@ -2728,4 +2729,28 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-05) ✅ PASS — PR #1781 round 1 (Kit) @ 4a7a456f, bundle built from the PR head, launched through `scripts/qa_launch_mcpb.py` with this slot's OAuth client, scratch home holding a copy of this slot's token (so step 2's consent wasn't run)** — 1: `Manifest schema validation passes!`, `smoke: bundle installs and imports as mcp-gee-sweet 0.9.6`. 3, 4, 5, 6: `mode` `off`, `unregistered_tools` exactly the nine listed. 5's `list_calendars` call `is_error=True` `Unknown tool: list_calendars`, exit 1 (step 5's note now says so). 7: `mode` `full`, `unregistered_tools` `[]`. Control: `develop`'s `server.py` in a fresh interpreter with `LOCAL_FILE_ACCESS=off` and `ENABLED_TOOLS`/`TOOL_SEARCH` unset reports `[]`, the defect. Cleanup: scratch deleted; the grant is this slot's own client, kept.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M (launcher on the TC-I68 bundle, dummy client, scratch home; auth-status is read before the consent-needing default call)** — 1: as TC-I68. 2 not needed: `local_file_access` prints without a token. 3 (off), 4 (off + `default`), 5 (off + `get_sheet_data`; the default `list_calendars` call is `is_error=True` and the script exits 1, as the case expects), 6 (off + `all`): each `mode: "off"`, `unregistered_tools` exactly the nine in the listed order. 7 (no config): `mode: "full"`, `unregistered_tools: []`.
+
+---
+
+### TC-I79: a viewer's Sheets lookups read live, and `get_multiple_spreadsheet_summary` sees an outside edit at once (issue #1790) ⚠️ requires-oauth
+
+**Background:** the Sheets caches are checked against the spreadsheet's head Drive revision (TC-I23). Only an editor can read a file's revisions: for a viewer or commenter Drive answers 404 (checked live, #1790), so nothing proves a cached entry current, and every lookup reads the spreadsheet live rather than serving the entry. `get_multiple_spreadsheet_summary` reads the head revision once per spreadsheet and uses it for the structure and every sheet's data.
+
+**Setup**
+- Two servers at DEBUG with the default `CACHE_TTL` and `CACHE_VALIDATE_MODIFIED_TIME`: an *editor* server (this slot's OAuth server) and a *viewer* server (this slot's service-account server), each with its own scratch `CACHE_DB_PATH`.
+- On the editor server, `copy_file(file_id={SPREADSHEET_ID}, folder_id="root")`, giving `<copy>` in the OAuth user's My Drive, then `share_file(file_id=<copy>, permissions=[{"type": "user", "email_address": <the viewer server's service-account address>, "role": "reader"}], send_notification=False)`. Not a Shared Drive folder: the service account is a Content manager on the team's Shared Drive, so a copy there gives it edit access, and it wouldn't be a viewer.
+
+**Action**
+1. Viewer server: `list_sheets(spreadsheet_id=<copy>)`, then the same call again.
+2. Viewer server: `get_multiple_spreadsheet_summary(spreadsheet_ids=[<copy>], rows_to_fetch=3)`, twice.
+3. Editor server: `get_multiple_spreadsheet_summary(spreadsheet_ids=[<copy>], rows_to_fetch=3)`, twice.
+4. Outside the MCP tools: from a fresh interpreter with the editor's credentials, write `I79-<time>` to `A2` of the copy's first sheet with a Sheets API `values().update`. Within 2 seconds, editor server: `get_multiple_spreadsheet_summary(spreadsheet_ids=[<copy>], rows_to_fetch=3)`.
+
+**Checks**
+- 1: both calls return the copy's tab names; neither logs `Cache hit`. Each logs `No head revision readable for <copy>, reading live`, then `Cached N sheets`.
+- 2: both calls return every sheet's headers and rows; each logs `No head revision readable for <copy>, reading live` and no `Sheet data cache hit`.
+- 3: the second call logs `Sheet data cache hit` for every sheet and no `Cached` line: the structure and the data were both served from the cache.
+- 4: the result shows `I79-<time>` as the first sheet's first data row, and the log shows `Source modified since cache for <copy>, marking dirty` before the fresh `Cached` lines.
+
+**Cleanup:** delete `<copy>` from the editor server.
 
