@@ -429,13 +429,20 @@ class TestMain:
     def test_a_fragment_that_cannot_be_deleted_leaves_the_changelog_undated(self, tmp_path):
         # #1741 (review): the fragments go before the changelog is written,
         # so a run whose unlink fails dates nothing instead of leaving a
-        # dated changelog behind that a rerun would date twice.
+        # dated changelog behind that a rerun would date twice. Each platform
+        # gets that failure its own way: chmod(0o555) on the directory stops
+        # POSIX unlinking a file inside it, and Windows ignores the chmod, so
+        # there the fragment itself is also held open — Windows refuses to
+        # unlink an open file (no FILE_SHARE_DELETE), and POSIX doesn't, so
+        # one of the two fails everywhere and the other is harmless.
         original = _changelog("### Bug fixes")
         changelog = tmp_path / "CHANGELOG.md"
         changelog.write_text(original, encoding="utf-8")
         fragments = tmp_path / "changelog.d"
         fragments.mkdir()
-        (fragments / "1728.fix.md").write_text("Fixed the walk — #1728", encoding="utf-8")
+        fragment = fragments / "1728.fix.md"
+        fragment.write_text("Fixed the walk — #1728", encoding="utf-8")
+        held = fragment.open("r")
         fragments.chmod(0o555)
         try:
             code = main(
@@ -449,6 +456,7 @@ class TestMain:
                 ]
             )
         finally:
+            held.close()
             fragments.chmod(0o755)
         assert code == 1
         assert changelog.read_text(encoding="utf-8") == original
