@@ -5,8 +5,8 @@ An MCP server that gives AI clients deep, direct access to Google Workspace — 
 ## What it does
 
 - **Read and write Google Sheets** — cell values, formulas, sheet structure, batch updates
-- **Manage Google Drive** — list, search, upload, download, move, copy, and sync files and folders (local-folder upload, download and sync need the `local-files` [tool group](configuration.md#tool-groups))
-- **Work with Google Docs** — create documents, read content, write formatted content from HTML or Markdown (a Doc from a local Markdown file needs the `local-files` [tool group](configuration.md#tool-groups))
+- **Manage Google Drive** — list, search, upload, download, move, copy, and sync files and folders (local-folder upload, download and sync are in the `local-files` [tool group](configuration.md#tool-groups) and need [local file access](configuration.md#local-file-access), which is off by default over HTTP)
+- **Work with Google Docs** — create documents, read content, write formatted content from HTML or Markdown (a Doc from a local Markdown file is in the `local-files` [tool group](configuration.md#tool-groups) and needs [local file access](configuration.md#local-file-access))
 - **Access Google Calendar** — list calendars and events, create and update events, find free slots
 - **Use Gmail** — search and read messages and threads, send and reply, manage drafts and labels (OAuth only)
 
@@ -28,7 +28,7 @@ Known gaps (full comments CRUD, conditional formatting, protected ranges, multi-
 
 ## Quickstart
 
-For a step-by-step setup from installing `uv` to a first tool call in Claude Desktop, see the [README's Quick start](https://github.com/khuisman/mcp-gee-sweet#quick-start).
+New to MCP servers or Google Cloud? [Getting started with Claude Desktop](getting-started.md) walks you from nothing to your first questions about your own Sheets, Docs and Drive files, including the Google Cloud setup. The [README's Quick start](https://github.com/khuisman/mcp-gee-sweet#quick-start) has the same steps in short form.
 
 ```bash
 # Run the published package (a stdio server, started by your MCP client)

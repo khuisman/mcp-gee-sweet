@@ -8,7 +8,7 @@ This doc is the implementation design for the policy approved on #796 (2026-10-0
 
 - One setting, `LOCAL_FILE_ACCESS=full|roots|off`.
   - `full`: any local path (today's behavior).
-  - `roots`: a path must resolve, symlinks included, under a directory listed in `LOCAL_FILE_ROOTS`.
+  - `roots`: a path must resolve, symlinks included, under a directory listed in `LOCAL_FILE_ROOTS` or named by `LOCAL_FILE_ROOT`.
   - `off`: no local file access.
 - Default: `full` under stdio, `off` under SSE or streamable HTTP.
 - Every local read and write goes through one shared check.
@@ -99,7 +99,7 @@ The deny-list applies in `full` mode too. There it guards a local user against a
 **Refusal messages** name the setting. The only configured values they carry are the roots, so a caller can pick a valid path on the next try (§9):
 
 - `off`: `"local file access is disabled on this server (LOCAL_FILE_ACCESS=off)"`
-- `roots`: `"<path> is outside this server's LOCAL_FILE_ROOTS. Allowed directories: <root>, <root>"`. Each root is listed by its configured spelling, the one the containment test matches (§3).
+- `roots`: `"<path> is outside the directories this server allows (LOCAL_FILE_ROOTS, LOCAL_FILE_ROOT): <root>, <root>"`, naming both settings since a root can come from either (#1770). Each root is listed by its configured spelling, the one the containment test matches (§3).
 - deny-list: `"<path> is one of this server's own credential, config, cache, or log files and can't be read or written by a tool"`
 - tripwire: `"local file access is disabled for HTTP requests unless LOCAL_FILE_ACCESS is set explicitly"`
 
@@ -110,11 +110,13 @@ Don't interpolate `TOKEN_PATH`'s value or other secret-named values into log lin
 Done at import, alongside `ENABLED_TOOLS`. An invalid value raises `SystemExit` with a one-line message, so a misconfigured server never starts serving (as implemented, the exit moved to `main()`'s serving path; see [As implemented](#as-implemented)):
 
 - `LOCAL_FILE_ACCESS` not in `full|roots|off` (case-insensitive).
-- `roots` with `LOCAL_FILE_ROOTS` empty or unset.
-- A `LOCAL_FILE_ROOTS` entry that doesn't exist or isn't a directory.
-- `LOCAL_FILE_ROOTS` set while the mode isn't `roots`: log a `WARNING` that it's ignored, but don't exit.
+- `roots` with `LOCAL_FILE_ROOTS` and `LOCAL_FILE_ROOT` both empty or unset.
+- A `LOCAL_FILE_ROOTS` entry, or `LOCAL_FILE_ROOT`, that doesn't exist or isn't a directory.
+- `LOCAL_FILE_ROOTS` or `LOCAL_FILE_ROOT` set while the mode isn't `roots`: log a `WARNING` that it's ignored, but don't exit.
 
 `LOCAL_FILE_ROOTS` is split on `os.pathsep` (`:` on POSIX, `;` on Windows), like `PATH`/`PYTHONPATH`, rather than on the comma `ENABLED_TOOLS` uses: tool names can't contain commas, but paths can. Each root is resolved with `realpath` once, at import.
+
+`LOCAL_FILE_ROOT` (#1770) is one more root, taken whole: not split and not stripped, so it can name a directory whose name holds `os.pathsep` or edge spaces, which `LOCAL_FILE_ROOTS` can't. The MCP Bundle's folder picker sets it, since a picked macOS folder named `a/b` is the POSIX path `a:b` (`docs/design/mcp-bundle.md`). It's listed after the `LOCAL_FILE_ROOTS` entries.
 
 ### 5. Site inventory and choke points
 
@@ -185,7 +187,7 @@ A model working in `roots` mode otherwise has to guess paths until one passes. T
   - `mode`: the resolved mode.
   - `explicit`: whether `LOCAL_FILE_ACCESS` was set (§2). A defaulted `full` over HTTP is refused per call by the tripwire. The resource is static and can't see the reading request's transport, so `explicit: false` with `mode: "full"` is the signal a client gets.
   - `roots`: the configured roots in `roots` mode; an empty list otherwise.
-  - `unregistered_tools`: in `off` mode, the local-only tools this policy kept from registering, i.e. those `ENABLED_TOOLS` would otherwise have allowed. Empty otherwise. This is separate from `limited_tools`/`limitations`, which describe registered tools that fail for auth reasons.
+  - `unregistered_tools`: in `off` mode, the local-only tools this policy kept out of a caller's reach: each one that would otherwise have registered (`ENABLED_TOOLS` selects it, or, with `ENABLED_TOOLS` unset, every tool registers for the every-tool client view) or been runnable through `run_tool` (`TOOL_SEARCH=auto`). With the default settings that's all of them; it's empty only when `ENABLED_TOOLS` leaves them out and `TOOL_SEARCH=off` (#1778). Empty in the other modes. This is separate from `limited_tools`/`limitations`, which describe registered tools that fail for auth reasons.
 
   The resource's docstring gains a sentence describing the field.
 
@@ -211,7 +213,7 @@ Unit tests only for the policy itself; it has no Google API surface.
   - The deny-list: a case variant (skip unless the filesystem is case-insensitive), a hardlink, a non-existent `TOKEN_PATH` as a write target, `.env`, the cache's `-wal` sidecar, `CLOUDSDK_CONFIG` overriding the ADC default, an unset `LOG_FILE` adding no entry.
   - The tripwire: defaulted `full` + HTTP request refuses; explicit `full` + HTTP request allows; stdio allows.
   - Identical refusal text for existing vs. missing paths outside a root, listing the configured roots.
-- `tests/test_server.py`, `server://auth-status`: `local_file_access` is present in all three `_auth_status_json` branches, with `roots` filled only in `roots` mode and `unregistered_tools` only in `off` mode (and narrowed by `ENABLED_TOOLS`). Extend `TestResourcesReadLifespanContext`'s pattern; `docs/qa/tests/infra.md` gets a TC next to TC-I27 for a live resource read.
+- `tests/test_server.py`, `server://auth-status`: `local_file_access` is present in all three `_auth_status_json` branches, with `roots` filled only in `roots` mode and `unregistered_tools` only in `off` mode (narrowed by `ENABLED_TOOLS` only when `TOOL_SEARCH=off` too, #1778). Extend `TestResourcesReadLifespanContext`'s pattern; `docs/qa/tests/infra.md` gets a TC next to TC-I27 for a live resource read.
 - `tests/test_server.py`: in `off` mode the nine tools aren't registered and the rest are; the `ENABLED_TOOLS` warning. Follow the existing `ENABLED_TOOLS` tests' `monkeypatch` of `sys.argv` and the module attribute rather than re-importing `server`.
 - One test per §5 choke point: in `off` mode the tool returns the refusal and the filesystem is untouched (no file created, no `mkdir`, no Drive call made).
 - `sync_folder` / `upload_local_folder` / `download_folder`: a walked directory with one symlink escaping the root. The other files transfer, and the escaping one is a `failed` / `local_read_fail` entry, under `dry_run` as well.

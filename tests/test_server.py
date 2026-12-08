@@ -26,7 +26,7 @@ from starlette.requests import Request
 from uvicorn.importer import import_from_string
 
 from mcp_gee_sweet import auth as auth_module
-from mcp_gee_sweet import local_files, server, tool_groups
+from mcp_gee_sweet import local_files, server, tool_groups, tool_search
 from mcp_gee_sweet.http_auth import BearerAuth
 from mcp_gee_sweet.server import (
     _auth_status_json,
@@ -83,9 +83,14 @@ _ISSUE_REF = re.compile(r"(?<![&#])#[1-9]\d{0,4}(?![0-9a-fA-F])")
 `#0.00` or `#000` is a format or a colour), and not running into a hex letter or a
 sixth digit (`#12ab34` and `#123456` are colours)."""
 
+_DOC_PATH = re.compile(r"(?:(?<![\w/])|(?<=\./))docs/[\w./-]*\w")
+"""A path into this repo's docs/ folder (#1762), which a calling model can't open.
+Case-sensitive, so "Google Docs/Drive" prose isn't read as one."""
+
 _OTHER_REF_PATTERNS = (
     re.compile(r"PR #"),
     re.compile(r"confirmed[- ]live", re.IGNORECASE),
+    _DOC_PATH,
 )
 
 
@@ -97,8 +102,8 @@ def _is_grey_shorthand(ref: str) -> bool:
 
 
 def _internal_refs(text: str) -> list[str]:
-    """Citations to this project's own issues and release notes that a calling model
-    has no way to act on.
+    """Citations to this project's own issues, release notes and repo docs that a
+    calling model has no way to act on.
 
     The bare-number pattern leaves alone what a caller can be shown with a `#` and
     digits: a colour (`#000000`, `#333`), a spreadsheet number format (`#,##0.00`),
@@ -165,6 +170,14 @@ class TestToolDocstringsCarryNoInternalRefs:
         assert _internal_refs("added in #7.") == ["#7"]
         assert _internal_refs("closes #1341") == ["#1341"]
         assert _internal_refs("(#99999)") == ["#99999"]
+        assert _internal_refs("see docs/configuration.md.") == ["docs/configuration.md"]
+        assert _internal_refs("(docs/design/x-y.md's notes)") == ["docs/design/x-y.md"]
+        assert _internal_refs("see ./docs/known-limitations.md") == ["docs/known-limitations.md"]
+        assert _internal_refs("see ../docs/design/x.md") == ["docs/design/x.md"]
+
+    def test_detector_ignores_docs_outside_a_repo_path(self):
+        assert _internal_refs("Google Docs/Drive and docs.google.com/document/d/x") == []
+        assert _internal_refs("a docs/ prefix alone, or mydocs/file") == []
 
     def test_detector_ignores_hex_colours_and_number_formats(self):
         assert _internal_refs("background #000000, foreground #ffffff") == []
@@ -254,7 +267,8 @@ class TestToolMetadataFitsClients:
         assert tools, "no tools registered — registration may be broken"
         assert _overlong_descriptions(tools) == [], (
             f"tool description(s) over {_MAX_DESCRIPTION_CHARS} characters: "
-            f"{_overlong_descriptions(tools)}. Move detail to docs/ and link to it."
+            f"{_overlong_descriptions(tools)}. Cut detail the caller doesn't need; a docs/ "
+            "path isn't an option, since the caller can't open it."
         )
 
     def test_every_read_prefixed_tool_is_read_only(self):
@@ -388,19 +402,30 @@ class TestStartupToolsLine:
         info = MagicMock()
         monkeypatch.setattr(_version_logger, "info", info)
         main()
-        return [c.args[0] for c in info.call_args_list if "Registered" in c.args[0]]
+        return [
+            c.args[0]
+            for c in info.call_args_list
+            if "Registered" in c.args[0] or "ENABLED_TOOLS is unset" in c.args[0]
+        ]
 
-    def test_default_names_the_default_group_and_all(self, monkeypatch):
-        # The suite registers every alias; the default selection registers none.
-        monkeypatch.setattr(server, "_registered_aliases", [])
+    def _unset_views(self, monkeypatch):
+        """What an unset ENABLED_TOOLS builds at import (#1751); the suite runs
+        under `all`, which builds none."""
+        from mcp_gee_sweet import client_views
+
+        views = client_views.ClientViews.build(["a", "b", "c"], ["a"], ())
+        monkeypatch.setattr(server, "CLIENT_VIEWS", views)
+        monkeypatch.setattr(server, "TOOL_SEARCH_REGISTERED", False)
+
+    def test_unset_says_the_set_is_chosen_per_client(self, monkeypatch):
+        self._unset_views(monkeypatch)
         lines = self._lines(monkeypatch, ["mcp-gee-sweet"], _selection())
-        assert len(lines) == 1
-        total = len(server._known_tools)
-        registered = len(server._registered_tools)
-        assert lines[0] == (
-            f"Registered {registered} of {total} tools from the default tool group "
-            "(ENABLED_TOOLS is unset). Set ENABLED_TOOLS=all to register every tool."
-        )
+        assert lines == [
+            f"ENABLED_TOOLS is unset, so the tool set is chosen per client: every tool "
+            f"(3 of {len(server._known_tools)}) for a client that usually loads tools "
+            "lazily (claude-code), the default tool group for any other (1 listed). Set "
+            "ENABLED_TOOLS to give every client the same set."
+        ]
 
     def test_a_value_is_named(self, monkeypatch):
         lines = self._lines(monkeypatch, ["mcp-gee-sweet"], _selection("docs", "list_events"))
@@ -414,6 +439,7 @@ class TestStartupToolsLine:
     def test_the_smaller_default_warning_is_gone(self, monkeypatch):
         warning = MagicMock()
         monkeypatch.setattr(server.logger, "warning", warning)
+        self._unset_views(monkeypatch)
         self._lines(monkeypatch, ["mcp-gee-sweet"], _selection())
         assert not [c for c in warning.call_args_list if "smaller default" in str(c)]
 
@@ -1485,23 +1511,58 @@ class TestLocalOnlyRegistration:
         fake_mcp.tool.assert_not_called()
         assert dropped == ["sync_folder"]
 
-    def test_enabled_tools_filter_wins_before_the_policy(self, monkeypatch):
-        # A tool ENABLED_TOOLS already leaves out isn't one "the policy dropped".
+    @staticmethod
+    def _drop_outside_selection(monkeypatch, *, per_client: bool, tool_search_setting: str):
         use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="off")
         dropped: list[str] = []
         monkeypatch.setattr(server, "_unregistered_local_only_tools", dropped)
         monkeypatch.setattr(server, "SELECTION", _selection("get_sheet_data"))
+        monkeypatch.setattr(server, "PER_CLIENT_DEFAULT", per_client)
+        monkeypatch.setattr(server, "TOOL_SEARCH", tool_search_setting)
+        fake_mcp = MagicMock()
+        monkeypatch.setattr(server, "mcp", fake_mcp)
 
         async def sync_folder():
             pass
 
-        tool(local_only=True)(sync_folder)
+        assert tool(local_only=True)(sync_folder) is sync_folder
+        fake_mcp.tool.assert_not_called()
+        return dropped
+
+    def test_a_tool_nothing_could_reach_isnt_one_the_policy_dropped(self, monkeypatch):
+        # Outside the selection, with search off, the tool was out of reach anyway.
+        dropped = self._drop_outside_selection(
+            monkeypatch, per_client=False, tool_search_setting=tool_search.OFF
+        )
         assert dropped == []
+
+    def test_one_run_tool_could_have_run_is_reported(self, monkeypatch):
+        # #1778: outside the selection, run_tool would have run it.
+        dropped = self._drop_outside_selection(
+            monkeypatch, per_client=False, tool_search_setting=tool_search.AUTO
+        )
+        assert dropped == ["sync_folder"]
+
+    def test_one_the_per_client_default_would_have_listed_is_reported(self, monkeypatch):
+        # #1778: with ENABLED_TOOLS unset every tool registers, for the every-tool view.
+        dropped = self._drop_outside_selection(
+            monkeypatch, per_client=True, tool_search_setting=tool_search.OFF
+        )
+        assert dropped == ["sync_folder"]
 
     def test_full_mode_registers_every_local_only_tool(self):
         # The test process runs with the stdio default, full.
         registered = {t.name for t in mcp._tool_manager.list_tools()}
         assert registered >= _LOCAL_ONLY_TOOLS
+
+
+# The settings a policy subprocess test controls, set empty rather than removed:
+# load_dotenv fills a removed key from a developer's src/mcp_gee_sweet/.env, never
+# one already set, and an empty value means unset to each of them (PR #1781 QA round 1).
+_UNSET_SELECTION_ENV = dict.fromkeys(
+    ("LOCAL_FILE_ACCESS", "LOCAL_FILE_ROOTS", "LOCAL_FILE_ROOT", "ENABLED_TOOLS", "TOOL_SEARCH"),
+    "",
+)
 
 
 def _import_server_in_subprocess(argv: list[str], env: dict[str, str]):
@@ -1514,15 +1575,61 @@ def _import_server_in_subprocess(argv: list[str], env: dict[str, str]):
         "from mcp_gee_sweet import server\n"
         "print(json.dumps(sorted(t.name for t in server.mcp._tool_manager.list_tools())))\n"
     )
-    full_env = {
-        k: v for k, v in os.environ.items() if k not in ("LOCAL_FILE_ACCESS", "ENABLED_TOOLS")
-    }
-    full_env.update(env)
+    full_env = {**os.environ, **_UNSET_SELECTION_ENV, **env}
     proc = subprocess.run(
         [sys.executable, "-c", code], env=full_env, capture_output=True, text=True, timeout=120
     )
     assert proc.returncode == 0, proc.stderr
     return set(json.loads(proc.stdout.strip().splitlines()[-1])), proc.stderr
+
+
+def _unregistered_tools_in_subprocess(env: dict[str, str]) -> list[str]:
+    """server://auth-status's `local_file_access.unregistered_tools` from a fresh
+    interpreter launched under stdio with `env`, every _UNSET_SELECTION_ENV setting
+    unset unless `env` sets it."""
+    code = (
+        "import json, sys\n"
+        "sys.argv = ['mcp-gee-sweet']\n"
+        "from mcp_gee_sweet import server\n"
+        "print(json.dumps(server._local_file_access_status()['unregistered_tools']))\n"
+    )
+    full_env = {**os.environ, **_UNSET_SELECTION_ENV, **env}
+    proc = subprocess.run(
+        [sys.executable, "-c", code], env=full_env, capture_output=True, text=True, timeout=120
+    )
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+class TestUnregisteredToolsAtImport:
+    """#1778: off mode reports every local-only tool it kept out of a caller's
+    reach, not only the ones the selection selects."""
+
+    @pytest.mark.parametrize(
+        "env",
+        [
+            {},
+            {"TOOL_SEARCH": "off"},
+            {"ENABLED_TOOLS": "default"},
+            {"ENABLED_TOOLS": "get_sheet_data"},
+            {"ENABLED_TOOLS": "all"},
+            {"ENABLED_TOOLS": "local-files"},
+        ],
+        ids=["unset", "unset-search-off", "default", "one-tool", "all", "local-files"],
+    )
+    def test_every_local_only_tool_is_reported(self, env):
+        reported = _unregistered_tools_in_subprocess({"LOCAL_FILE_ACCESS": "off", **env})
+        assert reported == sorted(_LOCAL_ONLY_TOOLS)
+
+    def test_none_when_nothing_could_have_reached_them(self):
+        # A selection without them and no runner: off changed nothing a caller sees.
+        reported = _unregistered_tools_in_subprocess(
+            {"LOCAL_FILE_ACCESS": "off", "ENABLED_TOOLS": "get_sheet_data", "TOOL_SEARCH": "off"}
+        )
+        assert reported == []
+
+    def test_none_outside_off_mode(self):
+        assert _unregistered_tools_in_subprocess({"LOCAL_FILE_ACCESS": "full"}) == []
 
 
 class TestLocalFilePolicyAtImport:
@@ -1547,7 +1654,8 @@ class TestLocalFilePolicyAtImport:
             ["mcp-gee-sweet"],
             {"LOCAL_FILE_ACCESS": "off", "ENABLED_TOOLS": "sync_folder,get_sheet_data"},
         )
-        assert names == {"get_sheet_data"}
+        # Plus the tool-search tools, which the hidden tools bring in (#1750).
+        assert names == {"get_sheet_data", "search_tools", "run_read_tool", "run_tool"}
         assert "not registering local-only tools named in ENABLED_TOOLS: sync_folder" in stderr
 
     def test_a_named_tool_beside_all_still_warns_and_only_it_is_listed(self):
@@ -1691,8 +1799,7 @@ class TestInvalidPolicyOnlyStopsServing:
 
     @staticmethod
     def _run(code: str, env: dict[str, str]):
-        full_env = {k: v for k, v in os.environ.items() if not k.startswith("LOCAL_FILE")}
-        full_env.update(env)
+        full_env = {**os.environ, **_UNSET_SELECTION_ENV, **env}
         return subprocess.run(
             [sys.executable, "-c", code], env=full_env, capture_output=True, text=True, timeout=120
         )

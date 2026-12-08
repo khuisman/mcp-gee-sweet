@@ -21,7 +21,11 @@ from .emitter import (
     list_level_indents,
 )
 from .emitter import weighted_font_family as _weighted_font_family
-from .indices import element_spans, isolated_bullet_run_wrap_requests
+from .indices import (
+    _paragraph_end,
+    element_spans,
+    isolated_bullet_run_wrap_requests,
+)
 from .invalidation import doc_invalidating
 from .links import REASON_UNSAFE_SCHEME, link_refusal, storable_link_url
 
@@ -520,19 +524,6 @@ def _build_named_style_requests(
     ]
 
 
-def _paragraph_end(para: dict, para_start: int) -> int:
-    """The end of a paragraph item that carries no endIndex of its own: its
-    last element's end — element_spans, the one place element offsets are
-    worked out, so a run with no endIndex is its text's UTF-16 length — or one
-    past the start for a paragraph with no elements, which is still its
-    newline. A paragraph's last run includes the newline that ends it, so the
-    last element's end is the paragraph's end too (#1636)."""
-    end = None
-    for _start, element_end, _element in element_spans(para, para_start):
-        end = element_end
-    return end if end is not None else para_start + 1
-
-
 def _walk_body_items(
     items: list, start: int, on_paragraph: Callable[[dict, int, int], None]
 ) -> int:
@@ -552,11 +543,15 @@ def _walk_body_items(
     marker, a table of contents past its closing marker — or by the item's own
     one-index marker when it has no
     content to walk, so the next item never reuses its start (#1636, #1728).
+    A paragraph with no elements — `{}` and `{"elements": []}` alike — isn't
+    a paragraph start: nothing in it carries a style a probe could read, and
+    the item still advances the walk by its own endIndex or marker (#1740).
     The reconstruction matches the layout Docs really gives: a table, each of
     its rows and each cell take one index for their own structural marker and
     the content starts one past it — a 1x2 index-less table at 1 reads its
     paragraphs at 4 and 7, where Docs has them (#1728) — a row's or cell's
-    own startIndex is trusted the same way when present, and the table's own
+    own startIndex and endIndex are trusted the same way when present (#1740),
+    and the table's own
     closing marker follows its last cell, one past the last cell's endIndex,
     where Docs puts the item after it. A table of
     contents' entries begin one past the TOC's own marker, and its closing
@@ -568,7 +563,7 @@ def _walk_body_items(
         item_start = item.get("startIndex", offset)
         item_end = item.get("endIndex")
         para = item.get("paragraph")
-        if para:
+        if para and para.get("elements"):
             if item_end is None:
                 item_end = _paragraph_end(para, item_start)
             on_paragraph(item, item_start, item_end)
@@ -582,6 +577,10 @@ def _walk_body_items(
                     cell_offset = _walk_body_items(
                         cell.get("content") or [], cell_start + 1, on_paragraph
                     )
+                    if cell.get("endIndex") is not None:
+                        cell_offset = cell["endIndex"]
+                if row.get("endIndex") is not None:
+                    cell_offset = row["endIndex"]
             if item_end is None:
                 item_end = cell_offset + 1
         toc = item.get("tableOfContents")
@@ -599,12 +598,11 @@ def _is_paragraph_start(doc: dict, index: int) -> bool:
     #1584: Docs styles text inserted at such an index from the character
     after index (the paragraph's own first character), not from the newline
     before it, so a style-inheritance read must probe there instead. Walks
-    table cells and a table of contents' entries through _walk_body_items,
-    the same walk _RunLooks.from_document reads, so the probe and the read
-    can't disagree; a missing startIndex is carried forward from the previous
-    item (#1606), and a missing endIndex advances the walk by the item's own
-    content — shapes real API output produces only for a document's first
-    element (#1606, #1636)."""
+    table cells and a table of contents' entries through `_walk_body_items`,
+    the same walk `_RunLooks.from_document` reads, so the probe and the read
+    can't disagree; `_walk_body_items`'s own docstring describes the layout an
+    index-less item gets (#1606, #1636, #1728), including what the walk calls
+    an empty paragraph (#1740)."""
     found = False
 
     def on_paragraph(item: dict, item_start: int, item_end: int) -> None:
@@ -702,6 +700,87 @@ def _link_url_error(value: Any) -> str | None:
     return None
 
 
+_BORDER_SIDES = ("top", "right", "bottom", "left")
+
+
+def _cell_border_styles(spec: dict, label: str) -> dict[str, dict] | str:
+    """The `TableCellBorder` each edge of a cell gets from `spec`, keyed by side, or
+    why it can't be sent. Shared by `style_doc_table_cells` (a cell dict) and
+    `apply_theme` (its "table" entry).
+
+    An edge with a `border_<side>` dict takes each field it leaves out from the
+    uniform `border_color`/`border_width`/`border_dash_style`; an edge without one
+    takes the uniform border, if any of those keys is given, else is left out.
+
+    Docs refuses a border with no color as "transparent", even at width 0, and tells
+    the caller to "make its width 0", and one with no width as "Unsupported dimension
+    unit" (both checked live, #1789). Neither names what's missing, so an edge that
+    would go without either is refused here, before any call, naming the keys.
+
+    A key whose value is null counts as left out, in the uniform keys and in a
+    `border_<side>` dict: sent as given, a null color stored a black border and a
+    null width a 0-width one (checked live, PR #1794 QA round 1).
+    """
+    color = spec.get("border_color")
+    width = spec.get("border_width")
+    dash_style = spec.get("border_dash_style")
+    uniform: dict | None = None
+    if color is not None or width is not None or dash_style is not None:
+        uniform = {}
+        if color is not None:
+            uniform["color"] = {"color": {"rgbColor": color}}
+        if width is not None:
+            uniform["width"] = {"magnitude": width, "unit": "PT"}
+        uniform["dashStyle"] = dash_style if dash_style is not None else "SOLID"
+
+    borders: dict[str, dict] = {}
+    for side in _BORDER_SIDES:
+        edge_key = f"border_{side}"
+        if edge_key not in spec:
+            if uniform is not None:
+                borders[side] = uniform
+            continue
+        edge_spec = spec[edge_key]
+        if not isinstance(edge_spec, dict):
+            return (
+                f"{label}'{edge_key}' must be a dict with optional "
+                f"'color'/'width'/'dash_style' keys, got {type(edge_spec).__name__}"
+            )
+        border: dict = {}
+        if edge_spec.get("color") is not None:
+            border["color"] = {"color": {"rgbColor": edge_spec["color"]}}
+        elif uniform is not None and "color" in uniform:
+            border["color"] = uniform["color"]
+        if edge_spec.get("width") is not None:
+            border["width"] = {"magnitude": edge_spec["width"], "unit": "PT"}
+        elif uniform is not None and "width" in uniform:
+            border["width"] = uniform["width"]
+        if edge_spec.get("dash_style") is not None:
+            border["dashStyle"] = edge_spec["dash_style"]
+        elif uniform is not None:
+            border["dashStyle"] = uniform["dashStyle"]
+        else:
+            border["dashStyle"] = "SOLID"
+        borders[side] = border
+
+    problems = []
+    for field, uniform_key in (("color", "border_color"), ("width", "border_width")):
+        sides = [side for side in _BORDER_SIDES if side in borders and field not in borders[side]]
+        if sides:
+            edges = sides[0] if len(sides) == 1 else f"{', '.join(sides[:-1])} and {sides[-1]}"
+            problems.append(
+                f"the {edges} border{'s' if len(sides) > 1 else ''} would be sent with no "
+                f"{field}: give {uniform_key}, or '{field}' in border_<side>"
+            )
+    if problems:
+        return (
+            f"{label}{'; '.join(problems)}. Docs refuses a table cell border without "
+            "both a color and a width; to hide a border, give border_width 0 with a "
+            "border_color"
+        )
+    return borders
+
+
 # The weight Docs gives text when nothing sets one, and what a font request sends
 # when it names none.
 _DEFAULT_WEIGHT = 400
@@ -763,12 +842,11 @@ class _RunLooks:
     @classmethod
     def from_document(cls, doc: dict) -> "_RunLooks":
         """Walk the body, table cells (#1289 item 4) and a table of contents'
-        entries (#1289 item 6) through _walk_body_items — the same walk
+        entries (#1289 item 6) through `_walk_body_items` — the same walk
         `_is_paragraph_start` probes, so the read and the probe can't disagree
-        about where a paragraph starts (#1636). A structural element with no
-        startIndex (usually the document's first) starts where the one before
-        it ended; one with no endIndex either advances the walk by its own
-        content (#1636)."""
+        about where a paragraph starts (#1636). `_walk_body_items`'s own
+        docstring describes the layout an index-less item gets (#1636, #1728)
+        and what the walk calls an empty paragraph (#1740)."""
         named_weights = _named_style_weights(doc)
         looks: list[_Look] = []
         paragraphs: list[tuple[int, int, str]] = []
@@ -1526,18 +1604,11 @@ def register(tool):
 
         Note:
             Setting named_style_type to the style a paragraph already has clears its
-            runs' inline text styles (bold, italic, underline, font): updateParagraphStyle
-            re-applies the named style's own text properties to them. Changing a
-            paragraph to a different named style keeps its runs' inline text styles
-            (both checked live). Within one call, a range dict carrying
-            named_style_type plus text-style fields is applied paragraph-style-first,
-            text-style-after, so the text styles named in the same dict are applied
-            after the named style's re-application — no second call is needed for
-            those. A separate call only restores per-run formatting the paragraph
-            already had elsewhere, and only after reading the runs to know it.
-            Passing only text-style fields never takes the updateParagraphStyle path.
-            Setting named_style_type also clears the paragraph's own line_spacing,
-            space_above and space_below, except any the same range dict sets.
+            runs' bold, italic, underline and font, and the paragraph's own
+            line_spacing, space_above and space_below, except any the same range
+            dict sets; changing to a different style keeps all of them. Text styles
+            in the same range dict are applied after the named style, so they
+            stick.
         """
         lc = ctx.request_context.lifespan_context
         if not ranges:
@@ -1673,11 +1744,14 @@ def register(tool):
                     per-edge override, each {"color": {...}, "width": float,
                     "dash_style": str}. Any field omitted from a per-edge dict falls
                     back to the uniform border_color/border_width/border_dash_style
-                    above, if given (the Docs API rejects a border with non-zero width
-                    and no color as "transparent", so a width-only override needs a
-                    color from somewhere). An edge with no border_<side> key falls back
+                    above, if given. An edge with no border_<side> key falls back
                     entirely to the uniform border_color/border_width/border_dash_style,
                     if given; with neither, that edge's border is left untouched.
+                    Every border set needs both a color and a width, from its own
+                    dict or the uniform keys, even a hidden one at width 0: a call
+                    that leaves either out (a null value counts as left out)
+                    returns {"error"} naming the edge and the key, before any
+                    request.
                 row_span (int): default 1
                 column_span (int): default 1
 
@@ -1701,18 +1775,17 @@ def register(tool):
                "border_bottom": {"color": {"red": 0, "green": 0, "blue": 0}, "width": 1.0}}
             ]
 
-        For form-style column alignment (labels/values lined up without a visible
-        table, since tabStops is read-only), zero padding on every cell is
-        the confirmed part of the recipe; whether border_width: 0 also suppresses
-        a table's default visible border is not yet verified against the live API. See
-        docs/design/borderless-table-columns.md.
+        For labels and values lined up without a visible table (the Docs API can't
+        set tab stops), set border_width 0 with a border_color, and padding_top,
+        padding_right, padding_bottom and padding_left all 0, on every cell of a
+        table from insert_doc_table.
         """
         lc = ctx.request_context.lifespan_context
         if not cells:
             return {"error": "cells list is empty"}
 
         requests = []
-        for cell in cells:
+        for position, cell in enumerate(cells):
             table_cell_style = {}
             fields = []
 
@@ -1729,52 +1802,13 @@ def register(tool):
                     table_cell_style[api_key] = {"magnitude": cell[key], "unit": "PT"}
                     fields.append(api_key)
 
-            has_uniform_border = (
-                "border_color" in cell or "border_width" in cell or "border_dash_style" in cell
-            )
-            uniform_border: dict | None = None
-            if has_uniform_border:
-                uniform_border = {}
-                if "border_color" in cell:
-                    uniform_border["color"] = {"color": {"rgbColor": cell["border_color"]}}
-                if "border_width" in cell:
-                    uniform_border["width"] = {"magnitude": cell["border_width"], "unit": "PT"}
-                uniform_border["dashStyle"] = cell.get("border_dash_style", "SOLID")
-
-            for side in ("top", "right", "bottom", "left"):
-                edge_key = f"border_{side}"
+            borders = _cell_border_styles(cell, f"cells[{position}]: ")
+            if isinstance(borders, str):
+                return {"error": borders}
+            for side, border in borders.items():
                 api_key = f"border{side.capitalize()}"
-                if edge_key in cell:
-                    edge_spec = cell[edge_key]
-                    if not isinstance(edge_spec, dict):
-                        return {
-                            "error": f"'{edge_key}' must be a dict with optional "
-                            f"'color'/'width'/'dash_style' keys, got "
-                            f"{type(edge_spec).__name__}"
-                        }
-                    border = {}
-                    if "color" in edge_spec:
-                        border["color"] = {"color": {"rgbColor": edge_spec["color"]}}
-                    elif uniform_border is not None and "color" in uniform_border:
-                        # The Docs API rejects a border with a non-zero width and no
-                        # color as "transparent" — an edge override that only sets
-                        # width must still inherit a color from somewhere.
-                        border["color"] = uniform_border["color"]
-                    if "width" in edge_spec:
-                        border["width"] = {"magnitude": edge_spec["width"], "unit": "PT"}
-                    elif uniform_border is not None and "width" in uniform_border:
-                        border["width"] = uniform_border["width"]
-                    if "dash_style" in edge_spec:
-                        border["dashStyle"] = edge_spec["dash_style"]
-                    elif uniform_border is not None:
-                        border["dashStyle"] = uniform_border["dashStyle"]
-                    else:
-                        border["dashStyle"] = "SOLID"
-                    table_cell_style[api_key] = border
-                    fields.append(api_key)
-                elif uniform_border is not None:
-                    table_cell_style[api_key] = uniform_border
-                    fields.append(api_key)
+                table_cell_style[api_key] = border
+                fields.append(api_key)
 
             if not table_cell_style:
                 continue
@@ -1843,20 +1877,21 @@ def register(tool):
         nesting_level is absolute: a paragraph already in a list is re-bulleted at
         the level asked for, with no need to clear it first, and repeating the same
         call changes nothing. The other items of a target paragraph's list keep
-        their own levels and numbering. The list continues past what sits inside one
-        of its items (a list nested deeper than the item, or an unlisted paragraph
-        indented to the item's text), which keeps its own list or none. A nested
-        list that doesn't use one of the two presets below unchanged (a checklist,
-        custom glyphs or start numbers) ends the list there. A target paragraph
-        inside a nested list, kept deeper than its item, stays in that list.
+        their own levels and numbering. A target in an existing list is re-bulleted
+        together with the touching stretch of that list around it: its items, and
+        the blocks and nested lists inside them, which keep their own list (or
+        none). The stretch ends at a table, an unindented paragraph outside the
+        list, another list at the same or a shallower level, or a nested list that
+        isn't exactly one of the two presets below (a checklist, custom glyphs, or
+        a custom start number or indents). A target paragraph inside a nested list,
+        kept deeper than its item, stays in that list.
 
         A range right after a list item always starts a list of its own; to add a
         paragraph to an existing list, include that list's items in the call. A
         quoted paragraph keeps its quote's indent on top of its list level's. Every
         marker the call remakes keeps the look it had (a paragraph that wasn't
         listed gets a plain one), and each paragraph's text keeps its own styles. A
-        paragraph whose text opens with a literal tab loses it, since the API would
-        read the tab as one more nesting level.
+        paragraph whose text opens with a literal tab loses it.
 
         Use get_doc_structure to obtain start_index/end_index for each target
         range: typically one paragraph's own startIndex/endIndex, or a contiguous
@@ -1871,18 +1906,23 @@ def register(tool):
                 bullet_preset (str, optional): "BULLET_DISC_CIRCLE_SQUARE"
                     (unordered) or "NUMBERED_DECIMAL_ALPHA_ROMAN" (ordered), the
                     two presets this tool is tested with; any other Docs API
-                    preset name is passed through as given. If omitted, an
-                    already-listed paragraph keeps its own list's style, and a
-                    paragraph with no list gets "BULLET_DISC_CIRCLE_SQUARE".
+                    preset name is passed through as given. If omitted, a run
+                    of touching paragraphs takes the preset another range in it
+                    names; failing that, the kind (numbered or bulleted) of the
+                    first item of an existing list in it whose level has a
+                    numbered or symbol glyph, remade with the matching preset
+                    above; failing that, "BULLET_DISC_CIRCLE_SQUARE". Adjacent
+                    ranges with different presets become separate lists.
                 nesting_level (int, optional): 0 = top-level (default), 1 =
                     one level indented, etc. Must be >= 0.
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent.
             {"error": ...} if ranges is empty, a nesting_level is negative, a
-            range doesn't overlap any paragraph, two explicitly-requested
-            contiguous paragraphs specify conflicting presets, a paragraph in
-            a nested list is given another preset, or the Docs API call fails.
+            range doesn't overlap any paragraph, two different bullet_presets end
+            up in one run of touching paragraphs (joined by a listed paragraph or
+            by a range without a preset), a paragraph that stays in a nested list
+            is given another preset, or the Docs API call fails.
         """
         lc = ctx.request_context.lifespan_context
         if not ranges:
@@ -2121,13 +2161,10 @@ def register(tool):
         ctx: Context = None,
     ) -> dict[str, Any]:
         """
-        Remove list membership (bullets/numbering) from one or more paragraph
-        ranges, leaving each paragraph's text and other styling untouched.
-        The API keeps a nested item's indent as paragraph indentation (36pt
-        per nesting level for the standard presets), so a nested item stays
-        indented after its bullet is gone; a top-level item doesn't. A quoted
-        item is left at its quote's indent instead, without its level's, so it
-        reads back as the quote it was.
+        Remove bullets/numbering from one or more paragraph ranges; text and
+        character styles are unchanged. A nested item keeps an indent of 36pt per
+        former level (a top-level item has none); a quoted item keeps only its
+        quote's indent.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -2136,10 +2173,20 @@ def register(tool):
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent.
+            {"error": ...} if ranges is empty, a range lacks start_index or
+            end_index, or reading or updating the doc fails.
         """
         lc = ctx.request_context.lifespan_context
         if not ranges:
             return {"error": "ranges list is empty"}
+        # Checked before any call: the request list below indexes both keys, and a
+        # missing one raised a bare KeyError (PR #1776 QA round 1).
+        for r in ranges:
+            missing = [k for k in ("start_index", "end_index") if k not in r]
+            if missing:
+                return {
+                    "error": f"each range needs start_index and end_index; missing {missing[0]}"
+                }
 
         requests = [
             {
@@ -2212,8 +2259,8 @@ def register(tool):
         and 10pt, the spacing a Markdown or HTML write puts around blocks and between
         paragraphs. Text added after a doc's final table, where a write leaves an empty
         paragraph at 1% line spacing with no spacing, is skipped too, whatever its named
-        style: a later paragraph of the same style decides, and only when there is none
-        is it read, giving its font but no line spacing, spacing or 1pt font.
+        style; it's used only when no other paragraph of its style exists, and then
+        without its line spacing, spacing or 1pt size.
 
         Subsequent paragraphs of the same named style type that differ in style are
         ignored — they are treated as intentional individual overrides outside the theme.
@@ -2277,12 +2324,12 @@ def register(tool):
         Most docs leave named styles at Google's defaults even when paragraphs look
         custom — because humans usually format text directly without updating named styles.
         In that case this tool returns Google's defaults (Arial/Roboto etc.), which may
-        not reflect the doc's actual appearance. Use get_doc_theme to read what the doc
-        actually looks like based on applied paragraph styles.
+        not reflect the doc's actual appearance.
 
-        Calling both tools and comparing results is useful: if they agree, named styles
-        are in sync with actual content; if they differ, styles were applied directly to
-        paragraphs without updating named style definitions.
+        To compare named styles with what the body actually uses, call
+        get_doc_theme(source="both"): if the two agree, named styles are in sync with
+        the content; if they differ, styles were applied directly to paragraphs without
+        updating the named style definitions.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -2316,21 +2363,24 @@ def register(tool):
         style defaults via updateNamedStyle. Paragraphs that have explicit individual style
         overrides are unaffected — their styles take precedence over the named style
         defaults. This preserves intentional per-paragraph variations (e.g. a section
-        deliberately styled in a different colour). One exception: a NORMAL_TEXT entry
-        with space_above or space_below replaces the 10pt space below a paragraph that
-        a Markdown or HTML write leaves between paragraphs, so the theme's spacing shows.
+        deliberately styled in a different colour).
+
+        In either mode, a NORMAL_TEXT entry with space_above or space_below removes the
+        10pt paragraph gaps a Markdown or HTML write added (next to tables too, on the
+        side the theme sets), so the theme's spacing shows.
 
         For AI-generated docs where all content uses explicit paragraph/run styles, the
         default mode updates the named style definitions but does not visually change
         existing content. New paragraphs added without explicit styles will inherit the
         updated named style defaults.
 
-        Set overwrite=True to also apply the theme directly to all existing paragraphs,
-        overwriting their current styles including any individual overrides. An empty
-        line that a Markdown or HTML write shrank to nearly no height (between two quotes,
-        before a table, or after a doc's final table) keeps its spacing and its 1pt font,
-        or it would show as a blank line or push a blank last page; anything put in one
-        (text or an image) gets the theme's spacing.
+        Set overwrite=True to also apply the theme directly to every body paragraph
+        outside tables (not headers, footers or footnotes), overwriting their current
+        styles including any individual overrides. An empty line that a Markdown or
+        HTML write shrank to nearly no height (between two quotes, before a table, or
+        after a doc's final table) keeps its spacing and its 1pt font, or it would show
+        as a blank line or push a blank last page; anything put in one (text or an
+        image) gets the theme's spacing.
 
         Theme entry keys (NORMAL_TEXT, HEADING_1-6, TITLE, SUBTITLE). Each entry can
         include (all optional):
@@ -2343,25 +2393,27 @@ def register(tool):
         weight (a Light or Medium face), and with overwrite=True each run's bold and
         weight, its own or its named style's, unless the entry sets bold.
 
-        An optional "table" key applies styling to every table currently in the document:
+        An optional "table" key applies styling to every top-level table in the body (a
+        table nested in a cell isn't styled):
           border_color (dict), border_width (float, points),
           border_dash_style (str, default "SOLID"),
           border_top, border_right, border_bottom, border_left (dict): optional
               per-edge override, each {"color": {...}, "width": float, "dash_style": str}.
               Any field omitted from a per-edge dict falls back to the uniform
-              border_color/border_width/border_dash_style above, if given (the Docs API
-              rejects a border with non-zero width and no color as "transparent", so a
-              width-only override needs a color from somewhere). An edge with no
-              border_<side> key falls back entirely to the uniform border_color/
-              border_width/border_dash_style, if given.
+              border_color/border_width/border_dash_style above, if given. An edge with
+              no border_<side> key falls back entirely to the uniform border_color/
+              border_width/border_dash_style, if given. Every border set needs both a
+              color and a width, even a hidden one at width 0: a theme that leaves
+              either out (a null value counts as left out) returns {"error"} naming
+              the edge and the key, before any request.
           cell_padding (float, points — all four sides),
           header_background (dict) — first row only
 
         Args:
             doc_id: The Google Doc file ID.
             theme: Theme dict. See above for schema.
-            overwrite: If True, also apply styles directly to existing paragraphs,
-                overwriting individual per-paragraph style overrides.
+            overwrite: If True, also apply styles directly to every body paragraph
+                outside tables, overwriting individual per-paragraph style overrides.
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent.
@@ -2378,6 +2430,14 @@ def register(tool):
                 problem = _font_family_error(entry["font_family"], nullable=False)
                 if problem:
                     return {"error": f"theme[{style_type!r}]: {problem}"}
+        table_borders: dict[str, dict] = {}
+        if table_style:
+            if not isinstance(table_style, dict):
+                return {"error": f"theme['table'] must be a dict, got {type(table_style).__name__}"}
+            borders = _cell_border_styles(table_style, "theme['table']: ")
+            if isinstance(borders, str):
+                return {"error": borders}
+            table_borders = borders
 
         requests = []
 
@@ -2494,54 +2554,6 @@ def register(tool):
                     )
 
         if table_style and doc:
-            has_uniform_border = any(
-                k in table_style for k in ("border_color", "border_width", "border_dash_style")
-            )
-            uniform_border: dict | None = None
-            if has_uniform_border:
-                uniform_border = {}
-                if "border_color" in table_style:
-                    uniform_border["color"] = {"color": {"rgbColor": table_style["border_color"]}}
-                if "border_width" in table_style:
-                    uniform_border["width"] = {
-                        "magnitude": table_style["border_width"],
-                        "unit": "PT",
-                    }
-                uniform_border["dashStyle"] = table_style.get("border_dash_style", "SOLID")
-
-            edge_borders: dict[str, dict] = {}
-            for side in ("top", "right", "bottom", "left"):
-                edge_key = f"border_{side}"
-                if edge_key in table_style:
-                    edge_spec = table_style[edge_key]
-                    if not isinstance(edge_spec, dict):
-                        return {
-                            "error": f"table['{edge_key}'] must be a dict with optional "
-                            f"'color'/'width'/'dash_style' keys, got "
-                            f"{type(edge_spec).__name__}"
-                        }
-                    edge_border: dict = {}
-                    if "color" in edge_spec:
-                        edge_border["color"] = {"color": {"rgbColor": edge_spec["color"]}}
-                    elif uniform_border is not None and "color" in uniform_border:
-                        # The Docs API rejects a border with a non-zero width and no
-                        # color as "transparent" — a width-only override needs a color
-                        # from somewhere.
-                        edge_border["color"] = uniform_border["color"]
-                    if "width" in edge_spec:
-                        edge_border["width"] = {"magnitude": edge_spec["width"], "unit": "PT"}
-                    elif uniform_border is not None and "width" in uniform_border:
-                        edge_border["width"] = uniform_border["width"]
-                    if "dash_style" in edge_spec:
-                        edge_border["dashStyle"] = edge_spec["dash_style"]
-                    elif uniform_border is not None:
-                        edge_border["dashStyle"] = uniform_border["dashStyle"]
-                    else:
-                        edge_border["dashStyle"] = "SOLID"
-                    edge_borders[side] = edge_border
-
-            has_borders = has_uniform_border or bool(edge_borders)
-
             for elem in doc.get("body", {}).get("content", []):
                 if "table" not in elem:
                     continue
@@ -2570,13 +2582,9 @@ def register(tool):
                             cell_style[f"padding{side}"] = {"magnitude": pad, "unit": "PT"}
                             style_fields.append(f"padding{side}")
 
-                    if has_borders:
-                        for side in ("Top", "Right", "Bottom", "Left"):
-                            resolved_border = edge_borders.get(side.lower(), uniform_border)
-                            if resolved_border is None:
-                                continue
-                            cell_style[f"border{side}"] = resolved_border
-                            style_fields.append(f"border{side}")
+                    for side, border in table_borders.items():
+                        cell_style[f"border{side.capitalize()}"] = border
+                        style_fields.append(f"border{side.capitalize()}")
 
                     if not style_fields:
                         continue

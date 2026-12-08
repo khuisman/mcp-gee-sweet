@@ -344,6 +344,10 @@ Rio's first pass on PR #1318, a roadmap-only edit of Kai's, ran `/qa-kickoff` as
 
 PR #1374, Amy's contributor-docs change, touches `README.md`, `CONTRIBUTING.md`, and `.github/PULL_REQUEST_TEMPLATE.md`, and no path under `docs/`. `rio.md` then gave it `qa-approved`, while `amy.md` says her PRs need `docs-qa-approved`. The maintainer decided `docs-qa-approved` is right, so `rio.md` now names those three files. The list is explicit so that workflow files and the rest of `.github/` stay on `qa-approved`. `qa-kickoff.md`'s `/code-review` skip widened to the same files, since it's the only instruction to do the claim check the label promises.
 
+### Release notes count as docs (2026-12-06)
+
+PR #1788 was Amy's release-notes PR, and it touched only root `CHANGELOG.md` and files under `changelog.d/`. Neither path was on `rio.md`'s docs-only list, so `qa-kickoff.md` asked for a full `/code-review` and Rio applied `qa-approved`. `merge-pr.md`, though, requires `docs-qa-approved` on a `docs/amy/` branch. A release note is prose checked against its source, the case #1374 settled for `README.md` and `CONTRIBUTING.md`, so both lists now name the two changelog paths. The `/code-review` on #1788 sent back three notes; two of them it found by comparing the note with the `v0.9.6` tag's code, since they described a fix to behavior no release had shipped. So `qa-kickoff.md`'s claim check now has QA compare a release note with the last stable tag's code too.
+
 ### A fix pushed by a session the branch doesn't name (2026-11-20)
 
 PR #1561 came from a `chore/worker/...` branch, so under "The pass" its author was the user. After Rio sent round 1 back, Bob pushed the fix with the user's approval and messaged Rio to re-verify. The go-ahead list accepted a fix notice only from the author or Kai, so Rio asked the user, who said yes. The extra round-trip added nothing: the user had already started the PR's QA cycle and approved the push. The fixer's notice now counts too. Every persona pushes through one GitHub account, so Rio can't confirm who pushed; in Bob's prompt-QA review (PR #1571) the rule gained a condition Rio can check itself: the PR's head has moved past the commit in Rio's latest `sent back` verdict. It covers only a re-verification round on a PR Rio already sent back; a first pass still needs the user or Kai's relayed hand-off.
@@ -567,6 +571,12 @@ Moved from `kai.md`'s "Coordinating sessions" and Release scoping rule 2 when PR
 - **Main step 7 from the main checkout would have published 0.9.4.** That checkout is on `develop`, whose `server.json` lagged until the merge-back, so the registry publish ran from the hotfix worktree instead.
 - **The merge-back conflicted in `CHANGELOG.md`.** The fix PR's `[0.9.5] — Unreleased` entry met the hotfix branch's dated one. Kai resolved it to the dated entry with the maintainer's approval. The hotfix section now says to expect this.
 - **A locked next-version fill.** In the same day's triage, the rubric sent non-urgent defects to "the next version", ornithomimus, whose fill was locked. That would have meant eight `needs-version-call`s. The maintainer approved placing them in ankylosaurus instead, now `kai.md`'s "Release scoping" definition of "next version".
+
+### v0.9.7 cut: asks for sessions already running, and the release's slow steps
+
+- **Kai asked the user to start sessions that were already running, three times on 2026-12-06,** during the ankylosaurus blocker merges. Each ask was carried over from an earlier report without re-reading the session's status file or `ListAgents`. The user: "they're both running, why don't you know that?", "I keep having to tell my orchestrator things he should know", "three for three". `kai.md`'s status-file rule covered acting on a PR or ticket, not an ask about a session. Hence the "Before you tell the user a session isn't running" bullet in "Coordinating sessions".
+- **The registry login moved to publish time.** For v0.9.6 an up-front `mcp-publisher login` had expired by step 7, and the user asked for the login to start at the publish step instead ("don't ask ahead of time"). For v0.9.7 Kai started the device login in the background right after creating the release, and the publish went through as soon as PyPI confirmed. `release.md`'s precondition said the opposite until this retro.
+- **The `next-release` move ran about 150 sequential `gh issue edit` calls,** outlasted the foreground timeout, and left three velociraptor tickets unlabeled, caught by step 10's count check. The user asked why everything was taking three minutes. `release.md` step 10 now runs the loops in the background and reconciles a mismatch.
 
 ## `bob.md`
 

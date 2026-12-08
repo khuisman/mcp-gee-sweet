@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from mcp_gee_sweet import tool_groups  # noqa: E402
+from mcp_gee_sweet import tool_groups, tool_search  # noqa: E402
 from mcp_gee_sweet.tools import register_all  # noqa: E402
 
 TOOLS_MD = ROOT / "docs" / "tools.md"
@@ -216,7 +216,7 @@ Two resources are available (read-only, not tools):
 GROUP_DESCRIPTIONS = {
     tool_groups.DEFAULT: (
         "Everyday reading and writing across all five services. What an unset or "
-        "empty `ENABLED_TOOLS` loads"
+        "empty `ENABLED_TOOLS` lists for a client that loads every tool up front"
     ),
     tool_groups.ALL: "Every tool, plus the deprecated alias of each recently renamed tool",
     "sheets": (
@@ -388,8 +388,39 @@ def render_tools_md(funcs, groups_by_name: dict[str, frozenset[str]]) -> str:
             "Add a section (or predicate) for them in scripts/gen_tool_docs.py."
         )
 
+    lines += render_search_section()
     lines.append(MCP_RESOURCES)
     return "\n".join(lines).rstrip() + "\n"
+
+
+def render_search_section() -> list[str]:
+    """The tool-search tools (#1750): no group selects them, so they aren't in the
+    count above. They register when the selection hides a tool, an unset
+    ENABLED_TOOLS included (#1751)."""
+    lines = [
+        "## Tool search",
+        "",
+        "These three register when the selection hides a tool they can reach, whether "
+        "`ENABLED_TOOLS` leaves it out or is unset, where only a client given the "
+        "default view lists them (see [Default tool set per client]"
+        "(configuration.md#default-tool-set-per-client)). Any `TOOL_SEARCH` value but "
+        "`auto` turns them off. No group or name in "
+        "`ENABLED_TOOLS` selects them. They reach every hidden tool except those "
+        "`LOCAL_FILE_ACCESS=off` leaves out; see [Reaching hidden tools]"
+        "(configuration.md#reaching-hidden-tools).",
+        "",
+        "| Tool | Description | Key parameters | Annotations |",
+        "|---|---|---|---|",
+    ]
+    for func, annotations in tool_search.SEARCH_TOOLS:
+        hints = ", ".join(
+            f"`{key}`"
+            for key, value in annotations.model_dump(by_alias=True, exclude_none=True).items()
+            if key != "title" and value
+        )
+        lines.append(f"| `{func.__name__}` | {summary(func)} | {param_list(func)} | {hints} |")
+    lines.append("")
+    return lines
 
 
 def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
@@ -423,12 +454,15 @@ def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
         "",
         GENERATED_BANNER,
         "",
-        f"By default the server registers the `default` tool group, {len(default_names)} "
-        f"of the {len(groups_by_name)} tools. Use `ENABLED_TOOLS` (or `--include-tools` "
-        "on the CLI) to choose the tools you need: it takes tool names and group names, "
-        "and the server registers their union. Fewer tools reduce the AI's context "
-        "window cost — each registered tool is a name the model must reason about on "
-        "every call.",
+        "By default the server chooses the tool set per client: a client that usually "
+        "loads tools lazily, such as Claude Code, lists every tool, and any other client "
+        f"lists the `default` tool group, {len(default_names)} of the "
+        f"{len(groups_by_name)} tools (see [Default tool set per client]"
+        "(#default-tool-set-per-client)). Use `ENABLED_TOOLS` (or `--include-tools` on "
+        "the CLI) to choose the tools you need for every client: it takes tool names and "
+        "group names, and the server registers their union. Fewer tools reduce the AI's "
+        "context window cost for a client that loads every tool up front — each "
+        "registered tool is a name the model must reason about on every call.",
         "",
         "```bash",
         "# Environment variable: the default set, plus the local-file tools",
@@ -438,14 +472,25 @@ def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
         "uv run mcp-gee-sweet --include-tools docs,list_events",
         "```",
         "",
-        "If neither is set, or the value is empty, the `default` group is registered. "
+        "If neither is set, or the value is empty, the tool set is chosen per client. "
+        "Set, even to `default` or `all`, it's the same list for every client. "
         "`ENABLED_TOOLS=all` (or `--include-tools all`) registers every tool. Listed "
         "with other entries, `all` still registers every tool. Entries are "
         "case-sensitive, and one that names no tool or group (`ALL`, a typo) is logged "
         "as a warning at startup and otherwise ignored. The startup log, the server's "
         "instructions to the client, and `server://auth-status` each say which tools "
-        "loaded. `ENABLED_TOOLS` also decides which Google scopes the server asks for: "
+        "loaded; with `ENABLED_TOOLS` unset, the instructions name no set, and the "
+        "log records the set each client gets when it connects. `ENABLED_TOOLS` also "
+        "decides which Google scopes the server asks for: "
         "with no Gmail tool selected, it never asks for mailbox access.",
+        "",
+        "A tool left out isn't lost. Unless `ENABLED_TOOLS` is `all` or `TOOL_SEARCH=off` is "
+        "set, the server also registers `search_tools`, `run_read_tool` and `run_tool`, "
+        "which find and run the tools it doesn't list; see [Reaching hidden tools]"
+        "(#reaching-hidden-tools). With `ENABLED_TOOLS` unset, only a client listing "
+        "`default` lists them. So `ENABLED_TOOLS` decides what a client lists, not what "
+        "the model can run: to keep the model away from local files, set "
+        "`LOCAL_FILE_ACCESS=off` ([Local file access](#local-file-access)).",
         "",
         "### Tool groups",
         "",
@@ -468,7 +513,7 @@ def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
         "**What `default` leaves out.** It has no tool that only works on local files, "
         "so local upload, download and sync, CSV import, and the Markdown file tools ("
         + ", ".join(f"`{name}`" for name in DEFAULT_LEAVES_OUT)
-        + ", ...) need `local-files` or their "
+        + ", ...) are listed only with `local-files` or their "
         "own names. It also leaves out most structural tools: Sheets formatting and "
         "charts, Docs tables and themes, file comments, calendar management, and Drive "
         "trash. Add a service group, or the tool names, for those.",
@@ -477,28 +522,31 @@ def render_filtering_block(groups_by_name: dict[str, frozenset[str]]) -> str:
         "`default,local-files` or `default,comments,insert_doc_table`; a tool named "
         "twice loads once. Some MCP clients cap how many tools they accept, and every "
         f"group but `all` is under {CLIENT_TOOL_LIMIT}, the lowest cap a current client "
-        f"documents. {_old_cursor_note(len(default_names))} A combination can go over "
+        f"documents. {_old_cursor_note(len(default_names) + len(tool_search.SEARCH_TOOLS))} "
+        "A combination can go over "
         "a cap. Adding up the counts above gives an upper bound, since groups overlap "
         "and a tool in two loads once; Windsurf's cap also counts every other "
         "server's tools. See [Clients with a tool limit]"
         "(client-setup.md#clients-with-a-tool-limit) for each client's setting.",
         "",
     ]
-    check_names("\n".join(lines), set(groups_by_name))
+    check_names("\n".join(lines), set(groups_by_name) | set(tool_search.SEARCH_TOOL_NAMES))
     return "\n".join(lines)
 
 
 def _old_cursor_note(default_count: int) -> str:
-    """Where `default` stands against the 40-tool cap of older Cursor builds."""
+    """Where `default`, with the three tool-search tools it registers alongside, stands
+    against the 40-tool cap of older Cursor builds."""
     limit = OLD_CURSOR_TOOL_LIMIT
+    what = f"`default` with the tool-search tools ({default_count})"
     if default_count < limit:
-        return f"`default` ({default_count}) is also under the {limit} older Cursor builds allowed."
+        return f"{what} is also under the {limit} older Cursor builds allowed."
     if default_count == limit:
         return (
-            f"`default` ({default_count}) is exactly the {limit} older Cursor builds "
+            f"{what} is exactly the {limit} older Cursor builds "
             "allowed, so there it leaves no room for another server's tools."
         )
-    return f"`default` ({default_count}) is over the {limit} older Cursor builds allowed."
+    return f"{what} is over the {limit} older Cursor builds allowed."
 
 
 def write_if_changed(path: Path, content: str) -> bool:

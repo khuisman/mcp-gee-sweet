@@ -69,6 +69,11 @@ def set_gmail_enabled(enabled: bool) -> None:
     _gmail_enabled = enabled
 
 
+def gmail_enabled() -> bool:
+    """Whether a Gmail tool is registered, so Gmail's scope is requested (#790)."""
+    return _gmail_enabled
+
+
 # Set by _oauth_creds when the saved token is missing only Gmail scopes: the server
 # still starts (Sheets/Drive/Calendar/Activity are unaffected) and every Gmail tool
 # returns this message as its error instead of calling the API. A startup failure

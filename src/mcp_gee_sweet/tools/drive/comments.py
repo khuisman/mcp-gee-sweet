@@ -221,15 +221,15 @@ def register(tool):
             - file_id: echoed back for reference
             - comments: list of comments, each with id, content, author
               (display_name, email_address), created_time, modified_time, resolved,
-              deleted, quoted_text (the anchored text, if any), and replies. Each
+              deleted, quoted_text (the text the comment quotes, if any), and replies. Each
               reply has id, content, author, created_time, modified_time, deleted,
               and action ("resolve" or "reopen", or None for an ordinary reply) —
               replies have no resolved or quoted_text field of their own; a
               comment's resolved status is derived from its most recent reply's
               action.
             - next_page_token: present when more results are available
-            Raises ValueError if the response exceeds a safety cap (see
-            MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured default) —
+            Raises ValueError if the response exceeds a safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS) —
             lower page_size and paginate via next_page_token instead of raising the cap.
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
@@ -401,13 +401,12 @@ def register(tool):
         Returns:
             Dictionary with file_id and comment: the comment's id, content, author
             (display_name, email_address), created_time, modified_time, resolved,
-            deleted, quoted_text (the anchored text, if any), and replies, oldest
+            deleted, quoted_text (the text the comment quotes, if any), and replies, oldest
             first: every reply on the comment, however many, each with id,
             content, author, created_time, modified_time, deleted, and action
             ("resolve" or "reopen", or None for an ordinary reply).
-            Raises ValueError if the response exceeds a safety cap (see
-            MAX_TOOL_RESPONSE_CHARS in docs/configuration.md for the configured
-            default).
+            Raises ValueError if the response exceeds a safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS).
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
 
@@ -584,7 +583,11 @@ def register(tool):
         groups=("comments",),
     )
     @deprecated_tool(
-        use="`reply_to_comment` with `action='resolve'`", removed_in=COMMENTS_RENAMED_IN
+        use=(
+            "`reply_to_comment` with `action='resolve'` (`doc_id` becomes `file_id` and "
+            "`reply_content` becomes `content`; in the result, `doc_id` becomes `file_id`)"
+        ),
+        removed_in=COMMENTS_RENAMED_IN,
     )
     async def resolve_doc_comment(
         doc_id: str,
@@ -603,7 +606,7 @@ def register(tool):
                            that is only whitespace or control characters isn't sent).
 
         Returns:
-            Dictionary with doc_id, comment_id, reply id, and action ("resolve").
+            Dictionary with doc_id, comment_id, reply_id, and action ("resolve").
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
 
