@@ -1535,12 +1535,14 @@ Steps 2–5 returned the same `{"error"}` texts as round 1, and step 6 read ever
 1. `create_doc(title="TC-DOC302", folder_id={FOLDER_ID}, content="<p>Body text</p><table><tr><th>Head</th><td>Cell plain</td></tr></table><blockquote><table><tr><td>Quoted cell</td></tr></table></blockquote><p>After</p>")` → `{DOC}`; raw read
 2. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": "Merriweather", "line_spacing": 115}}, overwrite=True)`; raw read
 3. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": "Georgia", "bold": false}}, overwrite=True)`; raw read
+4. `apply_theme(doc_id={DOC}, theme={"table": {"border_width": 1, "border_color": {"red": 1}, "header_background": {"green": 1}}})`; raw read; `get_doc_as_markdown(doc_id={DOC})` (added in PR #1825 QA round 1: the table style went on the quote-bar wrapper)
 
 **Checks**
 - Step 1: "Head" reads `bold: true`. The quoted table sits in a one-cell wrapper whose cell holds an empty paragraph before and after the inner table, each with `lineSpacing: 1` and a 1pt font.
 - Step 2: no `error`. "Body text", "Head", "Cell plain", "Quoted cell" (inside the wrapper's nested table) and "After" all read `weightedFontFamily.fontFamily` `Merriweather` and `lineSpacing: 115`. "Head" keeps `bold: true`. The wrapper's two empty paragraphs keep `lineSpacing: 1`, no space above or below, and their 1pt font.
 - Step 2, on screen (Playwright, URL-verified): the text in both tables renders in the same serif face as "Body text", and the quoted table's bar hugs the inner table with no blank line above or below it inside the bar.
 - Step 3: no `error`. Every paragraph from step 2 reads `Georgia`, and "Head" no longer has `bold: true` (the entry's bold replaces the run's own, as it does in the body). The wrapper's empty paragraphs are still collapsed at 1pt.
+- Step 4: no `error`. The first table's cells and the quoted table's inner cells have 1pt red borders on every side, and each table's first row has a green background. The wrapper's cell still has its left border alone, at the width step 1 read, and no background. `get_doc_as_markdown` writes the quoted table as a quoted Markdown table (`> | Quoted cell |`), with no nested-table placeholder.
 
 **Cleanup:** `delete_file` the doc.
 

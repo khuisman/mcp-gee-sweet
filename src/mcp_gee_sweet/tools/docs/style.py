@@ -8,7 +8,7 @@ from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...deprecation import deprecated_tool
-from .doc_to_ast import _infer_blockquote_depth, _list_level_indent_start
+from .doc_to_ast import _infer_blockquote_depth, _list_level_indent_start, _quote_bar_wrapped
 from .emitter import (
     _BLOCK_SPACING_PT,
     PARAGRAPH_GAP_PT,
@@ -521,6 +521,16 @@ def _build_named_style_requests(
             }
         }
     ]
+
+
+def _quoted_table_element(elem: dict) -> dict:
+    """The body element holding the table a quote-bar wrapper (#1122) holds, recognized
+    by the whole signature `doc_to_ast._quote_bar_wrapped` reads; `elem` itself when it
+    isn't one."""
+    if _quote_bar_wrapped(elem["table"]) is None:
+        return elem
+    cell = elem["table"]["tableRows"][0]["tableCells"][0]
+    return next(item for item in cell.get("content", []) if "table" in item)
 
 
 def _walk_body_items(
@@ -2410,7 +2420,8 @@ def register(tool):
         weight, its own or its named style's, unless the entry sets bold.
 
         An optional "table" key applies styling to every top-level table in the body (a
-        table nested in a cell isn't styled):
+        table nested in a cell isn't styled; a quoted table is, not the one-cell
+        wrapper that draws its quote bar):
           border_color (dict), border_width (float, points),
           border_dash_style (str, default "SOLID"),
           border_top, border_right, border_bottom, border_left (dict): optional
@@ -2581,6 +2592,11 @@ def register(tool):
             for elem in doc.get("body", {}).get("content", []):
                 if "table" not in elem:
                     continue
+                # A quoted table sits in the emitter's one-cell quote-bar wrapper
+                # (#1122): style the table inside it, never the wrapper, whose cell
+                # border is the quote bar and whose signature doc_to_ast reads it back
+                # by (PR #1825 QA round 1).
+                elem = _quoted_table_element(elem)
                 table_start = elem.get("startIndex")
                 if table_start is None:
                     continue

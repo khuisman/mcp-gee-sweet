@@ -4697,7 +4697,9 @@ def _collapsed_line(start: int) -> dict:
     }
 
 
-def _table(start: int, end: int, *rows: tuple[int, int, list[tuple[int, int, list[dict]]]]) -> dict:
+def _doc_table(
+    start: int, end: int, *rows: tuple[int, int, list[tuple[int, int, list[dict]]]]
+) -> dict:
     """A table [start, end) of rows (row_start, row_end, [(cell_start, cell_end, content)])."""
     return {
         "startIndex": start,
@@ -4729,10 +4731,10 @@ class TestApplyThemeOverwritesTableCells:
         n = "NORMAL_TEXT"
         # A quoted table as the emitter writes it: a one-cell wrapper whose collapsed
         # lines sit around the table inside it.
-        inner = _table(25, 34, (26, 33, [(27, 33, [_para(28, 33, (28, 33, {}), style=n)])]))
+        inner = _doc_table(25, 34, (26, 33, [(27, 33, [_para(28, 33, (28, 33, {}), style=n)])]))
         return _font_doc(
             _para(1, 6, (1, 6, {}), style=n),
-            _table(
+            _doc_table(
                 6,
                 36,
                 (
@@ -4805,11 +4807,87 @@ class TestApplyThemeOverwritesTableCells:
 
     async def test_a_cell_paragraph_takes_its_own_named_styles_entry(self):
         doc = _font_doc(
-            _table(1, 10, (2, 9, [(3, 9, [_para(4, 9, (4, 9, {}), style="HEADING_2")])]))
+            _doc_table(1, 10, (2, 9, [(3, 9, [_para(4, 9, (4, 9, {}), style="HEADING_2")])]))
         )
         theme = {"NORMAL_TEXT": {"italic": True}, "HEADING_2": {"space_below": 4}}
         by_range = self._by_range(await self._requests(doc, theme))
         assert by_range == {(4, 9): [("updateParagraphStyle", "spaceBelow")]}
+
+
+def _one_cell_around(start: int, inner: dict, cell_style: dict, indent: float) -> dict:
+    """A 1x1 table at `start` whose cell holds `inner` between two empty paragraphs,
+    the first indented by `indent` (the emitter's quote-bar wrapper when `cell_style`
+    is a left border alone, #1122)."""
+    first = _collapsed_line(start + 3)
+    first["paragraph"] = {
+        **first["paragraph"],
+        "paragraphStyle": {
+            **_COLLAPSED,
+            "indentStart": {"magnitude": indent, "unit": "PT"},
+            "indentFirstLine": {"magnitude": indent, "unit": "PT"},
+        },
+    }
+    end = inner["endIndex"]
+    table = _doc_table(start, end + 3, (start + 1, end + 2, [(start + 2, end + 2, [])]))
+    cell = table["table"]["tableRows"][0]["tableCells"][0]
+    cell["tableCellStyle"] = cell_style
+    cell["content"] = [first, inner, _collapsed_line(end)]
+    return table
+
+
+def _border(width: float) -> dict:
+    return {"width": {"magnitude": width, "unit": "PT"}, "color": {}, "dashStyle": "SOLID"}
+
+
+class TestApplyThemeTableStylesAQuotedTable:
+    """PR #1825 QA round 1: the theme's table style goes on the table inside a quote-bar
+    wrapper, never the wrapper, whose cell border is the quote bar."""
+
+    @staticmethod
+    def _inner(start: int) -> dict:
+        p1 = _para(start + 3, start + 5, (start + 3, start + 5, {}), style="NORMAL_TEXT")
+        p2 = _para(start + 6, start + 8, (start + 6, start + 8, {}), style="NORMAL_TEXT")
+        return _doc_table(
+            start,
+            start + 9,
+            (start + 1, start + 8, [(start + 2, start + 5, [p1]), (start + 5, start + 8, [p2])]),
+        )
+
+    @staticmethod
+    async def _table_requests(doc: dict) -> list[dict]:
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = doc
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        theme = {
+            "table": {
+                "border_width": 1,
+                "border_color": {"red": 1},
+                "header_background": {"green": 1},
+            }
+        }
+        result = await tools["apply_theme"](doc_id="doc123", theme=theme, ctx=ctx)
+        assert "error" not in result
+        requests = mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+        return [r["updateTableCellStyle"]["tableRange"] for r in requests]
+
+    async def test_the_table_inside_a_wrapper_is_styled_not_the_wrapper(self):
+        wrapper = _one_cell_around(1, self._inner(5), {"borderLeft": _border(3)}, 36)
+        ranges = await self._table_requests(_font_doc(wrapper))
+        assert [r["tableCellLocation"]["tableStartLocation"]["index"] for r in ranges] == [5]
+        assert ranges[0]["columnSpan"] == 2
+
+    async def test_a_users_own_table_around_a_table_is_styled_itself(self):
+        # Every border: not the wrapper's signature, so it reads as a nested table.
+        boxed = {
+            side: _border(1) for side in ("borderLeft", "borderTop", "borderRight", "borderBottom")
+        }
+        outer = _one_cell_around(1, self._inner(5), boxed, 36)
+        ranges = await self._table_requests(_font_doc(outer))
+        assert [r["tableCellLocation"]["tableStartLocation"]["index"] for r in ranges] == [1]
+        assert ranges[0]["columnSpan"] == 1
 
 
 class TestWalkBodyItemsSkippingToc:
