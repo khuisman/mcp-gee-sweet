@@ -175,6 +175,8 @@ All notable changes to this project are documented in this file.
   fragments in under their headings, reopens an empty `[Unreleased]` above it, and deletes
   the fragments it compiled — #1497
 
+---
+
 ## [0.9.6] — 2026-11-11
 
 ### Upcoming change

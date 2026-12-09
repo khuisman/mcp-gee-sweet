@@ -7,19 +7,25 @@ below and the file's content is the entry's text without its leading "- " —
 the issue reference at the end included, exactly as the entry will read. At
 a release this script dates the [Unreleased] section, folds the fragments
 in under their headings — closing the dated section with the `---` separator
-the older releases carry — reopens an empty [Unreleased] above it, and
-deletes the fragment files it read before writing the changelog, so a run
-that fails anywhere dates nothing. A version the changelog already carries
-is refused, so a rerun can't date a release twice. Two PRs then never write
-the same file, so their entries can't conflict (#1497).
+that stands between every two releases — and reopens an empty [Unreleased]
+above it. It replaces CHANGELOG.md in one step (a temporary file, then
+os.replace) and only then deletes the fragment files it read, so a run that
+fails before the replace changes nothing and keeps every fragment (#1816). A
+version the changelog already carries is refused, so a rerun can't date a
+release twice; a run whose deletes fail after the replace names the fragments
+left to delete by hand. Two PRs then never write the same file, so their
+entries can't conflict (#1497).
 
 Usage: python3 scripts/compile_changelog.py <X.Y.Z> <YYYY-MM-DD>
        [--changelog PATH] [--fragments DIR]
 """
 
 import argparse
+import os
 import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 # The fragment filename's <type> and the CHANGELOG.md heading it feeds.
@@ -222,11 +228,14 @@ def compile_changelog(
 ) -> str:
     """Date the [Unreleased] section, fold the entries in, reopen an empty
     [Unreleased] above it, and close the dated section with the `---`
-    separator the releases 0.9.5 and older carry. Refuses a version the
+    separator that stands between every two releases. Refuses a version the
     changelog already dates — a second run for the same cut would date the
-    release twice (#1741). Returns the new CHANGELOG.md text."""
+    release twice (#1741) — whatever follows its heading's bracket: an em
+    dash, an ASCII hyphen, or nothing (#1816). Returns the new CHANGELOG.md
+    text."""
     lines = text.split("\n")
-    if any(line.startswith(f"## [{version}] —") for line in lines):
+    dated_heading = re.compile(rf"^## \[{re.escape(version)}\](\s|$)")
+    if any(dated_heading.match(line) for line in lines):
         raise CompileError(
             f"CHANGELOG.md already has a '## [{version}]' section; a version is dated once"
         )
@@ -242,15 +251,41 @@ def compile_changelog(
         body.pop(0)
     while body and not body[-1].strip():
         body.pop()
+    while body and body[-1].strip() == "---":
+        # a separator added by hand at the section's end: the compile closes
+        # the section with its own, and the folded entries belong above it,
+        # not below it (#1816)
+        body.pop()
+        while body and not body[-1].strip():
+            body.pop()
     dated = _fold_entries(body, entries_by_heading)
     section = ["## [Unreleased]", "", f"## [{version}] — {date}"]
     if dated:
         section += ["", *dated]
     if end < len(lines):
-        # the separator every release before 0.9.6 carries before the one
-        # below it — the compile emits it, so the cut restores the format
+        # the separator between every two releases — the compile emits it,
+        # so the dated section is closed the way the ones below it are
         section += ["", "---", ""]
     return "\n".join(lines[:start] + section + lines[end:])
+
+
+def _replace_file(path: Path, text: str) -> None:
+    """Write text to path in one step: a temporary file beside it, then
+    os.replace, so a failed write leaves the file as it was (#1816). The
+    temporary file takes path's permission bits and is removed on any
+    failure."""
+    descriptor, temp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+        shutil.copymode(path, temp)
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -278,18 +313,40 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         entries = parse_fragments(fragments_dir)
+        # the files parse_fragments read — a file, never a directory named
+        # like one (#1741) — listed before the write, so the deletes below
+        # take exactly those
+        compiled_paths = [
+            path
+            for path in sorted(fragments_dir.iterdir())
+            if path.is_file() and _FRAGMENT_NAME.match(path.name)
+        ]
         text = changelog.read_text(encoding="utf-8")
         new_text = compile_changelog(text, args.version, args.date, entries)
-        # the fragment files go before the changelog is written and only the
-        # ones parse_fragments read — a file, never a directory named like
-        # one — so a failure anywhere dates nothing and a rerun can't double-
-        # date the release (#1741)
-        for path in sorted(fragments_dir.iterdir()):
-            if path.is_file() and _FRAGMENT_NAME.match(path.name):
-                path.unlink()
-        changelog.write_text(new_text, encoding="utf-8")
+        # the changelog is replaced whole before any fragment goes, so a
+        # failure up to here changes nothing and keeps every fragment (#1816)
+        _replace_file(changelog, new_text)
     except (CompileError, OSError) as error:
         print(f"compile_changelog: {error}", file=sys.stderr)
+        return 1
+    # CHANGELOG.md is dated now, and a rerun refuses the version, so a
+    # fragment that can't be deleted is named for deleting by hand rather
+    # than compiled twice
+    left: list[str] = []
+    for path in compiled_paths:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            left.append(f"{path} ({error.strerror or error})")
+    if left:
+        print(
+            f"compile_changelog: CHANGELOG.md is dated as [{args.version}], but these "
+            "compiled fragments couldn't be deleted; delete them by hand, don't rerun:\n  "
+            + "\n  ".join(left),
+            file=sys.stderr,
+        )
         return 1
     compiled = sum(len(group) for group in entries.values())
     sections = ", ".join(f"{len(group)} {heading}" for heading, group in entries.items()) or "none"
