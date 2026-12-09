@@ -41,6 +41,17 @@ Sweep log:
 - **2026-12-05** — range `d8774d24..b0aa5f7b` (14 `docs/tools.md`-touching commits, #1508 → #1754, ahead of the ankylosaurus cut, plus #1756, which changed when the tool-search tools register without touching the file), reviewing the current state of about 110 tool docstrings and signatures they touched. Filed #1759 (Drive result keys), #1760 (deprecated tools' migration lines), #1761 (`docs/style.py`), #1762 (`docs/` content tools), #1763 (Calendar, Gmail, tool search), #1764 (Sheets parameters).
 - **2026-12-05** — range `b0aa5f7b..c106f956` (12 commits, #1767 → #1781, ahead of the ankylosaurus release QA pass), reviewing every tool docstring and `docs/tools.md` hunk in `src/mcp_gee_sweet/tools`, `tool_search.py` and `server.py`, and checking that #1759–#1764 landed as their tickets asked (all six did). Filed #1782 (`insert_doc_table`'s borderless recipe still has the text from before #1776's live check).
 
+### Tickets that ask for a `CLAUDE.md` edit
+
+Kai routes an on-deck ticket here before opening it to outside contributors, when its body or any comment asks to add, change or remove text in root `CLAUDE.md` (`kai.md`, "Ticket triage and labeling"). Contributors implement the ticket's wording as written, so check the ticket itself, not only the PR that comes later. On `origin/develop`, check:
+
+- **What `CLAUDE.md` says now.** It may have changed since the ticket was filed, so part of the ask may already be done.
+- **Every code name the ask uses** (function, field, test), with `git grep`. Renamed or removed names were the most common failure in the 2026-12-09 check.
+- **Every behavior claim, by running it** in a fresh interpreter (`CLAUDE.md`, "MCP restart"), wherever it can be run, not by reading the code alone.
+- **What else the edit leaves stale.** Grep all of `CLAUDE.md` for every name the ticket removes or changes, not only the entry the ticket points at.
+
+Post one comment on the ticket. It names the `develop` SHA checked and, for each ask, says either that it's verified or gives the corrected wording to write instead. Sign it `— Bob`. Kai's label waits on that comment. This is a ticket check, not a PR gate: a PR's `CLAUDE.md` code-doc hunk is still its QA reviewer's (step 2 below).
+
 ## The self-improvement process
 
 Any role's `/retro` "command decision" — an edit to `.claude/team-roles/*.md`, `.claude/commands/*.md`, or root `CLAUDE.md` — follows this flow instead of editing and pushing directly:
