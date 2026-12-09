@@ -43,6 +43,7 @@ def _denied_service(status: int = 403) -> MagicMock:
     svc = MagicMock()
     svc._http = SimpleNamespace(credentials=None)
     svc.files.return_value.get.return_value.execute.side_effect = err
+    svc.revisions.return_value.get.return_value.execute.side_effect = err
     svc.spreadsheets.return_value.get.return_value.execute.side_effect = err
     return svc
 
@@ -135,7 +136,7 @@ class TestDeniedIdentityGetsNothing:
     async def test_denied_principal_gets_the_403(self, db, monkeypatch, validate):
         monkeypatch.setattr(cache, "CACHE_VALIDATE_MODIFIED_TIME", validate)
         a, b = _pair(SheetStructureCache, db)
-        a.store("sid", [SheetInfo("Salaries", 0)], modified_time="t1")
+        a.store("sid", [SheetInfo("Salaries", 0)], source_version="7@t1")
         denied = _denied_service()
         with pytest.raises(HttpError):
             await fetch_sheets(denied, "sid", b, drive_service=denied)

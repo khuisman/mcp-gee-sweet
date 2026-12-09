@@ -519,7 +519,8 @@ def _literal_item(item: BulletItem) -> Paragraph | Heading:
     hanging indent. Inside a list, it's a block in its parent item, so that list keeps
     counting past it. The caller's item is left alone."""
     depth = item.depth
-    marker = literal_list_marker(item.number, depth)
+    # Only an item with a number is made literal (_resolve_list_starts).
+    marker = literal_list_marker(item.number, depth)  # pyright: ignore[reportArgumentType]
     text = marker + "\t"
     if item.checked is not None:
         text += task_prefix(item.checked)
@@ -633,7 +634,8 @@ def _resolve_list_starts(nodes: list[DocNode]) -> tuple[list[DocNode], dict[int,
                 1 if start is None else start,
             )
         if top_level:
-            last.next_number += 1
+            # A top-level item set `last` just above when it was None.
+            last.next_number += 1  # pyright: ignore[reportOptionalMemberAccess]
             last.interrupted = False
         literal = node.number is not None and list_id not in continuing
         resolved.append(_literal_item(node) if literal else node)
@@ -913,7 +915,8 @@ def unstorable_links(nodes: list[DocNode]) -> list[tuple[str, str]]:
         for item in items:
             target = (item.link_url or "").strip()
             if target and target not in dropped:
-                reason = link_refusal(item.link_url)
+                # A non-empty target means link_url is set.
+                reason = link_refusal(item.link_url)  # pyright: ignore[reportArgumentType]
                 if reason is not None:
                     dropped[target] = reason
     return list(dropped.items())
@@ -1537,9 +1540,9 @@ def _deferred_indent_request(node: DocNode, rng: dict, *, between_lists: bool) -
     quote_depth = node.blockquote_depth
     level = _literal_item_level(node)
     if level is not None:
-        return _indent_style_request(
-            rng, _literal_item_indents(node, level), border=quote_depth > 0
-        )
+        # Only a Paragraph or Heading stand-in has a literal item level.
+        indents = _literal_item_indents(node, level)  # pyright: ignore[reportArgumentType]
+        return _indent_style_request(rng, indents, border=quote_depth > 0)
     content_depth = _list_content_depth(node)
     if content_depth is not None:
         return _list_content_style_request(rng, content_depth, quote_depth)
@@ -1617,7 +1620,7 @@ def _has_named_spacing(node: DocNode) -> bool:
     return isinstance(node, NamedBlock) and node.style_type != "NORMAL_TEXT"
 
 
-def _has_visible_content(node: DocNode) -> bool:
+def _has_visible_content(node: Paragraph | NamedBlock | BulletItem) -> bool:
     return any(isinstance(run, Image) or run.text.strip() for run in node.runs)
 
 
@@ -1791,10 +1794,12 @@ def _separator_list_fields(first: DocNode, second: DocNode) -> dict:
     """list_depth and list_path of a quote separator between two nodes: the shallower
     of their items, when one sits in the other's list. Empty when they're in no list
     or different ones, which a separator doesn't have to keep together."""
-    places = [_list_place(first), _list_place(second)]
-    if places[0] is None or places[1] is None:
+    first_place, second_place = _list_place(first), _list_place(second)
+    if first_place is None or second_place is None:
         return {}
-    (depth, path), (_, deeper_path) = sorted(places, key=lambda place: place[0])
+    (depth, path), (_, deeper_path) = sorted(
+        [first_place, second_place], key=lambda place: place[0]
+    )
     if deeper_path[: len(path)] != path:
         return {}
     return {"list_depth": depth, "list_path": path}
@@ -2509,12 +2514,15 @@ async def fill_tables(docs_service, doc_id: str, tables: list[Table], images: Ce
     # snapshot: updateTableColumnProperties moves no indices.
     post_fill_doc: dict | None = None
 
-    # Step 5: column widths
-    if any(w is not None for t in _quote_bars_unwrapped(tables) for w in t.col_widths):
-        post_fill_doc = await execute_in_thread(
+    async def fetch_post_fill_doc() -> dict:
+        return await execute_in_thread(
             docs_service.documents().get(documentId=doc_id).execute,
             docs_service,
         )
+
+    # Step 5: column widths
+    if any(w is not None for t in _quote_bars_unwrapped(tables) for w in t.col_widths):
+        post_fill_doc = await fetch_post_fill_doc()
         width_requests = _build_width_requests(post_fill_doc, tables)
         if width_requests:
             await execute_in_thread(
@@ -2546,10 +2554,7 @@ async def fill_tables(docs_service, doc_id: str, tables: list[Table], images: Ce
     has_quote_bars = any(table.quote_bar for table in tables)
     if has_cell_styles or has_alignment or has_quote_bars:
         if post_fill_doc is None:
-            post_fill_doc = await execute_in_thread(
-                docs_service.documents().get(documentId=doc_id).execute,
-                docs_service,
-            )
+            post_fill_doc = await fetch_post_fill_doc()
         doc_tables = _top_level_tables(post_fill_doc)
         style_requests: list[dict] = []
         if has_cell_styles:

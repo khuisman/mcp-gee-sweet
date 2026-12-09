@@ -138,6 +138,10 @@ PR #1316 (#1231) followed the PR #369 rule above to its failure case. Kit's roun
 
 - On PR #1089, the PR body, follow-up ticket #1090 and the round-2 reply were each "previewed" as a path to a draft file, so the user approved text they'd have had to open themselves. #1111 was filed straight from "make a new ticket" without its body ever being shown, then edited twice the same way. The user's global `CLAUDE.md`, loaded in every session, already requires a preview of the full title, body and destination plus explicit permission before any external post, and memory adds that the full draft belongs in the first ask so one answer covers it. Neither says that a path to a draft file isn't a preview, which is the case that was missed. Step 6 now says it directly, carries the one-approval point, and covers every later post and edit on the ticket.
 
+### A new check's failures keep the old behavior, and a cited log line is an interface (2026-12-08)
+
+- PR #1820 (#1790) moved the Sheets caches' freshness check from Drive's `modifiedTime` to the head revision. Jay made the new check's failure branch stricter than `develop`: any failed head read (a viewer's 404, a 5xx, a rate limit) read the spreadsheet live and stored the result with no version. Under strict matching, no lookup could ever serve an entry stored that way. `develop` had served all of those by TTL after one `files.get`. QA round 1 sent back three findings that all came from that one choice. A viewer lost the caches entirely: a summary made one `values.get` per tab on every call. A transient failure added Sheets reads and a WARNING. A failed read overwrote a good entry with an unusable one. The fix mirrored the module's own split (`_is_transient` serves by TTL, as `fetch_sheets`' stale fallback already did; a refused head read falls back to `modifiedTime`) and stored only under a version the check had read. The PR body had flagged the viewer cost as a trade-off, but nobody was asked about it before shipping. The fourth send-back was the log line: an entry with no version logged `Source modified since cache`, the exact line TC-I23 and TC-I79 read as proof of a detected edit.
+
 ## `qa.md`
 
 ### Opening paragraph: dedicated server and reconnect
@@ -343,6 +347,10 @@ Rio's first pass on PR #1318, a roadmap-only edit of Kai's, ran `/qa-kickoff` as
 ### Docs text outside `docs/` (2026-11-05)
 
 PR #1374, Amy's contributor-docs change, touches `README.md`, `CONTRIBUTING.md`, and `.github/PULL_REQUEST_TEMPLATE.md`, and no path under `docs/`. `rio.md` then gave it `qa-approved`, while `amy.md` says her PRs need `docs-qa-approved`. The maintainer decided `docs-qa-approved` is right, so `rio.md` now names those three files. The list is explicit so that workflow files and the rest of `.github/` stay on `qa-approved`. `qa-kickoff.md`'s `/code-review` skip widened to the same files, since it's the only instruction to do the claim check the label promises.
+
+### Release notes count as docs (2026-12-06)
+
+PR #1788 was Amy's release-notes PR, and it touched only root `CHANGELOG.md` and files under `changelog.d/`. Neither path was on `rio.md`'s docs-only list, so `qa-kickoff.md` asked for a full `/code-review` and Rio applied `qa-approved`. `merge-pr.md`, though, requires `docs-qa-approved` on a `docs/amy/` branch. A release note is prose checked against its source, the case #1374 settled for `README.md` and `CONTRIBUTING.md`, so both lists now name the two changelog paths. The `/code-review` on #1788 sent back three notes; two of them it found by comparing the note with the `v0.9.6` tag's code, since they described a fix to behavior no release had shipped. So `qa-kickoff.md`'s claim check now has QA compare a release note with the last stable tag's code too.
 
 ### A fix pushed by a session the branch doesn't name (2026-11-20)
 
@@ -567,6 +575,12 @@ Moved from `kai.md`'s "Coordinating sessions" and Release scoping rule 2 when PR
 - **Main step 7 from the main checkout would have published 0.9.4.** That checkout is on `develop`, whose `server.json` lagged until the merge-back, so the registry publish ran from the hotfix worktree instead.
 - **The merge-back conflicted in `CHANGELOG.md`.** The fix PR's `[0.9.5] — Unreleased` entry met the hotfix branch's dated one. Kai resolved it to the dated entry with the maintainer's approval. The hotfix section now says to expect this.
 - **A locked next-version fill.** In the same day's triage, the rubric sent non-urgent defects to "the next version", ornithomimus, whose fill was locked. That would have meant eight `needs-version-call`s. The maintainer approved placing them in ankylosaurus instead, now `kai.md`'s "Release scoping" definition of "next version".
+
+### v0.9.7 cut: asks for sessions already running, and the release's slow steps
+
+- **Kai asked the user to start sessions that were already running, three times on 2026-12-06,** during the ankylosaurus blocker merges. Each ask was carried over from an earlier report without re-reading the session's status file or `ListAgents`. The user: "they're both running, why don't you know that?", "I keep having to tell my orchestrator things he should know", "three for three". `kai.md`'s status-file rule covered acting on a PR or ticket, not an ask about a session. Hence the "Before you tell the user a session isn't running" bullet in "Coordinating sessions".
+- **The registry login moved to publish time.** For v0.9.6 an up-front `mcp-publisher login` had expired by step 7, and the user asked for the login to start at the publish step instead ("don't ask ahead of time"). For v0.9.7 Kai started the device login in the background right after creating the release, and the publish went through as soon as PyPI confirmed. `release.md`'s precondition said the opposite until this retro.
+- **The `next-release` move ran about 150 sequential `gh issue edit` calls,** outlasted the foreground timeout, and left three velociraptor tickets unlabeled, caught by step 10's count check. The user asked why everything was taking three minutes. `release.md` step 10 now runs the loops in the background and reconciles a mismatch.
 
 ## `bob.md`
 

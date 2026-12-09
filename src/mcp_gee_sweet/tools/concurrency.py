@@ -3,7 +3,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from typing import TypeVar
 
-from mcp.server.mcpserver import Context
+from ..auth import ToolContext
 
 logger = logging.getLogger(__name__)
 
@@ -12,7 +12,7 @@ R = TypeVar("R")
 
 
 async def report_progress_safe(
-    ctx: Context, completed: int, total: int | None, message: str, label: str
+    ctx: ToolContext, completed: int, total: int | None, message: str, label: str
 ) -> None:
     """Report per-item progress via ctx.report_progress, swallowing (and debug-logging)
     any failure from the notification channel itself.

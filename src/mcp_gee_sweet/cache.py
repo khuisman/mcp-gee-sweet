@@ -52,10 +52,11 @@ def db_path(environ=os.environ, platform: str = sys.platform) -> str:
 
 CACHE_DB_PATH = db_path()
 CACHE_TTL = int(os.environ.get("CACHE_TTL", "1800"))  # 30 minutes
-# When enabled, a cache hit for sheet structure/data or doc content is validated
-# against the source file's Drive modifiedTime before being served, so edits from
-# other users/tabs are picked up without waiting out the TTL. Costs one extra
-# Drive API call per cache lookup — disable if that overhead outweighs the benefit.
+# When enabled, a cache hit is validated against the source file before being
+# served, so edits from other users/tabs are picked up without waiting out the
+# TTL: sheet structure/data against the spreadsheet's head Drive revision
+# (`check_source`), doc content against Drive's modifiedTime. Costs one extra
+# API call per cache lookup — disable if that overhead outweighs the benefit.
 CACHE_VALIDATE_MODIFIED_TIME = _env_flag("CACHE_VALIDATE_MODIFIED_TIME", "true")
 
 # The pre-GHSA-8jqx default: one world-readable file in /tmp shared by every user.
@@ -328,32 +329,110 @@ _SIZED_UPSERT_SQL = (
 )
 
 
-async def get_modified_time(drive_service: Any, file_id: str) -> str | None:
-    """Fetch a Drive file's modifiedTime, or None if unavailable/on any failure.
+async def _head_revision_version(drive_service: Any, file_id: str) -> str | None:
+    """The file's head Drive revision as `rev:<id>@<modifiedTime>`, or None if
+    Drive returns one with no ID. Raises what the read raises.
 
-    Used to validate a cache hit against the live source before serving it —
-    a lightweight `fields=modifiedTime`-only call, distinct from the full
-    metadata fetch a cache miss triggers.
+    Drive moves the head revision as soon as a Sheets edit lands, where its
+    `modifiedTime` and `version` file fields lag the edit by one to three
+    minutes (#1790, checked live for both on an OAuth user and a service
+    account). Both parts are kept, so a revision Drive later merges into
+    another still reads as a change. Only an editor can read it: Drive answers
+    a viewer or commenter 404.
     """
-    if drive_service is None:
+    revision = await execute_in_thread(
+        drive_service.revisions()
+        .get(fileId=file_id, revisionId="head", fields="id,modifiedTime")
+        .execute,
+        drive_service,
+    )
+    revision_id = revision.get("id")
+    if not revision_id:
         return None
+    return f"rev:{revision_id}@{revision.get('modifiedTime')}"
+
+
+async def _modified_time_version(drive_service: Any, file_id: str) -> str | None:
+    """The file's Drive modifiedTime as `mtime:<modifiedTime>`, or None if Drive
+    returns none. Raises what the read raises. Lags a Sheets edit by minutes:
+    the fallback for an identity that can't read the head revision."""
+    meta = await execute_in_thread(
+        drive_service.files()
+        .get(fileId=file_id, fields="modifiedTime", supportsAllDrives=True)
+        .execute,
+        drive_service,
+    )
+    modified_time = meta.get("modifiedTime")
+    return f"mtime:{modified_time}" if modified_time else None
+
+
+@dataclass(frozen=True)
+class SourceCheck:
+    """What a sheet-cache lookup may serve and store, from `check_source`.
+
+    `version` is what a cached entry is compared against and a fetch is stored
+    under. None means no version was read: validation is off (or there's no
+    Drive client), or Google didn't answer. Then an entry is served by TTL
+    alone. `servable` False means Google refused both reads (no access, or the
+    file is gone): nothing cached is served, and the live read reports why.
+    `storable` False means a fetch isn't stored, since an entry stored with no
+    version could never be served under validation (PR #1820 QA round 1).
+    """
+
+    version: str | None
+    servable: bool
+    storable: bool
+
+
+_UNVALIDATED = SourceCheck(version=None, servable=True, storable=True)
+# Google didn't answer (a 5xx, 429, rate-limit 403 or transport failure): serve
+# what's cached by TTL, as fetch_sheets' stale fallback does, and store nothing.
+_UNANSWERED = SourceCheck(version=None, servable=True, storable=False)
+_REFUSED = SourceCheck(version=None, servable=False, storable=False)
+
+
+def _unanswered(error: Exception) -> bool:
+    # Imported here: tools/__init__ imports the tool modules, which import this one.
+    from .tools.http_errors import is_rate_limit_403
+
+    return _is_transient(error) or is_rate_limit_403(error)
+
+
+async def check_source(drive_service: Any, file_id: str) -> SourceCheck:
+    """The check a sheet-structure or sheet-data cache lookup for `file_id` goes
+    through before serving or storing anything (see `SourceCheck`).
+
+    It reads the head revision, which moves with the edit. When Drive refuses
+    that (a viewer or commenter gets 404), it falls back to modifiedTime, which
+    lags, as every lookup did before #1790. One read per lookup for an editor,
+    two for a viewer.
+    """
+    if not CACHE_VALIDATE_MODIFIED_TIME or drive_service is None:
+        return _UNVALIDATED
     try:
-        meta = await execute_in_thread(
-            drive_service.files()
-            .get(fileId=file_id, fields="modifiedTime", supportsAllDrives=True)
-            .execute,
-            drive_service,
-        )
-        return meta.get("modifiedTime")
+        version = await _head_revision_version(drive_service, file_id)
     except Exception as e:
-        # Any failure here (auth error, 404, rate limit, timeout) silently falls
-        # back to plain TTL caching for this lookup — the exact staleness risk
-        # this feature exists to close. Log at WARNING so it's operator-visible
-        # instead of indistinguishable from "validation intentionally disabled".
-        logger.warning(
-            "Could not fetch modifiedTime for %s, falling back to TTL only: %s", file_id, e
-        )
-        return None
+        if _unanswered(e):
+            logger.warning("Could not read the head revision of %s, serving by TTL: %s", file_id, e)
+            return _UNANSWERED
+        if not isinstance(e, HttpError):
+            logger.warning("Could not read the head revision of %s, reading live: %s", file_id, e)
+            return _REFUSED
+        logger.debug("No head revision readable for %s, checking modifiedTime", file_id)
+        version = None
+    if version is not None:
+        return SourceCheck(version=version, servable=True, storable=True)
+    try:
+        version = await _modified_time_version(drive_service, file_id)
+    except Exception as e:
+        if _unanswered(e):
+            logger.warning("Could not read modifiedTime of %s, serving by TTL: %s", file_id, e)
+            return _UNANSWERED
+        logger.debug("Could not read modifiedTime of %s, reading live: %s", file_id, e)
+        return _REFUSED
+    if version is None:
+        return _REFUSED
+    return SourceCheck(version=version, servable=True, storable=True)
 
 
 class _Invalidations:
@@ -407,7 +486,8 @@ class _BaseCache:
 
     Subclasses set `_NS` and provide their own `get`/`store` methods (key shape and
     cached payload shape differ per namespace), built on the shared pieces here:
-    the modifiedTime-comparison and TTL-expiry checks, the epoch-guarded write
+    the source-version and modifiedTime comparisons, the TTL-expiry check, the
+    epoch-guarded write
     (`_store_if_fresh`), and — for caches bounded by a row/result count — the
     `_get_sized`/`_store_sized` pair, so that fixing one (e.g. a staleness bug)
     doesn't require hunting down near-identical copies.
@@ -518,12 +598,13 @@ class _BaseCache:
         return _safe_write(self._conn, sql, params) > 0
 
     def _get_sized(
-        self, key: str, requested: int, current_modified_time: str | None = None
+        self, key: str, requested: int, current_version: str | None = None
     ) -> Any | None:
         """Shared read for size-bounded caches (a fetch limited by a row/result count).
 
         Returns the decoded cached value, or None on miss/dirty/stale-vs-source/
-        expired/insufficient prior fetch size. The size parameter
+        expired/insufficient prior fetch size. `current_version` is
+        `_check_source_version`'s. The size parameter
         (`max_results`/`rows_to_fetch`) is deliberately not part of the key: an entry
         records how many results the fetch that produced it asked for (or
         ROWS_EXHAUSTIVE if it got everything), and a request is a hit only if that
@@ -537,12 +618,12 @@ class _BaseCache:
         if not self._check_ttl(row["fetched_at"], key):
             return None
         value = None
-        if current_modified_time is not None:
+        if current_version is not None:
             # Checked before the size test (not after) so a stale-vs-source entry
             # gets marked dirty even when this request is too large for it — else
             # the refetch's compare-and-set store would decline to replace it.
             value = json.loads(row["value"])
-            if not self._check_modified_time(value, current_modified_time, key):
+            if not self._check_source_version(value, current_version, key):
                 return None
         if (row["rows_fetched"] or 0) < requested:
             return None
@@ -606,6 +687,29 @@ class _BaseCache:
         self.invalidations.all()
         logger.debug("Invalidated all %s cache entries", self._NS)
 
+    def _check_source_version(self, value: dict, current_version: str | None, key: str) -> bool:
+        """True if the cached value was stored at `current_version` (or no version
+        was given: validation is off, or Google didn't answer). False means it
+        wasn't, and the entry has been marked dirty.
+
+        An entry stored with no version (while validation was off, or before
+        #1790 under `modified_time`) never matches one, unlike
+        `_check_modified_time`, which serves such an entry: nothing shows it's
+        current. Its miss logs its own line, not `Source modified since cache`,
+        which QA reads as an edit detected (PR #1820 QA round 1).
+        """
+        if current_version is None:
+            return True
+        stored = value.get("source_version")
+        if stored == current_version:
+            return True
+        if stored is None:
+            logger.debug("Cached entry for %s has no source version, marking dirty", key)
+        else:
+            logger.debug("Source modified since cache for %s, marking dirty", key)
+        self._mark_dirty_key(key)
+        return False
+
     def _check_modified_time(
         self, value: dict, current_modified_time: str | None, key: str
     ) -> bool:
@@ -638,35 +742,37 @@ class SheetInfo:
 
 
 class SheetStructureCache(_BaseCache):
+    """Caches a spreadsheet's title and sheet list, keyed by spreadsheet_id.
+
+    Every `current_version` here is `check_source`'s: the spreadsheet's head
+    Drive revision, which an entry must have been stored at to be served, or
+    None when validation is off."""
+
     _NS = "sheet_structure"
 
-    def _get_valid(
-        self, spreadsheet_id: str, current_modified_time: str | None = None
-    ) -> dict | None:
+    def _get_valid(self, spreadsheet_id: str, current_version: str | None = None) -> dict | None:
         row = self._fetch_row("value, fetched_at, dirty", spreadsheet_id)
         if row is None or row["dirty"]:
             return None
         value = json.loads(row["value"])
-        if not self._check_modified_time(value, current_modified_time, spreadsheet_id):
+        if not self._check_source_version(value, current_version, spreadsheet_id):
             return None
         if not self._check_ttl(row["fetched_at"], spreadsheet_id):
             return None
         return value
 
     def get_sheets(
-        self, spreadsheet_id: str, current_modified_time: str | None = None
+        self, spreadsheet_id: str, current_version: str | None = None
     ) -> list[SheetInfo] | None:
         """Returns cached sheet list, or None on cache miss/dirty/expired/stale-vs-source."""
-        value = self._get_valid(spreadsheet_id, current_modified_time)
+        value = self._get_valid(spreadsheet_id, current_version)
         if value is None:
             return None
         return [SheetInfo(**s) for s in value["sheets"]]
 
-    def get_title(
-        self, spreadsheet_id: str, current_modified_time: str | None = None
-    ) -> str | None:
+    def get_title(self, spreadsheet_id: str, current_version: str | None = None) -> str | None:
         """Returns cached spreadsheet title, or None on cache miss/dirty/expired/stale-vs-source."""
-        value = self._get_valid(spreadsheet_id, current_modified_time)
+        value = self._get_valid(spreadsheet_id, current_version)
         if value is None:
             return None
         return value.get("title")
@@ -676,14 +782,15 @@ class SheetStructureCache(_BaseCache):
         spreadsheet_id: str,
         sheets: list[SheetInfo],
         title: str | None = None,
-        modified_time: str | None = None,
+        source_version: str | None = None,
         epoch: int | None = None,
     ):
+        """`source_version` is the `check_source` version read before the fetch."""
         value: dict = {"sheets": [{"title": s.title, "sheet_id": s.sheet_id} for s in sheets]}
         if title is not None:
             value["title"] = title
-        if modified_time is not None:
-            value["modified_time"] = modified_time
+        if source_version is not None:
+            value["source_version"] = source_version
         if self._replace(spreadsheet_id, value, epoch):
             logger.debug("Cached %d sheets for %s", len(sheets), spreadsheet_id)
 
@@ -713,12 +820,11 @@ class SheetDataCache(_BaseCache):
         spreadsheet_id: str,
         sheet_id: int,
         rows_to_fetch: int,
-        current_modified_time: str | None = None,
+        current_version: str | None = None,
     ) -> dict | None:
-        """Returns cached {headers, first_rows}, or None on miss/dirty/expired/insufficient rows/stale-vs-source."""
-        value = self._get_sized(
-            self._key(spreadsheet_id, sheet_id), rows_to_fetch, current_modified_time
-        )
+        """Returns cached {headers, first_rows}, or None on miss/dirty/expired/insufficient rows/stale-vs-source.
+        `current_version` is `check_source`'s, as for SheetStructureCache."""
+        value = self._get_sized(self._key(spreadsheet_id, sheet_id), rows_to_fetch, current_version)
         if value is None:
             return None
         logger.debug("Sheet data cache hit: %s/%s", spreadsheet_id, sheet_id)
@@ -734,15 +840,15 @@ class SheetDataCache(_BaseCache):
         headers: list,
         first_rows: list,
         rows_to_fetch: int,
-        modified_time: str | None = None,
+        source_version: str | None = None,
         epoch: int | None = None,
     ):
         # Never exhaustive: a values().get on A1:N shorter than N rows only means rows
         # up to N are trailing-empty, not that the sheet has no data further down
         # (a gap of empty rows followed by more data) — PR #788 QA round 1.
         value: dict = {"headers": headers, "first_rows": first_rows}
-        if modified_time is not None:
-            value["modified_time"] = modified_time
+        if source_version is not None:
+            value["source_version"] = source_version
         wrote = self._store_sized(
             self._key(spreadsheet_id, sheet_id), value, rows_to_fetch, False, epoch
         )
@@ -965,16 +1071,18 @@ async def fetch_sheets(
     """Fetch sheet list with caching. Falls back to stale cache if API call fails.
 
     If drive_service is given and CACHE_VALIDATE_MODIFIED_TIME is enabled, a
-    cache hit is validated against the spreadsheet's live Drive modifiedTime
-    first — an edit from another session invalidates the cache immediately
-    instead of waiting out the TTL.
+    cache hit is validated against the spreadsheet's head Drive revision first
+    (`check_source`) — an edit from another session invalidates the cache
+    immediately instead of waiting out the TTL. A viewer or commenter, who
+    can't read revisions, is checked against modifiedTime instead, which lags.
+    A fetch is stored only under a version `check_source` read.
     """
-    current_mtime = (
-        await get_modified_time(drive_service, spreadsheet_id)
-        if CACHE_VALIDATE_MODIFIED_TIME
+    source = await check_source(drive_service, spreadsheet_id)
+    cached = (
+        cache.get_sheets(spreadsheet_id, current_version=source.version)
+        if source.servable
         else None
     )
-    cached = cache.get_sheets(spreadsheet_id, current_modified_time=current_mtime)
     if cached is not None:
         logger.debug("Cache hit: %d sheets for %s", len(cached), spreadsheet_id)
         return cached
@@ -998,7 +1106,10 @@ async def fetch_sheets(
             for s in spreadsheet.get("sheets", [])
         ]
         title = spreadsheet.get("properties", {}).get("title")
-        cache.store(spreadsheet_id, sheets, title=title, modified_time=current_mtime, epoch=epoch)
+        if source.storable:
+            cache.store(
+                spreadsheet_id, sheets, title=title, source_version=source.version, epoch=epoch
+            )
         return sheets
     except Exception as e:
         # Fall back to stale cache rather than hard-failing, but only when the API

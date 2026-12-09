@@ -16,10 +16,9 @@ import anyio
 import anyio.lowlevel
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload, MediaInMemoryUpload, MediaIoBaseDownload
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread, invalidating, thread_http
+from ...auth import INJECTED, ToolContext, execute_in_thread, invalidating, thread_http
 from ...cache import _is_transient
 from ...local_files import (
     LocalFileAccessError,
@@ -80,6 +79,15 @@ _SYNC_MTIME_TOLERANCE = 5  # seconds — absorbs clock skew and upload-time drif
 # reads run concurrently, capped here so a large folder doesn't queue
 # hundreds of whole-file reads against the same disk at once (PR #841 QA).
 _SYNC_HASH_CONCURRENCY = 8
+
+# upload_local_folder's uploads in flight at once (#1416). One at a time took
+# about 2 s a file, so a 1,005-file folder ran past a client's 30-minute
+# timeout. Each upload holds a thread of the default executor, which every
+# execute_in_thread call shares and which has min(32, cpu + 4) threads: 5 on a
+# 1-CPU host. Kept below that, as files.py's _CSV_WRITE_CONCURRENCY is, so
+# another tool call on the same server doesn't queue behind a folder upload
+# (PR #1800 QA round 1).
+_UPLOAD_FOLDER_CONCURRENCY = 4
 
 # Custom Drive file property set on a Google Doc created via convert_markdown's
 # native import conversion, recording the exact local filename it was created
@@ -1589,7 +1597,7 @@ async def _sync_level(
     failed: list[dict[str, str]],
     actions: list[dict[str, str]],
     folders_skipped: list[str],
-    ctx: Context,
+    ctx: ToolContext,
     progress_count: list[int],
     progress_bytes: list[int],
     resolved: list[str],
@@ -2475,7 +2483,8 @@ async def _sync_level(
                 # download never leaves a "newer" partial in place (#844).
                 drive_ts = _drive_mtime(entry).timestamp()
                 if is_workspace:
-                    target_mime = _EXPORT_MIME[export_format][0]
+                    # A Workspace file without export_format failed above.
+                    target_mime = _EXPORT_MIME[export_format][0]  # pyright: ignore[reportArgumentType]
                     content = await execute_in_thread(
                         drive_service.files().export(fileId=fid, mimeType=target_mime).execute,
                         drive_service,
@@ -2536,15 +2545,29 @@ async def _sync_level(
                     )
             return result
 
-        # return_exceptions=True: every failure path inside _run_one is already caught
-        # and converted into a *_fail result dict, but this also lets every in-flight
-        # transfer finish before surfacing an unexpected exception, instead of
-        # orphaning in-flight uploads/downloads. Thread-pool default (~32 workers)
-        # means very large plans queue rather than fully parallelizing — timing stays
-        # accurate, just with diminishing returns past that.
-        raw = await asyncio.gather(
-            *(_run_one_with_progress(step) for step in plan), return_exceptions=True
-        )
+        # An anyio task group, never asyncio.gather: gather cancels its children
+        # with a native task.cancel(), which an anyio shield doesn't hold against,
+        # so a cancelled sync could skip a converted upload's shielded restamp
+        # (_restamp_modified_time, #1415) — the same way a cancelled
+        # upload_local_folder could before PR #1800 moved its uploads into a
+        # task group. Through a task group the request's anyio cancellation
+        # reaches each transfer as the only kind, as it did when they ran in the
+        # host task, and the shield holds (#1801). Every failure path inside
+        # _run_one is already caught and converted into a *_fail result dict;
+        # an unexpected exception is stored per step so it fails only its own
+        # file (return_exceptions=True's per-item isolation, kept), letting
+        # every in-flight transfer finish instead of orphaning them.
+        raw: list[dict[str, Any] | BaseException | None] = [None] * len(plan)
+
+        async def _run_store(i: int, step: _SyncStep) -> None:
+            try:
+                raw[i] = await _run_one_with_progress(step)
+            except Exception as e:
+                raw[i] = e
+
+        async with anyio.create_task_group() as tg:
+            for i, step in enumerate(plan):
+                tg.start_soon(_run_store, i, step)
 
         level_changed = recorded_metadata
         for step, o in zip(plan, raw, strict=True):
@@ -2554,6 +2577,7 @@ async def _sync_level(
                 # Whatever the step was writing may have landed (#1030).
                 level_changed = True
                 continue
+            assert o is not None  # every task stored its outcome
             kind = o["kind"]
             if kind == "skip":
                 skipped.append(rel_name)
@@ -2752,17 +2776,36 @@ async def _sync_level(
                 )
 
         # Sibling subfolders are independent — descend into all of them concurrently
-        # instead of awaiting one at a time, same rationale as the file-level gather
-        # above. Shared accumulator lists are safe to append into concurrently since
+        # instead of awaiting one at a time, same rationale as the file-level task
+        # group above, and the same move for the same reason (#1801): a native
+        # gather would cancel a descended level with task.cancel(), a kind a
+        # shielded step inside that level's transfers doesn't hold against.
+        # Defence in depth, though: an external cancel that reaches a descent
+        # is already delivered through the child level's own anyio task group
+        # (its transfers), which turns it into a scope cancellation the shield
+        # holds against — reverting only this group to a gather, the subfolder
+        # cancel test still passes — so this group mainly keeps a descended
+        # level's cancellation story the same as its transfers' (#1818 item 4).
+        # Shared accumulator lists are safe to append into concurrently since
         # asyncio coroutines never actually run in parallel, only interleaved at
-        # await points.
-        child_results = await asyncio.gather(
-            *(_descend(*c) for c in child_calls), return_exceptions=True
-        )
+        # await points. Each outcome is stored per child, so one level's
+        # unexpected exception fails its own subfolder only.
+        child_results: list[int | BaseException | None] = [None] * len(child_calls)
+
+        async def _descend_store(i: int, c: tuple[str | None, Path, str]) -> None:
+            try:
+                child_results[i] = await _descend(*c)
+            except Exception as e:
+                child_results[i] = e
+
+        async with anyio.create_task_group() as tg:
+            for i, c in enumerate(child_calls):
+                tg.start_soon(_descend_store, i, c)
         for (_, _, child_rel_prefix), r in zip(child_calls, child_results, strict=True):
             if isinstance(r, BaseException):
                 failed.append({"name": child_rel_prefix, "error": str(r)})
             else:
+                assert r is not None  # every task stored its outcome
                 total_bytes += r
 
     return total_bytes
@@ -2801,11 +2844,11 @@ class _DownloadCandidate:
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="Export File", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Export File", read_only_hint=True), default=True)
     async def export_file(
         file_id: str,
         export_format: str,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Export or download a file from Google Drive.
@@ -2903,8 +2946,8 @@ def register(tool):
         )
         return result
 
-    @tool(annotations=ToolAnnotations(title="List Revisions", readOnlyHint=True))
-    async def list_revisions(file_id: str, ctx: Context = None) -> list[dict[str, Any]]:
+    @tool(annotations=ToolAnnotations(title="List Revisions", read_only_hint=True))
+    async def list_revisions(file_id: str, ctx: ToolContext = INJECTED) -> list[dict[str, Any]]:
         """
         List available revisions for a Google Drive file (Sheets, Docs, or any file).
 
@@ -2946,7 +2989,7 @@ def register(tool):
     # creates and then deletes or trashes (PR #988 QA round 1).
     @tool(
         annotations=ToolAnnotations(
-            title="Export Revision", readOnlyHint=False, destructiveHint=False
+            title="Export Revision", read_only_hint=False, destructive_hint=False
         )
     )
     async def export_revision(
@@ -2955,7 +2998,7 @@ def register(tool):
         range: NullableRef = None,
         sheet: NullableText = None,
         local_path: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Export a historical revision of a Google Sheets file (cell data) or a
@@ -3109,7 +3152,8 @@ def register(tool):
         wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
 
         ws = wb[sheet] if sheet else wb.active
-        sheet_name = ws.title
+        # A Sheets export always holds a sheet, so the workbook has an active one.
+        sheet_name = ws.title  # pyright: ignore[reportOptionalMemberAccess]
         values = _xlsx_range_values(ws, range)
 
         wb.close()
@@ -3121,7 +3165,7 @@ def register(tool):
             "values": values,
         }
 
-    @tool(annotations=ToolAnnotations(title="Upload File", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Upload File", destructive_hint=True), default=True)
     async def upload_file(
         name: str,
         content: str,
@@ -3129,7 +3173,7 @@ def register(tool):
         folder_id: NullableRef = None,
         convert_to_doc: bool = False,
         auto_downscale: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Upload a text file to Google Drive, optionally converting it to a Google Doc.
@@ -3283,7 +3327,7 @@ def register(tool):
         }
 
     @tool(
-        annotations=ToolAnnotations(title="Upload Local File", destructiveHint=True),
+        annotations=ToolAnnotations(title="Upload Local File", destructive_hint=True),
         local_only=True,
     )
     async def upload_local_file(
@@ -3292,7 +3336,7 @@ def register(tool):
         name: NullableText = None,
         skip_if_exists: bool = True,
         convert: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Upload a file from the local filesystem to a Google Drive folder.
@@ -3375,7 +3419,7 @@ def register(tool):
             return {"error": _quota_error_detail(e, drive_service)}
 
     @tool(
-        annotations=ToolAnnotations(title="Upload Local Folder", destructiveHint=True),
+        annotations=ToolAnnotations(title="Upload Local Folder", destructive_hint=True),
         local_only=True,
     )
     async def upload_local_folder(
@@ -3384,11 +3428,17 @@ def register(tool):
         skip_if_exists: bool = True,
         skip_system_files: bool = True,
         convert: bool = False,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Upload all files in a local directory (non-recursive) to a Google Drive folder.
         Not available when the server runs with LOCAL_FILE_ACCESS=off.
+
+        Several files upload at once. A progress notification is sent as each
+        file finishes, counting against the number of files to upload (those not
+        skipped), so a large folder doesn't look idle to the client. Every
+        failed file is logged as a warning on the server, as well as listed in
+        'failed'.
 
         Args:
             local_path: Absolute path to the local directory.
@@ -3492,6 +3542,11 @@ def register(tool):
             # One deny-list snapshot for every entry this walk checks (#796). A
             # cancelled upload can still land after the call unwinds (#1030).
             with many_checks(), invalidating(invalidate, on_success=False):
+                # Skips are decided first, from the one bulk listing above, so the
+                # uploads below can run concurrently: none of them changes what
+                # another is checked against, since every check reads that same
+                # snapshot, as it did when they ran one at a time (#1416).
+                to_upload: list[Path] = []
                 for p in sorted(candidates):
                     # Gated explicitly on skip_if_exists here, rather than relying on
                     # existing_by_name being empty when it's False — a future change
@@ -3557,27 +3612,87 @@ def register(tool):
                                     )
                                 continue
 
-                    # skip_if_exists=False here — existence was already decided above from the
-                    # single bulk list() call, so _upload_local_file doesn't need its own
-                    # per-file check (preserves the one-list-call-per-run contract, TC-D100).
-                    try:
-                        result = await _upload_local_file(
-                            drive_service,
-                            str(p),
-                            parent_folder_id,
-                            skip_if_exists=False,
-                            convert=convert,
-                        )
-                    except Exception as e:
-                        # _upload_local_file raises ValueError uncaught if the file no
-                        # longer exists at call time (e.g. deleted between the directory
-                        # scan above and this file's turn in the loop) — without this,
-                        # one missing file crashed the whole call, discarding every
-                        # already-accumulated uploaded/skipped/failed result instead of
-                        # recording a single failed entry (PR #505 review, issue #411).
-                        failed.append({"name": p.name, "error": str(e)})
-                        continue
+                    to_upload.append(p)
 
+                total = len(to_upload)
+                done = [0]
+                sem = anyio.Semaphore(_UPLOAD_FOLDER_CONCURRENCY)
+                outcomes: list[dict[str, Any] | Exception | None] = [None] * total
+
+                async def _upload_one(i: int, p: Path) -> None:
+                    try:
+                        outcomes[i] = await _upload_and_report(p)
+                    except Exception as e:
+                        # Anything _upload_and_report doesn't turn into a result:
+                        # kept per file, so it can't cancel the other uploads.
+                        outcomes[i] = e
+
+                async def _upload_and_report(p: Path) -> dict[str, Any]:
+                    async with sem:
+                        # skip_if_exists=False: existence was already decided above
+                        # from the single bulk list() call, so _upload_local_file
+                        # doesn't need its own per-file check (preserves the
+                        # one-list-call-per-run contract, TC-D100).
+                        try:
+                            result = await _upload_local_file(
+                                drive_service,
+                                str(p),
+                                parent_folder_id,
+                                skip_if_exists=False,
+                                convert=convert,
+                            )
+                        except Exception as e:
+                            # _upload_local_file raises ValueError if the file no
+                            # longer exists at call time (deleted after the scan
+                            # above): one missing file must not discard every other
+                            # file's result (PR #505 review, issue #411). Nothing was
+                            # sent for it, so it doesn't count as a change.
+                            result = {"error": str(e), "_not_sent": True}
+                    if "error" in result:
+                        # Logged here, not only returned: a client that gave up
+                        # waiting never sees the result's 'failed' list (#1416).
+                        logger.warning(
+                            "upload_local_folder: %s failed: %s", p.name, result["error"]
+                        )
+                    else:
+                        logger.debug("Uploaded %s", p.name)
+                    done[0] += 1
+                    try:
+                        await ctx.report_progress(
+                            done[0],
+                            total,
+                            f"{p.name}: {'failed' if 'error' in result else 'uploaded'}",
+                        )
+                    except Exception:
+                        # The upload already succeeded or failed on its own terms;
+                        # a broken notification channel must not change that.
+                        logger.debug("report_progress failed for %s", p.name, exc_info=True)
+                    return result
+
+                # An anyio task group, never asyncio.gather: gather cancels its
+                # children with a native task.cancel(), which an anyio shield
+                # doesn't hold against, so a cancelled call could skip a converted
+                # file's restamp (_restamp_modified_time, #1415). Through a task
+                # group the request's anyio cancellation reaches each upload as
+                # the only kind, as it did when they ran in the host task (PR
+                # #1800 QA round 1).
+                async with anyio.create_task_group() as tg:
+                    for i, p in enumerate(to_upload):
+                        tg.start_soon(_upload_one, i, p)
+
+                for p, result in zip(to_upload, outcomes, strict=True):
+                    assert result is not None  # every task stored its outcome
+                    if isinstance(result, Exception):
+                        # Whatever the upload was sending may have landed (#1030).
+                        may_have_changed = True
+                        logger.warning("upload_local_folder: %s failed: %s", p.name, result)
+                        failed.append(
+                            {"name": p.name, "error": str(result) or type(result).__name__}
+                        )
+                        continue
+                    if result.pop("_not_sent", False):
+                        failed.append({"name": p.name, "error": result["error"]})
+                        continue
                     # An error result counts for cache invalidation below even though
                     # it never reaches `uploaded`: a create() can fail after Drive
                     # applied it (a timeout), and one carrying "fileId" genuinely
@@ -3593,7 +3708,6 @@ def register(tool):
                         failed.append(entry)
                     else:
                         uploaded.append(p.name)
-                        logger.debug("Uploaded %s", p.name)
 
             if may_have_changed:
                 invalidate()
@@ -3612,14 +3726,14 @@ def register(tool):
             return {"error": _quota_error_detail(e, drive_service)}
 
     @tool(
-        annotations=ToolAnnotations(title="Download File", readOnlyHint=True),
+        annotations=ToolAnnotations(title="Download File", read_only_hint=True),
         local_only=True,
     )
     async def download_file(
         file_id: str,
         local_path: str,
         export_format: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Download a file from Google Drive to the local filesystem.
@@ -3686,7 +3800,12 @@ def register(tool):
         if wants_dir or dest.is_dir():
             # The Drive name becomes the local filename only for a directory
             # target, so a refused name raises ValueError with nothing written.
-            local_name = drive_name + _EXPORT_MIME[export_format][1] if is_workspace else drive_name
+            # A Workspace file without a valid export_format raised above.
+            local_name = (
+                drive_name + _EXPORT_MIME[export_format][1]  # pyright: ignore[reportArgumentType]
+                if is_workspace
+                else drive_name
+            )
             try:
                 target = _safe_local_dest(dest, local_name)
             except ValueError as e:
@@ -3714,8 +3833,9 @@ def register(tool):
             _check_destination(dest)
 
         if is_workspace:
-            # Fetched before the mkdir: an export error is the likeliest failure.
-            target_mime = _EXPORT_MIME[export_format][0]
+            # Fetched before the mkdir: an export error is the likeliest failure. A
+            # Workspace file without a valid export_format raised above.
+            target_mime = _EXPORT_MIME[export_format][0]  # pyright: ignore[reportArgumentType]
             content = await execute_in_thread(
                 drive_service.files().export(fileId=file_id, mimeType=target_mime).execute,
                 drive_service,
@@ -3737,7 +3857,7 @@ def register(tool):
         return {"local_path": str(dest), "name": drive_name, "size_bytes": size}
 
     @tool(
-        annotations=ToolAnnotations(title="Download Folder", readOnlyHint=True),
+        annotations=ToolAnnotations(title="Download Folder", read_only_hint=True),
         local_only=True,
     )
     async def download_folder(
@@ -3747,7 +3867,7 @@ def register(tool):
         mime_type_filter: NullableRef = None,
         skip_if_exists: bool = True,
         progress_unit: Literal["files", "bytes"] = "files",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Download all files in a Google Drive folder (non-recursive) to a local directory.
@@ -3948,7 +4068,8 @@ def register(tool):
                     # Fail a bad destination before the export or download round trip.
                     _check_destination(candidate.dest_file)
                     if candidate.is_workspace:
-                        target_mime = _EXPORT_MIME[export_format][0]
+                        # A Workspace file without a valid export_format isn't a candidate.
+                        target_mime = _EXPORT_MIME[export_format][0]  # pyright: ignore[reportArgumentType]
                         content = await execute_in_thread(
                             drive_service.files()
                             .export(fileId=candidate.file_id, mimeType=target_mime)
@@ -4047,7 +4168,7 @@ def register(tool):
             return {"error": _quota_error_detail(e, drive_service)}
 
     @tool(
-        annotations=ToolAnnotations(title="Sync Folder", destructiveHint=True),
+        annotations=ToolAnnotations(title="Sync Folder", destructive_hint=True),
         local_only=True,
     )
     async def sync_folder(
@@ -4062,7 +4183,7 @@ def register(tool):
         recursive: bool = False,
         result_local_path: NullableRef = None,
         resolve: dict[str, str] | None = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Sync files between a Google Drive folder and a local directory.
@@ -4166,7 +4287,8 @@ def register(tool):
             # The root here; each entry again in _sync_level, since a symlink inside it
             # can point anywhere (#796).
             # The root is an entry on both sides: its check follows the direction.
-            _sync_local_check(True, True, direction)(local_path)
+            # An entry on both sides always gets a check; only a one-sided one can't.
+            _sync_local_check(True, True, direction)(local_path)  # pyright: ignore[reportOptionalCall]
             dest_dir, _ = validate_local_destination(local_path, is_dir=True)
 
             if result_local_path:
@@ -4256,7 +4378,8 @@ def register(tool):
                 # bad subfolder key sync first. The dry_run pass records nothing
                 # (not even an import revision), so a refused call changed nothing.
                 # A dry_run call is that pass, so it costs no extra reads.
-                checked = _ResolveRequest(modes=dict(resolve))
+                # Every mode was checked against _RESOLVE_MODES above.
+                checked = _ResolveRequest(modes=dict(resolve))  # pyright: ignore[reportArgumentType]
                 preview = await _run(True, checked)
                 problems = checked.problems()
                 if problems:
@@ -4270,7 +4393,7 @@ def register(tool):
                 if dry_run:
                     result = preview
                 else:
-                    applied = _ResolveRequest(modes=dict(resolve))
+                    applied = _ResolveRequest(modes=dict(resolve))  # pyright: ignore[reportArgumentType]
                     result = await _run(False, applied)
                     # A name the check pass found but the real pass didn't (it was
                     # removed in between) still gets a line saying nothing happened.

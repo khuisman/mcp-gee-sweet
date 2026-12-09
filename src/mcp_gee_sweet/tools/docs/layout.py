@@ -2,10 +2,9 @@ import logging
 from typing import Any, Literal
 
 from googleapiclient.errors import HttpError
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread
+from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...deprecation import deprecated_tool
 from ..params import NullableText
 from .invalidation import doc_invalidating
@@ -123,13 +122,13 @@ async def _create_header_or_footer(
 
 def register(tool):
     @tool(
-        annotations=ToolAnnotations(title="Create Document Header or Footer", destructiveHint=True)
+        annotations=ToolAnnotations(title="Create Document Header or Footer", destructive_hint=True)
     )
     async def create_header_or_footer(
         doc_id: str,
         kind: Literal["header", "footer"],
         content: NullableText = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Add a page header or footer to a Google Doc, shown on every page.
@@ -163,7 +162,7 @@ def register(tool):
             out["warning"] = result["warning"]
         return out
 
-    @tool(annotations=ToolAnnotations(title="Create Document Header", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Create Document Header", destructive_hint=True))
     @deprecated_tool(
         use=(
             "`create_header_or_footer` with `kind='header'` (drop `header_type`: "
@@ -175,7 +174,7 @@ def register(tool):
         doc_id: str,
         header_type: str = "DEFAULT",
         content: NullableText = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Add a page header to a Google Doc.
@@ -209,7 +208,7 @@ def register(tool):
             out["warning"] = result["warning"]
         return out
 
-    @tool(annotations=ToolAnnotations(title="Create Document Footer", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Create Document Footer", destructive_hint=True))
     @deprecated_tool(
         use=(
             "`create_header_or_footer` with `kind='footer'` (drop `footer_type`: "
@@ -221,7 +220,7 @@ def register(tool):
         doc_id: str,
         footer_type: str = "DEFAULT",
         content: NullableText = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Add a page footer to a Google Doc.

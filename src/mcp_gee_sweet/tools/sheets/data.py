@@ -4,11 +4,10 @@ from contextlib import nullcontext
 from typing import Any, Literal
 
 from googleapiclient.errors import HttpError
-from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
-from ...auth import execute_in_thread
-from ...cache import CACHE_VALIDATE_MODIFIED_TIME, SheetInfo, fetch_sheets, get_modified_time
+from ...auth import INJECTED, ToolContext, execute_in_thread
+from ...cache import SheetInfo, check_source, fetch_sheets
 from ...deprecation import deprecated_tool
 from ...http_transport import invalidating
 from ...local_files import check_write
@@ -108,7 +107,7 @@ _GET_SHEET_FORMULAS_REMOVED_IN = "the next feature release"
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="Get Sheet Data", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Get Sheet Data", read_only_hint=True), default=True)
     async def get_sheet_data(
         spreadsheet_id: str,
         sheet: str,
@@ -116,7 +115,7 @@ def register(tool):
         include_grid_data: bool = False,
         local_path: NullableRef = None,
         value_render: Literal["formatted", "unformatted", "formula"] = "formatted",
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Get data from a specific sheet in a Google Spreadsheet: its values, as
@@ -165,9 +164,14 @@ def register(tool):
 
         Returns:
             Grid data structure with either full metadata or just values from Google Sheets API,
-            depending on include_grid_data parameter. If local_path is set, returns
+            depending on include_grid_data parameter. Without include_grid_data,
+            valueRanges[0].range is the range Sheets read, as Sheets writes it: a
+            plain tab name bare (Sales!A1:Z1000), one that needs quotes quoted
+            ('Q1'!A1:Z1000, 'My Data'!A1:B2). If local_path is set, returns
             {local_path, spreadsheet_id, sheet, range, bytes_written} instead, plus
-            value_render when include_grid_data is False.
+            value_render when include_grid_data is False; range there is that same
+            range, or with include_grid_data the range requested, its tab name
+            always quoted.
         """
         if local_path:
             # Before any fetch, so a refused destination costs no API call (#796).
@@ -242,6 +246,10 @@ def register(tool):
             )
             if error:
                 return error
+            # Echo the range Sheets says it read, not the one sent: every tab name
+            # goes out quoted (#1792), and Sheets writes a plain one bare
+            # (`Sales!A1:B2`), as update_cells and clear_values report it.
+            full_range = values_result.get("range", full_range)
             result = {
                 "spreadsheetId": spreadsheet_id,
                 "valueRanges": [{"range": full_range, "values": values_result.get("values", [])}],
@@ -270,7 +278,7 @@ def register(tool):
         return result
 
     # Out of `default`: get_sheet_data(value_render="formula") replaces it there (#1526).
-    @tool(annotations=ToolAnnotations(title="Get Sheet Formulas", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="Get Sheet Formulas", read_only_hint=True))
     @deprecated_tool(
         use=(
             "`get_sheet_data` with `value_render='formula'` (it returns "
@@ -280,7 +288,7 @@ def register(tool):
         removed_in=_GET_SHEET_FORMULAS_REMOVED_IN,
     )
     async def get_sheet_formulas(
-        spreadsheet_id: str, sheet: str, range: NullableRef = None, ctx: Context = None
+        spreadsheet_id: str, sheet: str, range: NullableRef = None, ctx: ToolContext = INJECTED
     ) -> list[list[Any]] | dict[str, Any]:
         """
         Get formulas from a specific sheet in a Google Spreadsheet.
@@ -311,9 +319,9 @@ def register(tool):
 
         return result.get("values", [])
 
-    @tool(annotations=ToolAnnotations(title="Get Multiple Sheet Data", readOnlyHint=True))
+    @tool(annotations=ToolAnnotations(title="Get Multiple Sheet Data", read_only_hint=True))
     async def get_multiple_sheet_data(
-        queries: list[dict[str, str]], local_path: NullableRef = None, ctx: Context = None
+        queries: list[dict[str, str]], local_path: NullableRef = None, ctx: ToolContext = INJECTED
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
         Get data from multiple specific ranges in Google Spreadsheets.
@@ -430,12 +438,14 @@ def register(tool):
         enforce_response_size_cap(results, tool_name="get_multiple_sheet_data")
         return results
 
-    @tool(annotations=ToolAnnotations(title="Get Multiple Spreadsheet Summary", readOnlyHint=True))
+    @tool(
+        annotations=ToolAnnotations(title="Get Multiple Spreadsheet Summary", read_only_hint=True)
+    )
     async def get_multiple_spreadsheet_summary(
         spreadsheet_ids: list[str],
         rows_to_fetch: int = 5,
         local_path: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
         Get a summary of multiple Google Spreadsheets, including sheet names,
@@ -486,17 +496,21 @@ def register(tool):
                 "error": None,
             }
             try:
-                current_mtime = (
-                    await get_modified_time(drive_service, spreadsheet_id)
-                    if CACHE_VALIDATE_MODIFIED_TIME
-                    else None
-                )
-                cached_sheets = structure_cache.get_sheets(
-                    spreadsheet_id, current_modified_time=current_mtime
-                )
-                cached_title = structure_cache.get_title(
-                    spreadsheet_id, current_modified_time=current_mtime
-                )
+                # One check for the whole spreadsheet, structure and every sheet's
+                # data: the head revision is a file-level property, identical for
+                # every tab at a given instant. A per-sheet refetch (QA finding,
+                # #183) bought a race-window benefit (catching an edit
+                # mid-request) too marginal to justify N redundant Drive API calls
+                # per spreadsheet as sheet count grows.
+                source = await check_source(drive_service, spreadsheet_id)
+                cached_sheets = cached_title = None
+                if source.servable:
+                    cached_sheets = structure_cache.get_sheets(
+                        spreadsheet_id, current_version=source.version
+                    )
+                    cached_title = structure_cache.get_title(
+                        spreadsheet_id, current_version=source.version
+                    )
 
                 if cached_sheets is not None and cached_title is not None:
                     sheet_infos = cached_sheets
@@ -525,13 +539,14 @@ def register(tool):
                         for s in spreadsheet.get("sheets", [])
                         if s.get("properties", {}).get("title")
                     ]
-                    structure_cache.store(
-                        spreadsheet_id,
-                        sheet_infos,
-                        title=title,
-                        modified_time=current_mtime,
-                        epoch=structure_epoch,
-                    )
+                    if source.storable:
+                        structure_cache.store(
+                            spreadsheet_id,
+                            sheet_infos,
+                            title=title,
+                            source_version=source.version,
+                            epoch=structure_epoch,
+                        )
 
                 # Kept sequential within a spreadsheet — modest sheet counts don't
                 # justify nested gather complexity, and it keeps sheet_summaries
@@ -546,18 +561,15 @@ def register(tool):
                         "error": None,
                     }
 
-                    # Reused from the structure-check above rather than refetched per
-                    # sheet: modifiedTime is a Drive file-level property, identical for
-                    # every sheet tab in the same spreadsheet at a given instant. A
-                    # per-sheet refetch (QA finding, #183) bought a race-window benefit
-                    # (catching an edit mid-request) too marginal to justify N redundant
-                    # Drive API calls per spreadsheet as sheet count grows.
-                    sheet_mtime = current_mtime
-                    cached = data_cache.get(
-                        spreadsheet_id,
-                        sheet_info.sheet_id,
-                        rows_to_fetch,
-                        current_modified_time=sheet_mtime,
+                    cached = (
+                        data_cache.get(
+                            spreadsheet_id,
+                            sheet_info.sheet_id,
+                            rows_to_fetch,
+                            current_version=source.version,
+                        )
+                        if source.servable
+                        else None
                     )
                     if cached is not None:
                         sheet_summary["headers"] = cached["headers"]
@@ -581,15 +593,16 @@ def register(tool):
                         first_rows = values[1:max_row] if len(values) > 1 else []
                         sheet_summary["headers"] = headers
                         sheet_summary["first_rows"] = first_rows
-                        data_cache.store(
-                            spreadsheet_id,
-                            sheet_info.sheet_id,
-                            headers,
-                            first_rows,
-                            rows_to_fetch,
-                            modified_time=sheet_mtime,
-                            epoch=data_epoch,
-                        )
+                        if source.storable:
+                            data_cache.store(
+                                spreadsheet_id,
+                                sheet_info.sheet_id,
+                                headers,
+                                first_rows,
+                                rows_to_fetch,
+                                source_version=source.version,
+                                epoch=data_epoch,
+                            )
                     except Exception as sheet_e:
                         sheet_summary["error"] = (
                             f"Error fetching data for sheet {sheet_info.title}: {sheet_e}"
@@ -639,7 +652,7 @@ def register(tool):
         enforce_response_size_cap(summaries, tool_name="get_multiple_spreadsheet_summary")
         return summaries
 
-    @tool(annotations=ToolAnnotations(title="Find Cells", readOnlyHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Find Cells", read_only_hint=True), default=True)
     async def find_in_spreadsheet(
         spreadsheet_id: str,
         query: str,
@@ -647,7 +660,7 @@ def register(tool):
         case_sensitive: bool = False,
         max_results: int = 50,
         local_path: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
         Find cells containing a specific value in a Google Spreadsheet.
@@ -740,12 +753,12 @@ def register(tool):
         enforce_response_size_cap(results, tool_name="find_in_spreadsheet")
         return results
 
-    @tool(annotations=ToolAnnotations(title="Clear Values", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Clear Values", destructive_hint=True))
     async def clear_values(
         spreadsheet_id: str,
         sheet: str,
         range: NullableRef = None,
-        ctx: Context = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Clear cell content in a range without touching formatting.
@@ -775,9 +788,13 @@ def register(tool):
             return error
         return result
 
-    @tool(annotations=ToolAnnotations(title="Update Cells", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Update Cells", destructive_hint=True), default=True)
     async def update_cells(
-        spreadsheet_id: str, sheet: str, range: str, data: list[list[Any]], ctx: Context = None
+        spreadsheet_id: str,
+        sheet: str,
+        range: str,
+        data: list[list[Any]],
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Update cells in a Google Spreadsheet.
@@ -885,8 +902,9 @@ def register(tool):
             # one failing shouldn't silently drop the chance for the other to still
             # succeed, and neither result should be silently dropped either way
             # (this tool's own documented return-shape contract).
-            start_row = indices.get("startRowIndex", 0)
-            start_col = indices.get("startColumnIndex", 0)
+            # rich_text_cells is set here, so indices was parsed above (or returned).
+            start_row = indices.get("startRowIndex", 0)  # pyright: ignore[reportOptionalMemberAccess]
+            start_col = indices.get("startColumnIndex", 0)  # pyright: ignore[reportOptionalMemberAccess]
             plain_data = [
                 {
                     "range": f"{_quote_sheet_name(sheet)}!"
@@ -915,8 +933,9 @@ def register(tool):
             if sheet_id is None:
                 return {"error": f"Sheet '{sheet}' not found"}
 
-            start_row = indices.get("startRowIndex", 0)
-            start_col = indices.get("startColumnIndex", 0)
+            # rich_text_cells is set here, so indices was parsed above (or returned).
+            start_row = indices.get("startRowIndex", 0)  # pyright: ignore[reportOptionalMemberAccess]
+            start_col = indices.get("startColumnIndex", 0)  # pyright: ignore[reportOptionalMemberAccess]
 
             requests = [
                 {
@@ -949,9 +968,12 @@ def register(tool):
             return next(iter(result.values()))
         return result
 
-    @tool(annotations=ToolAnnotations(title="Batch Update Cells", destructiveHint=True))
+    @tool(annotations=ToolAnnotations(title="Batch Update Cells", destructive_hint=True))
     async def batch_update_cells(
-        spreadsheet_id: str, sheet: str, ranges: dict[str, list[list[Any]]], ctx: Context = None
+        spreadsheet_id: str,
+        sheet: str,
+        ranges: dict[str, list[list[Any]]],
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Batch update multiple ranges in a Google Spreadsheet.
@@ -1018,9 +1040,9 @@ def register(tool):
 
         return result
 
-    @tool(annotations=ToolAnnotations(title="Batch Update", destructiveHint=True), default=True)
+    @tool(annotations=ToolAnnotations(title="Batch Update", destructive_hint=True), default=True)
     async def batch_update(
-        spreadsheet_id: str, requests: list[dict[str, Any]], ctx: Context = None
+        spreadsheet_id: str, requests: list[dict[str, Any]], ctx: ToolContext = INJECTED
     ) -> dict[str, Any]:
         """
         Execute a batch update on a Google Spreadsheet using the full batchUpdate endpoint.
