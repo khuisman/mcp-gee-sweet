@@ -62,7 +62,9 @@ def main() -> None:
                 "Navigate to the URL above (browser or Playwright).\n"
                 "Waiting for callback…"
             ),
-            success_message="Authorization complete — you may close this tab.",
+            # No success_message: run_consent_flow's outcome-neutral sentence is
+            # served for every callback, a declined consent included, so it can't
+            # say authorization completed (#1597). This script prints the result.
         )
     except Exception as e:
         print(f"ERROR: {type(e).__name__}: {e}", file=sys.stderr)

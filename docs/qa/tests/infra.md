@@ -1657,7 +1657,7 @@ Needs OAuth token manipulation, a degraded start, SSE, or the auth consent flow.
 
 **Action**
 1. As TC-I48 step 1: get the consent link from `list_files`
-2. Open the link in the browser and approve every requested scope. The callback page reads `Authorization received` — "You may close this window and go back to your MCP client."
+2. Open the link in the browser and approve every requested scope. The callback page's tab title is `mcp-gee-sweet: authorization received`, and it reads `Authorization received` — "mcp-gee-sweet received your authorization. You may close this window and go back to your MCP client."
 3. Call `list_files` again, then `list_sheets`
 
 **Checks**
@@ -2763,3 +2763,23 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Result (2026-12-08) ✅ PASS — PR #1820 QA round 2 (Kit), `e27b606e`; editor = `mcp-gee-sweet-kit` (OAuth) after reconnect; viewer = the same throwaway stdio service-account server as round 1 (fresh scratch `CACHE_DB_PATH` and `LOG_FILE`); fresh copy shared `reader`** — 1: both `list_sheets` returned the copy's tabs, each logging `No head revision readable for <copy>, checking modifiedTime`; the first then `Cached 3 sheets`, the second `Cache hit: 3 sheets` and no `Cached`. 2: both summaries returned every sheet's headers and rows with the same `No head revision readable` line; the second logged `Sheet data cache hit` for all three sheets and no `Cached`. 1 and 2: the viewer's log has no `has no source version` line. 3: two editor summaries one after the other: the first fetched (`Cached 3 sheets`, three `Cached sheet data`), the second logged three `Sheet data cache hit` and no `Cached`. 4: wrote `I79-230151` to `A2` from a fresh interpreter; the next summary's first data row was `I79-230151`, logging `Source modified since cache for <copy>, marking dirty` for the structure and each sheet before the fresh `Cached` lines. Copy deleted.
 
+---
+
+### TC-I80: the offered consent's callback shows the cancelled page for a declined consent and for a blank or conflicting callback, and a malformed Host header doesn't stop the exchange (issue #1597) ⚠️ requires-oauth ⚠️ local-filesystem
+
+**Background:** the server's own consent callback (the link a tool call offers, TC-I48) serves one of two pages. Only a callback with a non-empty `code` and no `error` gets the success page; until #1597 the query was parsed without blank values, so `?code=abc&error=` read as a clean code. The cancelled page's text fits each callback that reaches it ("The consent was declined or didn't finish"), and both pages' titles read `mcp-gee-sweet: <heading>`. The token exchange's URL is built from the flow's own `redirect_uri`, never from the request's `Host` header: before #1597 a `Host: [x` callback got the success page and then failed the exchange locally with `ValueError` (Invalid IPv6 URL), before any request reached Google. A browser can't send that header, so step 3 drives the callback from a fresh interpreter with `curl`. Each callback ends the consent it answers, so each step starts a fresh offer.
+
+**Setup:** as TC-I48, with `OAUTH_CONSENT_TIMEOUT_SECONDS=300` and a browser signed in to the Google account (by hand, or Playwright under the `docs/qa/run.md` mutex).
+
+**Action**
+1. As TC-I48 step 1: get the consent link from `list_files`. Open it in the browser and click **Cancel** on the consent screen.
+2. Call `list_files` again for a new link. From the link, note the `redirect_uri` port, `<port>`, and the `state`, `<state>`. Outside the browser: `curl -s -D - "http://localhost:<port>/?code=abc&error=&state=<state>"`.
+3. From this worktree, with the same `CREDENTIALS_PATH` and a scratch `TOKEN_PATH`, start a fresh interpreter that builds `auth._ConsentListener(auth._new_flow(["https://www.googleapis.com/auth/drive.readonly"]))`, prints the listener's port and the `state` from its `auth_url`, then calls `listener.wait(120, threading.Event())` and prints the exception it raises as `type(e).__name__: e`. While it waits: `curl -s -D - -H "Host: [x" "http://localhost:<port>/?code=fake-code&state=<state>"`.
+
+**Checks**
+- 1: the browser shows the page titled `mcp-gee-sweet: consent not completed`, heading `Consent not completed`, reading "The consent was declined or didn't finish, so mcp-gee-sweet did not get access. You may close this window and retry the consent from your MCP client." The `<scratch token>` is unchanged.
+- 2: `curl` gets `200` with `Content-type: text/html; charset=utf-8` and the same cancelled page, not `Authorization received`. The `<scratch token>` is unchanged.
+- 3: `curl` gets `200` and the page titled `mcp-gee-sweet: authorization received`, whose text reads "mcp-gee-sweet received your authorization. You may close this window and go back to your MCP client." The interpreter prints an error from Google's token endpoint rejecting `fake-code` (`InvalidGrantError`), not `ValueError` or `Invalid IPv6 URL`: the exchange reached Google, so the `Host` header played no part in its URL.
+- The server opened no browser itself at any point.
+
+**Cleanup:** delete the scratch tokens and log.
