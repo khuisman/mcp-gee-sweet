@@ -961,7 +961,7 @@ class TestServeConsent:
         monkeypatch.setattr(auth_module, "_CONSENT_POLL_SECONDS", 0.05)
         flow = self._flow()
         with patch.object(auth_module.webbrowser, "get", side_effect=webbrowser.Error("none")):
-            thread, _box = self._serve_in_thread(flow, 30, threading.Event())
+            thread, box = self._serve_in_thread(flow, 30, threading.Event())
             redirect = self._wait_for_redirect_uri(flow)
             with urllib.request.urlopen(
                 f"{redirect}?error=access_denied&state=st", timeout=5
@@ -971,6 +971,33 @@ class TestServeConsent:
             thread.join(5)
         assert body == auth_module._CONSENT_CANCELLED_PAGE.encode()
         assert b"mcp-gee-sweet is authorized" not in body
+        assert isinstance(box.get("error"), auth_module.ConsentNotCompletedError)
+        assert "error=access_denied" in str(box["error"])
+        flow.fetch_token.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("query", "reason"),
+        [
+            # PR #1824 QA round 1: oauthlib drops blank values, so it read this as a
+            # clean code and the exchange ran behind the cancelled page.
+            ("code=real-code&error=&state=st", "an empty error parameter"),
+            ("code=&state=st", "no authorization code"),
+            ("code=real-code&error=access_denied&state=st", "error=access_denied"),
+        ],
+    )
+    def test_the_cancelled_page_is_never_followed_by_an_exchange(self, monkeypatch, query, reason):
+        monkeypatch.setattr(auth_module, "_CONSENT_POLL_SECONDS", 0.05)
+        flow = self._flow()
+        with patch.object(auth_module.webbrowser, "get", side_effect=webbrowser.Error("none")):
+            thread, box = self._serve_in_thread(flow, 30, threading.Event())
+            redirect = self._wait_for_redirect_uri(flow)
+            with urllib.request.urlopen(f"{redirect}?{query}", timeout=5) as resp:
+                body = resp.read()
+            thread.join(5)
+        assert body == auth_module._CONSENT_CANCELLED_PAGE.encode()
+        assert isinstance(box.get("error"), auth_module.ConsentNotCompletedError)
+        assert reason in str(box["error"])
+        flow.fetch_token.assert_not_called()
 
     def test_a_callback_without_a_code_gets_the_cancelled_page(self):
         # Same rule for a stray request that carries no code at all.
@@ -1030,6 +1057,74 @@ class TestServeConsent:
         flow.fetch_token.assert_called_once_with(
             authorization_response=f"{redirect.replace('http', 'https', 1)}?code=fake-code&state=st"
         )
+
+    def test_the_auth_command_path_ignores_a_malformed_host_too(self):
+        # PR #1824 QA round 1: `mcp-gee-sweet auth` runs google-auth-oauthlib's own
+        # callback server (run_local_server), which hands fetch_token wsgiref's
+        # request_uri, copied from the Host header. _new_flow's _ConsentFlow
+        # rebuilds it from redirect_uri, so a "[x" Host still reaches the exchange.
+        flow = auth_module._ConsentFlow.from_client_config(
+            {
+                "installed": {
+                    "client_id": "id",
+                    "client_secret": "secret",
+                    "auth_uri": "https://accounts.example/auth",
+                    "token_uri": "https://accounts.example/token",
+                }
+            },
+            ["scope"],
+        )
+        box = {}
+
+        def run():
+            try:
+                box["result"] = flow.run_local_server(
+                    port=0, open_browser=False, timeout_seconds=10
+                )
+            except BaseException as e:
+                box["error"] = e
+
+        with (
+            patch.object(auth_module.InstalledAppFlow, "fetch_token") as fetch_token,
+            # The exchange is mocked, so there are no real credentials to read back.
+            patch.object(auth_module._ConsentFlow, "credentials", "creds"),
+        ):
+            thread = threading.Thread(target=run, daemon=True)
+            thread.start()
+            redirect = self._wait_for_redirect_uri(flow)
+            port = int(redirect.rstrip("/").rsplit(":", 1)[1])
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+                conn.sendall(b"GET /?code=fake-code&state=st HTTP/1.0\r\nHost: [x\r\n\r\n")
+                while conn.recv(65536):
+                    pass
+            thread.join(5)
+        assert box == {"result": "creds"}
+        assert fetch_token.call_args.kwargs["authorization_response"] == (
+            f"{redirect.replace('http', 'https', 1)}?code=fake-code&state=st"
+        )
+
+    def test_the_flow_rebuilds_the_response_from_redirect_uri(self):
+        flow = auth_module._ConsentFlow.from_client_config(
+            {
+                "installed": {
+                    "client_id": "id",
+                    "client_secret": "s",
+                    "auth_uri": "a",
+                    "token_uri": "t",
+                }
+            },
+            ["scope"],
+        )
+        flow.redirect_uri = "http://localhost:1234/"
+        with patch.object(auth_module.InstalledAppFlow, "fetch_token") as fetch_token:
+            flow.fetch_token(authorization_response="https://[x/?code=c&state=s")
+            flow.fetch_token(authorization_response="https://[x/")
+            flow.fetch_token(code="c")
+        assert [c.kwargs for c in fetch_token.call_args_list] == [
+            {"authorization_response": "https://localhost:1234/?code=c&state=s"},
+            {"authorization_response": "https://localhost:1234/"},
+            {"code": "c"},
+        ]
 
     def test_stop_ends_the_wait_and_closes_the_port(self, monkeypatch):
         monkeypatch.setattr(auth_module, "_CONSENT_POLL_SECONDS", 0.05)
