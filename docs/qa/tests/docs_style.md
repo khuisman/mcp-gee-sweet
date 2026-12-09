@@ -1520,3 +1520,26 @@ Steps 2–5 each returned `{"error"}` alone with the expected wording: step 2 `c
 Steps 2–5 returned the same `{"error"}` texts as round 1, and step 6 read every cell at its step-1 style, with HEADING_1 at 20pt. Step 7: `requests: 1`, cell [0,0] four blue borders at width 0 and paddings 0. Step 8: all three calls returned `{"error"}` alone, the first `cells[0]: ... with no color: give border_color, ...`, the second `cells[0]: ... with no width: give border_width, ...`, the third `theme['table']: ... with no color: give border_color, ...`. Before step 9's read, an extra probe ran: `style_doc_table_cells` on cell [1,1] with a red 2pt uniform border and `border_bottom: {"color": null, "width": null}` returned `requests: 1`. In step 9's read, [1,1]'s four borders are red at 2pt, the bottom included, so a null per-edge field fell back to the uniform value. Every other change from step 7 is the shared edge of that probe: [0,1]'s bottom and [1,0]'s right. No border is black, and none is at width 0 apart from [0,0]'s step-7 ones. Doc trashed.
 
 **Result (2026-12-06) ✅ PASS — ankylosaurus release pass, #1789 (merged 2aa0726c after the commit the shards tested) checked by Aziz @ 8f78474e, the release commit, a throwaway stdio server from its source, service account; raw `documents().get()` from a fresh interpreter on the same source** — Step 1: table at index 3, every cell paddings 5pt, no borders; HEADING_1 20pt. Step 2: `{"error"}` alone, `cells[0]: the top, right, bottom and left borders would be sent with no color: give border_color, …`, no "make its width 0". Step 3: `{"error"}` alone, `cells[1]: … with no width: give border_width, …`. Step 4: `{"error"}` alone, `cells[0]: the bottom border would be sent with no color: …`. Step 5: `{"error"}` alone, `theme['table']: … with no color: give border_color, …`. Step 6: every cell's style identical to step 1, HEADING_1 still 20pt. Step 7: `requests: 1`; cell [0,0] has all four borders `"width": {"unit": "PT"}`, `rgbColor {"blue": 1}`, and its four paddings `{"unit": "PT"}` (the neighbours [0,1] and [1,0] show the shared edge in blue, as a Docs shared border reads). Step 8: three `{"error"}`-alone results, naming `with no color: give border_color`, `with no width: give border_width`, and `theme['table']: ` + `with no color: give border_color`. Step 9: every cell identical to step 7, [1,1] still borderless. Doc trashed.
+
+---
+
+## apply_theme(overwrite=True) reaches table cells (#1682)
+
+### TC-DOC302: `apply_theme(overwrite=True)` styles every table cell's paragraphs, nested ones included, keeps a header cell's bold and a quoted table's collapsed lines ⚠️ destructive
+
+**Background:** #1682. The overwrite pass walked only the body's top-level paragraphs, so a cell's text kept its old font and spacing (seen in TC-DOC291 step 5). It now walks table cells, nested tables included, through the same walk `_RunLooks` reads; a table of contents' entries are still left alone. A header cell's bold is its run's own, so a font entry keeps it. The empty lines the emitter collapses around a quoted table inside its one-cell wrapper keep their collapse, as the body's do. Read text and paragraph styles from a fresh interpreter with a raw `documents().get()`: no tool reports a run's font or a paragraph's line spacing.
+
+**Playwright: required** (step 2: the cells' font on screen, and the quoted table's bar with no blank line inside it)
+
+**Steps**
+1. `create_doc(title="TC-DOC302", folder_id={FOLDER_ID}, content="<p>Body text</p><table><tr><th>Head</th><td>Cell plain</td></tr></table><blockquote><table><tr><td>Quoted cell</td></tr></table></blockquote><p>After</p>")` → `{DOC}`; raw read
+2. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": "Merriweather", "line_spacing": 115}}, overwrite=True)`; raw read
+3. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"font_family": "Georgia", "bold": false}}, overwrite=True)`; raw read
+
+**Checks**
+- Step 1: "Head" reads `bold: true`. The quoted table sits in a one-cell wrapper whose cell holds an empty paragraph before and after the inner table, each with `lineSpacing: 1` and a 1pt font.
+- Step 2: no `error`. "Body text", "Head", "Cell plain", "Quoted cell" (inside the wrapper's nested table) and "After" all read `weightedFontFamily.fontFamily` `Merriweather` and `lineSpacing: 115`. "Head" keeps `bold: true`. The wrapper's two empty paragraphs keep `lineSpacing: 1`, no space above or below, and their 1pt font.
+- Step 2, on screen (Playwright, URL-verified): the text in both tables renders in the same serif face as "Body text", and the quoted table's bar hugs the inner table with no blank line above or below it inside the bar.
+- Step 3: no `error`. Every paragraph from step 2 reads `Georgia`, and "Head" no longer has `bold: true` (the entry's bold replaces the run's own, as it does in the body). The wrapper's empty paragraphs are still collapsed at 1pt.
+
+**Cleanup:** `delete_file` the doc.

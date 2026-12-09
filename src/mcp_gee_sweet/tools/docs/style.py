@@ -524,7 +524,11 @@ def _build_named_style_requests(
 
 
 def _walk_body_items(
-    items: list, start: int, on_paragraph: Callable[[dict, int, int], None]
+    items: list,
+    start: int,
+    on_paragraph: Callable[[dict, int, int], None],
+    *,
+    into_toc: bool = True,
 ) -> int:
     """Walk body content items in document order — a table's cells, nested
     tables included, and a table of contents' entries too — calling
@@ -556,7 +560,10 @@ def _walk_body_items(
     contents' entries begin one past the TOC's own marker, and its closing
     marker follows the last entry. Real API output only ever lacks indices on
     a document's first element, so the reconstruction paths are for
-    consistency on shapes the API doesn't produce."""
+    consistency on shapes the API doesn't produce.
+
+    With `into_toc=False` a table of contents' entries are stepped over, never
+    passed to `on_paragraph` (apply_theme's overwrite pass, #1682)."""
     offset = start
     for item in items or []:
         item_start = item.get("startIndex", offset)
@@ -574,7 +581,7 @@ def _walk_body_items(
                 for cell in row.get("tableCells") or []:
                     cell_start = cell.get("startIndex", cell_offset)
                     cell_offset = _walk_body_items(
-                        cell.get("content") or [], cell_start + 1, on_paragraph
+                        cell.get("content") or [], cell_start + 1, on_paragraph, into_toc=into_toc
                     )
                     if cell.get("endIndex") is not None:
                         cell_offset = cell["endIndex"]
@@ -584,7 +591,14 @@ def _walk_body_items(
                 item_end = cell_offset + 1
         toc = item.get("tableOfContents")
         if toc is not None:
-            toc_end = _walk_body_items(toc.get("content") or [], item_start + 1, on_paragraph) + 1
+            toc_end = (
+                _walk_body_items(
+                    toc.get("content") or [],
+                    item_start + 1,
+                    on_paragraph if into_toc else lambda *_: None,
+                )
+                + 1
+            )
             if item_end is None:
                 item_end = toc_end
         offset = item_end if item_end is not None else item_start + 1
@@ -2373,13 +2387,16 @@ def register(tool):
         existing content. New paragraphs added without explicit styles will inherit the
         updated named style defaults.
 
-        Set overwrite=True to also apply the theme directly to every body paragraph
-        outside tables (not headers, footers or footnotes), overwriting their current
-        styles including any individual overrides. An empty line that a Markdown or
-        HTML write shrank to nearly no height (between two quotes, before a table, or
-        after a doc's final table) keeps its spacing and its 1pt font, or it would show
-        as a blank line or push a blank last page; anything put in one (text or an
-        image) gets the theme's spacing.
+        Set overwrite=True to also apply the theme directly to every body paragraph,
+        table cells included (nested tables too), overwriting their current styles
+        including any individual overrides. Headers, footers, footnotes and a table of
+        contents' entries are left alone. A header row's text is ordinary cell text:
+        its bold is each run's own, kept by a font_family entry and replaced only by an
+        entry that sets bold. An empty line that a Markdown or HTML write shrank to
+        nearly no height (between two quotes, before a table, after a doc's final
+        table, or around a quoted table inside its wrapper) keeps its spacing and its
+        1pt font, or it would show as a blank line or push a blank last page; anything
+        put in one (text or an image) gets the theme's spacing.
 
         Theme entry keys (NORMAL_TEXT, HEADING_1-6, TITLE, SUBTITLE). Each entry can
         include (all optional):
@@ -2411,8 +2428,9 @@ def register(tool):
         Args:
             doc_id: The Google Doc file ID.
             theme: Theme dict. See above for schema.
-            overwrite: If True, also apply styles directly to every body paragraph
-                outside tables, overwriting individual per-paragraph style overrides.
+            overwrite: If True, also apply styles directly to every body paragraph,
+                table cells included, overwriting individual per-paragraph style
+                overrides.
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent.
@@ -2479,17 +2497,20 @@ def register(tool):
             # A theme font keeps each run's own bold and weight unless the entry sets
             # bold, as style_doc_range's does (#1038 review).
             looks = _RunLooks.from_document(doc)
-            for elem in doc.get("body", {}).get("content", []):
-                para = elem.get("paragraph")
-                if not para:
-                    continue
+
+            # Table cells too, nested tables included (#1682), through the walk
+            # _RunLooks reads, so both see the same paragraphs at the same spans. A
+            # table of contents is left alone: Docs regenerates its entries.
+            def on_paragraph(item: dict, item_start: int, item_end: int) -> None:
+                para = item["paragraph"]
                 style_type = para.get("paragraphStyle", {}).get("namedStyleType")
                 if style_type not in named_style_keys:
-                    continue
+                    return
                 entry = named_style_keys[style_type]
-                rng = {"startIndex": elem["startIndex"], "endIndex": elem["endIndex"]}
+                rng = {"startIndex": item_start, "endIndex": item_end}
                 # An empty paragraph the emitter collapsed (a quote separator, the line
-                # before a table, the one after a doc's final table) keeps its collapse:
+                # before a table, the one after a doc's final table, the lines around a
+                # quoted table inside its one-cell wrapper) keeps its collapse:
                 # the theme's spacing would show it as a blank line, or bring back the
                 # blank last page (PR #1647 QA round 1). Text typed into one gets the
                 # theme's spacing, as insert_doc_text gives it the doc's (#1439).
@@ -2551,6 +2572,10 @@ def register(tool):
                             }
                         }
                     )
+
+            _walk_body_items(
+                doc.get("body", {}).get("content", []), 1, on_paragraph, into_toc=False
+            )
 
         if table_style and doc:
             for elem in doc.get("body", {}).get("content", []):

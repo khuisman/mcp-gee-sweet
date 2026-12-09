@@ -35,6 +35,7 @@ from mcp_gee_sweet.tools.docs.style import (
     _read_named_styles,
     _RunLooks,
     _text_style_and_fields,
+    _walk_body_items,
 )
 
 
@@ -4668,6 +4669,162 @@ class TestEmitterFontRunClearsBold:
         [request] = _run_style_requests(Run(text="x", bold=True, font_family="Courier New"), 1, 2)
         assert request["updateTextStyle"]["fields"] == "bold,weightedFontFamily"
         assert request["updateTextStyle"]["textStyle"]["bold"] is True
+
+
+_COLLAPSED = {
+    "namedStyleType": "NORMAL_TEXT",
+    "lineSpacing": 1,
+    "spaceAbove": {"unit": "PT"},
+    "spaceBelow": {"unit": "PT"},
+}
+_ONE_POINT = {"fontSize": {"magnitude": 1, "unit": "PT"}}
+
+
+def _collapsed_line(start: int) -> dict:
+    return {
+        "startIndex": start,
+        "endIndex": start + 1,
+        "paragraph": {
+            "paragraphStyle": _COLLAPSED,
+            "elements": [
+                {
+                    "startIndex": start,
+                    "endIndex": start + 1,
+                    "textRun": {"content": "\n", "textStyle": _ONE_POINT},
+                }
+            ],
+        },
+    }
+
+
+def _table(start: int, end: int, *rows: tuple[int, int, list[tuple[int, int, list[dict]]]]) -> dict:
+    """A table [start, end) of rows (row_start, row_end, [(cell_start, cell_end, content)])."""
+    return {
+        "startIndex": start,
+        "endIndex": end,
+        "table": {
+            "rows": len(rows),
+            "columns": max(len(cells) for _, _, cells in rows),
+            "tableRows": [
+                {
+                    "startIndex": row_start,
+                    "endIndex": row_end,
+                    "tableCells": [
+                        {"startIndex": cs, "endIndex": ce, "content": content}
+                        for cs, ce, content in cells
+                    ],
+                }
+                for row_start, row_end, cells in rows
+            ],
+        },
+    }
+
+
+class TestApplyThemeOverwritesTableCells:
+    """#1682: overwrite=True styles the paragraphs in table cells, nested tables included,
+    as it does the body's; a TOC's entries are left alone."""
+
+    @staticmethod
+    def _doc() -> dict:
+        n = "NORMAL_TEXT"
+        # A quoted table as the emitter writes it: a one-cell wrapper whose collapsed
+        # lines sit around the table inside it.
+        inner = _table(25, 34, (26, 33, [(27, 33, [_para(28, 33, (28, 33, {}), style=n)])]))
+        return _font_doc(
+            _para(1, 6, (1, 6, {}), style=n),
+            _table(
+                6,
+                36,
+                (
+                    7,
+                    22,
+                    [
+                        # A header cell: <th> text is a bold run of its own.
+                        (8, 15, [_para(9, 15, (9, 14, {"bold": True}), (14, 15, {}), style=n)]),
+                        (15, 22, [_para(16, 22, (16, 22, {}), style=n)]),
+                    ],
+                ),
+                (22, 35, [(23, 35, [_collapsed_line(24), inner, _collapsed_line(34)])]),
+            ),
+            {
+                "startIndex": 36,
+                "endIndex": 43,
+                "tableOfContents": {"content": [_para(37, 42, (37, 42, {}), style=n)]},
+            },
+            _para(43, 48, (43, 48, {}), style=n),
+        )
+
+    @staticmethod
+    async def _requests(doc: dict, theme: dict) -> list[dict]:
+        tool, tools = _make_tool_registry()
+        docs_module.register(tool)
+        mock_docs = MagicMock()
+        mock_docs.documents().get().execute.return_value = doc
+        mock_docs.documents().batchUpdate().execute.return_value = {}
+        ctx = _make_ctx(docs_service=mock_docs, doc_cache=MagicMock())
+        result = await tools["apply_theme"](doc_id="doc123", theme=theme, overwrite=True, ctx=ctx)
+        assert "error" not in result
+        return mock_docs.documents().batchUpdate.call_args.kwargs["body"]["requests"]
+
+    @staticmethod
+    def _by_range(requests: list[dict]) -> dict[tuple[int, int], list[tuple[str, str]]]:
+        by_range: dict[tuple[int, int], list[tuple[str, str]]] = {}
+        for request in requests:
+            for kind in ("updateParagraphStyle", "updateTextStyle"):
+                if kind in request:
+                    rng = request[kind]["range"]
+                    by_range.setdefault((rng["startIndex"], rng["endIndex"]), []).append(
+                        (kind, request[kind]["fields"])
+                    )
+        return by_range
+
+    async def test_every_cell_paragraph_gets_the_theme(self):
+        theme = {"NORMAL_TEXT": {"font_family": "Georgia", "font_size": 11, "line_spacing": 115}}
+        by_range = self._by_range(await self._requests(self._doc(), theme))
+        both = [
+            ("updateParagraphStyle", "lineSpacing"),
+            ("updateTextStyle", "weightedFontFamily,fontSize,bold"),
+        ]
+        # The body around the table, a cell, and a nested table's cell.
+        for rng in [(1, 6), (16, 22), (28, 33), (43, 48)]:
+            assert by_range[rng] == both, rng
+        # The header cell keeps its run's own bold under a theme font.
+        assert by_range[(9, 15)] == both
+        assert by_range[(9, 14)] == [("updateTextStyle", "bold")]
+        # The wrapper's collapsed lines keep their spacing and their 1pt font.
+        for rng in [(24, 25), (34, 35)]:
+            assert by_range[rng] == [("updateTextStyle", "weightedFontFamily,bold")], rng
+        # A table of contents' entries are left alone.
+        assert (37, 42) not in by_range
+
+    async def test_theme_bold_replaces_a_header_cells_bold(self):
+        theme = {"NORMAL_TEXT": {"font_family": "Georgia", "bold": False}}
+        by_range = self._by_range(await self._requests(self._doc(), theme))
+        assert by_range[(9, 15)] == [("updateTextStyle", "weightedFontFamily,bold")]
+        assert (9, 14) not in by_range
+
+    async def test_a_cell_paragraph_takes_its_own_named_styles_entry(self):
+        doc = _font_doc(
+            _table(1, 10, (2, 9, [(3, 9, [_para(4, 9, (4, 9, {}), style="HEADING_2")])]))
+        )
+        theme = {"NORMAL_TEXT": {"italic": True}, "HEADING_2": {"space_below": 4}}
+        by_range = self._by_range(await self._requests(doc, theme))
+        assert by_range == {(4, 9): [("updateParagraphStyle", "spaceBelow")]}
+
+
+class TestWalkBodyItemsSkippingToc:
+    def test_toc_entries_are_stepped_over_and_the_walk_goes_on(self):
+        # Index-less items, so the offset after the TOC comes from the walk itself.
+        items = [
+            {"tableOfContents": {"content": [{"paragraph": {"elements": [{"endIndex": 6}]}}]}},
+            {"paragraph": {"elements": [{"endIndex": 12}]}},
+        ]
+        seen: list[tuple[int, int]] = []
+        _walk_body_items(items, 1, lambda _item, s, e: seen.append((s, e)), into_toc=False)
+        assert seen == [(7, 12)]
+        seen.clear()
+        _walk_body_items(items, 1, lambda _item, s, e: seen.append((s, e)))
+        assert seen == [(2, 6), (7, 12)]
 
 
 class TestApplyThemeKeepsNamedStyleWeight:
