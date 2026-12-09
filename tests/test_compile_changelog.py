@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from .fakes import posix_only
+from .fakes import needs_symlinks, posix_only
 
 _SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "compile_changelog.py"
 _spec = importlib.util.spec_from_file_location("compile_changelog", _SCRIPT_PATH)
@@ -235,6 +235,9 @@ class TestCompileChangelog:
             "## [0.9.7]",
             "## [0.9.7] ",
             "## [0.9.7]\t2026-12-03",
+            "## [0.9.7]—2026-12-03",
+            "## [0.9.7](https://example.com/compare/v0.9.6...v0.9.7) — 2026-12-03",
+            "## [0.9.7]:",
         ],
     )
     def test_a_version_dated_in_any_heading_form_is_refused(self, heading):
@@ -280,6 +283,17 @@ class TestCompileChangelog:
 
 """
         )
+
+    def test_an_indented_rule_ending_the_last_entry_is_kept(self):
+        # #1816 (PR #1828 QA round 1): an indented '---' is a continuation
+        # line of the entry above it, not a hand-added separator.
+        compiled = compile_changelog(
+            _changelog("### Bug fixes", "", "- a multi-line entry", "  ---"),
+            "0.9.7",
+            "2026-12-03",
+            {},
+        )
+        assert "- a multi-line entry\n  ---\n\n---\n" in compiled
 
     def test_a_subheading_the_script_does_not_know_is_refused(self):
         # #1741 (review): a ### heading that isn't in SECTION_ORDER used to
@@ -559,6 +573,72 @@ class TestMain:
         changelog.chmod(0o640)
         assert main(args) == 0
         assert changelog.stat().st_mode & 0o777 == 0o640
+
+    @needs_symlinks
+    def test_a_symlinked_changelog_is_written_through_the_link(self, tmp_path):
+        # #1816 (PR #1828 QA round 1): os.replace on the link's own path
+        # turned it into a plain file and left the file it named undated,
+        # while the fragment was deleted.
+        real = tmp_path / "real"
+        real.mkdir()
+        target = real / "CHANGELOG.md"
+        target.write_text(_changelog("### Bug fixes"), encoding="utf-8")
+        link = tmp_path / "CHANGELOG.md"
+        link.symlink_to(target)
+        fragments = tmp_path / "changelog.d"
+        fragments.mkdir()
+        (fragments / "1728.fix.md").write_text("Fixed the walk — #1728", encoding="utf-8")
+        args = ["0.9.7", "2026-12-03", "--changelog", str(link), "--fragments", str(fragments)]
+        assert main(args) == 0
+        assert link.is_symlink()
+        assert "- Fixed the walk — #1728" in target.read_text(encoding="utf-8")
+        assert sorted(p.name for p in real.iterdir()) == ["CHANGELOG.md"]
+
+    def test_a_fragment_added_during_the_run_is_kept(self, tmp_path, monkeypatch):
+        # #1816 (PR #1828 QA round 1): the deletes listed the directory a
+        # second time, so a fragment that arrived after the read was deleted
+        # without being compiled.
+        changelog, fragments, args = self._paths(
+            tmp_path, _changelog("### Bug fixes"), **{"1728.fix.md": "Fixed the walk — #1728"}
+        )
+        real_compile = compile_changelog_script.compile_changelog
+
+        def compile_then_add(*call_args):
+            (fragments / "1729.fix.md").write_text("Arrived late — #1729", encoding="utf-8")
+            return real_compile(*call_args)
+
+        monkeypatch.setattr(compile_changelog_script, "compile_changelog", compile_then_add)
+        assert main(args) == 0
+        assert "Arrived late" not in changelog.read_text(encoding="utf-8")
+        assert sorted(p.name for p in fragments.iterdir()) == ["1729.fix.md"]
+
+    def test_an_interrupted_delete_names_every_fragment_left(self, tmp_path, monkeypatch, capsys):
+        # #1816 (PR #1828 QA round 1): an interrupt part-way through the
+        # deletes left fragments behind with nothing naming them, after the
+        # changelog was dated and a rerun would be refused.
+        changelog, _fragments, args = self._paths(
+            tmp_path,
+            _changelog("### Bug fixes"),
+            **{
+                "1728.fix.md": "First — #1728",
+                "1729.fix.md": "Second — #1729",
+                "1730.fix.md": "Third — #1730",
+            },
+        )
+        real_unlink = Path.unlink
+
+        def unlink(self, missing_ok=False):
+            if self.name == "1729.fix.md":
+                raise KeyboardInterrupt
+            real_unlink(self, missing_ok=missing_ok)
+
+        monkeypatch.setattr(Path, "unlink", unlink)
+        with pytest.raises(KeyboardInterrupt):
+            main(args)
+        err = capsys.readouterr().err
+        assert "1729.fix.md" in err and "1730.fix.md" in err and "by hand" in err
+        assert "1728.fix.md" not in err
+        assert "## [0.9.7] — 2026-12-03" in changelog.read_text(encoding="utf-8")
 
     def test_a_fragment_that_cannot_be_deleted_is_named_after_the_write(
         self, tmp_path, monkeypatch, capsys

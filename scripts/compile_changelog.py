@@ -81,9 +81,17 @@ def parse_fragments(fragments_dir: Path) -> dict[str, list[str]]:
     the fragment's continuation lines by the two spaces CHANGELOG.md's own
     wrapped entries use.
     """
+    return read_fragments(fragments_dir)[0]
+
+
+def read_fragments(fragments_dir: Path) -> tuple[dict[str, list[str]], list[Path]]:
+    """parse_fragments' entries, and the fragment files they were read from,
+    so the compile deletes exactly those: a fragment added after this read
+    isn't compiled, so it's never deleted either (#1816)."""
     if not fragments_dir.is_dir():
         raise CompileError(f"{fragments_dir}: no fragments directory")
     grouped: dict[str, list[tuple[int, str]]] = {}
+    read: list[Path] = []
     for path in sorted(fragments_dir.iterdir()):
         if path.name in _RECOGNIZED_META or path.name.startswith("."):
             continue
@@ -111,9 +119,11 @@ def parse_fragments(fragments_dir: Path) -> dict[str, list[str]]:
                 "leading '- ' — the compile adds the bullet itself"
             )
         grouped.setdefault(heading, []).append((pr_number, text))
-    return {
+        read.append(path)
+    entries_by_heading = {
         heading: [text for _pr, text in sorted(entries)] for heading, entries in grouped.items()
     }
+    return entries_by_heading, read
 
 
 def _heading_spans(body: list[str]) -> dict[str, tuple[int, int]]:
@@ -230,11 +240,12 @@ def compile_changelog(
     [Unreleased] above it, and close the dated section with the `---`
     separator that stands between every two releases. Refuses a version the
     changelog already dates — a second run for the same cut would date the
-    release twice (#1741) — whatever follows its heading's bracket: an em
-    dash, an ASCII hyphen, or nothing (#1816). Returns the new CHANGELOG.md
-    text."""
+    release twice (#1741) — whatever follows its heading's closing bracket:
+    an em dash, an ASCII hyphen, no space, a compare link, or nothing
+    (#1816). Returns the new CHANGELOG.md text."""
     lines = text.split("\n")
-    dated_heading = re.compile(rf"^## \[{re.escape(version)}\](\s|$)")
+    # the version ends at the bracket, so [0.9.70] and [0.9.7.1] aren't it
+    dated_heading = re.compile(rf"^## \[{re.escape(version)}\]")
     if any(dated_heading.match(line) for line in lines):
         raise CompileError(
             f"CHANGELOG.md already has a '## [{version}]' section; a version is dated once"
@@ -251,10 +262,11 @@ def compile_changelog(
         body.pop(0)
     while body and not body[-1].strip():
         body.pop()
-    while body and body[-1].strip() == "---":
+    while body and body[-1].rstrip() == "---":
         # a separator added by hand at the section's end: the compile closes
         # the section with its own, and the folded entries belong above it,
-        # not below it (#1816)
+        # not below it (#1816). Only an unindented one: an indented `---` is
+        # a continuation line of the last entry.
         body.pop()
         while body and not body[-1].strip():
             body.pop()
@@ -271,9 +283,12 @@ def compile_changelog(
 
 def _replace_file(path: Path, text: str) -> None:
     """Write text to path in one step: a temporary file beside it, then
-    os.replace, so a failed write leaves the file as it was (#1816). The
-    temporary file takes path's permission bits and is removed on any
-    failure."""
+    os.replace, so a failed write leaves the file as it was (#1816). A
+    symlinked path is followed first, so the replace lands on the file it
+    names, as a write through the link did, instead of turning the link into
+    a file of its own. The temporary file takes the file's permission bits
+    and is removed on any failure."""
+    path = path.resolve()
     descriptor, temp_name = tempfile.mkstemp(
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )
@@ -312,15 +327,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"compile_changelog: '{args.date}' isn't a date like 2026-12-03", file=sys.stderr)
         return 1
     try:
-        entries = parse_fragments(fragments_dir)
-        # the files parse_fragments read — a file, never a directory named
-        # like one (#1741) — listed before the write, so the deletes below
-        # take exactly those
-        compiled_paths = [
-            path
-            for path in sorted(fragments_dir.iterdir())
-            if path.is_file() and _FRAGMENT_NAME.match(path.name)
-        ]
+        # the deletes below take exactly the files read here — a file, never
+        # a directory named like one (#1741), and never one added since
+        entries, compiled_paths = read_fragments(fragments_dir)
         text = changelog.read_text(encoding="utf-8")
         new_text = compile_changelog(text, args.version, args.date, entries)
         # the changelog is replaced whole before any fragment goes, so a
@@ -331,22 +340,30 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     # CHANGELOG.md is dated now, and a rerun refuses the version, so a
     # fragment that can't be deleted is named for deleting by hand rather
-    # than compiled twice
+    # than compiled twice — on every exit from the loop, an interrupt
+    # included, every fragment not yet deleted is named (#1816)
     left: list[str] = []
-    for path in compiled_paths:
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
-        except OSError as error:
-            left.append(f"{path} ({error.strerror or error})")
+    pending = list(compiled_paths)
+    try:
+        while pending:
+            path = pending[0]
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                left.append(f"{path} ({error.strerror or error})")
+            pending.pop(0)
+    finally:
+        left += [str(path) for path in pending]
+        if left:
+            print(
+                f"compile_changelog: CHANGELOG.md is dated as [{args.version}], but these "
+                "compiled fragments weren't deleted; delete them by hand, don't rerun:\n  "
+                + "\n  ".join(left),
+                file=sys.stderr,
+            )
     if left:
-        print(
-            f"compile_changelog: CHANGELOG.md is dated as [{args.version}], but these "
-            "compiled fragments couldn't be deleted; delete them by hand, don't rerun:\n  "
-            + "\n  ".join(left),
-            file=sys.stderr,
-        )
         return 1
     compiled = sum(len(group) for group in entries.values())
     sections = ", ".join(f"{len(group)} {heading}" for heading, group in entries.items()) or "none"
