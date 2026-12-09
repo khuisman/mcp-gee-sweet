@@ -2917,9 +2917,13 @@ class TestSyncFolderCancelledRestamp:
         assert finished == ["new-file-1"]
 
     async def test_an_unexpected_restamp_exception_fails_only_its_file(self, tmp_path, monkeypatch):
-        # return_exceptions=True's per-item isolation, kept through the task-group
-        # move: an exception nothing inside _run_one catches is that file's
-        # failure; the level's other transfers still finish and report.
+        # A restamp exception is caught inside _run_one itself (its broad except
+        # converts it into that file's upload_fail), so this pins the per-file
+        # failure isolation at the _run_one level: the other transfer still
+        # finishes and reports, and only the failing file lands in 'failed'.
+        # The task group's own unexpected-exception catch — the path _run_one
+        # doesn't already cover — is exercised by the descent test below
+        # (#1818 item 3).
         (tmp_path / "a.md").write_text("# a")
         (tmp_path / "b.md").write_text("# b")
         fs = _FakeDriveFS({"root": []})
@@ -2947,6 +2951,41 @@ class TestSyncFolderCancelledRestamp:
         ctx.request_context.lifespan_context.drive_folder_cache.mark_dirty.assert_called_once_with(
             "root"
         )
+
+    async def test_an_unexpected_descent_exception_fails_only_its_subfolder(
+        self, tmp_path, monkeypatch
+    ):
+        # The task-group catch itself: a child level's listing raising (nothing
+        # inside _sync_level or _descend guards a plain listing error) is that
+        # subfolder's failure — recorded by _descend_store — while the level's
+        # own transfers still finish and report. Deliberately not a restamp
+        # raise: _run_one's broad except already converts one of those into a
+        # per-file upload_fail before the task group ever sees it (#1818).
+        (tmp_path / "b.md").write_text("# b")
+        (tmp_path / "sub").mkdir()
+        (tmp_path / "sub" / "a.md").write_text("# a")
+        fs = _FakeDriveFS({"root": [_drive_folder("sub", "sub-id")]})
+        plain_list = fs.svc.files.return_value.list.side_effect
+
+        def _list_failing_for_sub(**kwargs):
+            if kwargs["q"].split("'")[1] == "sub-id":
+                raise RuntimeError("boom")
+            return plain_list(**kwargs)
+
+        fs.svc.files.return_value.list.side_effect = _list_failing_for_sub
+        ctx = self._ctx(fs)
+
+        result = await _transfer_tools["sync_folder"](
+            folder_id="root",
+            local_path=str(tmp_path),
+            direction="upload",
+            convert_markdown=True,
+            recursive=True,
+            ctx=ctx,
+        )
+
+        assert result["uploaded"] == ["b.md"]
+        assert result["failed"] == [{"name": "sub/", "error": "boom"}]
 
 
 class TestSyncFolderRecursive:

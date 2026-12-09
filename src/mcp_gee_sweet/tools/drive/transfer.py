@@ -2778,8 +2778,14 @@ async def _sync_level(
         # Sibling subfolders are independent — descend into all of them concurrently
         # instead of awaiting one at a time, same rationale as the file-level task
         # group above, and the same move for the same reason (#1801): a native
-        # gather would cancel a descended level with task.cancel(), which a
+        # gather would cancel a descended level with task.cancel(), a kind a
         # shielded step inside that level's transfers doesn't hold against.
+        # Defence in depth, though: an external cancel that reaches a descent
+        # is already delivered through the child level's own anyio task group
+        # (its transfers), which turns it into a scope cancellation the shield
+        # holds against — reverting only this group to a gather, the subfolder
+        # cancel test still passes — so this group mainly keeps a descended
+        # level's cancellation story the same as its transfers' (#1818 item 4).
         # Shared accumulator lists are safe to append into concurrently since
         # asyncio coroutines never actually run in parallel, only interleaved at
         # await points. Each outcome is stored per child, so one level's
