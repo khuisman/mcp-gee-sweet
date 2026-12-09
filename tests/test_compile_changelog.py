@@ -8,6 +8,10 @@ test_check_supports_all_drives.py).
 import importlib.util
 from pathlib import Path
 
+import pytest
+
+from .fakes import needs_symlinks, posix_only
+
 _SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "compile_changelog.py"
 _spec = importlib.util.spec_from_file_location("compile_changelog", _SCRIPT_PATH)
 assert _spec is not None and _spec.loader is not None
@@ -223,6 +227,74 @@ class TestCompileChangelog:
         else:
             raise AssertionError("a second cut of the same version compiled")
 
+    @pytest.mark.parametrize(
+        "heading",
+        [
+            "## [0.9.7] — 2026-12-03",
+            "## [0.9.7] - 2026-12-03",
+            "## [0.9.7]",
+            "## [0.9.7] ",
+            "## [0.9.7]\t2026-12-03",
+            "## [0.9.7]—2026-12-03",
+            "## [0.9.7](https://example.com/compare/v0.9.6...v0.9.7) — 2026-12-03",
+            "## [0.9.7]:",
+        ],
+    )
+    def test_a_version_dated_in_any_heading_form_is_refused(self, heading):
+        # #1816: the guard matched only '## [X.Y.Z] —', so a hand-dated
+        # heading with an ASCII hyphen, or none, let a second cut through.
+        text = _changelog("### Bug fixes").replace(
+            "## [0.9.6] — 2026-11-11", f"{heading}\n\n## [0.9.6] — 2026-11-11"
+        )
+        with pytest.raises(CompileError, match=r"0\.9\.7"):
+            compile_changelog(text, "0.9.7", "2026-12-04", {})
+
+    def test_a_version_that_only_starts_like_the_cut_is_not_refused(self):
+        # #1816: the guard's closing bracket is part of the match, so 0.9.7
+        # isn't read as dated by a [0.9.70] or a [0.9.7.1] heading, and its
+        # dots aren't regex wildcards matching [0x9y7].
+        text = _changelog("### Bug fixes").replace(
+            "## [0.9.6] — 2026-11-11",
+            "## [0.9.70] — 2026-11-12\n\n## [0.9.7.1] — 2026-11-12\n\n"
+            "## [0x9y7] — 2026-11-12\n\n## [0.9.6] — 2026-11-11",
+        )
+        assert "## [0.9.7] — 2026-12-04" in compile_changelog(text, "0.9.7", "2026-12-04", {})
+
+    def test_a_hand_added_rule_ending_the_section_is_replaced_not_doubled(self):
+        # #1816: a section that already ended in a '---' got the compile's
+        # own rule too, and a fragment for its last heading landed below the
+        # hand-added one.
+        compiled = compile_changelog(
+            _changelog("### Bug fixes", "", "- Old entry — #1600", "", "---", ""),
+            "0.9.7",
+            "2026-12-03",
+            {"Bug fixes": ["A fix — #1728"]},
+        )
+        assert (
+            compiled.split("## [0.9.7] — 2026-12-03")[1].split("## [0.9.6]")[0]
+            == """
+
+### Bug fixes
+
+- Old entry — #1600
+- A fix — #1728
+
+---
+
+"""
+        )
+
+    def test_an_indented_rule_ending_the_last_entry_is_kept(self):
+        # #1816 (PR #1828 QA round 1): an indented '---' is a continuation
+        # line of the entry above it, not a hand-added separator.
+        compiled = compile_changelog(
+            _changelog("### Bug fixes", "", "- a multi-line entry", "  ---"),
+            "0.9.7",
+            "2026-12-03",
+            {},
+        )
+        assert "- a multi-line entry\n  ---\n\n---\n" in compiled
+
     def test_a_subheading_the_script_does_not_know_is_refused(self):
         # #1741 (review): a ### heading that isn't in SECTION_ORDER used to
         # escape as a raw ValueError traceback the moment a fragment needed a
@@ -347,8 +419,13 @@ class TestParseFragments:
     def test_the_repos_own_fragments_parse(self):
         # #1741 (review): a wrong name, type or an empty or bullet-carrying
         # fragment under the repo's own changelog.d/ fails here, in its own
-        # PR, instead of at the release cut.
-        parse_fragments(Path(__file__).resolve().parent.parent / "changelog.d")
+        # PR, instead of at the release cut. A checkout without the
+        # directory (a sparse checkout, an sdist) has nothing to check
+        # (#1816).
+        fragments = Path(__file__).resolve().parent.parent / "changelog.d"
+        if not fragments.is_dir():
+            pytest.skip("no changelog.d/ in this checkout")
+        parse_fragments(fragments)
 
     def test_a_wrongly_named_file_is_refused(self, tmp_path):
         fragments = self._dir(tmp_path, **{"my-fix.md": "A fix — #1728"})
@@ -442,40 +519,157 @@ class TestMain:
         assert "## [0.9.7] — 2026-12-03" in changelog.read_text(encoding="utf-8")
         assert sorted(p.name for p in fragments.iterdir()) == ["123.fix.md"]
 
-    def test_a_fragment_that_cannot_be_deleted_leaves_the_changelog_undated(self, tmp_path):
-        # #1741 (review): the fragments go before the changelog is written,
-        # so a run whose unlink fails dates nothing instead of leaving a
-        # dated changelog behind that a rerun would date twice. Each platform
-        # gets that failure its own way: chmod(0o555) on the directory stops
-        # POSIX unlinking a file inside it, and Windows ignores the chmod, so
-        # there the fragment itself is also held open — Windows refuses to
-        # unlink an open file (no FILE_SHARE_DELETE), and POSIX doesn't, so
-        # one of the two fails everywhere and the other is harmless.
-        original = _changelog("### Bug fixes")
+    def _paths(self, tmp_path, changelog_text, **files: str):
         changelog = tmp_path / "CHANGELOG.md"
-        changelog.write_text(original, encoding="utf-8")
+        changelog.write_text(changelog_text, encoding="utf-8")
         fragments = tmp_path / "changelog.d"
         fragments.mkdir()
-        fragment = fragments / "1728.fix.md"
-        fragment.write_text("Fixed the walk — #1728", encoding="utf-8")
-        held = fragment.open("r")
-        fragments.chmod(0o555)
-        try:
-            code = main(
-                [
-                    "0.9.7",
-                    "2026-12-03",
-                    "--changelog",
-                    str(changelog),
-                    "--fragments",
-                    str(fragments),
-                ]
-            )
-        finally:
-            held.close()
-            fragments.chmod(0o755)
-        assert code == 1
+        for name, content in files.items():
+            (fragments / name).write_text(content, encoding="utf-8")
+        args = ["0.9.7", "2026-12-03", "--changelog", str(changelog), "--fragments", str(fragments)]
+        return changelog, fragments, args
+
+    def test_a_changelog_that_cannot_be_written_keeps_every_fragment(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        # #1816: the fragments were deleted before the write, so a failed
+        # write lost them and a rerun dated the release with no entries. The
+        # changelog is replaced first now, and a failed replace leaves it and
+        # every fragment as they were, with no temporary file behind.
+        original = _changelog("### Bug fixes")
+        changelog, fragments, args = self._paths(
+            tmp_path, original, **{"1728.fix.md": "Fixed the walk — #1728"}
+        )
+
+        def refuse(_src, _dst):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(compile_changelog_script.os, "replace", refuse)
+        assert main(args) == 1
+        assert "Permission denied" in capsys.readouterr().err
         assert changelog.read_text(encoding="utf-8") == original
+        assert sorted(p.name for p in fragments.iterdir()) == ["1728.fix.md"]
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["CHANGELOG.md", "changelog.d"]
+
+    def test_a_failed_write_reruns_with_every_entry(self, tmp_path, monkeypatch):
+        # #1816: the rerun after a failed write is the one the old ordering
+        # broke — it dated the release with 0 entries and exited 0.
+        changelog, _fragments, args = self._paths(
+            tmp_path, _changelog("### Bug fixes"), **{"1728.fix.md": "Fixed the walk — #1728"}
+        )
+
+        def refuse(_src, _dst):
+            raise OSError(28, "No space left on device")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(compile_changelog_script.os, "replace", refuse)
+            assert main(args) == 1
+        assert main(args) == 0
+        assert "- Fixed the walk — #1728" in changelog.read_text(encoding="utf-8")
+
+    @posix_only
+    def test_the_write_keeps_the_changelogs_permissions(self, tmp_path):
+        changelog, _fragments, args = self._paths(tmp_path, _changelog("### Bug fixes"))
+        changelog.chmod(0o640)
+        assert main(args) == 0
+        assert changelog.stat().st_mode & 0o777 == 0o640
+
+    @needs_symlinks
+    def test_a_symlinked_changelog_is_written_through_the_link(self, tmp_path):
+        # #1816 (PR #1828 QA round 1): os.replace on the link's own path
+        # turned it into a plain file and left the file it named undated,
+        # while the fragment was deleted.
+        real = tmp_path / "real"
+        real.mkdir()
+        target = real / "CHANGELOG.md"
+        target.write_text(_changelog("### Bug fixes"), encoding="utf-8")
+        link = tmp_path / "CHANGELOG.md"
+        link.symlink_to(target)
+        fragments = tmp_path / "changelog.d"
+        fragments.mkdir()
+        (fragments / "1728.fix.md").write_text("Fixed the walk — #1728", encoding="utf-8")
+        args = ["0.9.7", "2026-12-03", "--changelog", str(link), "--fragments", str(fragments)]
+        assert main(args) == 0
+        assert link.is_symlink()
+        assert "- Fixed the walk — #1728" in target.read_text(encoding="utf-8")
+        assert sorted(p.name for p in real.iterdir()) == ["CHANGELOG.md"]
+
+    def test_a_fragment_added_during_the_run_is_kept(self, tmp_path, monkeypatch):
+        # #1816 (PR #1828 QA round 1): the deletes listed the directory a
+        # second time, so a fragment that arrived after the read was deleted
+        # without being compiled.
+        changelog, fragments, args = self._paths(
+            tmp_path, _changelog("### Bug fixes"), **{"1728.fix.md": "Fixed the walk — #1728"}
+        )
+        real_compile = compile_changelog_script.compile_changelog
+
+        def compile_then_add(*call_args):
+            (fragments / "1729.fix.md").write_text("Arrived late — #1729", encoding="utf-8")
+            return real_compile(*call_args)
+
+        monkeypatch.setattr(compile_changelog_script, "compile_changelog", compile_then_add)
+        assert main(args) == 0
+        assert "Arrived late" not in changelog.read_text(encoding="utf-8")
+        assert sorted(p.name for p in fragments.iterdir()) == ["1729.fix.md"]
+
+    def test_an_interrupted_delete_names_every_fragment_left(self, tmp_path, monkeypatch, capsys):
+        # #1816 (PR #1828 QA round 1): an interrupt part-way through the
+        # deletes left fragments behind with nothing naming them, after the
+        # changelog was dated and a rerun would be refused.
+        changelog, _fragments, args = self._paths(
+            tmp_path,
+            _changelog("### Bug fixes"),
+            **{
+                "1728.fix.md": "First — #1728",
+                "1729.fix.md": "Second — #1729",
+                "1730.fix.md": "Third — #1730",
+            },
+        )
+        real_unlink = Path.unlink
+
+        def unlink(self, missing_ok=False):
+            if self.name == "1729.fix.md":
+                raise KeyboardInterrupt
+            real_unlink(self, missing_ok=missing_ok)
+
+        monkeypatch.setattr(Path, "unlink", unlink)
+        with pytest.raises(KeyboardInterrupt):
+            main(args)
+        err = capsys.readouterr().err
+        assert "1729.fix.md" in err and "1730.fix.md" in err and "by hand" in err
+        assert "1728.fix.md" not in err
+        assert "## [0.9.7] — 2026-12-03" in changelog.read_text(encoding="utf-8")
+
+    def test_a_fragment_that_cannot_be_deleted_is_named_after_the_write(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        # #1816: a delete that fails comes after the changelog is dated, so
+        # the run exits 1 naming the fragment to delete by hand, deletes the
+        # rest, and a rerun is refused instead of dating the release twice
+        # (#1741). Path.unlink is patched rather than the directory chmod'd,
+        # which root ignores and Windows doesn't apply.
+        changelog, fragments, args = self._paths(
+            tmp_path,
+            _changelog("### Bug fixes"),
+            **{"1728.fix.md": "Fixed the walk — #1728", "1729.fix.md": "Fixed the hint — #1729"},
+        )
+        real_unlink = Path.unlink
+
+        def unlink(self, missing_ok=False):
+            if self.name == "1728.fix.md":
+                raise PermissionError(13, "Permission denied", str(self))
+            real_unlink(self, missing_ok=missing_ok)
+
+        monkeypatch.setattr(Path, "unlink", unlink)
+        assert main(args) == 1
+        err = capsys.readouterr().err
+        assert "1728.fix.md" in err and "by hand" in err
+        assert "1729.fix.md" not in err
+        dated = changelog.read_text(encoding="utf-8")
+        assert "- Fixed the walk — #1728\n- Fixed the hint — #1729" in dated
+        assert sorted(p.name for p in fragments.iterdir()) == ["1728.fix.md"]
+        assert main(args) == 1
+        assert changelog.read_text(encoding="utf-8") == dated
 
     def test_a_bad_version_or_date_is_refused(self, tmp_path):
         code, text, _remaining = self._run(
