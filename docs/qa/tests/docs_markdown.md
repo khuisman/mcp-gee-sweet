@@ -2032,6 +2032,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 
 **Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — Steps 1–5; the paragraph shape loses its empty item on the round trip, the known loss #1658 records.
 
+**Result (2026-12-10, PR #1841 QA round 1 @ 58c5ccfb, Rio) ⚠️ PARTIAL — steps 1–5 as written pass; one shape next to step 1's code item fails.** Steps 1–4: same structure and markdown as PR #1656's rounds. Step 5, tasks: seven items as listed, and the copy matches. Step 5, paragraph: the export is `- a\n  - <p></p>\n\n    p\n\n- b`, and the copy matches the source, with "p" unbulleted under the empty sub-item. Fails outside the case: two spaces typed into step 4's empty numbered item export as `1. \n\n   ` + the fence, with a blank line after the marker, which ends the item, so the code block is outside the list on import. A send-back in the round's comment. All Docs trashed.
+
 ### TC-MD517: An empty list item holding a paragraph or heading round-trips through `get_doc_as_markdown` (#1658) ⚠️ destructive
 **Prompt**
 > An empty list item whose first block is a paragraph or heading was exported so that it read back as an item with that block's text.
@@ -2059,6 +2061,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 - Step 5: the text `<p></p>` appears nowhere in the Doc, and no other text is missing. Drive's import is Google's own, so record how it lays the items out, without failing on it.
 
 **Cleanup:** trash every Doc the case created.
+
+**Result (2026-12-10, PR #1841 QA round 1 @ 58c5ccfb, Rio) ✅ PASS — steps 1–5, one run.** Step 2: five lists, each with its empty item and its unbulleted block ("Head" is `HEADING_2`), and the next item in the same list. Step 3: the four `<p></p>` shapes as written, and the bare `- ` directly over the fence. Step 4: same paragraphs, levels, heading styles and list grouping as step 2, and exporting the copy gives step 3's Markdown again. Step 5: no `<p></p>` text, and nothing missing; Drive kept each empty item's bullet with its block unbulleted after it, adding its usual empty paragraphs between blocks. All Docs trashed.
 
 ### TC-MD514: An exported ordered list renders with the Doc's numbers: a sublist starting past 1, a numbered task list, adjacent lists, and numbers no marker holds (#1370) ⚠️ destructive
 **Prompt**
