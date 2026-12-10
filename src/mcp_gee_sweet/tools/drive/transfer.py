@@ -2777,10 +2777,9 @@ async def _sync_level(
 
         # Sibling subfolders are independent — descend into all of them concurrently
         # instead of awaiting one at a time, same rationale as the file-level task
-        # group above, and the same move for the same reason (#1801): a native
-        # gather would cancel a descended level with task.cancel(), a kind a
-        # shielded step inside that level's transfers doesn't hold against.
-        # Defence in depth, though: an external cancel that reaches a descent
+        # group above, and kept in the same form for consistency (#1801, #1827
+        # item 2). The transfers group is what keeps the restamp shield holding:
+        # an external cancel that reaches a descent
         # is already delivered through the child level's own anyio task group
         # (its transfers), which turns it into a scope cancellation the shield
         # holds against — reverting only this group to a gather, the subfolder
