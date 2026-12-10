@@ -4666,6 +4666,10 @@ def _code_block(text, list_depth):
     return Paragraph(runs=[_code(text)], list_depth=list_depth)
 
 
+def _in_item(text, list_depth=0, **kwargs):
+    return Paragraph(runs=[Run(text=text)], list_depth=list_depth, **kwargs)
+
+
 def _shape(nodes):
     """What a round trip has to keep: each node's type, text, item depth, the
     item it's inside, its quote depth, its checkbox and its heading level."""
@@ -4783,28 +4787,6 @@ class TestEmptyFirstSubItem:
         assert md == "- a\n  - <!-- -->\n  - c\n"
         assert "<h2>" not in _tight_html(md)
 
-    @pytest.mark.parametrize("heading", [False, True])
-    def test_paragraph_or_heading_under_it_comes_back_no_worse_than_1658(self, heading):
-        """A paragraph or heading as the empty item's first block can't round-trip:
-        Markdown can't tell it from the item's own text (#1658). It comes back as
-        that text, at the item's depth, with nothing else. A newline after the
-        comment made it the item's text with the comment's line breaks kept, which
-        the import wrote as an extra empty top-level item (PR #1656 QA round 1)."""
-        block = (
-            Heading(level=2, runs=[Run(text="h")], list_depth=1)
-            if heading
-            else Paragraph(runs=[Run(text="p")], list_depth=1)
-        )
-        md = ast_to_markdown([_bullet("a"), _empty_bullet(1), block, _bullet("b")])
-        text = "## h" if heading else "p"
-        assert md == f"- a\n  - <!-- -->\n\n    {text}\n\n- b\n"
-        expected = [
-            _bullet("a"),
-            _bullet(text[-1], 1, heading_level=2 if heading else None),
-            _bullet("b"),
-        ]
-        assert _shape(_reimported(md)) == _shape(expected)
-
     @pytest.mark.parametrize(
         "nodes, expected",
         [
@@ -4820,6 +4802,142 @@ class TestEmptyFirstSubItem:
         md = ast_to_markdown(nodes)
         assert md == expected
         assert _shape(_reimported(md)) == _shape(nodes)
+
+
+class TestEmptyItemHoldingText:
+    """#1658: an empty item whose first block is a paragraph or heading read back as
+    an item with that block's text, since "- " over "  p" is "- p" in CommonMark. The
+    item's text is now an empty HTML paragraph, which html_parser takes as the item's
+    text, so the block after it is a block inside the item."""
+
+    @pytest.mark.parametrize(
+        "nodes, expected",
+        [
+            pytest.param(
+                [_empty_bullet(), _in_item("p"), _bullet("b")],
+                "- <p></p>\n\n  p\n\n- b\n",
+                id="paragraph",
+            ),
+            pytest.param(
+                [_empty_bullet(), Heading(level=2, runs=[Run(text="h")], list_depth=0)],
+                "- <p></p>\n\n  ## h\n",
+                id="heading",
+            ),
+            pytest.param(
+                [_empty_bullet(), _in_item("p"), _in_item("q"), _bullet("c", 1)],
+                "- <p></p>\n\n  p\n\n  q\n\n  - c\n",
+                id="two-paragraphs-and-a-sublist",
+            ),
+            pytest.param(
+                [_bullet("a"), _empty_bullet(), _in_item("p")],
+                "- a\n- <p></p>\n\n  p\n",
+                id="after-a-sibling",
+            ),
+            pytest.param(
+                [_bullet("a"), _empty_bullet(1), _in_item("p", 1), _bullet("b")],
+                "- a\n  - <p></p>\n\n    p\n\n- b\n",
+                id="first-sub-item",
+            ),
+            pytest.param(
+                [
+                    _bullet("a", ordered=True),
+                    _empty_bullet(1, ordered=True),
+                    _in_item("p", 1),
+                    _bullet("b", 1, ordered=True, number=2),
+                ],
+                "1. a\n   1. <p></p>\n\n      p\n\n   2. b\n",
+                id="ordered-first-sub-item",
+            ),
+            pytest.param(
+                [_bullet("a"), _empty_bullet(1, ordered=True, number=3), _in_item("p", 1)],
+                "- a\n  <!-- -->\n  3. <p></p>\n\n     p\n",
+                id="sublist-starting-past-1",
+            ),
+            pytest.param(
+                [_empty_bullet(blockquote_depth=1), _in_item("p", blockquote_depth=1)],
+                "> - <p></p>\n>\n>   p\n",
+                id="quoted",
+            ),
+        ],
+    )
+    def test_reads_back_as_an_empty_item_holding_the_block(self, nodes, expected):
+        md = ast_to_markdown(nodes)
+        assert md == expected
+        assert _shape(_reimported(md)) == _shape(nodes)
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            pytest.param(_in_item("p"), id="paragraph"),
+            pytest.param(_code_block("x", 0), id="code"),
+            pytest.param(_bullet("c", 1), id="sub-item"),
+            pytest.param(
+                Table(rows=[Row(cells=[Cell(children=[Run(text="c")])])], list_depth=0), id="table"
+            ),
+        ],
+    )
+    def test_an_empty_paragraph_first_keeps_what_follows_in_the_item(self, block):
+        """The empty paragraph's blank line ended the item, so what followed it fell
+        out of the list. Docs puts one before a table in an item. The paragraph
+        itself isn't exported, as anywhere else."""
+        empty = Paragraph(runs=[], list_depth=0)
+        md = ast_to_markdown([_empty_bullet(), empty, block, _bullet("b")])
+        assert md.startswith("- <p></p>\n\n\n\n  ")
+        out = _reimported(md)
+        assert [type(n) for n in out] == [BulletItem, type(block), BulletItem]
+        assert out[1].list_depth == 0 if not isinstance(block, BulletItem) else out[1].depth == 1
+
+    def test_an_image_first_stays_a_block(self):
+        image = Image(src="https://example.com/x.png", alt="z")
+        md = ast_to_markdown([_empty_bullet(), Paragraph(runs=[image], list_depth=0)])
+        assert md == "- <p></p>\n\n  ![z](https://example.com/x.png)\n"
+        item, block = _reimported(md)
+        assert item.runs == []
+        assert (type(block), block.list_depth) == (Paragraph, 0)
+
+    def test_an_image_opening_a_code_paragraph_stays_a_block(self):
+        """The image is written before the fence, so it would be the item's text."""
+        image = Image(src="https://example.com/x.png", alt="z")
+        md = ast_to_markdown([_empty_bullet(), Paragraph(runs=[image, _code("x")], list_depth=0)])
+        assert md.startswith("- <p></p>\n\n  ![z]")
+
+    @pytest.mark.parametrize(
+        "nodes, expected",
+        [
+            pytest.param(
+                [_empty_bullet(), _code_block("x", 0)], "- \n  ```\n  x\n  ```\n", id="code"
+            ),
+            pytest.param(
+                [_empty_bullet(), _in_item("q", blockquote_depth=1)], "- \n  > q\n", id="quote"
+            ),
+            pytest.param(
+                [_empty_bullet(), Paragraph(runs=[], rule=True, list_depth=0)],
+                "- \n  ---\n",
+                id="rule",
+            ),
+            pytest.param([_empty_bullet(), _bullet("c", 1)], "- \n  - c\n", id="sub-item"),
+            pytest.param(
+                [_empty_bullet(checked=False), _in_item("p")],
+                "- [ ] <!-- -->\n\n  p\n",
+                id="task-item",
+            ),
+            pytest.param(
+                [_empty_bullet(heading_level=2), _in_item("p")], "- ##\n\n  p\n", id="heading-item"
+            ),
+            pytest.param([_bullet("a"), _in_item("p")], "- a\n\n  p\n", id="item-with-text"),
+        ],
+    )
+    def test_shapes_that_already_round_tripped_are_written_as_before(self, nodes, expected):
+        md = ast_to_markdown(nodes)
+        assert md == expected
+        assert _shape(_reimported(md)) == _shape(nodes)
+
+    def test_a_paragraph_outside_the_item_leaves_it_bare(self):
+        assert ast_to_markdown([_empty_bullet(), Paragraph(runs=[Run(text="p")])]) == "- \n\np\n"
+
+    def test_literal_markup_as_an_items_text_is_not_the_stand_in(self):
+        nodes = [_bullet("<p></p>"), _in_item("p")]
+        assert _shape(_reimported(ast_to_markdown(nodes))) == _shape(nodes)
 
 
 class TestEmptyTaskItem:

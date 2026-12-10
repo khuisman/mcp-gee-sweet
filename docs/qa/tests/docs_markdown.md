@@ -2013,14 +2013,14 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 > 2. `get_doc_structure(doc_id)` on the source Doc.
 > 3. `get_doc_as_markdown(doc_id)` on the source Doc.
 > 4. `create_doc(title="TC-MD513 round trip", content=<step 3's markdown>, content_format="markdown")`, then `get_doc_structure` on it.
-> 5. PR #1656 QA round 1's two shapes. `create_doc(title="TC-MD513 tasks", content="- [ ] <!-- -->\n- [x] <!-- -->\n\n  - [ ] x\n- [ ] a\n  - [ ] <!-- -->\n\n    - [ ] y\n  - [ ] c\n", content_format="markdown")` (two empty task items, unchecked and checked, the checked one with a sub-item of its own, and an empty unchecked task item as a first sub-item, also with a sub-item of its own; QA round 2), and `create_doc(title="TC-MD513 paragraph", content="<ul><li>a<ul><li>&nbsp;<p>p</p></li></ul></li><li>b</li></ul>")` (HTML: an empty sub-item holding the paragraph "p", which Markdown can't write). For each: `get_doc_structure`, `get_doc_as_markdown`, then `create_doc` with that markdown (`content_format="markdown"`) and `get_doc_structure` on the copy.
+> 5. PR #1656 QA round 1's two shapes. `create_doc(title="TC-MD513 tasks", content="- [ ] <!-- -->\n- [x] <!-- -->\n\n  - [ ] x\n- [ ] a\n  - [ ] <!-- -->\n\n    - [ ] y\n  - [ ] c\n", content_format="markdown")` (two empty task items, unchecked and checked, the checked one with a sub-item of its own, and an empty unchecked task item as a first sub-item, also with a sub-item of its own; QA round 2), and `create_doc(title="TC-MD513 paragraph", content="<ul><li>a<ul><li>&nbsp;<p>p</p></li></ul></li><li>b</li></ul>")` (HTML: an empty sub-item holding the paragraph "p"). For each: `get_doc_structure`, `get_doc_as_markdown`, then `create_doc` with that markdown (`content_format="markdown"`) and `get_doc_structure` on the copy.
 
 **Checks**
 - Step 2: bullets "a" (level 0), an empty item (level 1), "c" (level 1); then numbered "x" (level 0), an empty item (level 1), "y" (level 1); the unbulleted "Between."; then a numbered empty item (level 0), the code paragraph `code` (no bullet, indented under that item), and "b" (level 0). The first and last numbered lists share one `listId` each, with no heading anywhere.
 - Step 3: the markdown contains `- a\n  - <!-- -->\n  - c` and `1. x\n   1. <!-- -->\n   2. y`, and the empty numbered item's line `1. ` is followed directly by the indented fence, with no blank line between them. It doesn't contain `  - \n` or `   1. \n`.
 - Step 4: the structure matches step 2's: same paragraphs, same bullet levels, the same items sharing a `listId` ("b" in the same list as the empty item above it, numbered 2), and no paragraph with a `HEADING_*` style.
 - Step 5, tasks: the source Doc has seven checkbox-list items: empty (level 0, unchecked), empty (level 0, checked), "x" (level 1, unchecked), "a" (level 0, unchecked), empty (level 1, unchecked), "y" (level 2, unchecked), then "c" (level 1, unchecked). The export writes each empty task item as `[ ] <!-- -->` or `[x] <!-- -->` after its marker, with a blank line before the sub-item that follows an empty item, and the copy's structure matches the source's, with no item whose text is `[ ]` or `[x]`.
-- Step 5, paragraph: the source Doc has "a" (level 0), an empty item (level 1), the unbulleted "p" indented under it, then "b" (level 0). The export contains `  - <!-- -->\n\n    p` (a blank line after the comment). The copy has "a" (level 0), "p" as a bullet at level 1, then "b" (level 0), and no other paragraph: the empty item takes the paragraph's text, the known loss #1658 records, and no empty item appears at level 0.
+- Step 5, paragraph: the source Doc has "a" (level 0), an empty item (level 1), the unbulleted "p" indented under it, then "b" (level 0). The export contains `  - <p></p>\n\n    p` (#1658; a blank line after the empty HTML paragraph). The copy's structure matches the source's: "p" has no bullet, and no empty item appears at level 0.
 
 **Cleanup:** trash every Doc the case created.
 
@@ -2031,6 +2031,34 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 **Result (2026-11-28, PR #1656 QA round 3 @ f6b94194, Sky) ✅ PASS — steps 1–5, one run.** Steps 1–4: same structure and markdown as rounds 1 and 2. Step 5, tasks: source has ☐ (0), ☑ (0), ☐ x (1), ☐ a (0), ☐ (1), ☐ y (2), ☐ c (1) in one list; the export is `- [ ] <!-- -->\n- [x] <!-- -->\n\n  - [ ] x\n- [ ] a\n  - [ ] <!-- -->\n\n    - [ ] y\n  - [ ] c`; the copy matches the source item for item, with no `[ ]`/`[x]` text. Step 5, paragraph: same as round 2, the copy "a" (0), "p" (1), "b" (0), nothing else. All Docs trashed.
 
 **Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — Steps 1–5; the paragraph shape loses its empty item on the round trip, the known loss #1658 records.
+
+### TC-MD517: An empty list item holding a paragraph or heading round-trips through `get_doc_as_markdown` (#1658) ⚠️ destructive
+**Prompt**
+> An empty list item whose first block is a paragraph or heading was exported so that it read back as an item with that block's text.
+> 1. `create_doc(title="TC-MD517 source", content=<the HTML below>, content_format="html")`:
+>    ````
+>    <ul><li><p></p><p>para</p></li><li>b</li></ul>
+>    <p>Between 1.</p>
+>    <ul><li><p></p><h2>Head</h2></li><li>c</li></ul>
+>    <p>Between 2.</p>
+>    <ol><li>x<ol><li><p></p><p>sub para</p></li><li>y</li></ol></li></ol>
+>    <p>Between 3.</p>
+>    <blockquote><ul><li><p></p><p>quoted</p></li><li>d</li></ul></blockquote>
+>    <p>Between 4.</p>
+>    <ul><li><p></p><pre>code</pre></li><li>e</li></ul>
+>    ````
+> 2. `get_doc_structure(doc_id)` on the source Doc.
+> 3. `get_doc_as_markdown(doc_id)` on the source Doc.
+> 4. `create_doc(title="TC-MD517 round trip", content=<step 3's markdown>, content_format="markdown")`, then `get_doc_structure` on it.
+> 5. Save step 3's markdown to a local `.md` file, then `upload_local_file(local_path=<it>, convert=True)` (Drive's own Markdown import) and `get_doc_structure` on that Doc.
+
+**Checks**
+- Step 2: five lists. Each one's first item is empty, apart from "x" (level 0) whose first sub-item (level 1) is, and each is followed by an unbulleted paragraph: "para", "Head" (`HEADING_2`), "sub para", "quoted" and "code". The item after that ("b", "c", "y", "d", "e") shares the empty item's `listId`.
+- Step 3: the markdown contains `- <p></p>\n\n  para`, `- <p></p>\n\n  ## Head`, `   1. <p></p>\n\n      sub para` and `> - <p></p>\n>\n>   quoted`. The last list doesn't: its empty item is a bare `- ` line directly followed by the indented fence.
+- Step 4: the structure matches step 2's: same paragraphs, bullet levels, heading styles and list grouping. In particular "para", "Head", "sub para" and "quoted" have no `bullet`.
+- Step 5: the text `<p></p>` appears nowhere in the Doc, and no other text is missing. Drive's import is Google's own, so record how it lays the items out, without failing on it.
+
+**Cleanup:** trash every Doc the case created.
 
 ### TC-MD514: An exported ordered list renders with the Doc's numbers: a sublist starting past 1, a numbered task list, adjacent lists, and numbers no marker holds (#1370) ⚠️ destructive
 **Prompt**

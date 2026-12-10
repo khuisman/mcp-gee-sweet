@@ -266,6 +266,14 @@ Three gaps were kept **as documented limitations, not implementation shortcuts**
   as `- ## Title`. Every other item's text now goes through `_escape_leading_block_marker`,
   since text after the marker starts the item's first block: `- # a` is a heading inside the
   item, and `- 1. a` a sublist.
+- **An empty item whose first block is a paragraph or heading** (#1658): written bare, `- ` over
+  `  p` is `- p` in CommonMark, so the block came back as the item's text. The item is written
+  `- <p></p>`, then a blank line. `html_parser` already takes an item's first `<p>` as its text
+  and the block after it as a block inside the item, so the import needed no change, and a
+  browser draws nothing for an empty `<p>`. An HTML comment (#1323's stand-in) doesn't work here:
+  a comment before the `<p>` leaves the `<p>` the item's text, as in a browser, and reading one
+  as empty text would misread other people's HTML. `&nbsp;` draws a blank line. Only where a bare
+  marker misreads: code, quotes, rules and tables under an empty item stay as they were.
 - **Tables**: the first row is always rendered as the header row — GFM pipe-table syntax
   structurally requires exactly one header + separator row, and the Docs API has no per-row
   "is this the header" signal to read back (unlike the AST's own `is_header_row`, which only
