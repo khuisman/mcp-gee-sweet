@@ -348,6 +348,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-12-09) ✅ PASS** — Kit, PR #1838 round 1 (`bebbb439`). All three messages matched exactly: `"/tmp/does-not-exist-qa.bin"`, `'/tmp/does-not-"exist"-qa.bin'`, and `"/tmp/does-not-exist-qa-dir"`. Run with a bogus `parent_folder_id`, and no Drive error came back, so nothing reached Drive. Corrected the steps' `folder_id` to `parent_folder_id`, the tools' own parameter name.
 
+**Result (2026-12-09) ✅ PASS** — Kit, PR #1838 round 2 (`b63ddc83`). All three messages matched exactly, the second now `"/tmp/does-not-\"exist\"-qa.bin"` (the round 1 result above ran against the `repr` form). Also probed: `C:\Users\a.png` after a U+202A prints `"\u202aC:\Users\a.png"`, and pasted with its quotes prints `"\"C:\Users\a.png\""`, no backslash doubled in either.
+
 ---
 
 ### TC-D97: Name override ⚠️ local-filesystem
