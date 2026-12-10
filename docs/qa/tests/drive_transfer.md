@@ -330,8 +330,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Prompt**
 > "Upload the file `/tmp/does-not-exist-qa.bin` to {FOLDER_ID}"
 
-Then call `upload_local_file(local_path='/tmp/does-not-"exist"-qa.bin', folder_id="{FOLDER_ID}")`
-and `upload_local_folder(local_path="/tmp/does-not-exist-qa-dir", folder_id="{FOLDER_ID}")`.
+Then call `upload_local_file(local_path='/tmp/does-not-"exist"-qa.bin', parent_folder_id="{FOLDER_ID}")`
+and `upload_local_folder(local_path="/tmp/does-not-exist-qa-dir", parent_folder_id="{FOLDER_ID}")`.
 
 **Checks**
 - The first call raises `ValueError` `No file found at "/tmp/does-not-exist-qa.bin"`, the path in double quotes as written (#1815)
@@ -345,6 +345,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — error "No file found at '<path>/does-not-exist-qa.bin'". "No Drive API call" is inferred from the error being the local existence check (no server log read).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — error "No file found at '<scratch>/does-not-exist-qa.bin'" naming the path; nothing created. (Used the scratch dir rather than /tmp per shard rules.)
+
+**Result (2026-12-09) ✅ PASS** — Kit, PR #1838 round 1 (`bebbb439`). All three messages matched exactly: `"/tmp/does-not-exist-qa.bin"`, `'/tmp/does-not-"exist"-qa.bin'`, and `"/tmp/does-not-exist-qa-dir"`. Run with a bogus `parent_folder_id`, and no Drive error came back, so nothing reached Drive. Corrected the steps' `folder_id` to `parent_folder_id`, the tools' own parameter name.
 
 ---
 
@@ -989,6 +991,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — "local_path '.../qa-d276/clash/sub/out.bin' has a non-directory path component at '.../qa-d276/clash'"; no 404; `clash` still `x`.
 
+**Result (2026-12-09) ✅ PASS** — Kit, PR #1838 round 1 (`bebbb439`). Raised the expected `ValueError`, both paths in double quotes, no 404; `clash` still `x`.
+
 ---
 
 ### TC-D277: `download_file` — trailing-slash `local_path` that is a dangling symlink names the symlink and fails before any Drive request (#836, #855) ⚠️ local-filesystem
@@ -1018,6 +1022,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — "local_path '.../qa-d277/dangling/' has a symlink to a missing target at '.../qa-d277/dangling'"; no 404; symlink unchanged, `missing-target` not created.
 
+**Result (2026-12-09) ✅ PASS** — Kit, PR #1838 round 1 (`bebbb439`). Raised the expected `ValueError`, both paths in double quotes, no 404; symlink unchanged, `missing-target` not created.
+
 ---
 
 ### TC-D284: Local destination checks for `download_file`, `download_folder`, and `sync_folder`: trailing `/.`, dangling symlinks, files in the path (issue #874, via #895) ⚠️ local-filesystem
@@ -1043,7 +1049,7 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Checks**
 - Step 1: succeeds. `local_path` is `/tmp/qa-284/newdir/hello.txt`; `newdir` is a directory holding `hello.txt`.
 - Step 2: raises `ValueError` `local_path "/tmp/qa-284/report/." has a non-directory path component at "/tmp/qa-284/report"; local_path ends in a path separator or '.', which makes it a directory target. Remove that ending to write a file at that path instead`. `report` still reads `keep me`.
-- Step 3: the same `ValueError` and hint as step 2, for `'/tmp/qa-284/report/'`.
+- Step 3: the same `ValueError` and hint as step 2, for `"/tmp/qa-284/report/"`.
 - Step 4: raises `ValueError` `local_path "/tmp/qa-284/out.bin" has a symlink to a missing target at "/tmp/qa-284/out.bin"`. `out.bin` is still a symlink and `/tmp/qa-284/missing-a` doesn't exist.
 - Step 5: raises `ValueError` `local_path "/tmp/qa-284/clash/sub" has a non-directory path component at "/tmp/qa-284/clash"`. No `NotADirectoryError`. `clash` still contains `x`.
 - Step 6: raises `ValueError` `local_path "/tmp/qa-284/dangling-dir" has a symlink to a missing target at "/tmp/qa-284/dangling-dir"`. `missing-b` doesn't exist.

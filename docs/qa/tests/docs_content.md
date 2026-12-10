@@ -3148,6 +3148,8 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — Three errors, no fileIds: "marker 'NOPE' not found in document", "marker 'DUPMARKER' occurs 2 times; must be unique", "No file found at '/nonexistent/missing.png'". Doc unchanged (both DUPMARKER paragraphs intact).
 
+**Result (2026-12-09) ✅ PASS** — Kit, PR #1838 round 1 (`bebbb439`). Three errors, no `fileId`s, ANY's exactly `No file found at "/nonexistent/missing.png"`; `get_doc_structure` unchanged (both DUPMARKER paragraphs and ANY intact). Doc trashed.
+
 ---
 
 ### TC-DOC121: A marker that's a substring of unrelated document text is not falsely matched
