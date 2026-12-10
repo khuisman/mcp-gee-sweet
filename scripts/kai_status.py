@@ -818,22 +818,41 @@ def _severity_text(alerts: list[dict]) -> str:
     return ", ".join(f"{n} {s}" for s, n in sorted(counts.items()))
 
 
-def section_dependabot(prs: list[dict]) -> list[str]:
+def _dependabot_alerts(classification: str) -> list[dict]:
+    # The unfiltered query was never confirmed to include malware alerts, so ask
+    # for each classification by name instead of relying on the default (#1835).
     pages = gh_json(
         [
             "api",
             "--paginate",
             "--slurp",
-            "repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100",
+            "repos/{owner}/{repo}/dependabot/alerts"
+            f"?classification={classification}&state=open&per_page=100",
         ]
     )
-    alerts = [a for page in pages for a in page]
-    if not alerts:
+    return [a for page in pages for a in page]
+
+
+def section_dependabot(prs: list[dict]) -> list[str]:
+    # A malware alert's response is to remove or pin away from the affected
+    # version, not a version bump, so each one prints on its own line ahead of
+    # the vulnerability rows and never counts toward "no open alerts" — and
+    # never goes through package_status's fix-version logic (#1835).
+    lines = []
+    for a in _dependabot_alerts("malware"):
+        pkg = a["dependency"]["package"]
+        lines.append(
+            f"MALWARE: {pkg['ecosystem']} {pkg['name']} "
+            f"{a['security_vulnerability']['vulnerable_version_range']} "
+            f"{a['security_advisory']['ghsa_id']} alert #{a['number']}"
+        )
+
+    alerts = _dependabot_alerts("general")
+    if not alerts and not lines:
         return ["no open alerts"]
 
     pip = [a for a in alerts if a["dependency"]["package"]["ecosystem"] == "pip"]
     other = [a for a in alerts if a["dependency"]["package"]["ecosystem"] != "pip"]
-    lines = []
 
     if pip:
         # Fix status and reach both read origin/develop's lockfile, not the

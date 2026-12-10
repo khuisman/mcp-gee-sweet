@@ -769,3 +769,63 @@ class TestSectionSessions:
 
         self.section(tmp_path, [_team_pr(1)], fetch=fetch)
         assert calls == [1]
+
+
+class TestSectionDependabot:
+    """#1835: the section asks for each alert classification by name, prints a
+    malware alert on its own MALWARE: line ahead of the vulnerability rows, and
+    never counts one toward "no open alerts"."""
+
+    @staticmethod
+    def _alert(number, ecosystem="pip", name="pkg", first_patched="1.2.3"):
+        return {
+            "number": number,
+            "dependency": {"package": {"ecosystem": ecosystem, "name": name}},
+            "security_advisory": {"severity": "critical", "ghsa_id": f"GHSA-x1-{number:02d}-y2"},
+            "security_vulnerability": {
+                "first_patched_version": {"identifier": first_patched},
+                "vulnerable_version_range": "<= 1.2.3",
+            },
+        }
+
+    def test_a_malware_alert_prints_on_its_own_line(self, monkeypatch):
+        def fake_gh_json(args):
+            query = " ".join(args)
+            if "classification=malware" in query:
+                return [[self._alert(7, name="evil-pkg")]]
+            assert "classification=general" in query
+            return [[]]
+
+        monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
+        assert kai_status.section_dependabot([]) == [
+            "MALWARE: pip evil-pkg <= 1.2.3 GHSA-x1-07-y2 alert #7"
+        ]
+
+    def test_no_alerts_of_either_kind_still_prints_no_open_alerts(self, monkeypatch):
+        monkeypatch.setattr(kai_status, "gh_json", lambda args: [[]])
+        assert kai_status.section_dependabot([]) == ["no open alerts"]
+
+    def test_a_request_is_made_for_each_classification(self, monkeypatch):
+        queries = []
+
+        def fake_gh_json(args):
+            queries.append(" ".join(args))
+            return [[]]
+
+        monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
+        kai_status.section_dependabot([])
+        assert any("classification=malware&state=open" in q for q in queries)
+        assert any("classification=general&state=open" in q for q in queries)
+        assert not [q for q in queries if "classification=" not in q]
+
+    def test_malware_lines_print_ahead_of_vulnerability_rows(self, monkeypatch):
+        def fake_gh_json(args):
+            query = " ".join(args)
+            if "classification=malware" in query:
+                return [[self._alert(7, name="evil-pkg")]]
+            return [[self._alert(8, ecosystem="github-actions", name="action")]]
+
+        monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
+        lines = kai_status.section_dependabot([])
+        assert lines[0] == "MALWARE: pip evil-pkg <= 1.2.3 GHSA-x1-07-y2 alert #7"
+        assert lines[1] == "github-actions action: alert #8 (critical), fix 1.2.3"
