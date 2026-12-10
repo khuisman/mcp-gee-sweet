@@ -2846,8 +2846,10 @@ class TestSyncFolderCancelledRestamp:
     anyio shield doesn't hold against — so a sync cancelled mid-converted-upload
     could skip the shielded import wait and modifiedTime restamp (#1415), the
     same way a cancelled upload_local_folder could before PR #1800. Both gathers
-    are now anyio task groups: the request's anyio cancellation is the only kind
-    that reaches a transfer or a descended level, and the shield holds."""
+    are now anyio task groups: the transfers group is what keeps that shield
+    holding — with only the descents reverted to a gather, both cancel tests
+    still pass — and the descents' group keeps a descended level's cancellation
+    story the same as its transfers' (#1827 item 2)."""
 
     def _ctx(self, fs: _FakeDriveFS):
         ctx = MagicMock()
@@ -2921,9 +2923,10 @@ class TestSyncFolderCancelledRestamp:
         # converts it into that file's upload_fail), so this pins the per-file
         # failure isolation at the _run_one level: the other transfer still
         # finishes and reports, and only the failing file lands in 'failed'.
-        # The task group's own unexpected-exception catch — the path _run_one
-        # doesn't already cover — is exercised by the descent test below
-        # (#1818 item 3).
+        # The store helpers' own unexpected-exception catches — the paths
+        # _run_one doesn't already cover — are exercised by the mime-raise test
+        # below (_run_store) and the descent test below it (_descend_store)
+        # (#1818 item 3, #1827 item 4).
         (tmp_path / "a.md").write_text("# a")
         (tmp_path / "b.md").write_text("# b")
         fs = _FakeDriveFS({"root": []})
@@ -2952,19 +2955,54 @@ class TestSyncFolderCancelledRestamp:
             "root"
         )
 
-    async def test_an_unexpected_descent_exception_fails_only_its_subfolder(
+    async def test_an_unexpected_transfer_exception_fails_only_its_file(
         self, tmp_path, monkeypatch
     ):
-        # The task-group catch itself: a child level's listing raising (nothing
+        # _run_store's catch: unlike the restamp test above, this raise escapes
+        # _run_one entirely (guess_mime_type runs before _run_one's try), so the
+        # per-step store is what records it — the file lands in 'failed' through
+        # the results loop's BaseException branch while the sibling transfer
+        # still finishes and reports (#1827 item 4).
+        (tmp_path / "a.txt").write_text("a")
+        (tmp_path / "b.txt").write_text("b")
+        fs = _FakeDriveFS({"root": []})
+
+        real_guess_mime_type = transfer_module.guess_mime_type
+
+        def _mime_failing_for_a(path):
+            if Path(str(path)).name == "a.txt":
+                raise RuntimeError("boom")
+            return real_guess_mime_type(path)
+
+        monkeypatch.setattr(transfer_module, "guess_mime_type", _mime_failing_for_a)
+        ctx = self._ctx(fs)
+
+        result = await _transfer_tools["sync_folder"](
+            folder_id="root",
+            local_path=str(tmp_path),
+            direction="upload",
+            ctx=ctx,
+        )
+
+        assert result["uploaded"] == ["b.txt"]
+        assert result["failed"] == [{"name": "a.txt", "error": "boom"}]
+
+    async def test_an_unexpected_descent_exception_fails_only_its_subfolder(self, tmp_path):
+        # _descend_store's catch itself: a child level's listing raising (nothing
         # inside _sync_level or _descend guards a plain listing error) is that
         # subfolder's failure — recorded by _descend_store — while the level's
-        # own transfers still finish and report. Deliberately not a restamp
-        # raise: _run_one's broad except already converts one of those into a
-        # per-file upload_fail before the task group ever sees it (#1818).
+        # own transfers and the sibling subfolder still finish and report.
+        # Deliberately not a restamp raise: _run_one's broad except already
+        # converts one of those into a per-file upload_fail before _descend_store
+        # ever sees it (#1818 item 3, #1827 item 3).
         (tmp_path / "b.md").write_text("# b")
         (tmp_path / "sub").mkdir()
         (tmp_path / "sub" / "a.md").write_text("# a")
-        fs = _FakeDriveFS({"root": [_drive_folder("sub", "sub-id")]})
+        (tmp_path / "sub2").mkdir()
+        (tmp_path / "sub2" / "c.md").write_text("# c")
+        fs = _FakeDriveFS(
+            {"root": [_drive_folder("sub", "sub-id"), _drive_folder("sub2", "sub2-id")]}
+        )
         plain_list = fs.svc.files.return_value.list.side_effect
 
         def _list_failing_for_sub(**kwargs):
@@ -2984,7 +3022,7 @@ class TestSyncFolderCancelledRestamp:
             ctx=ctx,
         )
 
-        assert result["uploaded"] == ["b.md"]
+        assert result["uploaded"] == ["b.md", "sub2/c.md"]
         assert result["failed"] == [{"name": "sub/", "error": "boom"}]
 
 
