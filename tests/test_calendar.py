@@ -1131,6 +1131,28 @@ class TestListEvents:
 
         assert result[0]["recurrence"] == ["RRULE:FREQ=WEEKLY;BYDAY=MO"]
 
+    async def test_oversized_response_raises_size_cap_error(self, monkeypatch):
+        """#1845: the shaped event list goes through the shared response-size cap
+        its list_calendar_acl/list_all_events siblings already enforce."""
+        from mcp_gee_sweet.tools import response_limits
+
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 50)
+        cal_svc = MagicMock()
+        cal_svc.events.return_value.list.return_value.execute.return_value = {
+            "items": [
+                {
+                    "id": "evt-1",
+                    "summary": "Team sync",
+                    "start": {"dateTime": "2026-07-04T10:00:00Z"},
+                    "end": {"dateTime": "2026-07-04T11:00:00Z"},
+                }
+            ]
+        }
+        ctx = _make_ctx(calendar_service=cal_svc)
+
+        with pytest.raises(ValueError, match="list_events"):
+            await _cal_tools["list_events"](calendar_id="primary", ctx=ctx)
+
 
 class TestFindFreeSlots:
     """find_free_slots computes the complement of merged busy intervals."""

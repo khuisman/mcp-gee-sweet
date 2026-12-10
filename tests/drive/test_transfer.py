@@ -2160,6 +2160,30 @@ class TestUploadLocalFolder:
             await self._tool()(path, "folder1", ctx=self._ctx(MagicMock()))
         assert str(exc.value) == f"No directory found at {shown_path(path)}"
 
+    async def test_oversized_result_raises(self, tmp_path, monkeypatch):
+        """#1845: the uploaded/skipped/failed summary goes through the shared
+        response-size cap — the same non-recursive direct-children shape
+        sync_folder caps."""
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 10)
+        (tmp_path / "a.txt").write_text("a")
+        drive_svc = MagicMock()
+        drive_svc.files.return_value.list.return_value.execute.return_value = {"files": []}
+        drive_svc.files.return_value.create.return_value.execute.return_value = {
+            "id": "fid",
+            "name": "a.txt",
+            "webViewLink": "https://example.com",
+        }
+
+        with pytest.raises(ValueError) as exc_info:
+            await self._tool()(str(tmp_path), "folder1", ctx=self._ctx(drive_svc))
+
+        # #1552/#1560, sync_folder's own hint rules: the default call already
+        # has skip_if_exists=True, so it isn't named — and a narrower
+        # subdirectory is no remedy for a non-recursive list.
+        assert "very large result list. Set MAX_TOOL_RESPONSE_CHARS" in str(exc_info.value)
+        assert "skip_if_exists" not in str(exc_info.value)
+        assert "subdirectory" not in str(exc_info.value)
+
 
 class TestUploadLocalFolderConcurrency:
     """#1416: a 1,005-file folder uploaded one file at a time ran past the
@@ -6924,6 +6948,32 @@ class TestDownloadFolder:
 
         query = svc.files.return_value.list.call_args.kwargs["q"]
         assert query == ("'root' in parents and trashed=false and mimeType='weird/type\\'value'")
+
+    async def test_oversized_result_raises(self, tmp_path, monkeypatch):
+        """#1845: the downloaded/skipped/failed summary goes through the shared
+        response-size cap — sync_folder caps the identical list shape below."""
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 10)
+        svc = MagicMock()
+        svc.files.return_value.list.return_value.execute.return_value = {
+            "files": [
+                {"id": "sub1", "name": "subdir", "mimeType": "application/vnd.google-apps.folder"},
+            ]
+        }
+
+        with pytest.raises(ValueError) as exc_info:
+            await _transfer_tools["download_folder"](
+                folder_id="root",
+                local_path=str(tmp_path),
+                ctx=self._ctx(svc),
+            )
+
+        # #1552, sync_folder's own hint rule: the default call (no
+        # mime_type_filter) is told the knob it hasn't set, and per #1560 no
+        # smaller-folder remedy — a non-recursive list's overflow is this
+        # folder's own direct children.
+        assert "Filter by mime_type_filter. Set MAX_TOOL_RESPONSE_CHARS" in str(exc_info.value)
+        assert "skip_if_exists" not in str(exc_info.value)
+        assert "smaller folder" not in str(exc_info.value)
 
 
 class TestDownloadFile:

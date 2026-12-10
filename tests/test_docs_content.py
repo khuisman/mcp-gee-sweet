@@ -4703,6 +4703,37 @@ class TestGetDocStructureInlineObject:
         ]
 
 
+class TestGetDocStructureSizeCap:
+    """#1845: the full element map goes through the shared response-size cap."""
+
+    def _doc(self):
+        return {
+            "documentId": "doc1",
+            "title": "Doc",
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 1,
+                        "endIndex": 10,
+                        "paragraph": {
+                            "paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                            "elements": [{"textRun": {"content": "Text\n", "textStyle": {}}}],
+                        },
+                    }
+                ]
+            },
+        }
+
+    async def test_oversized_result_raises(self, monkeypatch):
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 5)
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.get.return_value.execute.return_value = self._doc()
+        with pytest.raises(ValueError, match="safety cap"):
+            await _docs_tools["get_doc_structure"](
+                doc_id="doc1", ctx=_make_ctx(docs_service=docs_svc)
+            )
+
+
 # ---------------------------------------------------------------------------
 # Heading-anchor resolution (#409): _has_pending_anchor_links,
 # _resolve_heading_anchors, and end-to-end via create_doc_from_file.

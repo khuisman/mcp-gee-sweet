@@ -737,6 +737,8 @@ def register(tool):
         Returns:
             List of events with id, summary, start, end, location, description,
             organizer, attendees, recurrence, html_link, and status.
+            Raises ValueError if the response exceeds the safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS) — narrow the time window or lower max_results.
         """
         lc = ctx.request_context.lifespan_context
         max_results = clamp_max_results(max_results, 2500)
@@ -762,7 +764,17 @@ def register(tool):
         except Exception as e:
             return [{"error": str(e)}]
 
-        return [_shape_event(e) for e in result.get("items", [])]
+        events = [_shape_event(e) for e in result.get("items", [])]
+        # No local_path offramp on this tool, so the error can't offer one; the
+        # hint names this tool's own shrink knobs instead, in the #1430/#1465
+        # complete-sentence form list_all_events' hint already uses.
+        enforce_response_size_cap(
+            events,
+            tool_name="list_events",
+            hint="Narrow the time window or lower max_results. ",
+            local_path_available=False,
+        )
+        return events
 
     @tool(annotations=ToolAnnotations(title="Get Event", read_only_hint=True))
     async def get_event(

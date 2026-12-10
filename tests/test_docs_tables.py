@@ -100,6 +100,59 @@ def _plain_images(svc, doc_id: str = "doc1") -> CellImages:
 # ---------------------------------------------------------------------------
 
 
+class TestInsertDocTableSizeCap:
+    """#1845: insert_doc_table's result — its cells list is sized by the
+    caller's rows*columns — goes through the shared response-size cap."""
+
+    def _refetched_doc(self):
+        return {
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 6,
+                        "endIndex": 100,
+                        "table": {
+                            "rows": 2,
+                            "columns": 2,
+                            "tableRows": [
+                                {
+                                    "tableCells": [
+                                        {"startIndex": 7, "endIndex": 8, "content": []},
+                                        {"startIndex": 9, "endIndex": 10, "content": []},
+                                    ]
+                                },
+                                {
+                                    "tableCells": [
+                                        {"startIndex": 11, "endIndex": 12, "content": []},
+                                        {"startIndex": 13, "endIndex": 14, "content": []},
+                                    ]
+                                },
+                            ],
+                        },
+                    }
+                ]
+            }
+        }
+
+    def _ctx(self, docs_svc):
+        return _make_ctx(docs_service=docs_svc, doc_cache=MagicMock())
+
+    async def test_oversized_result_raises(self, monkeypatch):
+        from mcp_gee_sweet.tools import response_limits
+
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 10)
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.batchUpdate.return_value.execute.return_value = {}
+        docs_svc.documents.return_value.get.return_value.execute.return_value = (
+            self._refetched_doc()
+        )
+
+        with pytest.raises(ValueError, match="insert_doc_table"):
+            await _docs_tools["insert_doc_table"](
+                doc_id="doc1", index=5, rows=2, columns=2, ctx=self._ctx(docs_svc)
+            )
+
+
 class TestTableRowOrColumnTools:
     """insert/delete_table_row_or_column (#1527) send what the deprecated
     row-only and column-only tools send."""

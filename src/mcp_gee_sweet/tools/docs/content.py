@@ -2210,6 +2210,8 @@ def register(tool):
             (if it isn't listed, through run_tool where available).
             Tables include rows, columns, and a cells list (each cell has row, col,
             startIndex, endIndex, paragraphStartIndex, text).
+            Raises ValueError if the response exceeds a safety cap (set by the
+            server's MAX_TOOL_RESPONSE_CHARS).
 
         Note:
             headingId is the piece needed to build a working in-doc jump link: set
@@ -2350,11 +2352,16 @@ def register(tool):
                 )
 
         logger.debug("get_doc_structure: %d elements in doc %s", len(elements), doc_id)
-        return {
+        result = {
             "docId": doc.get("documentId"),
             "title": doc.get("title"),
             "elements": elements,
         }
+        # No local_path offramp on this tool, so the error can't offer one —
+        # the generic MAX_TOOL_RESPONSE_CHARS sentence is the whole remedy, as
+        # in get_file_comment's cap next door in drive/comments.py.
+        enforce_response_size_cap(result, tool_name="get_doc_structure", local_path_available=False)
+        return result
 
     @tool(annotations=ToolAnnotations(title="Find in Document", read_only_hint=True), default=True)
     async def find_in_doc(

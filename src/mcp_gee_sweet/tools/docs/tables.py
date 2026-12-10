@@ -5,6 +5,7 @@ from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...deprecation import deprecated_tool
+from ..response_limits import enforce_response_size_cap
 from .invalidation import doc_invalidating
 
 logger = logging.getLogger(__name__)
@@ -139,6 +140,9 @@ def register(tool):
             col, startIndex, endIndex, paragraphStartIndex).
             To fully delete the table later, delete the range
             [precedingParagraphIndex, tableEndIndex] in one call.
+            Raises ValueError if the response exceeds a safety cap (set by the
+            server's MAX_TOOL_RESPONSE_CHARS) — insert fewer rows or columns
+            and extend the table with insert_table_row_or_column instead.
         """
         lc = ctx.request_context.lifespan_context
         try:
@@ -200,7 +204,7 @@ def register(tool):
                 "insert_doc_table: %dx%d at index %d in doc %s", rows, columns, index, doc_id
             )
             table_start = elem.get("startIndex")
-            return {
+            result = {
                 "docId": doc_id,
                 "precedingParagraphIndex": table_start - 1,
                 "tableStartIndex": table_start,
@@ -209,6 +213,18 @@ def register(tool):
                 "columns": columns,
                 "cells": cells,
             }
+            # The cells list is sized by the caller's rows*columns and can alone
+            # pass the cap on a big insert. No local_path offramp on this tool,
+            # so the hint names the smaller-insert remedy in the #1430/#1465
+            # complete-sentence form.
+            enforce_response_size_cap(
+                result,
+                tool_name="insert_doc_table",
+                hint="Insert fewer rows or columns and extend the table with "
+                "insert_table_row_or_column instead. ",
+                local_path_available=False,
+            )
+            return result
 
         return {"error": "table inserted but could not locate it in re-fetched doc"}
 
