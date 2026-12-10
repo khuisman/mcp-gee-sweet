@@ -4932,6 +4932,29 @@ class TestEmptyItemHoldingText:
         assert md == expected
         assert _shape(_reimported(md)) == _shape(nodes)
 
+    @pytest.mark.parametrize("spaces", ["  ", "\t"])
+    @pytest.mark.parametrize(
+        "block",
+        [
+            pytest.param(_code_block("x", 0), id="code"),
+            pytest.param(_in_item("q", blockquote_depth=1), id="quote"),
+            pytest.param(Paragraph(runs=[], rule=True, list_depth=0), id="rule"),
+            pytest.param(
+                Table(rows=[Row(cells=[Cell(children=[Run(text="c")])])], list_depth=0), id="table"
+            ),
+            pytest.param(_in_item("p"), id="paragraph"),
+        ],
+    )
+    def test_an_item_of_only_spaces_is_written_as_an_empty_one(self, block, spaces):
+        """Its separator was a blank line, which ended the item, so the block fell out
+        of the list (PR #1841 QA round 1)."""
+        blank = BulletItem(runs=[Run(text=spaces)], depth=0)
+        md = ast_to_markdown([blank, block, _bullet("b")])
+        assert md == ast_to_markdown([_empty_bullet(), block, _bullet("b")])
+        out = _reimported(md)
+        assert [type(n) for n in out] == [BulletItem, type(block), BulletItem]
+        assert out[1].list_depth == 0
+
     def test_a_paragraph_outside_the_item_leaves_it_bare(self):
         assert ast_to_markdown([_empty_bullet(), Paragraph(runs=[Run(text="p")])]) == "- \n\np\n"
 
