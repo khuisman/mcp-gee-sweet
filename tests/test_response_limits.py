@@ -935,6 +935,15 @@ class TestWriteCappedResultToDisk:
             )
         assert existing.read_text(encoding="utf-8") == "keep me"
 
+    @pytest.mark.parametrize(
+        ("local_path", "shown"),
+        [(r"C:\a\b", r'"C:\a\b"'), ('/a/"b"', "'/a/\"b\"'"), ("/a\nb", r"'/a\nb'")],
+    )
+    def test_blocked_destination_shows_the_path(self, local_path, shown):
+        # #1815: as written, or as its repr when that would be ambiguous.
+        error = response_limits._blocked_destination_error(local_path, Path("blocker"))
+        assert str(error) == (f'local_path {shown} has a non-directory path component at "blocker"')
+
     async def test_existing_file_further_up_the_path_raises(self, tmp_path):
         """PR #1000 QA round 1: 'file/sub/' raised a raw NotADirectoryError
         from mkdir; every ancestor is checked, not just the immediate parent."""

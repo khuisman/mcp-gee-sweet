@@ -3127,7 +3127,7 @@ Run 2 (ash).
 > "In doc {DOC_ID}, insert local images: marker 'NOPE' with local_path '<repo-root>/docs/qa/fixtures/qa-fixture-pixel.png'; marker 'DUPMARKER' with the same local_path; marker 'ANY' with local_path '/nonexistent/missing.png' — all into folder {FOLDER_ID}"
 
 **Checks**
-- `results` has three entries, each with an `error` and no `fileId`: "not found" for NOPE, "must be unique" for DUPMARKER (occurs twice), a missing-file message for ANY
+- `results` has three entries, each with an `error` and no `fileId`: "not found" for NOPE, "must be unique" for DUPMARKER (occurs twice), `No file found at "/nonexistent/missing.png"` for ANY (the path in double quotes as written since #1815)
 - `get_doc_structure` shows the doc completely unchanged — no image, no marker text removed (the tool uploads/shares before touching the document, and none of these three ever reached that step)
 
 **Cleanup:** delete the created doc
@@ -6315,10 +6315,10 @@ Every capped tool's `local_path` goes through the shared `write_capped_result_to
 
 **Checks**
 - Step 1 returns `local_path` `/tmp/qa-990/new/sub/{DOC_ID}.md`. `/tmp/qa-990/new/sub` is a directory (`test -d`), not a file, and the `.md` file in it holds raw Markdown whose byte size equals `bytes_written`
-- Step 2 raises "local_path '/tmp/qa-990/blocker/' has a non-directory path component at '/tmp/qa-990/blocker'; local_path ends in a path separator or '.', which makes it a directory target…", and `/tmp/qa-990/blocker` still holds `keep me`
-- Step 3 raises a `ValueError` "…has a non-directory path component at '/tmp/qa-990/blocker'" (a file further up the path), not a raw `NotADirectoryError` (PR #1000 QA round 1)
-- Step 4 raises a `ValueError` "…has a symlink to a missing target at '/tmp/qa-990/dangling'", not a raw `FileExistsError`, and `/tmp/qa-990/missing` still doesn't exist (PR #1000 QA round 1)
-- Step 5 raises a `ValueError` "…has a symlink to a missing target at '/tmp/qa-990/linkdir/{DOC_ID}.md'", and `/tmp/qa-990/elsewhere` still doesn't exist: the file joined onto a directory gets the same checks as a file `local_path` (PR #1000 QA round 2)
+- Step 2 raises `local_path "/tmp/qa-990/blocker/" has a non-directory path component at "/tmp/qa-990/blocker"; local_path ends in a path separator or '.', which makes it a directory target…`, and `/tmp/qa-990/blocker` still holds `keep me`
+- Step 3 raises a `ValueError` `…has a non-directory path component at "/tmp/qa-990/blocker"` (a file further up the path), not a raw `NotADirectoryError` (PR #1000 QA round 1)
+- Step 4 raises a `ValueError` `…has a symlink to a missing target at "/tmp/qa-990/dangling"`, not a raw `FileExistsError`, and `/tmp/qa-990/missing` still doesn't exist (PR #1000 QA round 1)
+- Step 5 raises a `ValueError` `…has a symlink to a missing target at "/tmp/qa-990/linkdir/{DOC_ID}.md"`, and `/tmp/qa-990/elsewhere` still doesn't exist: the file joined onto a directory gets the same checks as a file `local_path` (PR #1000 QA round 2)
 
 **Cleanup:** `rm -rf /tmp/qa-990`
 
@@ -7308,7 +7308,7 @@ asyncio.run(main())
 6. Repeat step 4.
 
 **Checks**
-- Step 1 returns `docId` and `web_link` with no `error`. Its `images` has two entries: the logo with no `error`, and `/tmp/tc-doc243-missing.png` with `error` "No file found at '/tmp/tc-doc243-missing.png'" and `fallback_text` "Missing" (#1099)
+- Step 1 returns `docId` and `web_link` with no `error`. Its `images` has two entries: the logo with no `error`, and `/tmp/tc-doc243-missing.png` with `error` `No file found at "/tmp/tc-doc243-missing.png"` and `fallback_text` "Missing" (#1099)
 - Step 2 shows the "TC-DOC243 A" heading, the logo image linked to `https://example.com/good-link`, then the text "Missing" linked to `https://example.com/bad-link` where the missing image was (#1099: its alt text stands in for it, with its link), then "After the images.". `bad-link` is on "Missing" only, not on the text around it. Before #1099 this check expected an empty paragraph and no `bad-link` at all; the 2026-10-29 and 2026-10-30 results below ran against that
 - Both step 3 runs print `{'error': "Couldn't convert the content, so the document was left unchanged: RuntimeError: injected parser failure", 'docId': '{DOC_ID}'}`
 - Step 4 shows step 2's content unchanged, and `search_files` finds no backup copy: nothing was copied

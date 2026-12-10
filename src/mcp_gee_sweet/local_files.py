@@ -14,6 +14,7 @@ import enum
 import logging
 import os
 import sys
+import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,17 @@ class LocalFileAccess(enum.StrEnum):
 class LocalFileAccessError(ValueError):
     """A path this server's policy refuses. A ValueError, so `_timed` passes its text
     to the client unchanged; sites reporting `{"error": ...}` use `str(e)`."""
+
+
+def shown_path(path: str | os.PathLike) -> str:
+    """`path` for a message: in double quotes as written, since repr doubles a Windows
+    path's backslashes (#1747). One that would read ambiguously there, holding a double
+    quote, a control character, a line separator or a lone surrogate, is shown as its
+    repr instead (#1815); no Windows path can hold a quote or a control character."""
+    text = os.fspath(path)
+    if any(c == '"' or unicodedata.category(c) in ("Cc", "Zl", "Zp", "Cs") for c in text):
+        return repr(text)
+    return f'"{text}"'
 
 
 def cli_transport(argv: list[str]) -> str:
@@ -120,9 +132,9 @@ def _config_error(mode: LocalFileAccess, raw_roots: list[str], single_root: str)
         )
     for root in raw_roots:
         if not os.path.isdir(root):
-            return f"LOCAL_FILE_ROOTS entry {root!r} isn't an existing directory"
+            return f"LOCAL_FILE_ROOTS entry {shown_path(root)} isn't an existing directory"
     if single_root and not os.path.isdir(single_root):
-        return f"LOCAL_FILE_ROOT {single_root!r} isn't an existing directory"
+        return f"LOCAL_FILE_ROOT {shown_path(single_root)} isn't an existing directory"
     return None
 
 

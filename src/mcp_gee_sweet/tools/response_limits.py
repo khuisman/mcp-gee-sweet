@@ -163,11 +163,11 @@ def _blocked_destination_error(
     `local_path_param` names the caller's parameter (e.g. sync_folder's
     result_local_path).
     """
+    shown = f"{local_path_param} {local_files.shown_path(local_path)}"
+    shown_blocker = local_files.shown_path(blocker)
     if _is_dangling_symlink(blocker):
-        return ValueError(
-            f'{local_path_param} "{local_path}" has a symlink to a missing target at "{blocker}"'
-        )
-    message = f'{local_path_param} "{local_path}" has a non-directory path component at "{blocker}"'
+        return ValueError(f"{shown} has a symlink to a missing target at {shown_blocker}")
+    message = f"{shown} has a non-directory path component at {shown_blocker}"
     if ending_made_dir:
         message += (
             f"; {local_path_param} ends in a path separator or '.', which makes it a "

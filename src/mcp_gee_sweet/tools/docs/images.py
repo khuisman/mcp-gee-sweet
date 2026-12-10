@@ -56,7 +56,7 @@ from ...auth import (
     is_rejection,
     thread_http,
 )
-from ...local_files import LocalFileAccessError, check_read
+from ...local_files import LocalFileAccessError, check_read, shown_path
 from ..drive import _quota_error_text
 from ..drive.transfer import _upload_local_file
 from ..http_errors import is_storage_quota_error
@@ -1248,7 +1248,7 @@ def register(tool):
                 outcomes[i] = entry
                 continue
             if not is_file:
-                entry["error"] = f"No file found at {local_path!r}"
+                entry["error"] = f"No file found at {shown_path(local_path)}"
                 outcomes[i] = entry
                 continue
 

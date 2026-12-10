@@ -26,6 +26,7 @@ from ...local_files import (
     check_read_write,
     check_write,
     many_checks,
+    shown_path,
 )
 from ..atomic_write import _check_destination, _is_partial_download, _write_atomically
 from ..front_matter import strip_front_matter
@@ -889,7 +890,7 @@ async def _upload_local_file(
     # Before any stat, so a refused path reads the same whether or not it exists.
     path = check_read(local_path)
     if not path.is_file():
-        raise ValueError(f"No file found at {local_path!r}")
+        raise ValueError(f"No file found at {shown_path(local_path)}")
 
     # The caller's own name, not the resolved one: a symlink keeps its link name.
     file_name = name or Path(local_path).name
@@ -3489,7 +3490,7 @@ def register(tool):
 
             folder = check_read(local_path)
             if not folder.is_dir():
-                raise ValueError(f"No directory found at {local_path!r}")
+                raise ValueError(f"No directory found at {shown_path(local_path)}")
 
             # Each file gets its own check in _upload_local_file: a symlink inside the
             # folder can point anywhere (#796).

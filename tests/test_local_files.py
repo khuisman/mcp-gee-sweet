@@ -27,6 +27,36 @@ def _isolated_deny_list(monkeypatch, tmp_path):
     return secrets
 
 
+class TestShownPath:
+    """#1747, #1815: a path in a message reads as written, or as its repr when that
+    would be ambiguous."""
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            r"C:\Users\a\token.json",
+            "/tmp/it's here",
+            "/tmp/a b",
+            "/tmp/r\u00e9sum\u00e9",
+            "/tmp/a\u202fb",
+        ],
+    )
+    def test_shown_as_written(self, path):
+        assert local_files.shown_path(path) == f'"{path}"'
+
+    def test_path_object(self, tmp_path):
+        assert local_files.shown_path(tmp_path) == f'"{tmp_path}"'
+
+    @pytest.mark.parametrize(
+        "path",
+        ['a".png', "a\nb", "a\x1b[2Jb", "a\x00b", "a\x85b", "a\u2028b", "a\u2029b", "a\ud800b"],
+    )
+    def test_ambiguous_path_shown_as_repr(self, path):
+        shown = local_files.shown_path(path)
+        assert shown == repr(path)
+        assert shown.isprintable()
+
+
 class TestModeResolution:
     @pytest.mark.parametrize(
         ("argv", "expected"),
@@ -107,8 +137,21 @@ class TestConfigValidation:
         self._invalid(
             monkeypatch,
             {"LOCAL_FILE_ACCESS": "roots", "LOCAL_FILE_ROOTS": str(missing)},
-            f"LOCAL_FILE_ROOTS entry {str(missing)!r} isn't an existing directory",
+            f'LOCAL_FILE_ROOTS entry "{missing}" isn\'t an existing directory',
         )
+
+    def test_missing_root_shown_as_written(self, monkeypatch):
+        # #1815: repr doubled a Windows path's backslashes. No drive letter, whose
+        # ":" would split the list on POSIX.
+        missing = r"no\such\dir"
+        for name, label in (
+            ("LOCAL_FILE_ROOTS", "LOCAL_FILE_ROOTS entry"),
+            ("LOCAL_FILE_ROOT",) * 2,
+        ):
+            policy = local_files.resolve_policy(
+                {"LOCAL_FILE_ACCESS": "roots", name: missing}, ["x"]
+            )
+            assert policy.error == f'{label} "{missing}" isn\'t an existing directory'
 
     def test_file_root(self, monkeypatch, tmp_path):
         f = tmp_path / "f.txt"
@@ -159,7 +202,7 @@ class TestConfigValidation:
         self._invalid(
             monkeypatch,
             {"LOCAL_FILE_ACCESS": "roots", "LOCAL_FILE_ROOT": str(missing)},
-            f"LOCAL_FILE_ROOT {str(missing)!r} isn't an existing directory",
+            f'LOCAL_FILE_ROOT "{missing}" isn\'t an existing directory',
         )
 
     def test_roots_mode_message_names_both_settings(self, monkeypatch):

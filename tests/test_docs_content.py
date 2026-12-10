@@ -6990,6 +6990,12 @@ class TestRelativeImagePaths:
         looked = str(tmp_path / "docs" / "../a.png")
         assert result == {"error": f'No file found at "../a.png" (looked for "{looked}")'}
 
+    @pytest.mark.parametrize("src", ['a".png', "a\nb.png"])
+    async def test_ambiguous_path_shown_as_repr(self, tmp_path, src):
+        # #1815: a quote or a line break in the src would read as part of the message.
+        result = await _resolve_image_source(MagicMock(), src, "folder1", source_dir=tmp_path)
+        assert result == {"error": f"No file found at {src!r} (looked for {str(tmp_path / src)!r})"}
+
     async def test_relative_path_goes_through_the_read_check(self, tmp_path):
         # #796: the joined path is what's checked, so a policy refusal reads the same
         # whether or not the file exists.

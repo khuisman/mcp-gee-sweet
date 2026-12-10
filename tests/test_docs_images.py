@@ -16,6 +16,7 @@ from googleapiclient.errors import HttpError
 from PIL import Image as PILImage
 from PIL import ImageFile as PILImageFile
 
+from mcp_gee_sweet.local_files import shown_path
 from mcp_gee_sweet.tools import docs as docs_module
 from mcp_gee_sweet.tools.docs import images
 from mcp_gee_sweet.tools.drive import _SA_QUOTA_ERROR, _USER_QUOTA_ERROR
@@ -1925,19 +1926,20 @@ class TestInsertLocalImages:
         )
         assert "error" in result
 
-    async def test_missing_local_file_reports_per_image_error(self, tmp_path):
+    @pytest.mark.parametrize("path", [r"missing\dir\a.png", 'missing "a".png'])
+    async def test_missing_local_file_reports_per_image_error(self, path):
         doc, _ = _build_doc_body([["before\n"], ["MARKER\n"], ["after\n"]])
         docs_svc = self._docs_svc(doc)
         ctx = self._ctx(docs_svc=docs_svc, drive_svc=self._drive_svc(), folder_id="folder1")
 
         result = await _docs_tools["insert_local_images"](
             doc_id="doc1",
-            images=[{"marker": "MARKER", "local_path": str(tmp_path / "missing.png")}],
+            images=[{"marker": "MARKER", "local_path": path}],
             ctx=ctx,
         )
 
         assert len(result["results"]) == 1
-        assert "error" in result["results"][0]
+        assert result["results"][0]["error"] == f"No file found at {shown_path(path)}"
         docs_svc.documents.return_value.batchUpdate.assert_not_called()
 
     async def test_marker_not_found_reports_per_image_error(self, tmp_path):

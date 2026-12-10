@@ -16,6 +16,7 @@ import openpyxl
 import pytest
 from googleapiclient.errors import HttpError
 
+from mcp_gee_sweet.local_files import shown_path
 from mcp_gee_sweet.tools import atomic_write, response_limits
 from mcp_gee_sweet.tools.docs import content as content_module
 from mcp_gee_sweet.tools.drive import _SA_QUOTA_ERROR, _USER_QUOTA_ERROR
@@ -408,6 +409,12 @@ class TestUploadLocalFileCore:
         drive_svc = MagicMock()
         with pytest.raises(ValueError, match="No file found"):
             await _upload_local_file(drive_svc, str(tmp_path / "missing.txt"), "folder1")
+
+    @pytest.mark.parametrize("path", [r"missing\dir\a.txt", 'missing "a".txt'])
+    async def test_missing_local_file_message_shows_the_path(self, path):
+        with pytest.raises(ValueError) as exc:
+            await _upload_local_file(MagicMock(), path, "folder1")
+        assert str(exc.value) == f"No file found at {shown_path(path)}"
 
     async def test_uploads_and_returns_file_metadata(self, tmp_path):
         local_file = tmp_path / "pic.png"
@@ -2146,6 +2153,12 @@ class TestUploadLocalFolder:
         drive_svc = MagicMock()
         with pytest.raises(ValueError, match="No directory found"):
             await self._tool()(str(tmp_path / "missing"), "folder1", ctx=self._ctx(drive_svc))
+
+    @pytest.mark.parametrize("path", [r"missing\dir", 'missing "dir"'])
+    async def test_missing_local_directory_message_shows_the_path(self, path):
+        with pytest.raises(ValueError) as exc:
+            await self._tool()(path, "folder1", ctx=self._ctx(MagicMock()))
+        assert str(exc.value) == f"No directory found at {shown_path(path)}"
 
 
 class TestUploadLocalFolderConcurrency:

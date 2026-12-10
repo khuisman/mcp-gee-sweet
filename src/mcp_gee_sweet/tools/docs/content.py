@@ -22,7 +22,7 @@ from ...auth import (
 from ...auth import is_rejection as _was_rejected
 from ...cache import CACHE_VALIDATE_MODIFIED_TIME
 from ...deprecation import deprecated_tool
-from ...local_files import LocalFileAccessError, check_read, check_write
+from ...local_files import LocalFileAccessError, check_read, check_write, shown_path
 from ..drive import _FolderInvalidation, _quota_error_text
 from ..drive.transfer import _GOOGLE_DOC_MIME
 from ..http_errors import http_error_has_reason, is_rate_limit_403, is_storage_quota_error
@@ -305,8 +305,8 @@ def _find_local_image(src: str, source_dir: Path | None) -> tuple[str | None, st
     if refusal is not None:
         return None, refusal
     path = _local_image_path(src, source_dir)
-    looked_in = f' (looked for "{path}")' if path != src else ""
-    return None, f'No file found at "{src}"{looked_in}'
+    looked_in = f" (looked for {shown_path(path)})" if path != src else ""
+    return None, f"No file found at {shown_path(src)}{looked_in}"
 
 
 def _local_image_path(src: str, source_dir: Path | None) -> str:
