@@ -51,8 +51,9 @@ I need to complete a Google OAuth consent flow. Do the following:
 3. On the Google sign-in page, enter the email address and click Next
 4. Enter the password and click Next
 5. On the consent screen, click "Allow" (or "Continue") to grant all requested scopes
-6. Wait for the page reading "You may close this window and go back to the terminal", then
-   check the terminal: the script prints "Token saved to ..." on success, or an ERROR line
+6. Wait for the page headed "Authorization received" (a declined consent shows "Consent
+   not completed" instead), then check the terminal: the script prints "Token saved to ..."
+   on success, or an ERROR line
 
 Report what you see at each step and flag immediately if Google shows a CAPTCHA or
 "This browser or app may not be secure" warning — those require manual intervention.

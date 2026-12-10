@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import os
 import socket
 import sys
@@ -14,7 +15,7 @@ import wsgiref.simple_server
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 import google.auth
 from google.auth import compute_engine, external_account, impersonated_credentials
@@ -493,9 +494,9 @@ _CONSENT_PROMPT = "Please visit this URL to authorize this application: {url}"
 
 
 def _consent_page(title: str, heading: str, message: str) -> str:
-    """The shared skeleton of the two consent pages (#1564): self-contained
-    HTML with no external assets, light and dark. Only the title, the heading
-    and the sentence differ between them."""
+    """The shared skeleton of the consent pages (#1564): self-contained HTML
+    with no external assets, light and dark. Only the title, the heading and
+    the sentence differ between them."""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -524,40 +525,52 @@ main{{background:#161b22;border-color:#30363d}}}}
 </html>"""
 
 
-# The success page the server's own callback serves (#1513): the tab that just
-# granted access is the first page a new user sees, so its visible text names
-# the server and says what to do next — self-contained HTML, light and dark.
-# The callback answers the browser before the token exchange runs, so the page
-# cannot claim the exchange's outcome: granular consent with a scope unticked,
-# a state mismatch, a token-endpoint or network failure, or an unwritable
-# TOKEN_PATH can all still fail after this page was shown, so it says only
-# that the authorization was received (#1564). The cancelled page answers a
-# callback that carries an error or no authorization code, so a declined
-# consent does not read as granted. Both titles share one form,
-# "mcp-gee-sweet: <heading>" (#1597).
-_CONSENT_SUCCESS_PAGE = _consent_page(
-    "mcp-gee-sweet: authorization received",
-    "Authorization received",
-    "mcp-gee-sweet received your authorization. "
-    "You may close this window and go back to your MCP client.",
+class _ConsentPages(NamedTuple):
+    """The two pages a consent callback can answer with."""
+
+    success: str
+    cancelled: str
+
+
+def _consent_pages(next_step: str, retry_step: str) -> _ConsentPages:
+    """The success and cancelled pages (#1513), with the sentences that tell the user
+    where to go next. The tab that just granted access is the first page a new user
+    sees, so its visible text names the server and says what to do next.
+
+    The callback answers the browser before the token exchange runs, so the success
+    page cannot claim the exchange's outcome: granular consent with a scope unticked,
+    a state mismatch, a token-endpoint or network failure, or an unwritable TOKEN_PATH
+    can all still fail after this page was shown, so it says only that the
+    authorization was received (#1564). The cancelled page answers a callback that
+    carries an error or no authorization code, so a declined consent does not read as
+    granted; it's worded for every callback that reaches it (#1597): a declined
+    consent, a callback with no code, and one that carries a code and an error
+    together. Both titles share one form, "mcp-gee-sweet: <heading>" (#1597)."""
+    return _ConsentPages(
+        success=_consent_page(
+            "mcp-gee-sweet: authorization received",
+            "Authorization received",
+            f"mcp-gee-sweet received your authorization. You may close this window and {next_step}",
+        ),
+        cancelled=_consent_page(
+            "mcp-gee-sweet: consent not completed",
+            "Consent not completed",
+            "The consent was declined or didn't finish, so mcp-gee-sweet did not get "
+            f"access. You may close this window and {retry_step}",
+        ),
+    )
+
+
+# The server's own consent: the user is in an MCP client.
+_SERVER_PAGES = _consent_pages(
+    next_step="go back to your MCP client.",
+    retry_step="retry the consent from your MCP client.",
 )
-# google-auth-oauthlib's own callback server (_RedirectWSGIApp) answers every
-# request as text/plain — a declined consent (?error=access_denied) included —
-# so the terminal flow ("mcp-gee-sweet auth") gets this plain sentence as its
-# success message, not the page: passing the page there would make the browser
-# show its raw HTML and CSS source (#1513 review). It stays outcome-neutral
-# for the same reason the page does (#1564): it is served before the exchange,
-# so it can't say the flow completed.
-_CONSENT_SUCCESS_TEXT = (
-    "You may close this window and go back to the terminal, where mcp-gee-sweet prints the result."
-)
-# Worded for every callback that reaches it (#1597): a declined consent, a
-# callback with no code, and one that carries a code and an error together.
-_CONSENT_CANCELLED_PAGE = _consent_page(
-    "mcp-gee-sweet: consent not completed",
-    "Consent not completed",
-    "The consent was declined or didn't finish, so mcp-gee-sweet did not get "
-    "access. You may close this window and retry the consent from your MCP client.",
+# `mcp-gee-sweet auth` (#1642): the user is in a terminal, where the command prints how
+# the exchange went.
+_TERMINAL_PAGES = _consent_pages(
+    next_step="go back to the terminal, where mcp-gee-sweet prints the result.",
+    retry_step="run the command again from your terminal.",
 )
 # How often the callback server's wait checks the deadline and the stop flag.
 _CONSENT_POLL_SECONDS = 0.5
@@ -567,7 +580,8 @@ class _CallbackApp:
     """Records the first request to the callback server. A stray request ends the wait
     too, as it does with google-auth-oauthlib's own server (its state won't match)."""
 
-    def __init__(self):
+    def __init__(self, pages: _ConsentPages = _SERVER_PAGES):
+        self.pages = pages
         # The first request's query string, "" when it had none; None until one arrives.
         self.query: str | None = None
         # Whether that request got the success page. The wait exchanges the code
@@ -586,7 +600,7 @@ class _CallbackApp:
         # empty `code=` as no code (#1597).
         params = urllib.parse.parse_qs(self.query, keep_blank_values=True)
         self.authorized = any(params.get("code", [])) and "error" not in params
-        page = _CONSENT_SUCCESS_PAGE if self.authorized else _CONSENT_CANCELLED_PAGE
+        page = self.pages.success if self.authorized else self.pages.cancelled
         # text/html, so the styled page renders (#1513).
         start_response("200 OK", [("Content-type", "text/html; charset=utf-8")])
         return [page.encode()]
@@ -625,23 +639,6 @@ def _callback_response(redirect_uri: str, query: str) -> str:
     return f"{redirect}?{query}" if query else redirect
 
 
-class _ConsentFlow(InstalledAppFlow):
-    """InstalledAppFlow whose exchange ignores the callback's Host header (#1597).
-    `mcp-gee-sweet auth` runs google-auth-oauthlib's own callback server, which hands
-    fetch_token wsgiref's request_uri, built from the Host header; this rebuilds it
-    from redirect_uri and the query (_callback_response). The server's own callback
-    (_ConsentListener) builds the same URL itself, so this is a no-op there."""
-
-    def fetch_token(self, **kwargs):
-        response = kwargs.get("authorization_response")
-        if response is not None and self.redirect_uri:
-            # partition, never urlsplit: urlsplit raises on the malformed host.
-            kwargs["authorization_response"] = _callback_response(
-                str(self.redirect_uri), response.partition("?")[2]
-            )
-        return super().fetch_token(**kwargs)
-
-
 class _CallbackHandler(wsgiref.simple_server.WSGIRequestHandler):
     # A connection that sends nothing (a browser preconnect, a port scanner) would
     # otherwise block handle_request() in readline() until the client hung up, and
@@ -674,9 +671,9 @@ class _ConsentListener:
     redirects to it. Split from the wait so a tool call can hand the URL to the client
     before anything blocks (#873)."""
 
-    def __init__(self, flow: InstalledAppFlow):
+    def __init__(self, flow: InstalledAppFlow, pages: _ConsentPages = _SERVER_PAGES):
         self.flow = flow
-        self.app = _CallbackApp()
+        self.app = _CallbackApp(pages)
         self.server = wsgiref.simple_server.make_server(
             "localhost", 0, self.app, server_class=_CallbackServer, handler_class=_CallbackHandler
         )
@@ -688,7 +685,8 @@ class _ConsentListener:
             raise
 
     def wait(self, timeout_seconds: float, stop: threading.Event) -> Credentials:
-        """Wait for the callback and exchange its code. Always closes the server."""
+        """Wait for the callback and exchange its code. Always closes the server.
+        `timeout_seconds` may be math.inf."""
         try:
             self.server.timeout = _CONSENT_POLL_SECONDS
             deadline = time.monotonic() + timeout_seconds
@@ -724,22 +722,32 @@ def _serve_consent(
     timeout_seconds: float,
     stop: threading.Event,
     on_url: Callable[[str], None] | None = None,
+    *,
+    terminal: bool = False,
+    open_browser: bool = True,
+    prompt: str = _CONSENT_PROMPT,
 ) -> Credentials:
-    """InstalledAppFlow.run_local_server, but stoppable from another thread, and with
-    its prompt written to stderr instead of print()ed to stdout. The library's wait is
-    one blocking handle_request() for the whole timeout, and its prompt could only be
-    moved with redirect_stdout, which swaps sys.stdout for every thread (#833).
+    """InstalledAppFlow.run_local_server, but stoppable from another thread, with its
+    prompt written to stderr instead of print()ed to stdout, and with an HTML page for
+    the callback (the library answers text/plain). The library's wait is one blocking
+    handle_request() for the whole timeout, and its prompt could only be moved with
+    redirect_stdout, which swaps sys.stdout for every thread (#833).
     `on_url` gets the authorization URL as soon as it exists, so a tool call arriving
-    during this consent can offer the same URL (#873)."""
-    listener = _ConsentListener(flow)
+    during this consent can offer the same URL (#873).
+    `terminal` is `mcp-gee-sweet auth`'s consent (run_consent_flow, #1642): the prompt
+    goes to stdout, and the pages send the user back to the terminal. Never set it from
+    the server, whose stdout is the JSON-RPC channel under stdio."""
+    listener = _ConsentListener(flow, _TERMINAL_PAGES if terminal else _SERVER_PAGES)
     try:
         if on_url is not None:
             on_url(listener.auth_url)
-        try:
-            webbrowser.get().open(listener.auth_url, new=1, autoraise=True)
-        except webbrowser.Error:
-            logger.debug("No browser to open for the consent; the URL is on stderr")
-        print(_CONSENT_PROMPT.format(url=listener.auth_url), file=sys.stderr, flush=True)
+        if open_browser:
+            try:
+                webbrowser.get().open(listener.auth_url, new=1, autoraise=True)
+            except webbrowser.Error:
+                logger.debug("No browser to open for the consent; the URL is printed")
+        out = sys.stdout if terminal else sys.stderr
+        print(prompt.format(url=listener.auth_url), file=out, flush=True)
     except BaseException:
         listener.close()
         raise
@@ -1227,28 +1235,27 @@ def _write_token(creds: Any) -> None:
 def _new_flow(scopes: list[str]) -> InstalledAppFlow:
     _check_client_secrets()
     _check_token_writable()
-    return _ConsentFlow.from_client_secrets_file(CREDENTIALS_PATH, scopes)
+    return InstalledAppFlow.from_client_secrets_file(CREDENTIALS_PATH, scopes)
 
 
-def run_consent_flow(scopes: list[str], **run_kwargs: Any) -> Credentials:
-    """Run the browser consent flow for `scopes` and save the token to TOKEN_PATH.
-    `run_kwargs` go to InstalledAppFlow.run_local_server. For a terminal (`mcp-gee-sweet
-    auth`), where the library's stdout prompt belongs; the server's own consent is
+def run_consent_flow(
+    scopes: list[str], *, open_browser: bool = True, prompt: str = _CONSENT_PROMPT
+) -> Credentials:
+    """Run the browser consent flow for `scopes` and save the token to TOKEN_PATH. For a
+    terminal (`mcp-gee-sweet auth`): `prompt`, with `{url}` in it, goes to stdout, and the
+    wait has no timeout, since the user can press Ctrl-C. The server's own consent is
     _run_server_consent."""
-    flow = _new_flow(scopes)
-    # The terminal flow's own callback server (the library's) answers every
-    # request as text/plain, so that path gets the plain sentence — the page
-    # would show as raw HTML there. The server's own callback serves the
-    # styled page instead (#1513, #1564). A caller's success_message still
-    # wins; it must stay outcome-neutral too, since the library serves it for
-    # a declined consent as well (#1597).
-    run_kwargs.setdefault("success_message", _CONSENT_SUCCESS_TEXT)
-    creds = flow.run_local_server(port=0, **run_kwargs)
+    creds = _serve_consent(
+        _new_flow(scopes),
+        math.inf,
+        threading.Event(),  # never set
+        terminal=True,
+        open_browser=open_browser,
+        prompt=prompt,
+    )
     _write_token(creds)
     logger.debug("OAuth flow completed successfully")
-    # A flow built from an OAuth client file (_new_flow) yields user credentials;
-    # only an external_account_authorized_user config yields the other type.
-    return creds  # pyright: ignore[reportReturnType]
+    return creds
 
 
 def run_auth_command(open_browser: bool = True) -> int:
