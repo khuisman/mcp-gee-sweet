@@ -28,8 +28,8 @@ def _isolated_deny_list(monkeypatch, tmp_path):
 
 
 class TestShownPath:
-    """#1747, #1815: a path in a message reads as written, or as its repr when that
-    would be ambiguous."""
+    """#1747, #1815: a path in a message reads as written, with only a character that
+    would end the quotes or not show escaped."""
 
     @pytest.mark.parametrize(
         "path",
@@ -48,13 +48,27 @@ class TestShownPath:
         assert local_files.shown_path(tmp_path) == f'"{tmp_path}"'
 
     @pytest.mark.parametrize(
-        "path",
-        ['a".png', "a\nb", "a\x1b[2Jb", "a\x00b", "a\x85b", "a\u2028b", "a\u2029b", "a\ud800b"],
+        ("path", "shown"),
+        [
+            ('a".png', r'"a\".png"'),
+            # Explorer's "Copy as path" includes the quotes; no backslash is doubled.
+            (r'"C:\Users\a.png"', r'"\"C:\Users\a.png\""'),
+            # Windows' Security tab puts U+202A before a copied path.
+            ("\u202aC:\\Users\\a.png", r'"\u202aC:\Users\a.png"'),
+            ("a\u200bb", r'"a\u200bb"'),
+            ("a\ufeffb", r'"a\ufeffb"'),
+            ("a\u202eb", r'"a\u202eb"'),
+            ("a\nb", r'"a\nb"'),
+            ("a\x1b[2Jb", r'"a\x1b[2Jb"'),
+            ("a\x00b", r'"a\x00b"'),
+            ("a\x85b", r'"a\x85b"'),
+            ("a\u2028b", r'"a\u2028b"'),
+            ("a\u2029b", r'"a\u2029b"'),
+            ("a\ud800b", r'"a\ud800b"'),
+        ],
     )
-    def test_ambiguous_path_shown_as_repr(self, path):
-        shown = local_files.shown_path(path)
-        assert shown == repr(path)
-        assert shown.isprintable()
+    def test_only_the_ambiguous_character_is_escaped(self, path, shown):
+        assert local_files.shown_path(path) == shown
 
 
 class TestModeResolution:

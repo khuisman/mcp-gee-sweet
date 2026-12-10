@@ -937,10 +937,10 @@ class TestWriteCappedResultToDisk:
 
     @pytest.mark.parametrize(
         ("local_path", "shown"),
-        [(r"C:\a\b", r'"C:\a\b"'), ('/a/"b"', "'/a/\"b\"'"), ("/a\nb", r"'/a\nb'")],
+        [(r"C:\a\b", r'"C:\a\b"'), (r'"C:\a"', r'"\"C:\a\""'), ("/a\nb", r'"/a\nb"')],
     )
     def test_blocked_destination_shows_the_path(self, local_path, shown):
-        # #1815: as written, or as its repr when that would be ambiguous.
+        # #1815: as written, with only an ambiguous character escaped.
         error = response_limits._blocked_destination_error(local_path, Path("blocker"))
         assert str(error) == (f'local_path {shown} has a non-directory path component at "blocker"')
 

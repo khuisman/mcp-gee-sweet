@@ -37,13 +37,20 @@ class LocalFileAccessError(ValueError):
 
 def shown_path(path: str | os.PathLike) -> str:
     """`path` for a message: in double quotes as written, since repr doubles a Windows
-    path's backslashes (#1747). One that would read ambiguously there, holding a double
-    quote, a control character, a line separator or a lone surrogate, is shown as its
-    repr instead (#1815); no Windows path can hold a quote or a control character."""
-    text = os.fspath(path)
-    if any(c == '"' or unicodedata.category(c) in ("Cc", "Zl", "Zp", "Cs") for c in text):
-        return repr(text)
-    return f'"{text}"'
+    path's backslashes (#1747). Only a character that would end the quotes or not show
+    is escaped (#1815): a double quote, a control character, a line separator, a lone
+    surrogate, or an invisible format character, such as the U+202A that Windows puts
+    before a path copied from a file's Security tab. Backslashes never are, even then,
+    since a path pasted from Explorer's "Copy as path" holds quotes."""
+    return '"' + "".join(_shown_char(c) for c in os.fspath(path)) + '"'
+
+
+def _shown_char(c: str) -> str:
+    if c == '"':
+        return '\\"'
+    if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp", "Cs"):
+        return repr(c)[1:-1]
+    return c
 
 
 def cli_transport(argv: list[str]) -> str:

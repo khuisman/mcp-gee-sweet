@@ -335,7 +335,7 @@ and `upload_local_folder(local_path="/tmp/does-not-exist-qa-dir", parent_folder_
 
 **Checks**
 - The first call raises `ValueError` `No file found at "/tmp/does-not-exist-qa.bin"`, the path in double quotes as written (#1815)
-- The second, whose path holds a double quote, raises `No file found at '/tmp/does-not-"exist"-qa.bin'`, its `repr` (#1815)
+- The second, whose path holds a double quote, raises `No file found at "/tmp/does-not-\"exist\"-qa.bin"`, each inner quote escaped with one backslash (#1815; the tool result's JSON may double it on display)
 - The third raises `No directory found at "/tmp/does-not-exist-qa-dir"`
 - No Drive API call made
 
