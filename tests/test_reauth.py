@@ -384,6 +384,9 @@ class TestUserConsent:
 
     async def _callback(self, redirect=None):
         redirect = redirect or self.flow.redirect_uri
+        # 127.0.0.1: the server holds ::1 without listening, where macOS lets urllib's
+        # first attempt time out instead of refusing it.
+        redirect = redirect.replace("localhost", "127.0.0.1")
 
         def hit():
             with urllib.request.urlopen(f"{redirect}?code=c&state=st", timeout=5) as resp:

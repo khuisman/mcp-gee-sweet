@@ -2806,12 +2806,14 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 1. Run `uv run mcp-gee-sweet auth --no-browser` with its stdout redirected to a file. Read the URL from that file while the command waits, open it in the browser, and click **Cancel** on the consent screen.
 2. Run it again the same way and approve every requested scope.
 3. Run `uv run python scripts/oauth_setup.py`, redirected the same way, with a second scratch `TOKEN_PATH`. From the `OAUTH_URL:` line take `<port>` from `redirect_uri` and `<state>`, then `curl -s -D - "http://localhost:<port>/?error=access_denied&state=<state>"`.
+4. With a third scratch `TOKEN_PATH`, run `BROWSER=/usr/bin/false uv run mcp-gee-sweet auth` (no `--no-browser`) in a terminal. While it waits, take `<port>` from the URL's `redirect_uri` and run `python3 -c "import socket; s = socket.socket(socket.AF_INET6); s.bind(('::1', <port>))"` from another shell. Then press Ctrl-C in the first.
 
 **Checks**
 - 1 and 2: the file holds `Please visit this URL to authorize this application: https://accounts.google.com/...` while the command is still waiting.
 - 1: the browser renders a centered card, not raw HTML, titled `mcp-gee-sweet: consent not completed`, reading "The consent was declined or didn't finish, so mcp-gee-sweet did not get access. You may close this window and run the command again from your terminal." The command exits 1 with `ERROR: ConsentNotCompletedError: the consent was declined or didn't finish (the callback carried error=access_denied)` on stderr. `<scratch token>` doesn't exist.
 - 2: the browser renders the card titled `mcp-gee-sweet: authorization received`, reading "mcp-gee-sweet received your authorization. You may close this window and go back to the terminal, where mcp-gee-sweet prints the result." The command exits 0, printing `Saved the token to <scratch token>.` The token file's mode is `0600`.
 - 3: the URL line reached the file while the script waited; `curl` gets `200`, `Content-type: text/html; charset=utf-8` and the cancelled page of check 1. The script exits 1 with the same `ConsentNotCompletedError` line.
+- 4: after the URL, stderr reads "Couldn't open a browser. Open the URL above in a browser on this machine, or press Ctrl-C to cancel.", and the command keeps waiting. The bind on `::1` fails with `Address already in use`. Ctrl-C prints `Cancelled.` with no traceback and exits 130.
 
 **Cleanup:** delete the scratch tokens and output files. Don't revoke the grant: the team's other tokens share its OAuth client.
 

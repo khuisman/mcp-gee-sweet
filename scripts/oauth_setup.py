@@ -63,6 +63,9 @@ def main() -> None:
                 "Waiting for callback…"
             ),
         )
+    except KeyboardInterrupt:
+        print("\nCancelled.", file=sys.stderr)
+        sys.exit(130)
     except Exception as e:
         print(f"ERROR: {type(e).__name__}: {e}", file=sys.stderr)
         sys.exit(1)

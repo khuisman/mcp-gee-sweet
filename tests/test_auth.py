@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import errno
 import json
 import os
 import socket
@@ -873,6 +874,13 @@ def _blocking_serve(release: threading.Event, result, started: threading.Event |
     return serve
 
 
+def _ipv4(redirect_uri: str) -> str:
+    """The callback's URL on 127.0.0.1. urllib tries ::1 first for "localhost", where
+    the server holds the port without listening, and macOS lets that attempt time out
+    instead of refusing it. A browser falls back on its own."""
+    return redirect_uri.replace("localhost", "127.0.0.1")
+
+
 class TestServeConsent:
     def _flow(self):
         flow = MagicMock()
@@ -905,7 +913,7 @@ class TestServeConsent:
         with patch.object(auth_module.webbrowser, "get", side_effect=webbrowser.Error("none")):
             thread, box = self._serve_in_thread(flow, 30, threading.Event())
             redirect = self._wait_for_redirect_uri(flow)
-            with urllib.request.urlopen(f"{redirect}?code=c&state=st", timeout=5) as resp:
+            with urllib.request.urlopen(f"{_ipv4(redirect)}?code=c&state=st", timeout=5) as resp:
                 assert resp.read() == auth_module._SERVER_PAGES.success.encode()
             thread.join(5)
         assert box == {"result": flow.credentials}
@@ -931,7 +939,9 @@ class TestServeConsent:
         with patch.object(auth_module.webbrowser, "get", side_effect=webbrowser.Error("none")):
             thread, box = self._serve_in_thread(flow, 30, threading.Event())
             redirect = self._wait_for_redirect_uri(flow)
-            with urllib.request.urlopen(f"{redirect}?code=fake-code&state=st", timeout=5) as resp:
+            with urllib.request.urlopen(
+                f"{_ipv4(redirect)}?code=fake-code&state=st", timeout=5
+            ) as resp:
                 assert resp.headers["Content-Type"].startswith("text/html")
                 assert resp.read() == auth_module._SERVER_PAGES.success.encode()
             thread.join(5)
@@ -964,7 +974,7 @@ class TestServeConsent:
             thread, box = self._serve_in_thread(flow, 30, threading.Event())
             redirect = self._wait_for_redirect_uri(flow)
             with urllib.request.urlopen(
-                f"{redirect}?error=access_denied&state=st", timeout=5
+                f"{_ipv4(redirect)}?error=access_denied&state=st", timeout=5
             ) as resp:
                 assert resp.headers["Content-Type"].startswith("text/html")
                 body = resp.read()
@@ -991,7 +1001,7 @@ class TestServeConsent:
         with patch.object(auth_module.webbrowser, "get", side_effect=webbrowser.Error("none")):
             thread, box = self._serve_in_thread(flow, 30, threading.Event())
             redirect = self._wait_for_redirect_uri(flow)
-            with urllib.request.urlopen(f"{redirect}?{query}", timeout=5) as resp:
+            with urllib.request.urlopen(f"{_ipv4(redirect)}?{query}", timeout=5) as resp:
                 body = resp.read()
             thread.join(5)
         assert body == auth_module._SERVER_PAGES.cancelled.encode()
@@ -1104,6 +1114,86 @@ class TestServeConsent:
                 silent.close()
         assert isinstance(box.get("error"), auth_module.WSGITimeoutError)
         assert "Traceback" not in capsys.readouterr().err
+
+    def test_the_server_wont_tell_the_user_about_a_missing_browser(self, monkeypatch, capsys):
+        # Only a terminal's user reads stderr; the server's log says it at debug.
+        with (
+            patch.object(auth_module.webbrowser, "get", side_effect=webbrowser.Error("none")),
+            pytest.raises(auth_module.WSGITimeoutError),
+        ):
+            auth_module._serve_consent(self._flow(), 0, threading.Event())
+        assert auth_module._NO_BROWSER_NOTICE not in capsys.readouterr().err
+
+
+def _ipv6_loopback_available() -> bool:
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as sock:
+            sock.bind(("::1", 0))
+        return True
+    except (AttributeError, OSError):
+        return False
+
+
+@pytest.mark.skipif(not _ipv6_loopback_available(), reason="no ::1 on this machine")
+class TestCallbackHoldsIPv6Loopback:
+    # PR #1839 QA round 1: the redirect URI says "localhost", so a process listening
+    # on ::1 at the callback's port could receive the authorization code.
+    def _listener(self):
+        flow = MagicMock()
+        flow.authorization_url.return_value = ("https://accounts.example/auth", "st")
+        return auth_module._ConsentListener(flow)
+
+    def test_nothing_else_can_bind_the_port_on_ipv6_until_it_closes(self):
+        listener = self._listener()
+        port = listener.server.server_port
+        try:
+            with (
+                socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as sock,
+                pytest.raises(OSError),
+            ):
+                sock.bind(("::1", port))
+            # Not listening: a browser trying ::1 first falls back to 127.0.0.1.
+            assert not auth_module._CallbackServer._ipv6_listener_present(port)
+        finally:
+            listener.close()
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as sock:
+            sock.bind(("::1", port))
+
+    def test_a_port_taken_on_ipv6_is_refused(self):
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as taken:
+            taken.bind(("::1", 0))
+            taken.listen()
+            with pytest.raises(OSError, match="in use") as caught:
+                auth_module._CallbackServer(
+                    ("localhost", taken.getsockname()[1]), auth_module._CallbackHandler
+                ).server_close()
+        assert caught.value.errno == errno.EADDRINUSE
+
+    def test_the_listener_takes_another_port_then(self):
+        real, calls = auth_module._CallbackServer._reserve_ipv6_loopback, []
+
+        def reserve(server, port):
+            calls.append(port)
+            if len(calls) == 1:
+                raise OSError(errno.EADDRINUSE, "taken")
+            real(server, port)
+
+        with patch.object(auth_module._CallbackServer, "_reserve_ipv6_loopback", reserve):
+            listener = self._listener()
+        listener.close()
+        assert len(calls) == 2
+
+    def test_it_gives_up_after_a_few_ports(self):
+        with (
+            patch.object(
+                auth_module._CallbackServer,
+                "_reserve_ipv6_loopback",
+                side_effect=OSError(errno.EADDRINUSE, "taken"),
+            ) as reserve,
+            pytest.raises(OSError, match="taken"),
+        ):
+            self._listener()
+        assert reserve.call_count == auth_module._BIND_ATTEMPTS
 
 
 def _element_text(page: str, tag: str) -> str:
@@ -1751,7 +1841,7 @@ class TestRunConsentFlow:
             while not isinstance(flow.redirect_uri, str):
                 assert time.monotonic() < deadline, f"callback server never started: {box}"
                 time.sleep(0.01)
-            request = urllib.request.Request(f"{flow.redirect_uri}?{query}")
+            request = urllib.request.Request(f"{_ipv4(flow.redirect_uri)}?{query}")
             # A malformed Host plays no part in the exchange here either (#1597).
             request.add_header("Host", "[x")
             with urllib.request.urlopen(request, timeout=5) as resp:
@@ -1809,22 +1899,42 @@ class TestRunConsentFlow:
         browser.assert_not_called()
         assert capsys.readouterr().out == "OAUTH_URL: https://accounts.example/auth?x=1\n"
 
-    def test_no_browser_still_prints_the_url_and_waits(self, monkeypatch, tmp_path, capsys):
+    @pytest.mark.parametrize(
+        "browser",
+        [
+            {"side_effect": webbrowser.Error("none")},
+            {"return_value": MagicMock(open=MagicMock(return_value=False))},
+        ],
+    )
+    def test_no_browser_still_prints_the_url_and_waits(
+        self, monkeypatch, tmp_path, capsys, browser
+    ):
         self._writable_paths(monkeypatch, tmp_path)
+        real_wait = auth_module._ConsentListener.wait
+        timeouts = []
+
+        def wait(listener, timeout_seconds, stop):
+            timeouts.append(timeout_seconds)
+            return real_wait(listener, timeout_seconds, stop)
+
+        monkeypatch.setattr(auth_module._ConsentListener, "wait", wait)
         with (
             patch(
                 "mcp_gee_sweet.auth.InstalledAppFlow.from_client_secrets_file",
                 return_value=self._flow(),
             ),
-            patch.object(auth_module.webbrowser, "get", side_effect=webbrowser.Error("none")),
+            patch.object(auth_module.webbrowser, "get", **browser),
+            # Below wait(), so its cleanup closes the server.
             patch.object(
-                auth_module._ConsentListener, "wait", side_effect=KeyboardInterrupt
-            ) as wait,
+                auth_module._CallbackServer, "handle_request", side_effect=KeyboardInterrupt
+            ),
             pytest.raises(KeyboardInterrupt),
         ):
             auth_module.run_consent_flow(["scope"])
-        assert wait.call_args.args[0] == float("inf")
-        assert "https://accounts.example/auth?x=1" in capsys.readouterr().out
+        assert timeouts == [float("inf")]
+        out, err = capsys.readouterr()
+        assert "https://accounts.example/auth?x=1" in out
+        assert err.strip() == auth_module._NO_BROWSER_NOTICE
 
 
 class TestRunAuthCommand:
@@ -1850,6 +1960,11 @@ class TestRunAuthCommand:
         if os.name != "nt":  # Windows keeps no POSIX mode bits
             assert token_path.stat().st_mode & 0o777 == 0o600
         assert str(token_path) in capsys.readouterr().out
+
+    def test_ctrl_c_prints_cancelled_not_a_traceback(self, capsys):
+        with patch.object(auth_module, "run_consent_flow", side_effect=KeyboardInterrupt):
+            assert auth_module.run_auth_command() == 130
+        assert capsys.readouterr().err == "\nCancelled.\n"
 
     def test_missing_client_secrets_exits_nonzero(self, monkeypatch, tmp_path, capsys):
         monkeypatch.setattr(auth_module, "TOKEN_PATH", str(tmp_path / "token.json"))

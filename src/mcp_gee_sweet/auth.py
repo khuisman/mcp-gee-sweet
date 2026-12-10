@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import errno
 import json
 import logging
 import math
@@ -490,6 +491,11 @@ def _run_server_consent(
     return creds
 
 
+# Printed after the URL by `mcp-gee-sweet auth`, whose wait has no timeout.
+_NO_BROWSER_NOTICE = (
+    "Couldn't open a browser. Open the URL above in a browser on this machine, or press "
+    "Ctrl-C to cancel."
+)
 _CONSENT_PROMPT = "Please visit this URL to authorize this application: {url}"
 
 
@@ -574,6 +580,8 @@ _TERMINAL_PAGES = _consent_pages(
 )
 # How often the callback server's wait checks the deadline and the stop flag.
 _CONSENT_POLL_SECONDS = 0.5
+# How many ports the callback server tries when one is taken on ::1.
+_BIND_ATTEMPTS = 5
 
 
 class _CallbackApp:
@@ -654,11 +662,58 @@ class _CallbackServer(wsgiref.simple_server.WSGIServer):
     # As in google-auth-oauthlib: on Windows, SO_REUSEADDR alone would let another
     # process bind the same port and receive the authorization code.
     allow_reuse_address = False
+    # Class-level: server_close runs on a failed bind, inside __init__.
+    _ipv6_socket: socket.socket | None = None
+
+    @staticmethod
+    def _set_exclusive(sock: socket.socket) -> None:
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
 
     def server_bind(self):
-        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
-            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        self._set_exclusive(self.socket)
         super().server_bind()
+        self._reserve_ipv6_loopback(self.server_address[1])
+
+    def _reserve_ipv6_loopback(self, port: int) -> None:
+        """Hold ::1:`port` for the wait, as google-auth-oauthlib's own server does: the
+        redirect URI says "localhost", which a browser tries on ::1 first, so another
+        process listening there would receive the authorization code. Raises EADDRINUSE
+        if one already holds it. Bound but never listening, so the browser falls back
+        to 127.0.0.1: refused at once on Linux and Windows, and on macOS, which drops
+        the connection attempt, after the browser's own fallback delay (under a second)."""
+        try:
+            sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+        except (AttributeError, OSError):
+            return  # no IPv6 here, so nothing can listen on ::1
+        # A connection test too: on Windows the bind succeeds beside a [::] listener.
+        if self._ipv6_listener_present(port):
+            sock.close()
+            raise OSError(errno.EADDRINUSE, f"Port {port} is in use on ::1")
+        try:
+            self._set_exclusive(sock)
+            sock.bind(("::1", port))
+        except OSError as e:
+            sock.close()
+            if e.errno == errno.EADDRINUSE:
+                raise
+            return  # no ::1 address on this machine
+        self._ipv6_socket = sock
+
+    @staticmethod
+    def _ipv6_listener_present(port: int) -> bool:
+        try:
+            with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+                probe.settimeout(0.1)
+                return probe.connect_ex(("::1", port)) == 0
+        except OSError:
+            return False
+
+    def server_close(self):
+        if self._ipv6_socket is not None:
+            self._ipv6_socket.close()
+            self._ipv6_socket = None
+        super().server_close()
 
     def handle_error(self, request, client_address):
         # socketserver's default prints a traceback to stderr. A silent connection
@@ -674,15 +729,30 @@ class _ConsentListener:
     def __init__(self, flow: InstalledAppFlow, pages: _ConsentPages = _SERVER_PAGES):
         self.flow = flow
         self.app = _CallbackApp(pages)
-        self.server = wsgiref.simple_server.make_server(
-            "localhost", 0, self.app, server_class=_CallbackServer, handler_class=_CallbackHandler
-        )
+        self.server = self._bind()
         try:
             flow.redirect_uri = f"http://localhost:{self.server.server_port}/"
             self.auth_url, _ = flow.authorization_url()
         except BaseException:
             self.server.server_close()
             raise
+
+    def _bind(self) -> wsgiref.simple_server.WSGIServer:
+        # The OS picks a free port on 127.0.0.1, which another process may hold on ::1:
+        # take another one then, rather than fail the consent.
+        for attempt in range(_BIND_ATTEMPTS):
+            try:
+                return wsgiref.simple_server.make_server(
+                    "localhost",
+                    0,
+                    self.app,
+                    server_class=_CallbackServer,
+                    handler_class=_CallbackHandler,
+                )
+            except OSError as e:
+                if e.errno != errno.EADDRINUSE or attempt == _BIND_ATTEMPTS - 1:
+                    raise
+        raise AssertionError("unreachable")
 
     def wait(self, timeout_seconds: float, stop: threading.Event) -> Credentials:
         """Wait for the callback and exchange its code. Always closes the server.
@@ -741,13 +811,18 @@ def _serve_consent(
     try:
         if on_url is not None:
             on_url(listener.auth_url)
+        opened = True
         if open_browser:
             try:
-                webbrowser.get().open(listener.auth_url, new=1, autoraise=True)
+                opened = webbrowser.get().open(listener.auth_url, new=1, autoraise=True)
             except webbrowser.Error:
-                logger.debug("No browser to open for the consent; the URL is printed")
+                opened = False
         out = sys.stdout if terminal else sys.stderr
         print(prompt.format(url=listener.auth_url), file=out, flush=True)
+        if not opened:
+            logger.debug("No browser to open for the consent; the URL is printed")
+            if terminal:
+                print(_NO_BROWSER_NOTICE, file=sys.stderr, flush=True)
     except BaseException:
         listener.close()
         raise
@@ -1269,6 +1344,9 @@ def run_auth_command(open_browser: bool = True) -> int:
     print()
     try:
         run_consent_flow(scopes, open_browser=open_browser)
+    except KeyboardInterrupt:
+        print("\nCancelled.", file=sys.stderr)
+        return 130
     except Exception as e:
         # Denied consent, an unticked scope, a malformed or web-type client JSON: a
         # terminal user needs the reason, not a traceback.
