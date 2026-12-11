@@ -841,16 +841,16 @@ def _malware_line(a: dict) -> str:
         f"{a['security_advisory']['ghsa_id']} alert #{a['number']}"
     )
     if (fix := _alert_fix(a)) is not None:
-        # #1843: a malware advisory can still name a first patched version; it
-        # rides on the line without turning the alert into a version bump.
+        # #1843: a malware advisory can name a first patched version. It's
+        # printed for the user's decision, not as the chosen fix.
         line += f", fix {fix}"
     return line
 
 
 def section_dependabot(prs: list[dict]) -> list[str]:
-    # A malware alert's response is to remove or pin away from the affected
-    # version, not a version bump, so each one prints on its own line ahead of
-    # the vulnerability rows and never counts toward "no open alerts" — and
+    # A malware alert's response is the user's call (remove the package, pin away
+    # from the affected versions, or upgrade), so each one prints on its own line
+    # ahead of the vulnerability rows and never counts toward "no open alerts" — and
     # never goes through package_status's fix-version logic (#1835).
     malware = _dependabot_alerts("malware")
     lines = [_malware_line(a) for a in malware]
