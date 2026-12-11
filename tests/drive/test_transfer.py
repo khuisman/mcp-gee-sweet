@@ -987,8 +987,8 @@ class TestUploadLocalFileConvert:
     async def test_convert_name_without_extension_falls_back_to_local_extension(self, tmp_path):
         """#1307: name= is the natural way to title a converted Doc, and a title
         without an extension must not be rejected as unconvertible — the
-        conversion falls back to local_path's own extension, and the title stays
-        the display name."""
+        conversion falls back to local_path's own extension, and the title is
+        the name the Doc is created with."""
         local_file = tmp_path / "report.md"
         local_file.write_text("# Q3")
         drive_svc = MagicMock()
@@ -1010,16 +1010,84 @@ class TestUploadLocalFileConvert:
         assert "error" not in result
         create_kwargs = drive_svc.files.return_value.create.call_args.kwargs
         assert create_kwargs["body"]["mimeType"] == "application/vnd.google-apps.document"
-        assert all(
-            "name" not in c.kwargs["body"]
-            for c in drive_svc.files.return_value.update.call_args_list
+        assert create_kwargs["body"]["name"] == "Q3 report"
+        # The restamp changes the modified time alone, so the title stays.
+        restamp = drive_svc.files.return_value.update.call_args.kwargs
+        assert set(restamp["body"]) == {"modifiedTime"}
+
+    @pytest.mark.parametrize("title", ["Q3 v1.2 report", "Report v1.2", "Plan. Draft", "Q3."])
+    async def test_convert_dotted_title_is_not_read_as_an_extension(self, tmp_path, title):
+        """#1412: a name= whose last dot doesn't start a known extension has none."""
+        local_file = tmp_path / "report.md"
+        local_file.write_text("# Q3")
+        drive_svc = MagicMock()
+        drive_svc.files.return_value.create.return_value.execute.return_value = {"id": "fid1"}
+
+        result = await _upload_local_file(
+            drive_svc, str(local_file), "folder1", name=title, skip_if_exists=False, convert=True
         )
+
+        assert "error" not in result
+        body = drive_svc.files.return_value.create.call_args.kwargs["body"]
+        assert body["name"] == title
+        assert body["mimeType"] == "application/vnd.google-apps.document"
+        assert body["properties"][transfer_module._CONVERT_SOURCE_PROP] == "report.md"
+
+    @pytest.mark.parametrize("name", ["archive.zip", "notes.TXT", "data.tar.gz", "report.xlsm"])
+    async def test_convert_known_unsupported_extension_in_name_still_errors(self, tmp_path, name):
+        """#1412's limit: a real extension is one the caller named, never a title."""
+        local_file = tmp_path / "report.md"
+        local_file.write_text("# Q3")
+        drive_svc = MagicMock()
+
+        result = await _upload_local_file(
+            drive_svc, str(local_file), "folder1", name=name, skip_if_exists=False, convert=True
+        )
+
+        assert f"'{Path(name).suffix.lower()}'" in result["error"]
+        drive_svc.files.return_value.create.assert_not_called()
+
+    async def test_convert_unknown_extension_on_both_sides_names_it(self, tmp_path):
+        """Neither side has a convertible extension: the error still names one."""
+        local_file = tmp_path / "scratch"
+        local_file.write_text("x")
+
+        result = await _upload_local_file(
+            MagicMock(),
+            str(local_file),
+            "folder1",
+            name="data.xyz",
+            skip_if_exists=False,
+            convert=True,
+        )
+
+        assert "'.xyz'" in result["error"]
+
+    @pytest.mark.parametrize(
+        ("name", "lookups"),
+        [("Q3 report", 1), ("Q3 v1.2 report", 1), ("Q3.md", 2)],
+    )
+    async def test_convert_title_is_looked_up_once(self, tmp_path, name, lookups):
+        """A title has no extension for Drive to strip, so skip_if_exists asks for
+        it alone: "Q3 report" isn't asked for twice, and "Q3 v1.2 report" never
+        matches a Doc named "Q3 v1"."""
+        local_file = tmp_path / "report.md"
+        local_file.write_text("# Q3")
+        drive_svc = MagicMock()
+        drive_svc.files.return_value.list.return_value.execute.return_value = {"files": []}
+        drive_svc.files.return_value.create.return_value.execute.return_value = {"id": "fid1"}
+
+        await _upload_local_file(drive_svc, str(local_file), "folder1", name=name, convert=True)
+
+        q = drive_svc.files.return_value.list.call_args.kwargs["q"]
+        assert q.count("name=") == lookups
+        assert f"name='{name}'" in q
 
     async def test_convert_md_change_detection_properties_under_extensionless_name(self, tmp_path):
         """#1307 follow-up: with name="Q3 report" over report.md the resolved
-        conversion is Markdown, so the front matter is stripped before import
-        and the #814 change-detection properties are stamped — convert_md is
-        based on the resolved conversion suffix, not Path(file_name).suffix."""
+        conversion is Markdown, so the front matter is stripped before import,
+        the #814 change-detection properties are stamped, and the marker names
+        report.md (#1463)."""
         local_file = tmp_path / "report.md"
         local_file.write_text("---\ntitle: Q3\n---\n\n# Q3\n")
         drive_svc = MagicMock()
@@ -1043,12 +1111,34 @@ class TestUploadLocalFileConvert:
         props = dict(create_kwargs["body"]["properties"])
         _pop_uploaded_at(props)
         assert props == {
-            # _convert_properties(file_name) records the title as the generic
-            # source marker; the markdown-specific key stays keyed to .md names.
-            transfer_module._CONVERT_SOURCE_PROP: "Q3 report",
+            # The local file's own name, not the title, so sync_folder still
+            # matches the Doc to it (#1463).
+            transfer_module._CONVERT_SOURCE_PROP: "report.md",
+            transfer_module._CONVERT_MARKDOWN_SOURCE_PROP: "report.md",
             # convert_md was True: the #814 change-detection reference is set.
             transfer_module._CONVERTED_MD_SOURCE_MTIME_PROP: _precise_mtime(local_file),
         }
+        media = create_kwargs["media_body"]
+        assert media.getbytes(0, media.size()).strip() == b"# Q3"
+
+    @pytest.mark.parametrize("local_name", ["draft.md", "scratch"])
+    async def test_convert_name_with_md_extension_is_the_recorded_source(
+        self, tmp_path, local_name
+    ):
+        """#1463's limit: a name= that ends in .md names a file rather than titling
+        a Doc, so sync_folder matches a local file of that name."""
+        local_file = tmp_path / local_name
+        local_file.write_text("# Q3")
+        drive_svc = MagicMock()
+        drive_svc.files.return_value.create.return_value.execute.return_value = {"id": "fid1"}
+
+        await _upload_local_file(
+            drive_svc, str(local_file), "folder1", name="Q3.md", skip_if_exists=False, convert=True
+        )
+
+        props = drive_svc.files.return_value.create.call_args.kwargs["body"]["properties"]
+        assert props[transfer_module._CONVERT_SOURCE_PROP] == "Q3.md"
+        assert props[transfer_module._CONVERT_MARKDOWN_SOURCE_PROP] == "Q3.md"
 
     async def test_convert_mismatch_between_convertible_extensions_errors(self, tmp_path):
         """The #1307 fallback's inverse guard: convertible extensions on both
@@ -3585,6 +3675,97 @@ class TestSyncFolderConvertMarkdown:
         assert fs.updated_files[0]["fileId"] == "new-file-1"
         assert "modifiedTime" in fs.updated_files[0]["body"]
         assert "media_body" not in fs.updated_files[0]
+
+    def _converted_from(self, source, name, file_id):
+        return _drive_file(
+            name,
+            file_id,
+            mime=transfer_module._GOOGLE_DOC_MIME,
+            properties=transfer_module._convert_properties(source),
+        )
+
+    @pytest.mark.parametrize("titles", [["Q3 report", "report.md"], ["Q3 report", "Final", "Old"]])
+    async def test_docs_from_one_source_collide_under_their_own_names(self, tmp_path, titles):
+        """PR #1856 QA round 1: each Doc is named as Drive shows it, and renaming
+        isn't offered, since the match is by marker."""
+        fs = _FakeDriveFS(
+            {"root": [self._converted_from("report.md", t, f"id-{t}") for t in titles]}
+        )
+
+        result = await _transfer_tools["sync_folder"](
+            folder_id="root", local_path=str(tmp_path), ctx=self._ctx(fs)
+        )
+
+        (failed,) = result["failed"]
+        assert failed["name"] == "report.md"
+        assert all(f"'{t}'" in failed["error"] for t in titles)
+        assert "converted from 'report.md'" in failed["error"]
+        assert "rename or remove" not in failed["error"]
+
+    async def test_titled_doc_and_plain_file_collide_under_the_docs_own_name(self, tmp_path):
+        fs = _FakeDriveFS(
+            {
+                "root": [
+                    _drive_file("report.md", "plain"),
+                    self._converted_from("report.md", "Q3 report", "doc"),
+                ]
+            }
+        )
+
+        result = await _transfer_tools["sync_folder"](
+            folder_id="root", local_path=str(tmp_path), ctx=self._ctx(fs)
+        )
+
+        (failed,) = result["failed"]
+        assert "plain file named 'report.md'" in failed["error"]
+        assert "'Q3 report'" in failed["error"]
+        assert "rename or remove the plain file" in failed["error"]
+
+    @pytest.mark.parametrize("title", ["Q3 report", "Q3 v1.2 report"])
+    @pytest.mark.parametrize("edited", [False, True])
+    async def test_titled_doc_from_upload_local_file_is_not_duplicated(
+        self, tmp_path, title, edited
+    ):
+        """#1463: upload_local_file(convert=True, name=<title>) followed by a sync
+        of the same folder matches the Doc to its .md, and a re-upload updates it
+        in place, keeping the title."""
+        local_file = tmp_path / "report.md"
+        local_file.write_text("# Q3")
+        fs = _FakeDriveFS({"root": []})
+        uploaded = await _upload_local_file(
+            fs.svc, str(local_file), "root", name=title, skip_if_exists=False, convert=True
+        )
+        assert "error" not in uploaded
+        created = fs.created_files[0]
+        fs.children["root"] = [
+            _drive_file(
+                created["name"],
+                uploaded["fileId"],
+                mime=created["mimeType"],
+                properties=created["properties"],
+            )
+        ]
+        fs.updated_files.clear()
+        if edited:
+            stamp = local_file.stat().st_mtime + 60
+            os.utime(local_file, (stamp, stamp))
+
+        result = await _transfer_tools["sync_folder"](
+            folder_id="root",
+            local_path=str(tmp_path),
+            direction="bidirectional",
+            convert_markdown=True,
+            ctx=self._ctx(fs),
+        )
+
+        assert len(fs.created_files) == 1
+        assert result["failed"] == result["conflicts"] == []
+        if edited:
+            assert result["uploaded"] == ["report.md"]
+            assert fs.updated_files[-1]["fileId"] == uploaded["fileId"]
+            assert "name" not in fs.updated_files[-1]["body"]
+        else:
+            assert result["skipped"] == ["report.md"]
 
     @pytest.mark.parametrize(
         ("name", "digested"),

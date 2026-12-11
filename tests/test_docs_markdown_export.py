@@ -25,7 +25,11 @@ from mcp_gee_sweet.tools.docs.ast import (
     Run,
     Table,
 )
-from mcp_gee_sweet.tools.docs.ast_to_markdown import _markers_flank_image_edge, ast_to_markdown
+from mcp_gee_sweet.tools.docs.ast_to_markdown import (
+    _NESTED_TABLE_PLACEHOLDER,
+    _markers_flank_image_edge,
+    ast_to_markdown,
+)
 from mcp_gee_sweet.tools.docs.doc_to_ast import document_to_ast
 from mcp_gee_sweet.tools.docs.html_parser import html_to_ast
 
@@ -2388,6 +2392,114 @@ class TestAstToMarkdownTables:
         outer = Table(rows=[Row(cells=[Cell(children=[inner])])])
         md = ast_to_markdown([outer])
         assert "nested table omitted" in md
+
+    @staticmethod
+    def _nested_table_cell(*before, after=()):
+        """The exported cell holding `before`, a nested table, then `after`."""
+        inner = Table(rows=[Row(cells=[Cell(children=[Run(text="inner")])])])
+        outer = Table(rows=[Row(cells=[Cell(children=[*before, inner, *after])])])
+        md = ast_to_markdown([outer])
+        line = md.splitlines()[0]
+        return line.removeprefix("| ").removesuffix(" |"), _COMMONMARK.render(md)
+
+    @pytest.mark.parametrize(
+        ("run", "text"),
+        [
+            (Run(text="a"), "a"),
+            (Run(text="a  "), "a  "),
+            (Run(text="a", bold=True), "**a**"),
+            (Run(text="a", italic=True), "*a*"),
+            (Run(text="a", bold=True, italic=True), "***a***"),
+            (Run(text="a", strikethrough=True), "~~a~~"),
+            (Run(text="a", link_url="https://x.y"), "[a](https://x.y)"),
+            (Run(text="a", font_family="Courier New"), "`a`"),
+            (Run(text="<br>"), "\\<br>"),
+            (Image(src="https://x.y/i.png", alt="i"), "![i](https://x.y/i.png)"),
+        ],
+    )
+    def test_nested_table_note_after_content_is_on_its_own_line(self, run, text):
+        # #1669: straight after the text, the note's "*" ran into its markers.
+        cell, html = self._nested_table_cell(run, after=[Run(text="\nb")])
+        assert cell == f"{text}<br>{_NESTED_TABLE_PLACEHOLDER}<br>b"
+        assert "<em>(nested table omitted" in html
+        assert "*" not in html
+
+    def test_nested_table_note_after_an_image_in_a_bold_span(self):
+        cell, html = self._nested_table_cell(
+            Run(text="a ", bold=True), Image(src="https://x.y/i.png", alt="i", bold=True)
+        )
+        assert cell == f"**a ![i](https://x.y/i.png)**<br>{_NESTED_TABLE_PLACEHOLDER}"
+        assert "*" not in html
+
+    @pytest.mark.parametrize(
+        "before",
+        [
+            [],
+            [Run(text=""), Run(text=" ")],
+            [Run(text="\xa0")],
+            [Run(text="\xa0", bold=True)],
+        ],
+    )
+    def test_nested_table_note_at_the_cells_start_takes_no_break(self, before):
+        cell, html = self._nested_table_cell(*before)
+        assert cell == _NESTED_TABLE_PLACEHOLDER
+        assert "<em>(nested table omitted" in html
+
+    @pytest.mark.parametrize(
+        ("before", "rendered"),
+        [
+            ([Run(text="a", bold=True), Run(text="\n")], "**a**<br><br>"),
+            ([Run(text="a\n"), Run(text="", bold=True)], "a<br><br>"),
+            ([Run(text="a\n\n")], "a<br><br><br>"),
+            # Docs' own empty paragraph before a table, then one blank line.
+            ([Run(text="\n")], "<br>"),
+        ],
+    )
+    def test_blank_line_before_a_nested_table_is_kept(self, before, rendered):
+        # The blank paragraph's own break isn't the note's separator (#594).
+        cell, html = self._nested_table_cell(*before)
+        assert cell == rendered + _NESTED_TABLE_PLACEHOLDER
+        assert "<em>(nested table omitted" in html
+
+    @pytest.mark.parametrize("code", ["  ", "\xa0", "<br>"])
+    def test_nested_table_note_after_a_code_span_is_on_its_own_line(self, code):
+        cell, html = self._nested_table_cell(_code(code))
+        assert cell.endswith(f"<br>{_NESTED_TABLE_PLACEHOLDER}")
+        assert f"<code>{escape(code)}</code>" in html
+        assert "<em>(nested table omitted" in html
+
+    @pytest.mark.parametrize(
+        ("between", "rendered"),
+        [
+            # Docs always keeps one paragraph between two tables, so an empty one
+            # isn't a blank line of the author's; a second one is.
+            ([], "<br>"),
+            ([Run(text="\n")], "<br>"),
+            ([Run(text="\n\xa0")], "<br>\xa0"),
+            ([Run(text="\n"), Run(text="\n")], "<br><br>"),
+            ([Run(text="\nb")], "<br>b<br>"),
+            ([Run(text="\nb\n")], "<br>b<br><br>"),
+        ],
+    )
+    def test_breaks_between_two_nested_tables(self, between, rendered):
+        inner = Table(rows=[Row(cells=[Cell(children=[Run(text="inner")])])])
+        cell, html = self._nested_table_cell(Run(text="a", bold=True), after=[*between, inner])
+        note = _NESTED_TABLE_PLACEHOLDER
+        assert cell == f"**a**<br>{note}{rendered}{note}"
+        assert html.count("<em>(nested table omitted") == 2
+
+    def test_blank_line_before_a_nested_table_is_kept_from_docs_json(self):
+        inner = {"table": {"tableRows": [{"tableCells": [{"content": [_para("x\n")]}]}]}}
+        content = [_para("a\n"), _para("\n"), inner, _para("\n"), inner, _para("\n")]
+        doc = {
+            "body": {
+                "content": [{"table": {"tableRows": [{"tableCells": [{"content": content}]}]}}]
+            },
+            "lists": {},
+        }
+        note = _NESTED_TABLE_PLACEHOLDER
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md.splitlines()[0] == f"| a<br><br>{note}<br>{note}<br> |"
 
     @staticmethod
     def _aligned(rows):

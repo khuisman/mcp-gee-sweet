@@ -668,8 +668,9 @@ name, which keeps its `.md` suffix, and checked against the digest. After a rena
 longer agree (#805).
 
 **Workaround:** Don't rename these Docs in Drive. To change the name, rename the local file and
-delete the old Doc in Drive; the next sync converts the file again under its new name. Renaming
-both sides to the same new name doesn't restore the link, because the digest still records the
+delete the old Doc in Drive; the next sync converts the file again under its new name. For the
+same reason, don't give such a file's Doc a title through `upload_local_file(convert=True,
+name=...)`: the next sync won't recognize it. Renaming both sides to the same new name doesn't restore the link, because the digest still records the
 old name.
 
 ### `sync_folder` — a `convert_markdown` Doc edited in Drive needs a manual resolve

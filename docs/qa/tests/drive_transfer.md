@@ -1623,6 +1623,61 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 ---
 
+### TC-D332: a Doc titled through upload_local_file(name=...) is matched by sync_folder, dotted titles included (issues #1463, #1412) ⚠️ local-filesystem
+**Background:** `upload_local_file("report.md", convert=True, name="Q3 report")` recorded the title as the Doc's source, so the next `sync_folder` didn't recognize the Doc and created a second one. A dotted title such as `Q3 v1.2 report` was refused, its last dot read as a file extension.
+
+**Setup**
+Create a new, empty scratch Drive folder `{SCRATCH_ID}` with `create_folder`. Create `/tmp/qa-332/report.md` and `/tmp/qa-332/plan.md`, each a heading and one line.
+
+**Calls**
+1. `upload_local_file(local_path="/tmp/qa-332/report.md", parent_folder_id="{SCRATCH_ID}", name="Q3 report", convert=true)`
+2. `upload_local_file(local_path="/tmp/qa-332/plan.md", parent_folder_id="{SCRATCH_ID}", name="Q3 v1.2 report", convert=true)`
+3. `sync_folder(folder_id="{SCRATCH_ID}", local_path="/tmp/qa-332", direction="bidirectional", convert_markdown=true)`
+4. Repeat call 2.
+5. `upload_local_file(local_path="/tmp/qa-332/plan.md", parent_folder_id="{SCRATCH_ID}", name="plan.zip", convert=true)`
+6. Append a line to `/tmp/qa-332/report.md`, then repeat call 3.
+7. `list_files(folder_id="{SCRATCH_ID}")`
+
+**Checks**
+- Calls 1 and 2 return no `error`, and each `name` is the title given
+- Call 3: `skipped` is `plan.md` and `report.md`; `uploaded`, `conflicts` and `failed` are empty
+- Call 4: `skipped` is true with call 2's `fileId`, and there is no `skipped_unverified`
+- Call 5 returns an `error` naming `.zip`
+- Call 6: `uploaded` is `["report.md"]`
+- Call 7 lists exactly two files, both Google Docs, named `Q3 report` and `Q3 v1.2 report`, with the IDs from calls 1 and 2
+
+**Teardown**
+Delete `{SCRATCH_ID}` and `/tmp/qa-332/`.
+
+**Result (2026-12-10) ✅ PASS — Sky, PR #1856 round 1 (head `5ffc69f0`; OAuth, scratch folder on the Shared Drive).** Every check matched: both uploads kept their titles, the first sync skipped both files, call 4 skipped with call 2's `fileId` and no `skipped_unverified`, `plan.zip` was refused naming `.zip`, and the edited `report.md` re-uploaded into the same Doc, which kept the title `Q3 report`.
+
+---
+
+### TC-D333: two Docs converted from one `.md` collide under their own names, and an uncommon extension in name= is refused (PR #1856 round 1) ⚠️ local-filesystem
+**Background:** the collision error said both Docs were named `report.md`, when one was titled `Q3 report`, and advised a rename that doesn't help, since `sync_folder` matches by marker. Separately, `name="report.xlsm"` over a `.csv` became a Google Sheet instead of an error.
+
+**Setup**
+Create a new, empty scratch Drive folder `{SCRATCH_ID}` with `create_folder`. Create `/tmp/qa-333/report.md` (a heading and one line). Create `/tmp/qa-333-src/data.csv` (two rows).
+
+**Calls**
+1. `upload_local_file(local_path="/tmp/qa-333/report.md", parent_folder_id="{SCRATCH_ID}", name="Q3 report", convert=true)`
+2. `upload_local_file(local_path="/tmp/qa-333/report.md", parent_folder_id="{SCRATCH_ID}", convert=true)`
+3. `sync_folder(folder_id="{SCRATCH_ID}", local_path="/tmp/qa-333", direction="bidirectional", convert_markdown=true)`
+4. `delete_file` on call 2's `fileId`, then repeat call 3.
+5. `upload_local_file(local_path="/tmp/qa-333-src/data.csv", parent_folder_id="{SCRATCH_ID}", name="report.xlsm", convert=true)`
+
+**Checks**
+- Call 3: `failed` is one `report.md` entry whose `error` names both `'Q3 report'` and `'report.md'`, says to remove all but one, and says renaming doesn't help
+- Call 4: the sync has `report.md` in `skipped`, and `failed` is empty
+- Call 5 returns an `error` naming `.xlsm`, and creates nothing
+
+**Teardown**
+Delete `{SCRATCH_ID}`, `/tmp/qa-333/` and `/tmp/qa-333-src/`.
+
+**Result (2026-12-10) ✅ PASS — Sky, PR #1856 round 2 (head `765a2e08`; OAuth, scratch folder on the Shared Drive).** Call 3's one `failed` entry read "two convert_markdown Docs in this Drive folder were converted from 'report.md': 'report.md', 'Q3 report' — … remove all but one of them in Drive (renaming one doesn't change which file it came from)". After call 4's delete, `report.md` was skipped and `failed` was empty. Call 5 was refused naming `.xlsm`, and created nothing.
+
+---
+
 ### TC-D227: convert_markdown — a plain file and a converted Doc sharing the same name are reported as a clean failure, not silently overwritten (issue #422, finding #1) ⚠️ local-filesystem
 
 **Background:** Drive allows a plain file and a `convert_markdown`-produced Doc to share the same display name — both compute the same `drive_map` key during plan-building. Before the fix, whichever was enumerated last silently won the slot; the other became completely invisible to that sync (never uploaded, downloaded, or reported anywhere).

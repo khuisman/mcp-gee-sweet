@@ -2,7 +2,8 @@ import mimetypes
 
 import pytest
 
-from mcp_gee_sweet.tools.mime_types import guess_mime_type
+from mcp_gee_sweet.tools import mime_types
+from mcp_gee_sweet.tools.mime_types import guess_mime_type, is_known_extension
 
 
 class TestGuessMimeType:
@@ -49,3 +50,43 @@ class TestGuessMimeType:
         )
 
         assert guess_mime_type("data.csv") == "text/csv"
+
+
+class TestIsKnownExtension:
+    """#1412: what tells a file extension from a title's dot."""
+
+    def test_holds_every_extension_this_python_knows(self):
+        """So the answer is the same on every supported Python (PR #1856 QA round 1).
+        A Python whose table grew fails here: add what it lists."""
+        table = mimetypes.MimeTypes()
+        known = {
+            ext.lower()
+            for exts in (*table.types_map, table.encodings_map, table.suffix_map)
+            for ext in exts
+        }
+
+        assert known - mime_types._KNOWN_EXTENSIONS == set()
+
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            ".csv",
+            ".XLSM",
+            ".docm",
+            ".pages",
+            ".numbers",
+            ".sql",
+            ".ini",
+            ".ogg",
+            ".flac",
+            ".rst",
+            ".markdown",
+            ".webp",
+        ],
+    )
+    def test_known(self, suffix):
+        assert is_known_extension(suffix)
+
+    @pytest.mark.parametrize("suffix", ["", ".", ".2", ".2 report", ". Draft", ".zzzunknown"])
+    def test_unknown(self, suffix):
+        assert not is_known_extension(suffix)
