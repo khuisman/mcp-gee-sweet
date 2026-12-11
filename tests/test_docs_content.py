@@ -6670,7 +6670,7 @@ class TestFindInDoc:
 
         result = await _docs_tools["find_in_doc"](doc_id="doc1", query=query, regex=True, ctx=ctx)
 
-        assert "egex" in result["error"]
+        assert result["error"].startswith("Invalid regex:")
 
     async def test_pathological_regex_times_out_without_blocking_the_loop(self, monkeypatch):
         # #1847: (a+)+b on a long run of a's takes exponential time.
@@ -6687,11 +6687,12 @@ class TestFindInDoc:
             ticks += 1
 
         result = await search
-        assert "took longer than 1 seconds" in result["error"]
+        assert "regex search took longer than 1 seconds" in result["error"]
         assert ticks > 20
 
     async def test_regex_offsets_after_astral_and_unpaired_characters(self):
-        doc, _ = _build_doc_body([["hi \U0001f600 \ud83d needle\n"]])
+        # The second emoji is split across two runs, so its halves stay two characters.
+        doc, _ = _build_doc_body([["hi \U0001f600 \ud83d", "\ude00 \ud83d needle\n"]])
         ctx = self._ctx(self._docs_svc(doc))
 
         literal = await _docs_tools["find_in_doc"](doc_id="doc1", query="needle", ctx=ctx)
@@ -6722,7 +6723,47 @@ class TestFindInDoc:
 
         assert "could not start" in result["error"]
 
-    async def test_regex_search_that_dies_returns_error(self, monkeypatch):
+    async def test_regex_searches_at_once_are_capped(self, monkeypatch):
+        lock = threading.Lock()
+        running = peak = 0
+
+        def search(*args):
+            nonlocal running, peak
+            with lock:
+                running += 1
+                peak = max(peak, running)
+            time.sleep(0.05)
+            with lock:
+                running -= 1
+            return []
+
+        monkeypatch.setattr(content_module, "search_regex", search)
+        doc, _ = _build_doc_body([["text\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+        find = _docs_tools["find_in_doc"]
+
+        await asyncio.gather(
+            *(find(doc_id="doc1", query="t", regex=True, ctx=ctx) for _ in range(6))
+        )
+
+        assert peak == content_module._MAX_REGEX_SEARCHES
+
+    async def test_literal_search_stops_reading_at_max_results(self, monkeypatch):
+        read = []
+
+        def paragraphs(content):
+            for i in range(5):
+                read.append(i)
+                yield "a\n", [1, 2]
+
+        monkeypatch.setattr(content_module, "_collect_doc_paragraphs", paragraphs)
+        ctx = self._ctx(self._docs_svc({}))
+
+        await _docs_tools["find_in_doc"](doc_id="doc1", query="a", max_results=1, ctx=ctx)
+
+        assert read == [0, 1]
+
+    async def test_regex_search_that_dies_returns_error(self, monkeypatch, caplog):
         monkeypatch.setattr(regex_search, "__file__", "/nonexistent/regex_search.py")
         doc, _ = _build_doc_body([["text\n"]])
         ctx = self._ctx(self._docs_svc(doc))
@@ -6730,6 +6771,7 @@ class TestFindInDoc:
         result = await _docs_tools["find_in_doc"](doc_id="doc1", query="t", regex=True, ctx=ctx)
 
         assert "The regex search failed (exit code" in result["error"]
+        assert "can't open file" in caplog.text
 
     async def test_zero_length_regex_match_is_skipped(self):
         doc, _ = _build_doc_body([["hello\n"]])

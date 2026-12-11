@@ -2,12 +2,15 @@ import asyncio
 import codecs
 import logging
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
 import anyio
+import anyio.to_thread
 from googleapiclient.errors import HttpError
 from mcp.types import ToolAnnotations
 
@@ -192,6 +195,16 @@ def _conversion_error_text(e: Exception, outcome: str) -> str:
     logger.error("Converting doc content failed (%s)", outcome, exc_info=e)
     detail = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
     return f"Couldn't convert the content, so {outcome}: {detail}"
+
+
+# Each regex search holds a thread and a child process, so a core, for up to its time limit.
+_MAX_REGEX_SEARCHES = 2
+
+
+@cache
+def _regex_limiter() -> anyio.CapacityLimiter:
+    # Built at first use: one needs a running event loop.
+    return anyio.CapacityLimiter(_MAX_REGEX_SEARCHES)
 
 
 _FAILED_INSERT_IMAGE_INDEX_RE = re.compile(r"requests\[(\d+)\]\.insertInlineImage")
@@ -2424,17 +2437,30 @@ def register(tool):
         except Exception as e:
             return {"error": str(e)}
 
-        paragraphs = list(_collect_doc_paragraphs(doc.get("body", {}).get("content", [])))
-        texts = [text for text, _ in paragraphs]
+        paragraphs: list[tuple[str, list[int]]] = []
+
+        def paragraph_texts() -> Iterator[str]:
+            for paragraph in _collect_doc_paragraphs(doc.get("body", {}).get("content", [])):
+                paragraphs.append(paragraph)
+                yield paragraph[0]
+
         flags = 0 if case_sensitive else re.IGNORECASE
         if regex:
             # In a child process: a thread wouldn't do, since a match holds the GIL (#1847).
+            # Waited for in an anyio thread, never the executor API calls run in.
             try:
-                spans = await asyncio.to_thread(search_regex, query, int(flags), texts, max_results)
+                spans = await anyio.to_thread.run_sync(
+                    search_regex,
+                    query,
+                    int(flags),
+                    list(paragraph_texts()),
+                    max_results,
+                    limiter=_regex_limiter(),
+                )
             except RegexSearchError as e:
                 return {"error": str(e)}
         else:
-            spans = find_spans(re.compile(re.escape(query), flags), texts, max_results)
+            spans = find_spans(re.compile(re.escape(query), flags), paragraph_texts(), max_results)
 
         results: list[dict[str, Any]] = []
         for para, start_char, end_char in spans:

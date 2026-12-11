@@ -8855,7 +8855,7 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 3. `find_in_doc(doc_id={DOC_ID}, query="[\w.]+@[\w.]+", regex=True)`
 
 **Checks**
-- Step 2: `find_in_doc` returns `{"error": "The regex took longer than 5 seconds and was stopped. ..."}` after about 5 seconds, and `get_cache_ttl` returns normally. Where the server writes an access log, `get_cache_ttl`'s line comes before `find_in_doc`'s
+- Step 2: `find_in_doc` returns `{"error": "The regex search took longer than 5 seconds and was stopped. ..."}` after about 5 seconds, and `get_cache_ttl` returns normally. Where the server writes an access log, `get_cache_ttl`'s line comes before `find_in_doc`'s
 - Step 2, afterward: `pgrep -fl regex_search.py` lists no process
 - Step 3: exactly 1 match, `matched_text` `test@example.com`
 
