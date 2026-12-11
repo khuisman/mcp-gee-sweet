@@ -1674,6 +1674,8 @@ Create a new, empty scratch Drive folder `{SCRATCH_ID}` with `create_folder`. Cr
 **Teardown**
 Delete `{SCRATCH_ID}`, `/tmp/qa-333/` and `/tmp/qa-333-src/`.
 
+**Result (2026-12-10) ✅ PASS — Sky, PR #1856 round 2 (head `765a2e08`; OAuth, scratch folder on the Shared Drive).** Call 3's one `failed` entry read "two convert_markdown Docs in this Drive folder were converted from 'report.md': 'report.md', 'Q3 report' — … remove all but one of them in Drive (renaming one doesn't change which file it came from)". After call 4's delete, `report.md` was skipped and `failed` was empty. Call 5 was refused naming `.xlsm`, and created nothing.
+
 ---
 
 ### TC-D227: convert_markdown — a plain file and a converted Doc sharing the same name are reported as a clean failure, not silently overwritten (issue #422, finding #1) ⚠️ local-filesystem
