@@ -31,7 +31,7 @@ from ...local_files import (
 from ..atomic_write import _check_destination, _is_partial_download, _write_atomically
 from ..front_matter import strip_front_matter
 from ..http_errors import is_rate_limit_403, is_storage_quota_error
-from ..mime_types import guess_mime_type
+from ..mime_types import guess_mime_type, is_known_extension
 from ..pagination import PageLimitExceeded, iter_pages
 from ..params import NullableRef, NullableText
 from ..response_limits import (
@@ -769,7 +769,8 @@ def _convert_source_marker(source_name: str) -> str:
 
 
 def _convert_properties(file_name: str) -> dict[str, str]:
-    """Drive `properties` to stamp on a conversion of `file_name`.
+    """Drive `properties` to stamp on a conversion of `file_name`, the source's
+    name, which isn't the Doc's own when name= gave it a title (#1463).
 
     Always _CONVERT_SOURCE_PROP (#769), via _convert_source_marker so it never
     exceeds the byte cap. For a .md source, also _CONVERT_MARKDOWN_SOURCE_PROP
@@ -860,6 +861,51 @@ def _unverified_skip_reason(matched_name: str) -> str:
     )
 
 
+@dataclass(frozen=True)
+class _Conversion:
+    """How upload_local_file(convert=True) converts one file."""
+
+    mime: tuple[str, str]  # its _CONVERT_MIME entry
+    suffix: str  # the extension that chose it
+    source_name: str  # the source filename its Drive marker records
+    titled: bool  # name= is a title: no extension of its own
+
+
+def _resolve_conversion(file_name: str, local_path: str) -> _Conversion | str:
+    """The conversion for a file uploaded as `file_name`, or an error message.
+
+    `file_name`'s extension decides, since a name= override changes what conversion
+    applies (PR #410 QA review): one that isn't convertible is an error, never a
+    silent conversion as `local_path`'s type. A `file_name` with no extension is a
+    title (#1307), and so is one whose last dot doesn't start a known extension
+    ("Q3 v1.2 report", #1412); `local_path`'s extension then decides. Two
+    convertible extensions are compared by their conversion, not their spelling:
+    report.htm over a .html source isn't a mismatch.
+
+    A title's Doc records `local_path`'s own name as its source, so sync_folder
+    still matches a titled .md Doc to its file (#1463). A `file_name` with an
+    extension is recorded as it is: it names a file, and sync_folder matches a
+    local file of that name."""
+    dest_suffix = Path(file_name).suffix.lower()
+    local_suffix = Path(local_path).suffix.lower()
+    titled = dest_suffix not in _CONVERT_MIME and not is_known_extension(dest_suffix)
+    suffix = local_suffix if titled else dest_suffix
+    mime = _CONVERT_MIME.get(suffix)
+    local_mime = _CONVERT_MIME.get(local_suffix)
+    if mime is None:
+        return (
+            f"Conversion not supported for extension {(suffix or dest_suffix)!r}. "
+            f"Supported extensions: {', '.join(sorted(_CONVERT_MIME))}"
+        )
+    if local_mime is not None and local_mime != mime:
+        return (
+            f"Conversion mismatch: name extension {suffix!r} differs from local_path "
+            f"extension {local_suffix!r}. Pass a name without an extension to convert "
+            "as the local file, or make the extensions agree."
+        )
+    return _Conversion(mime, suffix, Path(local_path).name if titled else file_name, titled)
+
+
 async def _upload_local_file(
     drive_service,
     local_path: str,
@@ -895,55 +941,13 @@ async def _upload_local_file(
     # The caller's own name, not the resolved one: a symlink keeps its link name.
     file_name = name or Path(local_path).name
 
-    convert_mime: tuple[str, str] | None = None
-    convert_suffix = ""
+    conversion: _Conversion | None = None
     if convert:
-        # Derived from the effective destination name, not local_path's suffix —
-        # a name= override changes what conversion applies (#188 QA review, PR #410).
-        # A name= without an extension falls back to the local file's own (#1307)
-        # — titling a converted Doc must not mean renaming the file — while a
-        # name= that does carry an extension still owns the choice outright:
-        # unsupported there is an error, never a silent conversion as
-        # local_path's type (PR #410 QA review, kept). Convertible extensions on
-        # each side that differ are a real mismatch and also error. Mapping
-        # extensions compare by their conversion, not their spelling:
-        # report.htm over a .html source is the same conversion, not a mismatch.
-        dest_suffix = Path(file_name).suffix.lower()
-        local_suffix = Path(local_path).suffix.lower()
-        dest_mime = _CONVERT_MIME.get(dest_suffix)
-        local_mime = _CONVERT_MIME.get(local_suffix)
-        if dest_mime is not None and local_mime is not None and dest_mime != local_mime:
-            supported = ", ".join(sorted(_CONVERT_MIME))
-            return {
-                "error": (
-                    f"Conversion mismatch: name extension {dest_suffix!r} differs from "
-                    f"local_path extension {local_suffix!r}. Both are convertible "
-                    f"({supported}); pass a name without an extension to convert as "
-                    f"the local file, or make the extensions agree."
-                )
-            }
-        if dest_mime is None and dest_suffix:
-            # #1307's fallback is only for an extension-less title: a name= that
-            # carries an unsupported extension would otherwise silently convert
-            # as local_path's type instead of the one the caller named (the
-            # #410 QA review's rule this whole branch used to enforce).
-            supported = ", ".join(sorted(_CONVERT_MIME))
-            return {
-                "error": (
-                    f"Conversion not supported for extension {dest_suffix!r}. "
-                    f"Supported extensions: {supported}"
-                )
-            }
-        convert_mime = dest_mime or local_mime
-        if convert_mime is None:
-            supported = ", ".join(sorted(_CONVERT_MIME))
-            return {
-                "error": (
-                    f"Conversion not supported for extension {(dest_suffix or local_suffix)!r}. "
-                    f"Supported extensions: {supported}"
-                )
-            }
-        convert_suffix = dest_suffix or local_suffix
+        resolved = _resolve_conversion(file_name, local_path)
+        if isinstance(resolved, str):
+            return {"error": resolved}
+        conversion = resolved
+    convert_mime = conversion.mime if conversion is not None else None
 
     if skip_if_exists:
         # Under convert, also look up the extension-stripped stem — Drive's
@@ -951,7 +955,8 @@ async def _upload_local_file(
         # display name, and without this a converted duplicate this tool itself
         # created was invisible here while upload_local_folder's bulk check
         # already recognized it (PR #800 QA round 1). One query covers both.
-        stem = Path(file_name).stem if convert_mime is not None else None
+        # A title has no extension for Drive to strip.
+        stem = Path(file_name).stem if conversion is not None and not conversion.titled else None
         lookup_names = [file_name] if stem is None else [file_name, stem]
         name_clause = " or ".join(
             "name='{}'".format(n.replace("\\", "\\\\").replace("'", "\\'")) for n in lookup_names
@@ -1005,8 +1010,8 @@ async def _upload_local_file(
         "name": file_name,
         "parents": [parent_folder_id],
     }
-    if convert_mime is not None:
-        mime, target_mime = convert_mime
+    if conversion is not None:
+        mime, target_mime = conversion.mime
         metadata["mimeType"] = target_mime
         # Stamped on every conversion, so both skip_if_exists paths can
         # recognize this file as ours even after Drive strips the source
@@ -1014,7 +1019,7 @@ async def _upload_local_file(
         # sync_folder's convert_markdown matching recognizes it too (#414 QA
         # review round 3, finding #2). _convert_properties keeps every value
         # within Drive's per-property byte cap (PR #800 QA round 1).
-        metadata["properties"] = _convert_properties(file_name)
+        metadata["properties"] = _convert_properties(conversion.source_name)
     else:
         mime = guess_mime_type(local_path)
     try:
@@ -1024,11 +1029,11 @@ async def _upload_local_file(
         lmtime = _local_mtime_dt(path)
         lmtime_str = _drive_time_str(lmtime)
         metadata["modifiedTime"] = lmtime_str
-        # The resolved conversion suffix, not Path(file_name).suffix: with an
-        # extension-less name= over a .md source ("Q3 report" over report.md)
-        # the conversion is Markdown, so the front matter must be stripped
-        # before import and the #814 change-detection properties stamped.
-        convert_md = convert_mime is not None and convert_suffix == ".md"
+        # The resolved conversion suffix, not Path(file_name).suffix: with a title
+        # for name= over a .md source ("Q3 report" over report.md) the conversion
+        # is Markdown, so the front matter must be stripped before import and the
+        # #814 change-detection properties stamped.
+        convert_md = conversion is not None and conversion.suffix == ".md"
         if convert_md:
             # sync_folder's change-detection references for this Doc (#814).
             metadata["properties"] = {
@@ -3347,6 +3352,9 @@ def register(tool):
             local_path: Absolute path to the local file to upload.
             parent_folder_id: ID of the destination Drive folder.
             name: Name to give the file in Drive. Defaults to the local filename.
+                  With convert=True, pass a title without an extension (e.g.
+                  'Q3 report' for report.md) to get a Doc whose name doesn't end
+                  in '.md'.
             skip_if_exists: If True (default), skip the upload and return the
                             existing file's metadata if a file with the same name
                             already exists in the destination folder. With
@@ -3363,6 +3371,10 @@ def register(tool):
                      A .md conversion is recognized by sync_folder's convert_markdown
                      matching too (same underlying mechanism) — a later
                      sync_folder call on the same folder won't create a duplicate.
+                     That includes a Doc given a title through name: sync_folder
+                     matches it to the local file by the file's own name. So
+                     convert one .md once per folder; sync_folder reports two Docs
+                     from the same file as a name collision.
                      A .md file is rendered by Drive's Markdown importer, not this
                      server's converter, so it looks different from create_doc's
                      output: '-' bullets at every level, fenced code in a gray

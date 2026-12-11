@@ -33,3 +33,23 @@ def guess_mime_type(filename: str) -> str:
     if encoding:
         return _ENCODING_MIME_TYPES.get(encoding, OCTET_STREAM)
     return mime_type or OCTET_STREAM
+
+
+# Extensions people use that the built-in table lacks on some supported Pythons.
+_MORE_KNOWN_EXTENSIONS = frozenset(
+    {".7z", ".docx", ".epub", ".log", ".odp", ".ods", ".odt", ".pptx", ".rar", ".rtf"}
+    | {".toml", ".xlsx", ".yaml", ".yml"}
+)
+
+
+def is_known_extension(suffix: str) -> bool:
+    """Whether a Path.suffix value (".csv", in any case) is a real file extension,
+    rather than the text after a dot in a title ("Q3 v1.2 report" has the suffix
+    ".2 report"; #1412)."""
+    suffix = suffix.lower()
+    return (
+        suffix in _MIME_TYPES.types_map[True]
+        or suffix in _MIME_TYPES.encodings_map
+        or suffix in _MIME_TYPES.suffix_map
+        or suffix in _MORE_KNOWN_EXTENSIONS
+    )
