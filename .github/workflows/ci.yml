@@ -27,20 +27,23 @@ jobs:
       - name: Set up Python ${{ matrix.python-version }}
         run: uv python install ${{ matrix.python-version }}
 
-      - name: Check uv.lock is in sync with pyproject.toml
-        run: uv lock --check
-
+      # --locked fails if uv.lock is out of sync with pyproject.toml.
       - name: Install dependencies
-        run: uv sync --frozen --all-extras --dev --python ${{ matrix.python-version }}
+        run: uv sync --locked --all-extras --dev --python ${{ matrix.python-version }}
 
+      # Lint, format and types run once, not per interpreter: ruff's target-version
+      # and pyrightconfig.json's pythonVersion both pin the 3.11 floor, so every
+      # matrix entry would check the same thing. They stay in a required job: in a
+      # job of their own that this one `needs`, a failure would skip the required
+      # checks, and GitHub counts a skipped check as passing.
       - name: Lint
+        if: matrix.python-version == '3.11'
         run: uv run ruff check .
 
       - name: Format check
+        if: matrix.python-version == '3.11'
         run: uv run ruff format --check .
 
-      # Once, not per interpreter: pyrightconfig.json pins pythonVersion to the
-      # 3.11 floor, so every matrix entry would check the same thing.
       - name: Type check
         if: matrix.python-version == '3.11'
         run: uv run pyright
@@ -68,17 +71,8 @@ jobs:
       - name: Set up Python 3.13
         run: uv python install 3.13
 
-      - name: Check uv.lock is in sync with pyproject.toml
-        run: uv lock --check
-
       - name: Install dependencies
-        run: uv sync --frozen --all-extras --dev --python 3.13
-
-      - name: Lint
-        run: uv run ruff check .
-
-      - name: Format check
-        run: uv run ruff format --check .
+        run: uv sync --locked --all-extras --dev --python 3.13
 
       - name: Run tests
         run: uv run python -m pytest --tb=short
