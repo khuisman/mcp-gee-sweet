@@ -1899,6 +1899,11 @@ use this server's converter instead. The same Markdown comes out differently:</p
   built.</li>
 <li><strong>A paragraph between two items of an HTML list</strong> (<code>&lt;ol&gt;&lt;li&gt;…&lt;/li&gt;&lt;p&gt;…&lt;/p&gt;&lt;li&gt;…&lt;/li&gt;&lt;/ol&gt;</code>)
   is joined onto the start of the next item's text, with no space ("Loose in the listLoose two").</li>
+<li><strong>Two lists separated only by an HTML comment</strong> (<code>&lt;!-- --&gt;</code>, the usual way to keep them apart)
+  become one list, with no gap where the comment was. This server's converter keeps two lists.</li>
+<li><strong>A numbered HTML list that picks up an earlier list's count</strong> (<code>&lt;ol start="3"&gt;</code> after a list
+  of two) shows the right number but starts a list of its own in the Doc. This server's converter
+  makes the two one list.</li>
 <li><strong>Extra empty paragraphs</strong> appear around paragraphs, rules, lists, and tables. A table gets a
   visible empty line above it when it starts the document, and between it and a paragraph
   directly before it.</li>
@@ -1926,10 +1931,12 @@ Doc as the target type, and Drive's importer converts it. QA recorded the differ
 the #1044 Markdown baselines (<code>docs/qa/results/2026-10-18-markdown.md</code>,
 <code>2026-10-18-markdown-phase2.md</code>, <code>2026-10-22-markdown-boundaries-state.md</code>,
 <code>2026-11-05-markdown.md</code>, <code>2026-11-08-markdown.md</code>, #1429); the <code>www.</code> scheme in PR #1298's QA
-round 1. Drive can change this rendering without a release of this server: fenced code blocks
-looked different in the 2026-10-18 and 2026-11-05 baselines, and the bullet-glyph and
-indented-code entries above were corrected from the 2026-11-08 pass. Routing these tools through
-this server's converter is a design question (#1113).</p>
+round 1; the HTML-comment and <code>&lt;ol start&gt;</code> list entries in the 2026-11-10 re-run (#1444). Drive
+can change this rendering without a release of this server: fenced code blocks looked different
+in the 2026-10-18 and 2026-11-05 baselines, and the bullet-glyph and indented-code entries above
+were corrected from the 2026-11-08 pass. Routing these tools through this server's converter is
+designed (<a href="../design/md-upload-converter-routing/"><code>md-upload-converter-routing.md</code></a>) but not
+built yet (#1831).</p>
 <p><strong>Workaround:</strong> For a single file, use <code>create_doc_from_file</code>, and <code>update_doc_from_file</code> to
 refresh it. They render <code>.md</code> the same way as the other Docs tools. There's no equivalent for a
 whole folder or for <code>sync_folder</code>'s change tracking yet. Related: <code>get_doc_as_markdown</code> exports a
