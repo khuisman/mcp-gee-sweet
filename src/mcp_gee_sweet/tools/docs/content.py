@@ -145,10 +145,11 @@ def _convert_doc_content(
         # rides along as a stray character in the Doc's first paragraph
         # otherwise. Markdown drops its own inside _md_to_html (which
         # upload_file's raw-Markdown path calls too), and the file readers
-        # drop one through utf-8-sig, so this strip is what makes content with
-        # one mark start the same from every entry point (#1607, #1637). This
-        # step drops one only, so a string keeps a second mark; a file, whose
-        # reader already dropped one, loses two (#1678).
+        # drop one through utf-8-sig, so with this strip, one mark never
+        # reaches a Doc whose content this server converts (#1607, #1637);
+        # upload_file sends a text or html source as given. This step drops
+        # one only, so a string keeps a second mark; a file, whose reader
+        # already dropped one, loses two (#1678).
         else content.removeprefix("\ufeff")
     )
     nodes = html_to_ast(html_content)

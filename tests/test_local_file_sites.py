@@ -542,8 +542,8 @@ class TestOtherReaders:
         source = content._read_doc_source_file(
             str(root / f"two.{ext}"), None, format_overridable=False
         )
-        assert "\ufeff" not in inserted(*source)
-        assert inserted(marked, source[1]).count("\ufeff") == 1
+        assert inserted(*source) == "hello\n"
+        assert inserted(marked, source[1]) == "\ufeffhello\n"
 
     def test_front_matter_drops_one_more_byte_order_mark(self):
         assert _md_to_html("\ufeff\ufeff---\na: 1\n---\nbody") == "<p>body</p>\n"
