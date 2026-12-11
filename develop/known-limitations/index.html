@@ -1949,8 +1949,9 @@ digest, which can't be read back. The source name is then taken from the Doc's o
 name, which keeps its <code>.md</code> suffix, and checked against the digest. After a rename, the two no
 longer agree (#805).</p>
 <p><strong>Workaround:</strong> Don't rename these Docs in Drive. To change the name, rename the local file and
-delete the old Doc in Drive; the next sync converts the file again under its new name. Renaming
-both sides to the same new name doesn't restore the link, because the digest still records the
+delete the old Doc in Drive; the next sync converts the file again under its new name. For the
+same reason, don't give such a file's Doc a title through <code>upload_local_file(convert=True,
+name=...)</code>: the next sync won't recognize it. Renaming both sides to the same new name doesn't restore the link, because the digest still records the
 old name.</p>
 <h3 id="sync_folder-a-convert_markdown-doc-edited-in-drive-needs-a-manual-resolve"><code>sync_folder</code> — a <code>convert_markdown</code> Doc edited in Drive needs a manual resolve<a class="headerlink" href="#sync_folder-a-convert_markdown-doc-edited-in-drive-needs-a-manual-resolve" title="Permanent link">&para;</a></h3>
 <p><strong>What:</strong> Once a converted Doc is edited in Drive, every <code>sync_folder</code> run reports it under
