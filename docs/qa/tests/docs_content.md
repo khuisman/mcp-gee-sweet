@@ -8844,3 +8844,23 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Result (2026-12-06) ✅ PASS — Sky, PR #1802 round 5 (`ac291930`).** Re-verification of the `<select>` fix: step 4 (`{HTML}`) re-run live after `/mcp reconnect`. Its raw read and on-screen view (URL-verified, `.playwright-mcp/pr1802-r5-tc-doc301-html.png`) match round 4 exactly. A separate live probe, `<b>x</b><p>p</p><select><option>A</option></select><p>q</p>`, read `x` (bold), `p`, `q`, with no empty paragraph. Steps 1–3 were not re-run: the fix only touches the `<select>` branch, which they never reach. Docs trashed.
 
 **Result (2026-12-06) ✅ PASS — ankylosaurus release pass, #1795 re-check by Aziz @ b5ce8528 (merged PR #1802), a throwaway stdio server from that commit's source, service account, run folder; raw `documents().get()` from a fresh interpreter on the same source; Playwright through `qa_browser_drive.py` (title-verified tab)** — Steps 1–4 each returned a `docId`, no `error`. `{MAIN}`: `Note:`[bold] ` the rest`, `p1`, `link`[→https://example.com] ` after` (no link), `p2`, `styled`[italic], `p3`, `end`, then only the closing paragraph; no empty paragraph, no `hidden`. `{RULE}`: an empty paragraph with a bottom border, `after rule`, `Lead`[bold], `p`, a second bordered empty paragraph, `end`, nothing else. `{ITEM}`: bullet `a` L0, bullet `b` L1, `end`, no empty paragraph between. `{HTML}`: `Note: `[bold] `the rest` (one space, no break or indent), `a`, an empty paragraph, `b`, `\v\vx`, `c`, the inline image[bold] + ` caption`[bold] in one paragraph, `q\vr` (no rule), `pick  now`, then the closing paragraph; no `icon desc`, `A` or `B`. 🔍 `{HTML}` on screen: blank line between `a` and `b`, two blank lines above `x`, the logo with `caption` beside it, `q` and `r` on separate lines. 🔍 `{MAIN}` on screen: `Note:` bold, `link` a link, `styled` italic, no blank line between paragraphs. Docs trashed.
+
+---
+
+### TC-DOC303: `find_in_doc` stops a pathological regex and the server stays responsive (#1847)
+
+**Steps**
+1. `create_doc(title="TC-DOC303", folder_id={FOLDER_ID}, content="<p>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</p><p>Contact: test@example.com</p>")` (60 `a`s) → `{DOC_ID}`
+2. In one message, so they run concurrently: `find_in_doc(doc_id={DOC_ID}, query="(a+)+b", regex=True)` and `get_cache_ttl()`
+3. `find_in_doc(doc_id={DOC_ID}, query="[\w.]+@[\w.]+", regex=True)`
+
+**Checks**
+- Step 2: `find_in_doc` returns `{"error": "The regex search took longer than 5 seconds and was stopped. ..."}` after about 5 seconds, and `get_cache_ttl` returns normally. Where the server writes an access log, `get_cache_ttl`'s line comes before `find_in_doc`'s
+- Step 2, afterward: `pgrep -fl regex_search.py` lists no process
+- Step 3: exactly 1 match, `matched_text` `test@example.com`
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-12-10) ⚠️ PARTIAL — Kit, PR #1864 round 1 (`2a3a1912`).** Live on `mcp-gee-sweet-kit` after `/mcp reconnect`, Shared Drive default folder; the doc also had an emoji paragraph and a one-cell table. Step 2: `find_in_doc` returned the "took longer than 5 seconds" error, `get_cache_ttl` returned normally, and `pgrep` listed no process afterward. Not checked live: that the two calls overlapped, or how long the first took, since this server writes no access log. The unit test `test_pathological_regex_times_out_without_blocking_the_loop` covers the overlap and passed. Step 3: one match, `test@example.com`. Extra probes: regex offsets after an emoji and inside a table cell equal the literal search's, `case_sensitive=True` excluded `Hello`, and `(unclosed` returned `Invalid regex: missing )...`. Doc trashed.
+
+**Result (2026-12-10) ✅ PASS — Kit, PR #1864 round 2 (`5ed3fa36`).** Live on `mcp-gee-sweet-kit` after `/mcp reconnect`, Shared Drive default folder, same doc content as round 1. Step 2: `find_in_doc` returned the "regex search took longer than 5 seconds" error, `get_cache_ttl` returned normally, and `pgrep` listed no process afterward. This server writes no access log, so the order of the two calls was not observed; the unit test covers the loop staying free. Step 3: one match, `test@example.com`. Extra probes: regex offsets after an emoji and inside a table cell read as in round 1, a literal search with `max_results=1` returned only the first match, and `(unclosed` returned `Invalid regex: missing )...`. Doc trashed.
