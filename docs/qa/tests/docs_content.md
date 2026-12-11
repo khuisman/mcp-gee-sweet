@@ -8847,10 +8847,10 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 
 ---
 
-### TC-DOC302: `find_in_doc` stops a pathological regex and the server stays responsive (#1847)
+### TC-DOC303: `find_in_doc` stops a pathological regex and the server stays responsive (#1847)
 
 **Steps**
-1. `create_doc(title="TC-DOC302", folder_id={FOLDER_ID}, content="<p>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</p><p>Contact: test@example.com</p>")` (60 `a`s) → `{DOC_ID}`
+1. `create_doc(title="TC-DOC303", folder_id={FOLDER_ID}, content="<p>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</p><p>Contact: test@example.com</p>")` (60 `a`s) → `{DOC_ID}`
 2. In one message, so they run concurrently: `find_in_doc(doc_id={DOC_ID}, query="(a+)+b", regex=True)` and `get_cache_ttl()`
 3. `find_in_doc(doc_id={DOC_ID}, query="[\w.]+@[\w.]+", regex=True)`
 
@@ -8860,3 +8860,5 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 - Step 3: exactly 1 match, `matched_text` `test@example.com`
 
 **Cleanup:** `delete_file` the doc
+
+**Result (2026-12-10) ⚠️ PARTIAL — Kit, PR #1864 round 1 (`2a3a1912`).** Live on `mcp-gee-sweet-kit` after `/mcp reconnect`, Shared Drive default folder; the doc also had an emoji paragraph and a one-cell table. Step 2: `find_in_doc` returned the "took longer than 5 seconds" error, `get_cache_ttl` returned normally, and `pgrep` listed no process afterward. Not checked live: that the two calls overlapped, or how long the first took, since this server writes no access log. The unit test `test_pathological_regex_times_out_without_blocking_the_loop` covers the overlap and passed. Step 3: one match, `test@example.com`. Extra probes: regex offsets after an emoji and inside a table cell equal the literal search's, `case_sensitive=True` excluded `Hello`, and `(unclosed` returned `Invalid regex: missing )...`. Doc trashed.
