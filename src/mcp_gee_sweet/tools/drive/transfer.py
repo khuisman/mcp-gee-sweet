@@ -259,6 +259,37 @@ def _is_converted_md_entry(f: dict) -> bool:
     return _converted_md_source_name(f) is not None
 
 
+def _collision_reason(local_name: str, entries: list[dict]) -> str:
+    """Why sync_folder can't pick between `entries`, the Drive files that all match
+    the local file `local_name`.
+
+    A convert_markdown Doc matches by its marker, so its own name can be a title and
+    renaming it doesn't end the collision (#1463): the message names each such Doc,
+    and advises renaming only a file that matches by name."""
+    docs = [f for f in entries if _is_converted_md_entry(f)]
+    names = ", ".join(f"'{f['name']}'" for f in docs)
+    cant_tell = "sync can't tell which one the local file matches"
+    if len(docs) == len(entries):
+        count = "two" if len(docs) == 2 else str(len(docs))
+        return (
+            f"{count} convert_markdown Docs in this Drive folder were converted from "
+            f"'{local_name}': {names} — {cant_tell}; remove all but one of them in Drive "
+            "(renaming one doesn't change which file it came from)"
+        )
+    if any(f["name"] != local_name for f in docs):
+        doc = "a convert_markdown Doc" if len(docs) == 1 else "convert_markdown Docs"
+        return (
+            f"a plain file named '{local_name}' and {doc} converted from a file of that "
+            f"name ({names}) are in this Drive folder — {cant_tell}; rename or remove the "
+            "plain file, or remove the Doc, in Drive"
+        )
+    detail = "a plain file and a convert_markdown Doc" if docs else "multiple files"
+    return (
+        f"{detail} are named '{local_name}' in this Drive folder — {cant_tell}; rename "
+        "or remove one of them in Drive"
+    )
+
+
 def _is_workspace_entry(f: dict) -> bool:
     """Whether a Drive file resource `f` is a native Google Workspace file
     (Doc/Sheet/Slide/etc., mimeType starting "application/vnd.google-apps.").
@@ -888,7 +919,7 @@ def _resolve_conversion(file_name: str, local_path: str) -> _Conversion | str:
     local file of that name."""
     dest_suffix = Path(file_name).suffix.lower()
     local_suffix = Path(local_path).suffix.lower()
-    titled = dest_suffix not in _CONVERT_MIME and not is_known_extension(dest_suffix)
+    titled = not is_known_extension(dest_suffix)
     suffix = local_suffix if titled else dest_suffix
     mime = _CONVERT_MIME.get(suffix)
     local_mime = _CONVERT_MIME.get(local_suffix)
@@ -1687,8 +1718,8 @@ async def _sync_level(
         drive_files, drive_folders = await _list_drive_children(drive_service, drive_folder_id)
 
     drive_map: dict[str, dict] = {}
-    collision_names: set[str] = set()
-    collision_reasons: dict[str, str] = {}
+    # Every Drive entry under a name that more than one of them claims.
+    collisions: dict[str, list[dict]] = {}
     # Names that can't be a single local path component (see
     # _unsafe_name_reason), mapped to why. They never enter drive_map or
     # local_map, so nothing below can join one onto dest_dir.
@@ -1724,7 +1755,8 @@ async def _sync_level(
             unsafe_names[local_name] = unsafe_reason
             unsafe_drive_counts[local_name] = unsafe_drive_counts.get(local_name, 0) + 1
             continue
-        if local_name in collision_names:
+        if local_name in collisions:
+            collisions[local_name].append(f)
             continue
         if local_name in drive_map:
             # Drive allows more than one entry to share the same display name —
@@ -1735,25 +1767,12 @@ async def _sync_level(
             # the two entries (a plain file vs. a convert_markdown Doc, #422's
             # own reported scenario) — leaving any same-type collision (two plain
             # files, or two convert_markdown Docs, sharing a name) silently
-            # overwritten just the same (#422 QA review, finding #2). The reason
-            # is recorded here but not written to `failed` yet — that only
+            # overwritten just the same (#422 QA review, finding #2). The entries
+            # are recorded here but not written to `failed` yet — that only
             # happens for a real run (see the plan loop below), so a dry_run
             # preview shows this as a `conflict` instead of a `failed` entry that
             # implies something was actually attempted (finding #4).
-            existing_is_converted = _is_converted_md_entry(drive_map[local_name])
-            if existing_is_converted != (md_source is not None):
-                detail = "a plain file and a convert_markdown Doc"
-            elif md_source is not None:
-                detail = "two convert_markdown Docs"
-            else:
-                detail = "multiple files"
-            collision_reasons[local_name] = (
-                f"{detail} are named '{local_name}' in this Drive folder — sync "
-                "can't tell which one the local file matches; rename or remove "
-                "one of them in Drive"
-            )
-            collision_names.add(local_name)
-            del drive_map[local_name]
+            collisions[local_name] = [drive_map.pop(local_name), f]
             continue
         # drive_map stays a plain passthrough of Drive's own file resource — no
         # synthetic "_is_converted_md" key spread in (#421 finding #6); every
@@ -1803,7 +1822,11 @@ async def _sync_level(
     # absorbed into the baseline.
     planned_local_mtime: dict[str, datetime] = {}
     for name in sorted(
-        drive_map.keys() | local_map.keys() | collision_names | unsafe_names.keys() | partial_names
+        drive_map.keys()
+        | local_map.keys()
+        | collisions.keys()
+        | unsafe_names.keys()
+        | partial_names
     ):
         if name in partial_names and name not in unsafe_names:
             plan.append(_SyncStep(name=name, action="skip", reason=_PARTIAL_SKIP_REASON))
@@ -1824,7 +1847,7 @@ async def _sync_level(
                 )
             )
             continue
-        if name in collision_names:
+        if name in collisions:
             # Route through the normal plan machinery (like every other action)
             # rather than a bare `continue` — the earlier version silently
             # dropped this name from every output list whenever a *local* file
@@ -1833,7 +1856,13 @@ async def _sync_level(
             # dry_run (a preview, not a failure) and as a real 'failed' entry
             # once execution is actually attempted — see the collision handling
             # in the dry_run branch and _run_one below.
-            plan.append(_SyncStep(name=name, action="collision", reason=collision_reasons[name]))
+            plan.append(
+                _SyncStep(
+                    name=name,
+                    action="collision",
+                    reason=_collision_reason(name, collisions[name]),
+                )
+            )
             continue
         in_drive = name in drive_map
         in_local = name in local_map
@@ -3372,9 +3401,12 @@ def register(tool):
                      matching too (same underlying mechanism) — a later
                      sync_folder call on the same folder won't create a duplicate.
                      That includes a Doc given a title through name: sync_folder
-                     matches it to the local file by the file's own name. So
-                     convert one .md once per folder; sync_folder reports two Docs
-                     from the same file as a name collision.
+                     matches it to the local file by the file's own name. A name
+                     that ends in '.md' is a filename, not a title: sync_folder
+                     matches the Doc to a local file of that name, so one that
+                     differs from local_path's own gets a second Doc. Convert one
+                     .md once per folder; sync_folder reports two Docs from the
+                     same file as a name collision.
                      A .md file is rendered by Drive's Markdown importer, not this
                      server's converter, so it looks different from create_doc's
                      output: '-' bullets at every level, fenced code in a gray

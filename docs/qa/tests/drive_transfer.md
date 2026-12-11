@@ -1653,6 +1653,29 @@ Delete `{SCRATCH_ID}` and `/tmp/qa-332/`.
 
 ---
 
+### TC-D333: two Docs converted from one `.md` collide under their own names, and an uncommon extension in name= is refused (PR #1856 round 1) ⚠️ local-filesystem
+**Background:** the collision error said both Docs were named `report.md`, when one was titled `Q3 report`, and advised a rename that doesn't help, since `sync_folder` matches by marker. Separately, `name="report.xlsm"` over a `.csv` became a Google Sheet instead of an error.
+
+**Setup**
+Create a new, empty scratch Drive folder `{SCRATCH_ID}` with `create_folder`. Create `/tmp/qa-333/report.md` (a heading and one line). Create `/tmp/qa-333-src/data.csv` (two rows).
+
+**Calls**
+1. `upload_local_file(local_path="/tmp/qa-333/report.md", parent_folder_id="{SCRATCH_ID}", name="Q3 report", convert=true)`
+2. `upload_local_file(local_path="/tmp/qa-333/report.md", parent_folder_id="{SCRATCH_ID}", convert=true)`
+3. `sync_folder(folder_id="{SCRATCH_ID}", local_path="/tmp/qa-333", direction="bidirectional", convert_markdown=true)`
+4. `delete_file` on call 2's `fileId`, then repeat call 3.
+5. `upload_local_file(local_path="/tmp/qa-333-src/data.csv", parent_folder_id="{SCRATCH_ID}", name="report.xlsm", convert=true)`
+
+**Checks**
+- Call 3: `failed` is one `report.md` entry whose `error` names both `'Q3 report'` and `'report.md'`, says to remove all but one, and says renaming doesn't help
+- Call 4: the sync has `report.md` in `skipped`, and `failed` is empty
+- Call 5 returns an `error` naming `.xlsm`, and creates nothing
+
+**Teardown**
+Delete `{SCRATCH_ID}`, `/tmp/qa-333/` and `/tmp/qa-333-src/`.
+
+---
+
 ### TC-D227: convert_markdown — a plain file and a converted Doc sharing the same name are reported as a clean failure, not silently overwritten (issue #422, finding #1) ⚠️ local-filesystem
 
 **Background:** Drive allows a plain file and a `convert_markdown`-produced Doc to share the same display name — both compute the same `drive_map` key during plan-building. Before the fix, whichever was enumerated last silently won the slot; the other became completely invisible to that sync (never uploaded, downloaded, or reported anywhere).

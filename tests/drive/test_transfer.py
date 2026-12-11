@@ -1033,7 +1033,7 @@ class TestUploadLocalFileConvert:
         assert body["mimeType"] == "application/vnd.google-apps.document"
         assert body["properties"][transfer_module._CONVERT_SOURCE_PROP] == "report.md"
 
-    @pytest.mark.parametrize("name", ["archive.zip", "notes.TXT", "data.tar.gz", "old.odt"])
+    @pytest.mark.parametrize("name", ["archive.zip", "notes.TXT", "data.tar.gz", "report.xlsm"])
     async def test_convert_known_unsupported_extension_in_name_still_errors(self, tmp_path, name):
         """#1412's limit: a real extension is one the caller named, never a title."""
         local_file = tmp_path / "report.md"
@@ -3675,6 +3675,51 @@ class TestSyncFolderConvertMarkdown:
         assert fs.updated_files[0]["fileId"] == "new-file-1"
         assert "modifiedTime" in fs.updated_files[0]["body"]
         assert "media_body" not in fs.updated_files[0]
+
+    def _converted_from(self, source, name, file_id):
+        return _drive_file(
+            name,
+            file_id,
+            mime=transfer_module._GOOGLE_DOC_MIME,
+            properties=transfer_module._convert_properties(source),
+        )
+
+    @pytest.mark.parametrize("titles", [["Q3 report", "report.md"], ["Q3 report", "Final", "Old"]])
+    async def test_docs_from_one_source_collide_under_their_own_names(self, tmp_path, titles):
+        """PR #1856 QA round 1: each Doc is named as Drive shows it, and renaming
+        isn't offered, since the match is by marker."""
+        fs = _FakeDriveFS(
+            {"root": [self._converted_from("report.md", t, f"id-{t}") for t in titles]}
+        )
+
+        result = await _transfer_tools["sync_folder"](
+            folder_id="root", local_path=str(tmp_path), ctx=self._ctx(fs)
+        )
+
+        (failed,) = result["failed"]
+        assert failed["name"] == "report.md"
+        assert all(f"'{t}'" in failed["error"] for t in titles)
+        assert "converted from 'report.md'" in failed["error"]
+        assert "rename or remove" not in failed["error"]
+
+    async def test_titled_doc_and_plain_file_collide_under_the_docs_own_name(self, tmp_path):
+        fs = _FakeDriveFS(
+            {
+                "root": [
+                    _drive_file("report.md", "plain"),
+                    self._converted_from("report.md", "Q3 report", "doc"),
+                ]
+            }
+        )
+
+        result = await _transfer_tools["sync_folder"](
+            folder_id="root", local_path=str(tmp_path), ctx=self._ctx(fs)
+        )
+
+        (failed,) = result["failed"]
+        assert "plain file named 'report.md'" in failed["error"]
+        assert "'Q3 report'" in failed["error"]
+        assert "rename or remove the plain file" in failed["error"]
 
     @pytest.mark.parametrize("title", ["Q3 report", "Q3 v1.2 report"])
     @pytest.mark.parametrize("edited", [False, True])
