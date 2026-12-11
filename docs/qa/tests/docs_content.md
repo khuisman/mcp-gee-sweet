@@ -4856,6 +4856,8 @@ Run 2 (ash).
 
 **Result (2026-12-05) ❌ FAIL — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — Export: `| outer text*(nested table omitted — Markdown tables can't contain a table; use get_doc_structure for full fidelity)*<br> |`. Text and placeholder are present, but the `*` runs straight onto "outer text" (third check fails, as the case predicts), and a stray trailing `<br>` remains. #1078 is CLOSED as a duplicate of the OPEN bundle #893, which tracks it. Same as the ornithomimus pass.
 
+**Result (2026-12-10) ✅ PASS — Kit, QA round 1 on PR #1855, `mcp-gee-sweet-kit` at `c6df047c`** — Run on a fresh doc from `create_doc` with the same HTML, not over `{DOC_ID}`. Export: `| outer text<br>*(nested table omitted — …)*<br> |`. The trailing `<br>` is the empty line Docs keeps after a nested table. Doc trashed.
+
 ---
 
 ### TC-DOC179: `include_comments=True` includes only open comments
@@ -8345,6 +8347,8 @@ Step 1 re-run after the paragraph-lookup fix, since every nested table here is p
 - Table 4: `cd` Courier New, `s` struck; `deep`, `after` and the empty line after the nested table `{}`.
 
 Step 2: table 1 reads `**a***(nested table omitted…)*<br>b`, with `b` plain. Step 4: write_doc_content matches table 1. Playwright (URL-verified, tc-doc286.png): only a/c/h/w/link/cd/s are styled.
+
+**Result (2026-12-10) ⚠️ PARTIAL — Kit, QA round 1 on PR #1855, `mcp-gee-sweet-kit` at `c6df047c`** — Steps 1–4 ran. Step 2: table 1 is `**a**<br>`, the note, `<br>b`; table 2 starts `*c*<br>*(nested table omitted`; table 3 is `h<br>`, the note, `<br>[link](…) tail`; table 4 is `` `cd`<br> `` and the note. Step 4's doc exports the same as table 1. **Not run:** the raw `textStyle` checks and the on-screen check, since the PR changes only the Markdown export. Docs trashed.
 
 ### TC-DOC287: Text after a nested table lands after it when multi-line text comes before the table (PR #1664 QA round 1) ⚠️ destructive
 
