@@ -14,7 +14,8 @@ _IMAGE_SOURCES = (
     re.compile(r"!\[[^\]]*\]\(\s*<?([^\s)>]+)"),  # ![alt](src)
     re.compile(r"<img\b[^>]*?\ssrc\s*=\s*[\"']?([^\"'\s>]+)", re.IGNORECASE),
 )
-_REFERENCE_IMAGE = re.compile(r"!\[([^\]]*)\]\[([^\]]*)\]")  # ![alt][label]
+# ![alt][label], ![label][] or ![label]
+_REFERENCE_IMAGE = re.compile(r"!\[([^\]]*)\](\[[^\]]*\])?(?!\()")
 _DEFINITION = re.compile(r"^ {0,3}\[([^\]]+)\]:\s*<?([^\s>]+)", re.MULTILINE)
 
 
@@ -23,7 +24,9 @@ def _image_sources(text: str) -> list[str]:
     sources = [src for pattern in _IMAGE_SOURCES for src in pattern.findall(text)]
     definitions = {label.lower(): url for label, url in _DEFINITION.findall(text)}
     for alt, label in _REFERENCE_IMAGE.findall(text):
-        sources.append(definitions.get((label or alt).lower(), f"undefined reference: {alt}"))
+        # One naming no definition is plain text, not an image.
+        if url := definitions.get((label.strip("[]") or alt).lower()):
+            sources.append(url)
     return sources
 
 
@@ -48,6 +51,9 @@ def test_every_readme_image_is_an_absolute_https_url():
         "![logo](http://example.com/logo.png)",
         "![logo](//example.com/logo.png)",
         "![logo][img]\n\n[img]: docs/assets/logo.png",
+        "![logo][]\n\n[logo]: docs/assets/logo.png",
+        "![Logo]\n\n[logo]: docs/assets/logo.png",
+        "[![logo]](https://example.com)\n\n[logo]: docs/assets/logo.png",
     ],
 )
 def test_catches_an_image_pypi_would_strip(bad):
@@ -60,6 +66,8 @@ def test_catches_an_image_pypi_would_strip(bad):
         '<img src="https://example.com/logo.png">',
         "![logo](https://example.com/logo.png)",
         "![logo][img]\n\n[img]: https://example.com/logo.png",
+        "![logo]\n\n[logo]: https://example.com/logo.png",
+        "![not an image]",
         "```markdown\n![logo](docs/assets/logo.png)\n```",
     ],
 )

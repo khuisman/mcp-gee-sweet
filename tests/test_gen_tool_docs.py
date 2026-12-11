@@ -274,6 +274,10 @@ class TestWriteIfChanged:
         assert target.read_text() == "new"
 
 
+# A tool total: a number, then "tools" within a few words of it.
+_TOOL_TOTAL = re.compile(r"\b(\d+)\+?\**(?:[ \n]+[\w/-]+){0,4}[ \n]+tools\b", re.IGNORECASE)
+
+
 def _readme_rows() -> str:
     rows = [f"| **{title}** | 0 | 8 chart types |" for title in gen_tool_docs.README_ROWS.values()]
     return "\n".join(rows) + "\n"
@@ -301,20 +305,21 @@ class TestReadmeCounts:
         with pytest.raises(RuntimeError, match=r"row for Gmail in README\.md, found 0"):
             gen_tool_docs.render_readme(text, gen_tool_docs.collect_tools())
 
-    def test_no_hand_written_total_elsewhere(self):
-        # The other files that have carried a "N tools" total. 100 and 128 are the
+    @pytest.mark.parametrize(
+        "name", ["README.md", "pyproject.toml", "server.json", "manifest.json", "docs/index.md"]
+    )
+    def test_no_hand_written_total_elsewhere(self, name):
+        # The other places that have carried an "N tools" total. 100 and 128 are the
         # client limits README.md documents, not counts of this server's tools.
-        root = gen_tool_docs.ROOT
-        for name in (
-            "README.md",
-            "pyproject.toml",
-            "server.json",
-            "manifest.json",
-            "docs/index.md",
-        ):
-            text = (root / name).read_text(encoding="utf-8")
-            found = set(re.findall(r"\b(\d+)\+?\**(?: \w+)? tools\b", text))
-            assert found <= {"100", "128"}, f"{name} hardcodes a tool count: {found}"
+        text = (gen_tool_docs.ROOT / name).read_text(encoding="utf-8")
+        allowed = {"100", "128"} if name == "README.md" else set()
+        assert set(_TOOL_TOTAL.findall(text)) <= allowed
+
+    @pytest.mark.parametrize(
+        "text", ["154 tools", "**154** tools", "100+ tools", "154 Google Workspace tools"]
+    )
+    def test_the_total_pattern_catches(self, text):
+        assert _TOOL_TOTAL.findall(text)
 
 
 class TestMainIdempotency:

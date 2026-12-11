@@ -7,9 +7,9 @@ name: PR base branch
 
 on:
   pull_request:
-    branches: ["main"]
-    # `edited` fires when the base branch changes, so a pull request moved from
-    # `develop` to `main` is caught too. One moved to `develop` no longer matches.
+    # No `branches` filter: `edited` fires when the base branch changes, and a pull
+    # request moved from `main` to `develop` has to run again to replace its failure
+    # with a pass, since moving the base pushes no new commit.
     types: [opened, reopened, synchronize, edited]
 
 permissions: {}
@@ -20,10 +20,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # On the step, not the job, so the release PR (develop -> main) reports a
-      # pass rather than a skip. A deleted fork has no head repo and fails.
+      # On the step, not the job, so a PR this doesn't apply to (one into
+      # `develop`, the release PR) reports a pass rather than a skip. A
+      # deleted fork has no head repo and fails.
       - name: Refuse a fork PR into main
-        if: github.event.pull_request.head.repo.full_name != github.repository
+        if: github.base_ref == 'main' && github.event.pull_request.head.repo.full_name != github.repository
         run: |
           message="This repository takes contributions on \`develop\`. Please change this PR's base branch to \`develop\` and rebase onto it. \`main\` only receives release merges."
           echo "::error::$message"
