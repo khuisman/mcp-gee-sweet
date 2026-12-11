@@ -523,6 +523,31 @@ class TestOtherReaders:
         inserted = "".join(r["insertText"]["text"] for r in converted.requests if "insertText" in r)
         assert "Title" in inserted and "\ufeff" not in inserted
 
+    @pytest.mark.parametrize("content_format", ["html", "markdown"])
+    def test_to_doc_requests_drops_a_leading_byte_order_mark(self, content_format):
+        # The test-only helper converts as _convert_doc_content does (#1678).
+        requests, _ = content._to_doc_requests("\ufeffhello\n", content_format)
+        inserted = "".join(r["insertText"]["text"] for r in requests if "insertText" in r)
+        assert "hello" in inserted and "\ufeff" not in inserted
+
+    @pytest.mark.parametrize("ext", ["md", "html"])
+    def test_each_step_drops_one_byte_order_mark(self, root, ext):
+        # The steps add up (#1678): a string loses one of two marks, a file both.
+        def inserted(text, fmt):
+            converted = content._convert_doc_content(text, fmt, autolink_urls=False)
+            return "".join(r["insertText"]["text"] for r in converted.requests if "insertText" in r)
+
+        marked = "\ufeff\ufeffhello\n"
+        (root / f"two.{ext}").write_text(marked, encoding="utf-8")
+        source = content._read_doc_source_file(
+            str(root / f"two.{ext}"), None, format_overridable=False
+        )
+        assert inserted(*source) == "hello\n"
+        assert inserted(marked, source[1]) == "\ufeffhello\n"
+
+    def test_front_matter_drops_one_more_byte_order_mark(self):
+        assert _md_to_html("\ufeff\ufeff---\na: 1\n---\nbody") == "<p>body</p>\n"
+
     def test_doc_source_file_error_counts_the_byte_order_mark(self, root):
         # utf-8-sig's UnicodeDecodeError.start counts from after the mark, so
         # "EF BB BF 'ab' FF" reported byte 2, not byte 5 (#1607).
@@ -543,10 +568,13 @@ class TestOtherReaders:
 
     def test_doc_source_file_utf32_error_names_the_encoding(self, root):
         # A UTF-32 LE file's mark (FF FE 00 00) begins with the UTF-16 LE mark,
-        # so head[:2] alone named every UTF-32 file UTF-16; the 32-bit marks are
-        # tested first (#1637 item 6). LE and BE both.
-        for name, mark in (("u32le.md", b"\xff\xfe\x00\x00"), ("u32be.md", b"\x00\x00\xfe\xff")):
-            (root / name).write_bytes(mark + b"h\x00\x00\x00")
+        # so head[:2] alone named it UTF-16; the BE mark (00 00 FE FF) matches
+        # neither UTF-16 mark and got the generic decode error (#1637 item 6).
+        for name, mark, codec in (
+            ("u32le.md", b"\xff\xfe\x00\x00", "utf-32-le"),
+            ("u32be.md", b"\x00\x00\xfe\xff", "utf-32-be"),
+        ):
+            (root / name).write_bytes(mark + "h".encode(codec))
             result = content._read_doc_source_file(
                 str(root / name), "markdown", format_overridable=False
             )
