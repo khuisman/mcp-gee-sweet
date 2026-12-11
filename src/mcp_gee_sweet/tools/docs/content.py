@@ -2210,6 +2210,8 @@ def register(tool):
             (if it isn't listed, through run_tool where available).
             Tables include rows, columns, and a cells list (each cell has row, col,
             startIndex, endIndex, paragraphStartIndex, text).
+            Raises ValueError if the response exceeds a safety cap (set by the
+            server's MAX_TOOL_RESPONSE_CHARS).
 
         Note:
             headingId is the piece needed to build a working in-doc jump link: set

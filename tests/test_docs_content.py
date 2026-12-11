@@ -4703,12 +4703,6 @@ class TestGetDocStructureInlineObject:
         ]
 
 
-# ---------------------------------------------------------------------------
-# Heading-anchor resolution (#409): _has_pending_anchor_links,
-# _resolve_heading_anchors, and end-to-end via create_doc_from_file.
-# ---------------------------------------------------------------------------
-
-
 class TestHasPendingAnchorLinks:
     def test_true_for_hash_link(self):
         requests = [{"updateTextStyle": {"textStyle": {"link": {"url": "#some-slug"}}}}]
