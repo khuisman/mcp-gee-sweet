@@ -86,6 +86,8 @@ def _to_doc_requests(
     """
     if content_format == "markdown":
         content = _md_to_html(content, autolink_urls=autolink_urls)
+    else:
+        content = content.removeprefix("\ufeff")  # as _convert_doc_content
     nodes = html_to_ast(content)
     return ast_to_requests(nodes, start_index)
 
@@ -143,10 +145,10 @@ def _convert_doc_content(
         # rides along as a stray character in the Doc's first paragraph
         # otherwise. Markdown drops its own inside _md_to_html (which
         # upload_file's raw-Markdown path calls too), and the file readers
-        # drop one through utf-8-sig, so this strip is what makes every entry
-        # point agree on the same start (#1607, #1637). One only: authored
-        # ZWNBSPs inside the text are content, and a second mark is one of
-        # those.
+        # drop one through utf-8-sig, so this strip is what makes content with
+        # one mark start the same from every entry point (#1607, #1637). This
+        # step drops one only, so a string keeps a second mark; a file, whose
+        # reader already dropped one, loses two (#1678).
         else content.removeprefix("\ufeff")
     )
     nodes = html_to_ast(html_content)
@@ -482,10 +484,10 @@ def _read_doc_source_file(
         except OSError:
             head = b""
         if head[:4] in (codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE):
-            # A UTF-32 file's mark starts with the UTF-16 LE one (FF FE) or the
-            # UTF-16 BE one read backwards (FE FF at the end), so the 32-bit
-            # marks are tested first — head[:2] alone would name every UTF-32
-            # file UTF-16 (#1637).
+            # Tested before the UTF-16 marks: the UTF-32 LE mark (FF FE 00 00)
+            # starts with the UTF-16 LE one, so head[:2] alone would name the
+            # file UTF-16. The BE mark (00 00 FE FF) matches neither UTF-16
+            # mark; without this it gets the generic decode error (#1637).
             return {
                 "error": (
                     f"File is not valid UTF-8: {local_path} (its first bytes are a UTF-32 "

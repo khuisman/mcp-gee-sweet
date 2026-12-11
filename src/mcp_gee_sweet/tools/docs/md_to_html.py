@@ -1189,8 +1189,9 @@ def _md_to_html(
     # Markdown heading (#1607). The file readers drop one through utf-8-sig;
     # stripping here gives every Markdown entry point the same start, including
     # upload_file's raw-Markdown path, which calls this directly and used to
-    # keep the mark (#1637). One only: authored ZWNBSPs inside the text are
-    # content, and a second mark is one of those.
+    # keep the mark (#1637). This step drops one only, so authored ZWNBSPs
+    # inside the text stay. A file loses two, counting the one its reader
+    # dropped, and strip_front_matter drops one more before front matter (#1678).
     md_text = md_text.removeprefix("\ufeff")
     # The pre-pass works line by line, so normalize line endings first, as markdown-it
     # itself does: in a CRLF file a blank line would otherwise read as "\r", not blank.
