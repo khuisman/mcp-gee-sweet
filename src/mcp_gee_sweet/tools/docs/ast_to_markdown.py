@@ -676,14 +676,16 @@ def _render_inline_parts(items: list, in_table: bool, cell: bool = False) -> lis
     image bare. Code runs never join a group: their
     backticks aren't emphasis markers."""
     parts: list[str] = []
+    segment_start = 0
     i = 0
     n = len(items)
     while i < n:
         item = items[i]
         if cell and isinstance(item, Table):
-            if _needs_break_before_table(items[:i]):
+            if _needs_break_before_table(parts[segment_start:], after_table=segment_start > 0):
                 parts.append("<br>")
             parts.append(_NESTED_TABLE_PLACEHOLDER)
+            segment_start = len(parts)
             i += 1
             continue
         if _is_code_run(item):
@@ -726,20 +728,20 @@ def _render_inline_parts(items: list, in_table: bool, cell: bool = False) -> lis
     return parts
 
 
-def _needs_break_before_table(before: list[Run | Image | Table]) -> bool:
-    """Whether the nested-table note needs a <br> between it and `before`, the
-    cell's items ahead of the table (#1669). Docs draws a table on a line of its
-    own, and straight after text the note's opening "*" either merges with that
-    text's closing emphasis marker or, after a letter, isn't left-flanking, so it
-    renders as a literal asterisk. Not at the cell's start, nor where a blank
-    paragraph already ends the items with a line break."""
-    for item in reversed(before):
-        if not isinstance(item, Run):
-            return True
-        text = item.text.rstrip(" \t")
-        if text:
-            return not text.endswith("\n")
-    return False
+def _needs_break_before_table(parts: list[str], after_table: bool) -> bool:
+    """Whether the nested-table note needs a <br> before it (#1669). `parts` is
+    what the cell rendered since its start or, `after_table`, since its last note.
+
+    Docs draws a table on a line of its own, and straight after text the note's
+    opening "*" either merges with that text's closing emphasis marker or, after a
+    letter, isn't left-flanking, so it renders as a literal asterisk. So content
+    always gets one, on top of any blank paragraph's own (#594). Blank paragraphs
+    alone don't: Docs keeps one before a table that opens a cell and one between
+    two tables, so the first isn't a blank line of the author's."""
+    rendered = "".join(parts)
+    if rendered.replace("<br>", "").strip():
+        return True
+    return after_table and "<br>" not in rendered
 
 
 def _is_commonmark_whitespace(ch: str) -> bool:

@@ -2432,27 +2432,74 @@ class TestAstToMarkdownTables:
         assert "*" not in html
 
     @pytest.mark.parametrize(
-        ("before", "rendered"),
+        "before",
         [
-            ([], ""),
-            ([Run(text=""), Run(text=" ")], ""),
-            ([Run(text="a", bold=True), Run(text="\n")], "**a**<br>"),
-            ([Run(text="a\n"), Run(text="", bold=True)], "a<br>"),
+            [],
+            [Run(text=""), Run(text=" ")],
+            [Run(text="\xa0")],
+            [Run(text="\xa0", bold=True)],
         ],
     )
-    def test_nested_table_note_takes_no_second_break(self, before, rendered):
+    def test_nested_table_note_at_the_cells_start_takes_no_break(self, before):
+        cell, html = self._nested_table_cell(*before)
+        assert cell == _NESTED_TABLE_PLACEHOLDER
+        assert "<em>(nested table omitted" in html
+
+    @pytest.mark.parametrize(
+        ("before", "rendered"),
+        [
+            ([Run(text="a", bold=True), Run(text="\n")], "**a**<br><br>"),
+            ([Run(text="a\n"), Run(text="", bold=True)], "a<br><br>"),
+            ([Run(text="a\n\n")], "a<br><br><br>"),
+            # Docs' own empty paragraph before a table, then one blank line.
+            ([Run(text="\n")], "<br>"),
+        ],
+    )
+    def test_blank_line_before_a_nested_table_is_kept(self, before, rendered):
+        # The blank paragraph's own break isn't the note's separator (#594).
         cell, html = self._nested_table_cell(*before)
         assert cell == rendered + _NESTED_TABLE_PLACEHOLDER
         assert "<em>(nested table omitted" in html
 
-    def test_nested_tables_with_a_blank_line_between_keep_one_break(self):
+    @pytest.mark.parametrize("code", ["  ", "\xa0", "<br>"])
+    def test_nested_table_note_after_a_code_span_is_on_its_own_line(self, code):
+        cell, html = self._nested_table_cell(_code(code))
+        assert cell.endswith(f"<br>{_NESTED_TABLE_PLACEHOLDER}")
+        assert f"<code>{escape(code)}</code>" in html
+        assert "<em>(nested table omitted" in html
+
+    @pytest.mark.parametrize(
+        ("between", "rendered"),
+        [
+            # Docs always keeps one paragraph between two tables, so an empty one
+            # isn't a blank line of the author's; a second one is.
+            ([], "<br>"),
+            ([Run(text="\n")], "<br>"),
+            ([Run(text="\n\xa0")], "<br>\xa0"),
+            ([Run(text="\n"), Run(text="\n")], "<br><br>"),
+            ([Run(text="\nb")], "<br>b<br>"),
+            ([Run(text="\nb\n")], "<br>b<br><br>"),
+        ],
+    )
+    def test_breaks_between_two_nested_tables(self, between, rendered):
         inner = Table(rows=[Row(cells=[Cell(children=[Run(text="inner")])])])
-        cell, html = self._nested_table_cell(
-            Run(text="a", bold=True), after=[Run(text="\n"), inner]
-        )
+        cell, html = self._nested_table_cell(Run(text="a", bold=True), after=[*between, inner])
         note = _NESTED_TABLE_PLACEHOLDER
-        assert cell == f"**a**<br>{note}<br>{note}"
+        assert cell == f"**a**<br>{note}{rendered}{note}"
         assert html.count("<em>(nested table omitted") == 2
+
+    def test_blank_line_before_a_nested_table_is_kept_from_docs_json(self):
+        inner = {"table": {"tableRows": [{"tableCells": [{"content": [_para("x\n")]}]}]}}
+        content = [_para("a\n"), _para("\n"), inner, _para("\n"), inner, _para("\n")]
+        doc = {
+            "body": {
+                "content": [{"table": {"tableRows": [{"tableCells": [{"content": content}]}]}}]
+            },
+            "lists": {},
+        }
+        note = _NESTED_TABLE_PLACEHOLDER
+        md = ast_to_markdown(document_to_ast(doc))
+        assert md.splitlines()[0] == f"| a<br><br>{note}<br>{note}<br> |"
 
     @staticmethod
     def _aligned(rows):
