@@ -2352,16 +2352,11 @@ def register(tool):
                 )
 
         logger.debug("get_doc_structure: %d elements in doc %s", len(elements), doc_id)
-        result = {
+        return {
             "docId": doc.get("documentId"),
             "title": doc.get("title"),
             "elements": elements,
         }
-        # No local_path offramp on this tool, so the error can't offer one —
-        # the generic MAX_TOOL_RESPONSE_CHARS sentence is the whole remedy, as
-        # in get_file_comment's cap next door in drive/comments.py.
-        enforce_response_size_cap(result, tool_name="get_doc_structure", local_path_available=False)
-        return result
 
     @tool(annotations=ToolAnnotations(title="Find in Document", read_only_hint=True), default=True)
     async def find_in_doc(
