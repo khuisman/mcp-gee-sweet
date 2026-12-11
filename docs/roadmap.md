@@ -796,6 +796,8 @@ Queued after _velociraptor_ (maintainer, 2026-12-07): the HTML-input cluster hea
 - [ ] Markdown D2 table check, follow-ups from community PR #1624's review: a header row starting with NBSP, U+3000 or U+2000–U+200A gets no blank line under a list item; a `- ` delimiter cell is accepted; quote-path and U+001C–U+001E tests — `wrong/rare`, item 1 observed ([#1671](https://github.com/khuisman/mcp-gee-sweet/issues/1671))
 - [ ] An inline image whose one-off fetch fails isn't retried, so the same Markdown renders differently between runs ([#1428](https://github.com/khuisman/mcp-gee-sweet/issues/1428))
 - [ ] `insert_doc_table` inside a table cell can return a different table's indices. `wrong/narrow, observed`; from community PR #1851's review ([#1862](https://github.com/khuisman/mcp-gee-sweet/issues/1862))
+- [ ] An HTML table row shorter than the table crashes the write after the Doc's content has been replaced. `loud/narrow, observed` ([#1858](https://github.com/khuisman/mcp-gee-sweet/issues/1858))
+- [ ] A blocked download destination's path shows as `repr` (doubled backslashes on Windows). `loud/narrow, observed`; from PR #1838's review ([#1842](https://github.com/khuisman/mcp-gee-sweet/issues/1842))
 
 **Converter routing for Markdown uploads** _(from #1113's design, `docs/design/md-upload-converter-routing.md`; placed in troodon by the maintainer 2026-12-09)_
 
@@ -904,6 +906,8 @@ Moved out of ankylosaurus on 2026-11-01 (maintainer): no release depends on thes
 - [ ] Define the correctness rubric and own execution for the composite-vs-primitive efficiency benchmark — Aziz ([#584](https://github.com/khuisman/mcp-gee-sweet/issues/584))
 - [ ] QA: Gmail purges the spam/trash fixtures after 30 days; check them before a pass — Aziz ([#1420](https://github.com/khuisman/mcp-gee-sweet/issues/1420))
 - [ ] 14 duplicate TC-IDs under `docs/qa/tests/` (TC-DOC191, TC-D249, TC-W10, ...): renumber one of each pair, and add a pre-commit/CI uniqueness check so two open PRs can't take the same next ID ([#1674](https://github.com/khuisman/mcp-gee-sweet/issues/1674))
+- [ ] Require `sse-starlette` 3.7.1 and drop the shutdown workaround it makes redundant ([#1859](https://github.com/khuisman/mcp-gee-sweet/issues/1859))
+- [ ] Pin the build and publish inputs: `alpine:latest`, the uv installer, movable action tags. Filed by a contributor ([#1848](https://github.com/khuisman/mcp-gee-sweet/issues/1848))
 
 ### Decisions Needed — blocking backlog _(no assigned version)_
 
