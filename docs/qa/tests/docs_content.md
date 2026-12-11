@@ -4858,6 +4858,8 @@ Run 2 (ash).
 
 **Result (2026-12-10) ✅ PASS — Kit, QA round 1 on PR #1855, `mcp-gee-sweet-kit` at `c6df047c`** — Run on a fresh doc from `create_doc` with the same HTML, not over `{DOC_ID}`. Export: `| outer text<br>*(nested table omitted — …)*<br> |`. The trailing `<br>` is the empty line Docs keeps after a nested table. Doc trashed.
 
+**Result (2026-12-10) ✅ PASS — Kit, QA round 2 on PR #1855, `mcp-gee-sweet-kit` at `4df1b0d4`** — A fresh doc with this cell plus the round 1 findings' cells. `outer text` and two nested tables: `outer text<br>NOTE<br>NOTE<br>`. A blank line above the table is kept: `P1<br><br>` then a table gives `P1<br><br><br>NOTE`, `L1<br>` gives `L1<br><br>NOTE`. `&nbsp;` alone before the table gives `NOTE`, with no leading `<br>`. A code span of two spaces gives `` `  `<br>NOTE ``. `<b>a</b>`, table, `b` is still `**a**<br>NOTE<br>b`. Doc trashed.
+
 ---
 
 ### TC-DOC179: `include_comments=True` includes only open comments
