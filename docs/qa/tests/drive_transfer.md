@@ -1649,6 +1649,8 @@ Create a new, empty scratch Drive folder `{SCRATCH_ID}` with `create_folder`. Cr
 **Teardown**
 Delete `{SCRATCH_ID}` and `/tmp/qa-332/`.
 
+**Result (2026-12-10) ✅ PASS — Sky, PR #1856 round 1 (head `5ffc69f0`; OAuth, scratch folder on the Shared Drive).** Every check matched: both uploads kept their titles, the first sync skipped both files, call 4 skipped with call 2's `fileId` and no `skipped_unverified`, `plan.zip` was refused naming `.zip`, and the edited `report.md` re-uploaded into the same Doc, which kept the title `Q3 report`.
+
 ---
 
 ### TC-D227: convert_markdown — a plain file and a converted Doc sharing the same name are reported as a clean failure, not silently overwritten (issue #422, finding #1) ⚠️ local-filesystem
