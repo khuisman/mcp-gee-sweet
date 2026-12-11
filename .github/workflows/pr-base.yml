@@ -1,0 +1,31 @@
+# Fails a fork's pull request that targets `main`, with a message to retarget it
+# to `develop` (#1152). `main` only receives release merges from this repo.
+#
+# Never change the trigger to `pull_request_target`: it would run with a write
+# token on a fork's pull request, and this check needs no token at all.
+name: PR base branch
+
+on:
+  pull_request:
+    branches: ["main"]
+    # `edited` fires when the base branch changes, so a pull request moved from
+    # `develop` to `main` is caught too. One moved to `develop` no longer matches.
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  base-branch:
+    name: Fork PRs target develop
+    runs-on: ubuntu-latest
+
+    steps:
+      # On the step, not the job, so the release PR (develop -> main) reports a
+      # pass rather than a skip. A deleted fork has no head repo and fails.
+      - name: Refuse a fork PR into main
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          message="This repository takes contributions on \`develop\`. Please change this PR's base branch to \`develop\` and rebase onto it. \`main\` only receives release merges."
+          echo "::error::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          exit 1

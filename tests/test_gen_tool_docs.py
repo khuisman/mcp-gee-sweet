@@ -5,6 +5,7 @@ importlib rather than a normal import.
 """
 
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -273,14 +274,61 @@ class TestWriteIfChanged:
         assert target.read_text() == "new"
 
 
+def _readme_rows() -> str:
+    rows = [f"| **{title}** | 0 | 8 chart types |" for title in gen_tool_docs.README_ROWS.values()]
+    return "\n".join(rows) + "\n"
+
+
+class TestReadmeCounts:
+    """#308: README.md's per-service tool counts drifted whenever a tool was added."""
+
+    def test_the_committed_readme_is_current(self):
+        text = gen_tool_docs.README_MD.read_text(encoding="utf-8")
+        assert gen_tool_docs.render_readme(text, gen_tool_docs.collect_tools()) == text, (
+            "README.md's tool counts are stale: run `uv run python scripts/gen_tool_docs.py`"
+        )
+
+    def test_rows_count_every_tool_but_the_cache_controls_once(self):
+        funcs = gen_tool_docs.collect_tools()
+        rendered = gen_tool_docs.render_readme(_readme_rows(), funcs)
+        counts = [int(n) for n in re.findall(r"\*\* \| (\d+) \| 8 chart types \|", rendered)]
+        cache_tools = [f for f in funcs if f.__module__ == "mcp_gee_sweet.tools.cache"]
+        assert len(counts) == len(gen_tool_docs.README_ROWS)
+        assert sum(counts) == len(funcs) - len(cache_tools)
+
+    def test_a_missing_row_fails_the_run(self):
+        text = _readme_rows().replace("Gmail", "Email")
+        with pytest.raises(RuntimeError, match=r"row for Gmail in README\.md, found 0"):
+            gen_tool_docs.render_readme(text, gen_tool_docs.collect_tools())
+
+    def test_no_hand_written_total_elsewhere(self):
+        # The other files that have carried a "N tools" total. 100 and 128 are the
+        # client limits README.md documents, not counts of this server's tools.
+        root = gen_tool_docs.ROOT
+        for name in (
+            "README.md",
+            "pyproject.toml",
+            "server.json",
+            "manifest.json",
+            "docs/index.md",
+        ):
+            text = (root / name).read_text(encoding="utf-8")
+            found = set(re.findall(r"\b(\d+)\+?\**(?: \w+)? tools\b", text))
+            assert found <= {"100", "128"}, f"{name} hardcodes a tool count: {found}"
+
+
 class TestMainIdempotency:
     def test_second_run_reports_up_to_date(self, tmp_path, monkeypatch, capsys):
         tools_md = tmp_path / "tools.md"
         config_md = tmp_path / "configuration.md"
         config_md.write_text("## Tool filtering\nstale text\n## Caching\nmore\n")
 
+        readme_md = tmp_path / "README.md"
+        readme_md.write_text(_readme_rows(), encoding="utf-8")
+
         monkeypatch.setattr(gen_tool_docs, "TOOLS_MD", tools_md)
         monkeypatch.setattr(gen_tool_docs, "CONFIG_MD", config_md)
+        monkeypatch.setattr(gen_tool_docs, "README_MD", readme_md)
 
         first = gen_tool_docs.main()
         assert first == 1
