@@ -67,6 +67,7 @@ from .images import (
 from .indices import _collect_doc_paragraphs, decode_code_run_text, element_spans, utf16_len
 from .markdown_export import _discard_temp_doc
 from .md_to_html import _md_to_html
+from .regex_search import RegexSearchError, find_spans, search_regex
 from .style import _add_or_clear_field, _own_paragraph_spacing_fields
 
 logger = logging.getLogger(__name__)
@@ -2399,8 +2400,9 @@ def register(tool):
             text in the document body, including table cells; headers,
             footers, and footnotes are not searched. A zero-length regex match
             (e.g. "x*" with no "x" present) is skipped. Returns {"error": ...}
-            if query is an invalid regex, or if the Docs API call itself fails
-            (e.g. doc_id doesn't exist). max_results bounds match count, not
+            if query is an invalid regex or one that takes over 5 seconds to
+            run, or if the Docs API call itself fails (e.g. doc_id doesn't
+            exist). max_results bounds match count, not
             response size — matched context can still be large. Raises
             ValueError if the response exceeds a safety cap (set by the server's
             MAX_TOOL_RESPONSE_CHARS) and local_path is not set — lower max_results, or pass
@@ -2414,12 +2416,6 @@ def register(tool):
         lc = ctx.request_context.lifespan_context
         docs_service = lc.docs_service
 
-        flags = 0 if case_sensitive else re.IGNORECASE
-        try:
-            pattern = re.compile(query, flags) if regex else re.compile(re.escape(query), flags)
-        except re.error as e:
-            return {"error": f"Invalid regex: {e}"}
-
         try:
             doc = await execute_in_thread(
                 docs_service.documents().get(documentId=doc_id).execute,
@@ -2428,27 +2424,29 @@ def register(tool):
         except Exception as e:
             return {"error": str(e)}
 
+        paragraphs = list(_collect_doc_paragraphs(doc.get("body", {}).get("content", [])))
+        texts = [text for text, _ in paragraphs]
+        flags = 0 if case_sensitive else re.IGNORECASE
+        if regex:
+            # In a child process: a thread wouldn't do, since a match holds the GIL (#1847).
+            try:
+                spans = await asyncio.to_thread(search_regex, query, int(flags), texts, max_results)
+            except RegexSearchError as e:
+                return {"error": str(e)}
+        else:
+            spans = find_spans(re.compile(re.escape(query), flags), texts, max_results)
+
         results: list[dict[str, Any]] = []
-        for para_text, para_indices in _collect_doc_paragraphs(
-            doc.get("body", {}).get("content", [])
-        ):
-            if len(results) >= max_results:
-                break
-            for m in pattern.finditer(para_text):
-                if len(results) >= max_results:
-                    break
-                start_char, end_char = m.start(), m.end()
-                if start_char == end_char:
-                    continue
-                results.append(
-                    {
-                        "start_index": para_indices[start_char],
-                        "end_index": para_indices[end_char - 1]
-                        + utf16_len(para_text[end_char - 1]),
-                        "matched_text": para_text[start_char:end_char],
-                        "context": para_text.rstrip("\n"),
-                    }
-                )
+        for para, start_char, end_char in spans:
+            para_text, para_indices = paragraphs[para]
+            results.append(
+                {
+                    "start_index": para_indices[start_char],
+                    "end_index": para_indices[end_char - 1] + utf16_len(para_text[end_char - 1]),
+                    "matched_text": para_text[start_char:end_char],
+                    "context": para_text.rstrip("\n"),
+                }
+            )
 
         if local_path:
             return await write_capped_result_to_disk(

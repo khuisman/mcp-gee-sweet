@@ -1,5 +1,6 @@
 """Tests for docs content tools and HTML/Markdown pipeline."""
 
+import asyncio
 import inspect
 import io
 import json
@@ -19,7 +20,7 @@ from PIL import Image as PILImage
 from mcp_gee_sweet.tools import docs as docs_module
 from mcp_gee_sweet.tools import response_limits
 from mcp_gee_sweet.tools.docs import content as content_module
-from mcp_gee_sweet.tools.docs import html_parser
+from mcp_gee_sweet.tools.docs import html_parser, regex_search
 from mcp_gee_sweet.tools.docs import images as images_module
 from mcp_gee_sweet.tools.docs.ast import (
     BulletItem,
@@ -6660,7 +6661,75 @@ class TestFindInDoc:
             doc_id="doc1", query="(unclosed", regex=True, ctx=ctx
         )
 
-        assert "error" in result
+        assert result["error"].startswith("Invalid regex: missing )")
+
+    @pytest.mark.parametrize("query", ["a{99999999999999999999}", "(" * 5000 + ")" * 5000])
+    async def test_regex_re_cannot_compile_returns_error(self, query):
+        doc, _ = _build_doc_body([["text\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+
+        result = await _docs_tools["find_in_doc"](doc_id="doc1", query=query, regex=True, ctx=ctx)
+
+        assert "egex" in result["error"]
+
+    async def test_pathological_regex_times_out_without_blocking_the_loop(self, monkeypatch):
+        # #1847: (a+)+b on a long run of a's takes exponential time.
+        monkeypatch.setattr(regex_search, "REGEX_TIMEOUT_SECONDS", 1.0)
+        doc, _ = _build_doc_body([["a" * 60 + "\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+
+        search = asyncio.create_task(
+            _docs_tools["find_in_doc"](doc_id="doc1", query="(a+)+b", regex=True, ctx=ctx)
+        )
+        ticks = 0
+        while not search.done():
+            await asyncio.sleep(0.01)
+            ticks += 1
+
+        result = await search
+        assert "took longer than 1 seconds" in result["error"]
+        assert ticks > 20
+
+    async def test_regex_offsets_after_astral_and_unpaired_characters(self):
+        doc, _ = _build_doc_body([["hi \U0001f600 \ud83d needle\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+
+        literal = await _docs_tools["find_in_doc"](doc_id="doc1", query="needle", ctx=ctx)
+        results = await _docs_tools["find_in_doc"](
+            doc_id="doc1", query="ne+dle", regex=True, ctx=ctx
+        )
+
+        assert results == literal
+        assert len(results) == 1
+
+    async def test_regex_case_sensitivity_and_max_results(self):
+        doc, _ = _build_doc_body([["Aa\n"], ["aa\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+        find = _docs_tools["find_in_doc"]
+
+        insensitive = await find(doc_id="doc1", query="[a]", regex=True, max_results=3, ctx=ctx)
+        sensitive = await find(doc_id="doc1", query="[a]", regex=True, case_sensitive=True, ctx=ctx)
+
+        assert [r["matched_text"] for r in insensitive] == ["A", "a", "a"]
+        assert [r["matched_text"] for r in sensitive] == ["a", "a", "a"]
+
+    async def test_regex_search_that_cannot_start_returns_error(self, monkeypatch):
+        monkeypatch.setattr(regex_search.sys, "executable", "/nonexistent/python")
+        doc, _ = _build_doc_body([["text\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+
+        result = await _docs_tools["find_in_doc"](doc_id="doc1", query="t", regex=True, ctx=ctx)
+
+        assert "could not start" in result["error"]
+
+    async def test_regex_search_that_dies_returns_error(self, monkeypatch):
+        monkeypatch.setattr(regex_search, "__file__", "/nonexistent/regex_search.py")
+        doc, _ = _build_doc_body([["text\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+
+        result = await _docs_tools["find_in_doc"](doc_id="doc1", query="t", regex=True, ctx=ctx)
+
+        assert "The regex search failed (exit code" in result["error"]
 
     async def test_zero_length_regex_match_is_skipped(self):
         doc, _ = _build_doc_body([["hello\n"]])
