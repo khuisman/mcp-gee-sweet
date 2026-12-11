@@ -3089,6 +3089,40 @@ class TestSyncFolderCancelledRestamp:
 
         assert result["uploaded"] == ["b.txt"]
         assert result["failed"] == [{"name": "a.txt", "error": "boom"}]
+        # Only the escape path skips _run_one_with_progress, so a single progress
+        # report for b.txt shows this failure came through _run_store's catch and
+        # not through one of _run_one's own *_fail returns (#1840 item 3).
+        ctx.report_progress.assert_awaited_once()
+        assert "b.txt" in ctx.report_progress.await_args.args[-1]
+        assert "a.txt" not in ctx.report_progress.await_args.args[-1]
+
+    async def test_a_level_whose_only_file_raises_is_still_marked_dirty(
+        self, tmp_path, monkeypatch
+    ):
+        # The results loop's BaseException branch sets level_changed: whatever the
+        # escaped transfer was writing may have landed, so the folder cache must be
+        # invalidated even when that level has no other outcome (#1840 item 4).
+        (tmp_path / "a.txt").write_text("a")
+        fs = _FakeDriveFS({"root": []})
+
+        def _mime_failing(path):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(transfer_module, "guess_mime_type", _mime_failing)
+        ctx = self._ctx(fs)
+
+        result = await _transfer_tools["sync_folder"](
+            folder_id="root",
+            local_path=str(tmp_path),
+            direction="upload",
+            ctx=ctx,
+        )
+
+        assert result["uploaded"] == []
+        assert result["failed"] == [{"name": "a.txt", "error": "boom"}]
+        ctx.request_context.lifespan_context.drive_folder_cache.mark_dirty.assert_called_once_with(
+            "root"
+        )
 
     async def test_an_unexpected_descent_exception_fails_only_its_subfolder(self, tmp_path):
         # _descend_store's catch itself: a child level's listing raising (nothing

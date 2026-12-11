@@ -613,6 +613,11 @@ use this server's converter instead. The same Markdown comes out differently:
   built.
 - **A paragraph between two items of an HTML list** (`<ol><li>…</li><p>…</p><li>…</li></ol>`)
   is joined onto the start of the next item's text, with no space ("Loose in the listLoose two").
+- **Two lists separated only by an HTML comment** (`<!-- -->`, the usual way to keep them apart)
+  become one list, with no gap where the comment was. This server's converter keeps two lists.
+- **A numbered HTML list that picks up an earlier list's count** (`<ol start="3">` after a list
+  of two) shows the right number but starts a list of its own in the Doc. This server's converter
+  makes the two one list.
 - **Extra empty paragraphs** appear around paragraphs, rules, lists, and tables. A table gets a
   visible empty line above it when it starts the document, and between it and a paragraph
   directly before it.
@@ -640,10 +645,12 @@ Doc as the target type, and Drive's importer converts it. QA recorded the differ
 the #1044 Markdown baselines (`docs/qa/results/2026-10-18-markdown.md`,
 `2026-10-18-markdown-phase2.md`, `2026-10-22-markdown-boundaries-state.md`,
 `2026-11-05-markdown.md`, `2026-11-08-markdown.md`, #1429); the `www.` scheme in PR #1298's QA
-round 1. Drive can change this rendering without a release of this server: fenced code blocks
-looked different in the 2026-10-18 and 2026-11-05 baselines, and the bullet-glyph and
-indented-code entries above were corrected from the 2026-11-08 pass. Routing these tools through
-this server's converter is a design question (#1113).
+round 1; the HTML-comment and `<ol start>` list entries in the 2026-11-10 re-run (#1444). Drive
+can change this rendering without a release of this server: fenced code blocks looked different
+in the 2026-10-18 and 2026-11-05 baselines, and the bullet-glyph and indented-code entries above
+were corrected from the 2026-11-08 pass. Routing these tools through this server's converter is
+designed ([`md-upload-converter-routing.md`](design/md-upload-converter-routing.md)) but not
+built yet (#1831).
 
 **Workaround:** For a single file, use `create_doc_from_file`, and `update_doc_from_file` to
 refresh it. They render `.md` the same way as the other Docs tools. There's no equivalent for a
