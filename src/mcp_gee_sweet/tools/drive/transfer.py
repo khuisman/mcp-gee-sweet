@@ -2547,7 +2547,7 @@ async def _sync_level(
 
         async def _run_one_with_progress(step: _SyncStep) -> dict[str, Any]:
             result = await _run_one(step)
-            # Report per-item, not after the whole gather resolves — the gather
+            # Report per-item, not after the whole task group resolves — the group
             # blocks until every concurrent transfer at this level finishes, so
             # reporting afterward would deliver a single silent burst instead of
             # live progress during the wait (the actual complaint in #316).
@@ -2574,7 +2574,7 @@ async def _sync_level(
                     # not overwrite that outcome with a spurious failure. PR #351
                     # review: this was previously unguarded and a report_progress
                     # exception here would propagate out, turning an already-
-                    # successful transfer into a "failed" item at the gather below.
+                    # successful transfer into a "failed" item in the results loop.
                     logger.debug(
                         "report_progress failed for %s%s", rel_prefix, result["name"], exc_info=True
                     )
@@ -2587,11 +2587,13 @@ async def _sync_level(
         # upload_local_folder could before PR #1800 moved its uploads into a
         # task group. Through a task group the request's anyio cancellation
         # reaches each transfer as the only kind, as it did when they ran in the
-        # host task, and the shield holds (#1801). Every failure path inside
-        # _run_one is already caught and converted into a *_fail result dict;
-        # an unexpected exception is stored per step so it fails only its own
-        # file (return_exceptions=True's per-item isolation, kept), letting
-        # every in-flight transfer finish instead of orphaning them.
+        # host task, and the shield holds (#1801). A failure path after
+        # _run_one's try is caught there and converted into a *_fail result
+        # dict; a raise before that try — guess_mime_type and the .md
+        # conversion lookup run outside it — escapes _run_one, so _run_store's
+        # catch stores it per step and it fails only its own file
+        # (return_exceptions=True's per-item isolation, kept), letting every
+        # in-flight transfer finish instead of orphaning them (#1840 item 2).
         raw: list[dict[str, Any] | BaseException | None] = [None] * len(plan)
 
         async def _run_store(i: int, step: _SyncStep) -> None:
@@ -2810,16 +2812,15 @@ async def _sync_level(
                     resolve,
                 )
 
-        # Sibling subfolders are independent — descend into all of them concurrently
-        # instead of awaiting one at a time, same rationale as the file-level task
-        # group above, and kept in the same form for consistency (#1801, #1827
-        # item 2). The transfers group is what keeps the restamp shield holding:
-        # an external cancel that reaches a descent
-        # is already delivered through the child level's own anyio task group
-        # (its transfers), which turns it into a scope cancellation the shield
-        # holds against — reverting only this group to a gather, the subfolder
-        # cancel test still passes — so this group mainly keeps a descended
-        # level's cancellation story the same as its transfers' (#1818 item 4).
+        # Sibling subfolders are independent — descend into all of them
+        # concurrently instead of one at a time, same as the file-level task group
+        # above (#1827 item 2). The transfers group is what keeps the restamp
+        # shield holding, not this one: an external cancel that reaches a descent
+        # is already delivered through the child level's own anyio task group (its
+        # transfers), which turns it into a scope cancellation the shield holds
+        # against — reverting this group to a gather, the subfolder cancel test
+        # still passes — so this group keeps a descended level's cancellation
+        # story the same as its transfers' (#1818 item 4).
         # Shared accumulator lists are safe to append into concurrently since
         # asyncio coroutines never actually run in parallel, only interleaved at
         # await points. Each outcome is stored per child, so one level's
