@@ -833,23 +833,48 @@ def _dependabot_alerts(classification: str) -> list[dict]:
     return [a for page in pages for a in page]
 
 
+def _malware_line(a: dict) -> str:
+    pkg = a["dependency"]["package"]
+    line = (
+        f"MALWARE: {pkg['ecosystem']} {pkg['name']} "
+        f"{a['security_vulnerability']['vulnerable_version_range']} "
+        f"{a['security_advisory']['ghsa_id']} alert #{a['number']}"
+    )
+    if (fix := _alert_fix(a)) is not None:
+        # #1843: a malware advisory can still name a first patched version; it
+        # rides on the line without turning the alert into a version bump.
+        line += f", fix {fix}"
+    return line
+
+
 def section_dependabot(prs: list[dict]) -> list[str]:
     # A malware alert's response is to remove or pin away from the affected
     # version, not a version bump, so each one prints on its own line ahead of
     # the vulnerability rows and never counts toward "no open alerts" — and
     # never goes through package_status's fix-version logic (#1835).
-    lines = []
-    for a in _dependabot_alerts("malware"):
-        pkg = a["dependency"]["package"]
-        lines.append(
-            f"MALWARE: {pkg['ecosystem']} {pkg['name']} "
-            f"{a['security_vulnerability']['vulnerable_version_range']} "
-            f"{a['security_advisory']['ghsa_id']} alert #{a['number']}"
-        )
+    malware = _dependabot_alerts("malware")
+    lines = [_malware_line(a) for a in malware]
 
-    alerts = _dependabot_alerts("general")
+    # Everything after the malware query is best-effort: main()'s per-section
+    # ERROR contract would drop the MALWARE: lines on any later failure, so
+    # this section reports its own error after them instead (#1843).
+    try:
+        return _dependabot_vulnerability_lines(_dependabot_alerts("general"), prs, lines, malware)
+    except Exception as e:
+        lines.append(f"ERROR: {type(e).__name__}: {e}")
+        return lines
+
+
+def _dependabot_vulnerability_lines(
+    alerts: list[dict], prs: list[dict], lines: list[str], malware: list[dict]
+) -> list[str]:
+    """The general-classification rows, appended after the malware lines."""
     if not alerts and not lines:
         return ["no open alerts"]
+
+    # #1843: a package with an open malware alert still gets its version-bump
+    # row below; the marker keeps that row from reading as the fix for it.
+    malware_names = {canonicalize_name(a["dependency"]["package"]["name"]) for a in malware}
 
     pip = [a for a in alerts if a["dependency"]["package"]["ecosystem"] == "pip"]
     other = [a for a in alerts if a["dependency"]["package"]["ecosystem"] != "pip"]
@@ -889,6 +914,11 @@ def section_dependabot(prs: list[dict]) -> list[str]:
                 )
                 lines.append(f"{pkg}: {len(pkg_alerts)} alert(s) ({_severity_text(pkg_alerts)})")
                 lines.append(f"      status: {status}")
+                if pkg in malware_names:
+                    lines.append(
+                        "      malware: this package also has an open malware alert — "
+                        "a version bump alone is not the fix"
+                    )
                 lines.append(f"      reach: {reach}")
                 lines.append(
                     f"      alerts: {', '.join('#' + str(a['number']) for a in pkg_alerts)}"
