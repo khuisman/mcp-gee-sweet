@@ -25,7 +25,11 @@ from mcp_gee_sweet.tools.docs.ast import (
     Run,
     Table,
 )
-from mcp_gee_sweet.tools.docs.ast_to_markdown import _markers_flank_image_edge, ast_to_markdown
+from mcp_gee_sweet.tools.docs.ast_to_markdown import (
+    _NESTED_TABLE_PLACEHOLDER,
+    _markers_flank_image_edge,
+    ast_to_markdown,
+)
 from mcp_gee_sweet.tools.docs.doc_to_ast import document_to_ast
 from mcp_gee_sweet.tools.docs.html_parser import html_to_ast
 
@@ -2388,6 +2392,67 @@ class TestAstToMarkdownTables:
         outer = Table(rows=[Row(cells=[Cell(children=[inner])])])
         md = ast_to_markdown([outer])
         assert "nested table omitted" in md
+
+    @staticmethod
+    def _nested_table_cell(*before, after=()):
+        """The exported cell holding `before`, a nested table, then `after`."""
+        inner = Table(rows=[Row(cells=[Cell(children=[Run(text="inner")])])])
+        outer = Table(rows=[Row(cells=[Cell(children=[*before, inner, *after])])])
+        md = ast_to_markdown([outer])
+        line = md.splitlines()[0]
+        return line.removeprefix("| ").removesuffix(" |"), _COMMONMARK.render(md)
+
+    @pytest.mark.parametrize(
+        ("run", "text"),
+        [
+            (Run(text="a"), "a"),
+            (Run(text="a  "), "a  "),
+            (Run(text="a", bold=True), "**a**"),
+            (Run(text="a", italic=True), "*a*"),
+            (Run(text="a", bold=True, italic=True), "***a***"),
+            (Run(text="a", strikethrough=True), "~~a~~"),
+            (Run(text="a", link_url="https://x.y"), "[a](https://x.y)"),
+            (Run(text="a", font_family="Courier New"), "`a`"),
+            (Run(text="<br>"), "\\<br>"),
+            (Image(src="https://x.y/i.png", alt="i"), "![i](https://x.y/i.png)"),
+        ],
+    )
+    def test_nested_table_note_after_content_is_on_its_own_line(self, run, text):
+        # #1669: straight after the text, the note's "*" ran into its markers.
+        cell, html = self._nested_table_cell(run, after=[Run(text="\nb")])
+        assert cell == f"{text}<br>{_NESTED_TABLE_PLACEHOLDER}<br>b"
+        assert "<em>(nested table omitted" in html
+        assert "*" not in html
+
+    def test_nested_table_note_after_an_image_in_a_bold_span(self):
+        cell, html = self._nested_table_cell(
+            Run(text="a ", bold=True), Image(src="https://x.y/i.png", alt="i", bold=True)
+        )
+        assert cell == f"**a ![i](https://x.y/i.png)**<br>{_NESTED_TABLE_PLACEHOLDER}"
+        assert "*" not in html
+
+    @pytest.mark.parametrize(
+        ("before", "rendered"),
+        [
+            ([], ""),
+            ([Run(text=""), Run(text=" ")], ""),
+            ([Run(text="a", bold=True), Run(text="\n")], "**a**<br>"),
+            ([Run(text="a\n"), Run(text="", bold=True)], "a<br>"),
+        ],
+    )
+    def test_nested_table_note_takes_no_second_break(self, before, rendered):
+        cell, html = self._nested_table_cell(*before)
+        assert cell == rendered + _NESTED_TABLE_PLACEHOLDER
+        assert "<em>(nested table omitted" in html
+
+    def test_nested_tables_with_a_blank_line_between_keep_one_break(self):
+        inner = Table(rows=[Row(cells=[Cell(children=[Run(text="inner")])])])
+        cell, html = self._nested_table_cell(
+            Run(text="a", bold=True), after=[Run(text="\n"), inner]
+        )
+        note = _NESTED_TABLE_PLACEHOLDER
+        assert cell == f"**a**<br>{note}<br>{note}"
+        assert html.count("<em>(nested table omitted") == 2
 
     @staticmethod
     def _aligned(rows):

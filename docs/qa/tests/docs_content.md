@@ -4836,7 +4836,7 @@ Run 2 (ash).
 **Checks**
 - `markdown` contains "outer text" in the corresponding cell
 - That same cell contains a placeholder phrase (e.g. "nested table omitted") rather than silently losing the inner table's content with no trace
-- The placeholder's opening `*` is separated from "outer text" by a space (or a `<br>`). Run together as `outer text*(nested table omitted…)*`, the `*` sits between a letter and `(`, so CommonMark doesn't treat it as opening emphasis and the note doesn't render in italics. Open as #1078; until it's fixed this check fails
+- A `<br>` separates the placeholder's opening `*` from "outer text": the cell starts `outer text<br>*(nested table omitted`. Run together as `outer text*(nested table omitted…)*`, the `*` sits between a letter and `(`, so CommonMark doesn't treat it as opening emphasis and the note doesn't render in italics (#1078, fixed with #1669)
 
 **Cleanup:** write fixture content back over `{DOC_ID}`
 
@@ -8326,7 +8326,7 @@ Steps 1–4, read with `get_doc_structure`. Steps 1 and 2: `HEADING_1` `Title` s
 - Table 2: `c` is italic. The nested table's empty cell and the empty line after the table have an empty `textStyle`
 - Table 3: `h` has the yellow `backgroundColor` and `w` is bold. `y` and ` tail` have an empty `textStyle`. `link` carries its link with Docs' link color and underline
 - Table 4: `cd` is Courier New and `s` is struck through. `deep`, `after` and the empty line after the outer nested table have an empty `textStyle`
-- Step 2: table 1's cell reads `**a**`, then the nested-table note, then a plain `b`, not `**b**`
+- Step 2: table 1's cell reads `**a**<br>`, then the nested-table note in its own `*…*`, then `<br>` and a plain `b`, not `**b**`. Table 2's cell starts `*c*<br>*(nested table omitted`. Neither note runs straight on from the text before it (`**a***(…`, `*c**(…`), which shows its asterisks as text (#1669)
 - Step 4: `{DOC2}` reads the same as table 1
 - 🔍 On screen: only `a`, `c`, `h`, `w`, `link`, `cd` and `s` are styled. `x`, `b`, `y`, `tail`, `deep` and `after` are plain
 

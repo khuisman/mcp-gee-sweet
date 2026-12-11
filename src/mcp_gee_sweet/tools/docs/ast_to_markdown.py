@@ -681,6 +681,8 @@ def _render_inline_parts(items: list, in_table: bool, cell: bool = False) -> lis
     while i < n:
         item = items[i]
         if cell and isinstance(item, Table):
+            if _needs_break_before_table(items[:i]):
+                parts.append("<br>")
             parts.append(_NESTED_TABLE_PLACEHOLDER)
             i += 1
             continue
@@ -722,6 +724,22 @@ def _render_inline_parts(items: list, in_table: bool, cell: bool = False) -> lis
             # time, the image bare.
             parts.extend(_render_ungrouped(group, in_table))
     return parts
+
+
+def _needs_break_before_table(before: list[Run | Image | Table]) -> bool:
+    """Whether the nested-table note needs a <br> between it and `before`, the
+    cell's items ahead of the table (#1669). Docs draws a table on a line of its
+    own, and straight after text the note's opening "*" either merges with that
+    text's closing emphasis marker or, after a letter, isn't left-flanking, so it
+    renders as a literal asterisk. Not at the cell's start, nor where a blank
+    paragraph already ends the items with a line break."""
+    for item in reversed(before):
+        if not isinstance(item, Run):
+            return True
+        text = item.text.rstrip(" \t")
+        if text:
+            return not text.endswith("\n")
+    return False
 
 
 def _is_commonmark_whitespace(ch: str) -> bool:
