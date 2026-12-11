@@ -795,6 +795,7 @@ Queued after _velociraptor_ (maintainer, 2026-12-07): the HTML-input cluster hea
 - [ ] Markdown D1: also move a fence or paragraph indented beside a moved sub-list marker. Enhancement. Decided 2026-11-01: option A, content at the marker's original indent moves with it; add a test-plan entry ([#1243](https://github.com/khuisman/mcp-gee-sweet/issues/1243))
 - [ ] Markdown D2 table check, follow-ups from community PR #1624's review: a header row starting with NBSP, U+3000 or U+2000–U+200A gets no blank line under a list item; a `- ` delimiter cell is accepted; quote-path and U+001C–U+001E tests — `wrong/rare`, item 1 observed ([#1671](https://github.com/khuisman/mcp-gee-sweet/issues/1671))
 - [ ] An inline image whose one-off fetch fails isn't retried, so the same Markdown renders differently between runs ([#1428](https://github.com/khuisman/mcp-gee-sweet/issues/1428))
+- [ ] `insert_doc_table` inside a table cell can return a different table's indices. `wrong/narrow, observed`; from community PR #1851's review ([#1862](https://github.com/khuisman/mcp-gee-sweet/issues/1862))
 
 **Converter routing for Markdown uploads** _(from #1113's design, `docs/design/md-upload-converter-routing.md`; placed in troodon by the maintainer 2026-12-09)_
 
