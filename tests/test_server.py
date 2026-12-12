@@ -30,6 +30,7 @@ from mcp_gee_sweet import local_files, server, tool_groups, tool_search
 from mcp_gee_sweet.http_auth import BearerAuth
 from mcp_gee_sweet.server import (
     _auth_status_json,
+    _log_stream,
     _parse_selection,
     _timed,
     _version_logger,
@@ -1842,3 +1843,64 @@ class TestInvalidPolicyOnlyStopsServing:
         assert proc.returncode == 0, proc.stderr
         # Every tool, local-only ones included: the docs never depend on the policy.
         assert int(proc.stdout.strip().splitlines()[-1]) == len(_captured_registrations())
+
+
+class TestLogStream:
+    """_log_stream refuses a symlinked or non-regular log path before the
+    handler is attached, instead of following it (#1850)."""
+
+    @staticmethod
+    def _run(code: str, env: dict[str, str]):
+        full_env = {**os.environ, **_UNSET_SELECTION_ENV, **env}
+        return subprocess.run(
+            [sys.executable, "-c", code], env=full_env, capture_output=True, text=True, timeout=120
+        )
+
+    def test_a_symlinked_log_path_is_refused(self, tmp_path):
+        real = tmp_path / "real.log"
+        real.write_text("before\n")
+        link = tmp_path / "link.log"
+        link.symlink_to(real)
+        with pytest.raises(SystemExit, match="the path is a symlink"):
+            _log_stream(str(link), "LOG_FILE")
+        assert real.read_text() == "before\n"
+
+    @pytest.mark.parametrize("name", ["LOG_FILE", "ACCESS_LOG_FILE"])
+    def test_a_log_file_is_created_then_appended(self, tmp_path, name):
+        log = tmp_path / "app.log"
+        stream = _log_stream(str(log), name)
+        stream.write("one\n")
+        stream.flush()
+        stream.close()
+        assert log.read_text() == "one\n"
+        stream = _log_stream(str(log), name)
+        stream.write("two\n")
+        stream.close()
+        assert log.read_text() == "one\ntwo\n"
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs on this platform")
+    def test_a_fifo_log_path_is_refused_without_blocking(self, tmp_path):
+        fifo = tmp_path / "fifo.log"
+        os.mkfifo(fifo)
+        with pytest.raises(SystemExit, match="refusing LOG_FILE"):
+            _log_stream(str(fifo), "LOG_FILE")
+
+    def test_a_directory_log_path_is_refused(self, tmp_path):
+        directory = tmp_path / "dir.log"
+        directory.mkdir()
+        with pytest.raises(SystemExit, match="refusing LOG_FILE"):
+            _log_stream(str(directory), "LOG_FILE")
+
+    def test_import_refuses_a_symlinked_log_file_with_one_line(self, tmp_path):
+        real = tmp_path / "real.log"
+        real.write_text("before\n")
+        link = tmp_path / "link.log"
+        link.symlink_to(real)
+        proc = self._run(
+            "from mcp_gee_sweet import server\n",
+            {"DEBUG_LEVEL": "INFO", "LOG_FILE": str(link)},
+        )
+        assert proc.returncode == 1
+        assert f"refusing LOG_FILE {str(link)!r}: the path is a symlink" in proc.stderr
+        assert "Traceback" not in proc.stderr
+        assert real.read_text() == "before\n"
