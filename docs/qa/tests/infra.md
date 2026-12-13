@@ -920,6 +920,8 @@ SA checks pass; the OAuth sub-check needs a different auth method.
 
 **Result (2026-12-05) ✅ PASS (combined) — ankylosaurus release pass, shard P OAuth leg + shard M SA leg** — OAuth server (token's saved scopes include `gmail.modify`; `ENABLED_TOOLS=all`): `limited_tools: []`, `limitations: []`. Shard M's SA checks passed (15 Gmail tools under `no_user_mailbox`; its stale-wording note about "exactly 11" stands).
 
+**Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, throwaway stdio servers from the kit worktree @ 40174a0a** — SA (`AUTH_METHOD=service_account`): categories `no_drive_storage_quota`, `no_personal_drive_identity`, `no_user_mailbox`; `no_user_mailbox`'s tools are the 16 in `docs/tools.md`'s Gmail section at this commit, `forward_message` included (compared by script), all in `limited_tools`; alternatives "Switch to OAuth (CREDENTIALS_PATH) to use the Gmail tools." (no ADC). OAuth (kit config, token has `gmail.modify`): `limited_tools: []`, `limitations: []`.
+
 ---
 
 ### TC-I32: a pre-Gmail OAuth token starts the server without Gmail; Gmail tools return the re-authorize error, never a browser consent (issue #790) ⚠️ requires-oauth ⚠️ local-filesystem
