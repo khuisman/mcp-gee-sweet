@@ -1872,6 +1872,16 @@ class TestCarriedParts:
         existing = gmail_module._existing_draft_from_raw({"raw": raw})
         assert [a.get_filename() for a in existing.attachments] == ["notes.txt"]
 
+    def test_a_later_nameless_text_part_still_carries_as_an_attachment(self):
+        # Only forward_message joins a split body (join_bodies); update_draft keeps
+        # carrying a draft's later text part as it did.
+        data = base64.urlsafe_b64encode(_split_body_original("plain").as_bytes()).decode()
+
+        existing = gmail_module._existing_draft_from_raw({"raw": data})
+
+        assert [a.get_content_type() for a in existing.attachments] == ["text/plain"]
+        assert [p["Content-ID"] for p in existing.inline] == ["<img1@example.com>"]
+
     def test_single_part_text_draft_carries_nothing(self):
         raw = gmail_module._build_raw_message(to="a@example.com", subject="s", body="the body")
         existing = gmail_module._existing_draft_from_raw({"raw": raw})
@@ -3139,6 +3149,37 @@ async def _forward(original, **kwargs):
     return result, send_body, parsed, gmail_svc
 
 
+def _split_body_original(kind: str) -> MIMEMultipart:
+    """A message whose client split its `kind` body around an inline image: text,
+    image, text, all in one multipart/mixed (PR #1873 QA round 1)."""
+    root = MIMEMultipart("mixed")
+    if kind == "html":
+        root.attach(MIMEText('<p>Before</p><img src="cid:img1@example.com">', "html", "utf-8"))
+    else:
+        root.attach(MIMEText("Before the image.", "plain", "utf-8"))
+    root.attach(_inline_image())
+    root.attach(MIMEText("<p>After</p>" if kind == "html" else "After the image.", kind, "utf-8"))
+    root["From"] = "a@example.com"
+    root["Subject"] = "Split"
+    return root
+
+
+def _apple_inline_pdf_original() -> MIMEMultipart:
+    """Plain text plus a PDF sent inline with a filename and a Content-ID, as Apple
+    Mail sends one (PR #1873 QA round 1)."""
+    root = MIMEMultipart("mixed")
+    root.attach(MIMEText("Here it is.", "plain", "utf-8"))
+    pdf = MIMEBase("application", "pdf")
+    pdf.set_payload(b"%PDF-inline")
+    encoders.encode_base64(pdf)
+    pdf["Content-ID"] = "<pdf1@example.com>"
+    pdf.add_header("Content-Disposition", "inline", filename="x.pdf")
+    root.attach(pdf)
+    root["From"] = "a@example.com"
+    root["Subject"] = "A PDF"
+    return root
+
+
 def _bodies(parsed) -> tuple[str | None, str | None]:
     plain = parsed.get_body(("plain",))
     html = parsed.get_body(("html",))
@@ -3299,6 +3340,64 @@ class TestForwardMessage:
         assert result == {"error": "Requested entity was not found"}
         messages.send.assert_not_called()
 
+    async def test_inline_part_nothing_shows_follows_include_attachments(self):
+        # A Content-ID alone doesn't make a part body content: with no HTML body to
+        # show it, the PDF is an attachment and stays out without attachments.
+        _, _, without, _ = await _forward(_apple_inline_pdf_original(), include_attachments=False)
+        _, _, with_, _ = await _forward(_apple_inline_pdf_original())
+
+        assert [p.get_content_type() for p in without.walk()] == ["text/plain"]
+        assert _attachments(with_) == {"x.pdf": b"%PDF-inline"}
+
+    @pytest.mark.parametrize(
+        "src",
+        [
+            "cid:img10@example.com",  # another Content-ID that starts with this one
+            "https://example.com/cid:img1@example.com.png",
+        ],
+    )
+    async def test_inline_image_the_html_does_not_show_follows_include_attachments(self, src):
+        original = _forward_original(
+            html=f'<p><img src="{src}"></p>', inline_cid="<img1@example.com>"
+        )
+
+        _, _, parsed, _ = await _forward(original, include_attachments=False)
+
+        assert "image/png" not in [p.get_content_type() for p in parsed.walk()]
+
+    async def test_inline_image_shown_by_its_url_encoded_cid_is_kept(self):
+        original = _forward_original(
+            html="<img src='CID:a%20b@example.com'>", inline_cid="<a b@example.com>"
+        )
+
+        _, _, parsed, _ = await _forward(original, include_attachments=False)
+
+        [image] = [p for p in parsed.walk() if p.get_content_type() == "image/png"]
+        assert image["Content-ID"] == "<a b@example.com>"
+
+    @pytest.mark.parametrize("include_attachments", [True, False])
+    async def test_a_plain_body_split_around_an_image_is_forwarded_whole(self, include_attachments):
+        _, _, parsed, _ = await _forward(
+            _split_body_original("plain"), include_attachments=include_attachments
+        )
+
+        plain, html = _bodies(parsed)
+        assert html is None
+        assert plain.rstrip().endswith("Before the image.\nAfter the image.")
+        # Neither text chunk becomes an attachment; the image isn't shown by any
+        # HTML, so it follows include_attachments.
+        types = [p.get_content_type() for p in parsed.iter_attachments()]
+        assert types == (["image/png"] if include_attachments else [])
+
+    async def test_an_html_body_split_around_an_image_is_forwarded_whole(self):
+        _, _, parsed, _ = await _forward(_split_body_original("html"), include_attachments=False)
+
+        _, html = _bodies(parsed)
+        assert '<p>Before</p><img src="cid:img1@example.com"><p>After</p>' in html
+        related = next(p for p in parsed.walk() if p.get_content_type() == "multipart/related")
+        assert [p.get_content_type() for p in related.iter_parts()] == ["text/html", "image/png"]
+        assert list(parsed.iter_attachments()) == []
+
 
 class TestHtmlBodyContent:
     def test_takes_the_body_and_the_head_styles(self):
@@ -3314,3 +3413,34 @@ class TestHtmlBodyContent:
 
     def test_a_fragment_is_kept_whole(self):
         assert gmail_module._html_body_content("<p>Hi</p>") == "<p>Hi</p>"
+
+    def test_tag_names_match_whole_and_ignore_case(self):
+        html = "<STYLE>a{}</STYLE><styles>x</styles><bodyx>no</bodyx><BODY dir=ltr>yes</Body >"
+
+        assert gmail_module._html_body_content(html) == "<STYLE>a{}</STYLE>yes"
+
+    def test_a_style_after_the_body_opens_is_body_content(self):
+        html = "<body><style>a{}</style><p>Hi</p></body>"
+
+        assert gmail_module._html_body_content(html) == "<style>a{}</style><p>Hi</p>"
+
+    def test_a_character_that_lowers_longer_keeps_the_indices(self):
+        # "İ".lower() is two characters, which would shift every index into html.
+        html = "<p>\u0130</p><style>a{}</style><body>x</body>"
+
+        assert gmail_module._html_body_content(html) == "<style>a{}</style>x"
+
+    @pytest.mark.parametrize(
+        "html",
+        [
+            "<style>" * 200_000 + "<body>x</body>",
+            "<body " * 200_000,
+            "<style></style" * 100_000 + "<body>x",
+        ],
+    )
+    def test_hostile_html_takes_linear_time(self, html):
+        # The regexes this replaced took 3.7 s at 10,000 repeats and 4x that per
+        # doubling (PR #1873 QA round 1); a linear scan does 200,000 in milliseconds.
+        start = time.perf_counter()
+        gmail_module._html_body_content(html)
+        assert time.perf_counter() - start < 1.0

@@ -1456,7 +1456,7 @@ A forward's subject is its original's behind `Fwd: ` (`Fwd: [mcp-qa:attachments]
 - Step 2: `headers.subject` is `Fwd: [mcp-qa:inline] inline image, no filename`
 - Step 2: `body_html` contains `---------- Forwarded message ---------`, `<p>Inline image fixture.</p>` and `cid:mcp-qa-inline-png`
 - Step 2: `body_plain` ends with `Inline image fixture (plain part).`
-- Step 2: `attachments` has exactly one entry, `mime_type: "image/png"` with `filename: null`: the inline image, kept although `include_attachments` is false
+- Step 2: `attachments` has exactly one entry, `mime_type: "image/png"` with `filename: null`: the inline image, kept although `include_attachments` is false, because the forwarded HTML shows it by `cid:`. (A Content-ID part no HTML shows follows `include_attachments`; that and a body split around an image are covered by unit tests, since no fixture has either.)
 
 **Cleanup:** `trash_message` `{GM73}`.
 

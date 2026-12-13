@@ -23,6 +23,7 @@ from html import escape as _html_escape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import anyio
 from mcp.server.elicitation import render_elicitation_schema
@@ -905,6 +906,10 @@ class _SplitParts:
     html: Message | None = None
     attachments: list[Message] = field(default_factory=list)
     inline: list[Message] = field(default_factory=list)
+    # With join_bodies: the later nameless, non-attachment text parts of a claimed
+    # body's type, in order (a client that splits its body around an inline image).
+    more_plain: list[Message] = field(default_factory=list)
+    more_html: list[Message] = field(default_factory=list)
 
 
 def _content_part(msg: Message) -> Message:
@@ -918,23 +923,31 @@ def _content_part(msg: Message) -> Message:
     return part
 
 
-def _split_parts(msg: Message) -> _SplitParts:
+def _split_parts(msg: Message, *, join_bodies: bool = False) -> _SplitParts:
     """Split a parsed message into its bodies and the rest. A body is the first
     nameless, non-attachment text/plain or text/html part, the same rule
     _extract_bodies_and_attachments uses; every other part is an attachment or, with
     a Content-ID and no attachment disposition, an inline part. That covers
     everything get_message lists as an attachment. Doesn't look inside an attached
     message, so its own parts stay with it. A single-part message is its own body,
-    or else its one attachment."""
+    or else its one attachment.
+
+    With join_bodies, a later nameless, non-attachment part of a body's type is
+    more of that body (more_plain, more_html), not an attachment: a client that
+    splits its body around an inline image sends text, image, text (PR #1873 QA
+    round 1). update_draft leaves it off, so a draft's parts carry as before."""
     out = _SplitParts()
 
     def place(part: Message) -> None:
         disposition = part.get_content_disposition()
         slot = _BODY_SLOTS.get(part.get_content_type())
-        is_body = slot and disposition != "attachment" and not part.get_filename()
-        if is_body and getattr(out, slot) is None:  # pyright: ignore[reportArgumentType]  # is_body implies slot
-            setattr(out, slot, part)  # pyright: ignore[reportArgumentType]
-            return
+        if slot and disposition != "attachment" and not part.get_filename():
+            if getattr(out, slot) is None:
+                setattr(out, slot, part)
+                return
+            if join_bodies:
+                getattr(out, f"more_{slot}").append(part)
+                return
         if part["Content-ID"] and disposition != "attachment":
             out.inline.append(part)
         else:
@@ -1025,8 +1038,10 @@ _FORWARDED_HEADERS = ("From", "Date", "Subject", "To", "Cc")
 
 _FORWARD_DIVIDER = "---------- Forwarded message ---------"
 
-_HTML_BODY_RE = re.compile(r"<body\b[^>]*>(.*?)(?:</body\s*>|\Z)", re.IGNORECASE | re.DOTALL)
-_HTML_STYLE_RE = re.compile(r"<style\b[^>]*>.*?</style\s*>", re.IGNORECASE | re.DOTALL)
+# What may follow a cid: URL in HTML: the end of an attribute value or of the text.
+_CID_URL_END = frozenset("\"' \t\n\r\f>)&;")
+# The characters RFC 2392's URL-encoding of a Content-ID may leave as they are.
+_CID_SAFE = "@.!$&'()*+,;=:-_~"
 
 
 @dataclass
@@ -1064,15 +1079,77 @@ def _part_text(part: Message | None) -> str | None:
         return raw.decode("utf-8", errors="replace")
 
 
+def _find_tag(lowered: str, name: str, start: int, end: int) -> int:
+    """Where the next `<name` start tag opens in lowered[start:end], the name not
+    running on into a longer one (`<bodyx`), or -1. Each find starts past the last,
+    so a scan is linear in the text."""
+    token = "<" + name
+    i = lowered.find(token, start, end)
+    while i != -1:
+        after = i + len(token)
+        if after >= len(lowered) or not (lowered[after].isalnum() or lowered[after] in "_-:"):
+            return i
+        i = lowered.find(token, after, end)
+    return -1
+
+
 def _html_body_content(html: str) -> str:
     """What an HTML document shows, to sit inside the forward's own HTML: the
     content of its <body>, after any <style> blocks before it, so the original keeps
-    its look. A fragment with no <body> is used as it is."""
-    match = _HTML_BODY_RE.search(html)
-    if match is None:
+    its look. A fragment with no <body> is used as it is.
+
+    A str.find scan over a lowercased copy, linear in the text: the message is
+    untrusted, and the regexes this replaced took quadratic time on crafted HTML
+    while holding the GIL (PR #1873 QA round 1). str.lower keeps every index here,
+    since the copy is searched only for ASCII and an ASCII letter lowers to one."""
+    lowered = html.lower()
+    if len(lowered) != len(html):
+        # A character whose lowercase is longer (U+0130) would shift every index.
+        lowered = "".join(c.lower() if c.isascii() else c for c in html)
+    body = _find_tag(lowered, "body", 0, len(lowered))
+    open_end = lowered.find(">", body) if body != -1 else -1
+    if open_end == -1:
         return html
-    styles = "".join(_HTML_STYLE_RE.findall(html, 0, match.start()))
-    return styles + match.group(1)
+    close = lowered.find("</body", open_end)
+    content = html[open_end + 1 : close if close != -1 else len(html)]
+    styles: list[str] = []
+    pos = 0
+    while (style := _find_tag(lowered, "style", pos, body)) != -1:
+        style_close = lowered.find("</style", style)
+        style_end = lowered.find(">", style_close) if style_close != -1 else -1
+        if style_end == -1 or style_end > body:
+            break
+        styles.append(html[style : style_end + 1])
+        pos = style_end + 1
+    return "".join(styles) + content
+
+
+def _references_cid(part: Message, lowered_html: str) -> bool:
+    """Whether HTML (lowercased) shows `part` through a cid: URL naming its
+    Content-ID, as written or URL-encoded. Each find starts past the last, so it's
+    linear in the text."""
+    cid = str(part["Content-ID"] or "").strip().removeprefix("<").removesuffix(">").strip()
+    if not cid:
+        return False
+    for token in {f"cid:{cid}".lower(), f"cid:{quote(cid, safe=_CID_SAFE)}".lower()}:
+        i = lowered_html.find(token)
+        while i != -1:
+            end = i + len(token)
+            if end == len(lowered_html) or lowered_html[end] in _CID_URL_END:
+                return True
+            i = lowered_html.find(token, i + 1)
+    return False
+
+
+def _joined_text(first: Message | None, more: list[Message], *, separator: str) -> str | None:
+    """A body's text with its later parts (_split_parts' join_bodies) appended in
+    order, each after `separator` unless the text so far ends with a line break."""
+    text = _part_text(first)
+    for part in more:
+        if text and separator and not text.endswith(("\n", "\r")):
+            text += separator
+        text = (text or "") + (_part_text(part) or "")
+    return text
 
 
 def _build_forward(
@@ -1080,20 +1157,24 @@ def _build_forward(
 ) -> _Forward:
     """Compose a forward of a format='raw' message, the way Gmail's own Forward
     does: a "Fwd:" subject, the caller's note, a header block quoting the
-    original's From, Date, Subject, To and Cc, then the original's bodies. The
-    original's parts are attached as they are, without re-encoding: its attachments
-    when include_attachments is true, and its inline parts (images an HTML body
-    shows by cid:) always, since they're part of the body. Runs off the event loop:
-    the raw message includes every attachment's bytes."""
+    original's From, Date, Subject, To and Cc, then the original's bodies, each
+    with any later parts of it joined on. The original's parts are attached as they
+    are, without re-encoding: an inline part the forwarded HTML shows by its cid:
+    URL always, since it's part of the body, and every other part (an attachment,
+    or an inline part nothing shows) only when include_attachments is true. Runs
+    off the event loop: the raw message includes every attachment's bytes."""
     data = message.get("raw") or ""
     raw = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
     headers = BytesHeaderParser(policy=policy.default).parsebytes(raw)
-    parts = _split_parts(message_from_bytes(raw))
+    parts = _split_parts(message_from_bytes(raw), join_bodies=True)
 
     quoted = [(name, _unfold(headers.get(name))) for name in _FORWARDED_HEADERS]
     quoted = [(name, value) for name, value in quoted if value]
-    plain = _part_text(parts.plain)
-    html = _part_text(parts.html)
+    plain = _joined_text(parts.plain, parts.more_plain, separator="\n")
+    html = _joined_text(parts.html, parts.more_html, separator="")
+    lowered_html = (html or "").lower()
+    shown = [p for p in parts.inline if _references_cid(p, lowered_html)]
+    unshown = [p for p in parts.inline if not _references_cid(p, lowered_html)]
     if plain is None:
         plain = _html_to_text(html) if html else ""
 
@@ -1120,8 +1201,8 @@ def _build_forward(
         subject=_forward_subject(_unfold(headers.get("Subject"))),
         plain=plain_body,
         html=html_body,
-        attachments=parts.attachments if include_attachments else [],
-        inline=parts.inline,
+        attachments=[*parts.attachments, *unshown] if include_attachments else [],
+        inline=shown,
     )
 
 
@@ -2592,10 +2673,12 @@ def register(tool):
         Builds a standard forward: a "Fwd:" subject (not added again when the
         subject already starts with "Fwd:" or "FW:"), the optional note, a
         "Forwarded message" block quoting the original's From, Date, Subject, To
-        and Cc, then the original's plain-text and HTML bodies. The original's
-        attachments are attached again as they are, and so are images its HTML
-        body shows inline, whatever include_attachments says. The forward starts a
-        new thread for its recipients, and the original message isn't changed.
+        and Cc, then the original's plain-text and HTML bodies (a body its sender
+        split around an inline image is forwarded whole). The original's
+        attachments are attached again as they are. An image the HTML body shows
+        inline (by cid:) goes with it whatever include_attachments says; any other
+        part, inline or not, counts as an attachment. The forward starts a new
+        thread for its recipients, and the original message isn't changed.
 
         By default (GMAIL_SEND=confirm) the forward is saved as a draft and sent
         only when the user confirms it, exactly as send_message describes;
@@ -2613,7 +2696,8 @@ def register(tool):
             bcc: Optional BCC address or list of addresses.
             note: Optional text placed above the forwarded message.
             include_attachments: When False, forward without the original's
-                                 attachments (inline images are still kept).
+                                 attachments (images the HTML body shows
+                                 inline are still kept).
 
         Returns:
             The same shapes as send_message: sent true with the sent message id,
