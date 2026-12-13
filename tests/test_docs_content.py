@@ -4704,6 +4704,442 @@ class TestGetDocStructureInlineObject:
         ]
 
 
+_ELEMENT_STYLE = {
+    "bold": True,
+    "italic": True,
+    "underline": True,
+    "strikethrough": True,
+    "fontSize": {"magnitude": 14, "unit": "PT"},
+    "link": {"url": "https://example.com/x"},
+}
+_READ_ELEMENT_STYLE = {
+    "bold": True,
+    "italic": True,
+    "underline": True,
+    "strikethrough": True,
+    "font_size": 14,
+    "link_url": "https://example.com/x",
+}
+
+
+class TestGetDocStructureStyledElements:
+    """#1657: every non-text element is a typed run carrying its own textStyle."""
+
+    @staticmethod
+    async def _runs(elements, para_start=1):
+        docs_svc = MagicMock()
+        paragraph = {
+            "paragraph": {
+                "paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                "elements": elements,
+            }
+        }
+        if para_start is not None:
+            paragraph["startIndex"] = para_start
+        docs_svc.documents.return_value.get.return_value.execute.return_value = {
+            "documentId": "doc1",
+            "title": "Doc",
+            "body": {"content": [paragraph]},
+        }
+        result = await _docs_tools["get_doc_structure"](
+            doc_id="doc1", ctx=_make_ctx(docs_service=docs_svc)
+        )
+        return result["elements"][0]["runs"]
+
+    async def test_inline_image_reads_its_own_style_and_link(self):
+        runs = await self._runs(
+            [
+                {
+                    "startIndex": 1,
+                    "endIndex": 2,
+                    "inlineObjectElement": {
+                        "inlineObjectId": "kix.img1",
+                        "textStyle": _ELEMENT_STYLE,
+                    },
+                },
+                {"startIndex": 2, "endIndex": 3, "textRun": {"content": "\n", "textStyle": {}}},
+            ]
+        )
+        assert runs[0] == {
+            "type": "inlineObject",
+            "inlineObjectId": "kix.img1",
+            "startIndex": 1,
+            "endIndex": 2,
+            "text": "",
+            **_READ_ELEMENT_STYLE,
+        }
+
+    async def test_bold_only_image_matches_the_live_report(self):
+        # The issue's live case: raw textStyle {"bold": true} read back as null.
+        runs = await self._runs(
+            [
+                {
+                    "startIndex": 1,
+                    "endIndex": 2,
+                    "inlineObjectElement": {"inlineObjectId": "kix.1", "textStyle": {"bold": True}},
+                },
+            ]
+        )
+        assert runs[0]["bold"] is True
+        assert runs[0]["italic"] is None
+
+    @pytest.mark.parametrize(
+        ("kind", "payload", "details"),
+        [
+            (
+                "person",
+                {"personId": "p1", "personProperties": {"name": "A", "email": "a@example.com"}},
+                {"personId": "p1", "name": "A", "email": "a@example.com"},
+            ),
+            (
+                "richLink",
+                {
+                    "richLinkId": "r1",
+                    "richLinkProperties": {
+                        "title": "T",
+                        "uri": "https://example.com/doc",
+                        "mimeType": "application/vnd.google-apps.document",
+                    },
+                },
+                {
+                    "richLinkId": "r1",
+                    "title": "T",
+                    "uri": "https://example.com/doc",
+                    "mimeType": "application/vnd.google-apps.document",
+                },
+            ),
+            (
+                "dateElement",
+                {"dateId": "d1", "dateElementProperties": {"displayText": "Dec 12, 2026"}},
+                {"dateId": "d1", "displayText": "Dec 12, 2026"},
+            ),
+            (
+                "dropdown",
+                {"dropdownId": "dd1", "dropdownProperties": {"displayValue": "Done"}},
+                {"dropdownId": "dd1", "displayValue": "Done"},
+            ),
+            (
+                "footnoteReference",
+                {"footnoteId": "kix.fn1", "footnoteNumber": "1"},
+                {"footnoteId": "kix.fn1", "footnoteNumber": "1"},
+            ),
+            ("autoText", {"type": "PAGE_NUMBER"}, {"autoTextType": "PAGE_NUMBER"}),
+            ("pageBreak", {}, {}),
+            ("columnBreak", {}, {}),
+            ("horizontalRule", {}, {}),
+        ],
+    )
+    async def test_styled_element_is_a_typed_run(self, kind, payload, details):
+        runs = await self._runs(
+            [
+                {"startIndex": 1, "endIndex": 3, "textRun": {"content": "ab", "textStyle": {}}},
+                {"startIndex": 3, "endIndex": 4, kind: {**payload, "textStyle": _ELEMENT_STYLE}},
+                {"startIndex": 4, "endIndex": 5, "textRun": {"content": "\n", "textStyle": {}}},
+            ]
+        )
+        assert [r["type"] for r in runs] == ["textRun", kind, "textRun"]
+        assert runs[1] == {
+            "type": kind,
+            **details,
+            "startIndex": 3,
+            "endIndex": 4,
+            "text": "",
+            **_READ_ELEMENT_STYLE,
+        }
+
+    async def test_every_styled_kind_gets_a_run(self):
+        # Pinned against the discovery document through _STYLED_ELEMENT_KINDS
+        # (test_docs_style.py), so a kind Google adds is reported too.
+        from mcp_gee_sweet.tools.docs.style import _STYLED_ELEMENT_KINDS
+
+        kinds = [k for k in _STYLED_ELEMENT_KINDS if k != "textRun"]
+        runs = await self._runs(
+            [
+                {"startIndex": 1 + i, "endIndex": 2 + i, k: {"textStyle": {"bold": True}}}
+                for i, k in enumerate(kinds)
+            ]
+        )
+        assert len(runs) == len(kinds)
+        assert all(r["bold"] is True for r in runs)
+
+    async def test_equation_has_no_style_but_is_reported(self):
+        runs = await self._runs([{"startIndex": 1, "endIndex": 4, "equation": {}}])
+        assert runs == [
+            {
+                "type": "equation",
+                "startIndex": 1,
+                "endIndex": 4,
+                "text": "",
+                "bold": None,
+                "italic": None,
+                "underline": None,
+                "strikethrough": None,
+                "font_size": None,
+                "link_url": None,
+            }
+        ]
+
+    async def test_unknown_kind_is_reported_by_its_key(self):
+        runs = await self._runs(
+            [{"startIndex": 1, "endIndex": 2, "futureChip": {"textStyle": {"italic": True}}}]
+        )
+        assert runs[0]["type"] == "futureChip"
+        assert runs[0]["italic"] is True
+
+    async def test_missing_indices_are_worked_out(self):
+        # The first element often comes back with no startIndex.
+        runs = await self._runs(
+            [
+                {"textRun": {"content": "ab", "textStyle": {}}},
+                {"person": {"personId": "p1", "personProperties": {"email": "a@example.com"}}},
+                {"textRun": {"content": "\n", "textStyle": {}}},
+            ],
+            para_start=5,
+        )
+        assert (runs[1]["startIndex"], runs[1]["endIndex"]) == (7, 8)
+
+    async def test_whole_runs_list_with_a_linked_image(self):
+        # #1154: every run has a type and its own indices, so text after an
+        # image is found at its real index, not one short.
+        runs = await self._runs(
+            [
+                {"startIndex": 1, "endIndex": 4, "textRun": {"content": "abc", "textStyle": {}}},
+                {
+                    "startIndex": 4,
+                    "endIndex": 5,
+                    "inlineObjectElement": {
+                        "inlineObjectId": "kix.1",
+                        "textStyle": {"link": {"url": "https://example.com/i"}},
+                    },
+                },
+                {
+                    "startIndex": 5,
+                    "endIndex": 9,
+                    "textRun": {"content": "def\n", "textStyle": {"bold": True}},
+                },
+            ]
+        )
+        none_style = {
+            "bold": None,
+            "italic": None,
+            "underline": None,
+            "strikethrough": None,
+            "font_size": None,
+            "link_url": None,
+        }
+        assert runs == [
+            {"type": "textRun", "startIndex": 1, "endIndex": 4, "text": "abc", **none_style},
+            {
+                "type": "inlineObject",
+                "inlineObjectId": "kix.1",
+                "startIndex": 4,
+                "endIndex": 5,
+                "text": "",
+                **none_style,
+                "link_url": "https://example.com/i",
+            },
+            {
+                "type": "textRun",
+                "startIndex": 5,
+                "endIndex": 9,
+                "text": "def\n",
+                **none_style,
+                "bold": True,
+            },
+        ]
+
+    async def test_image_in_a_table_cell_has_a_run(self):
+        # #1154 item 3: a cell's image was invisible; its runs now carry it.
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.get.return_value.execute.return_value = {
+            "documentId": "doc1",
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 1,
+                        "endIndex": 12,
+                        "table": {
+                            "rows": 1,
+                            "columns": 1,
+                            "tableRows": [
+                                {
+                                    "startIndex": 2,
+                                    "tableCells": [
+                                        {
+                                            "startIndex": 3,
+                                            "endIndex": 11,
+                                            "content": [
+                                                {
+                                                    "startIndex": 4,
+                                                    "endIndex": 7,
+                                                    "paragraph": {
+                                                        "elements": [
+                                                            {
+                                                                "startIndex": 4,
+                                                                "endIndex": 5,
+                                                                "textRun": {"content": "a"},
+                                                            },
+                                                            {
+                                                                "startIndex": 5,
+                                                                "endIndex": 6,
+                                                                "inlineObjectElement": {
+                                                                    "inlineObjectId": "kix.c",
+                                                                    "textStyle": {"bold": True},
+                                                                },
+                                                            },
+                                                            {
+                                                                "startIndex": 6,
+                                                                "endIndex": 7,
+                                                                "textRun": {"content": "\n"},
+                                                            },
+                                                        ]
+                                                    },
+                                                },
+                                                {
+                                                    "paragraph": {
+                                                        "elements": [
+                                                            {"textRun": {"content": "b\n"}}
+                                                        ]
+                                                    },
+                                                },
+                                            ],
+                                        }
+                                    ],
+                                }
+                            ],
+                        },
+                    }
+                ]
+            },
+        }
+        result = await _docs_tools["get_doc_structure"](
+            doc_id="doc1", ctx=_make_ctx(docs_service=docs_svc)
+        )
+        cell = result["elements"][0]["cells"][0]
+        assert cell["text"] == "a\nb"
+        assert [(r["type"], r["startIndex"], r["endIndex"]) for r in cell["runs"]] == [
+            ("textRun", 4, 5),
+            ("inlineObject", 5, 6),
+            ("textRun", 6, 7),
+            # No startIndex: starts where the paragraph before it ended.
+            ("textRun", 7, 9),
+        ]
+        assert cell["runs"][1]["inlineObjectId"] == "kix.c"
+        assert cell["runs"][1]["bold"] is True
+
+    async def test_index_less_paragraph_after_the_section_break_starts_at_1(self):
+        # PR #1872 QA round 1: a body paragraph with no startIndex started its
+        # runs at 0, one before where find_in_doc places the same text.
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.get.return_value.execute.return_value = {
+            "documentId": "doc1",
+            "body": {
+                "content": [
+                    {"endIndex": 1, "sectionBreak": {}},
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "abc"}},
+                                {"textRun": {"content": "\n"}},
+                            ]
+                        }
+                    },
+                    {
+                        "paragraph": {
+                            "elements": [{"pageBreak": {}}, {"textRun": {"content": "d\n"}}]
+                        }
+                    },
+                ]
+            },
+        }
+        result = await _docs_tools["get_doc_structure"](
+            doc_id="doc1", ctx=_make_ctx(docs_service=docs_svc)
+        )
+        elements = result["elements"]
+        assert [(e["type"], e["startIndex"], e["endIndex"]) for e in elements] == [
+            ("sectionBreak", 0, 1),
+            ("paragraph", 1, 5),
+            ("paragraph", 5, 8),
+        ]
+        assert [(r["type"], r["startIndex"], r["endIndex"]) for r in elements[1]["runs"]] == [
+            ("textRun", 1, 4),
+            ("textRun", 4, 5),
+        ]
+        assert [(r["type"], r["startIndex"], r["endIndex"]) for r in elements[2]["runs"]] == [
+            ("pageBreak", 5, 6),
+            ("textRun", 6, 8),
+        ]
+
+    async def test_index_less_paragraph_after_a_table_starts_past_it(self):
+        # A table with no endIndex: the walk carries its cells' span forward.
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.get.return_value.execute.return_value = {
+            "documentId": "doc1",
+            "body": {
+                "content": [
+                    {"endIndex": 1, "sectionBreak": {}},
+                    {
+                        "startIndex": 1,
+                        "table": {
+                            "rows": 1,
+                            "columns": 1,
+                            "tableRows": [
+                                {
+                                    "tableCells": [
+                                        {
+                                            "content": [
+                                                {
+                                                    "paragraph": {
+                                                        "elements": [
+                                                            {"textRun": {"content": "x\n"}}
+                                                        ]
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ],
+                        },
+                    },
+                    {"paragraph": {"elements": [{"textRun": {"content": "y\n"}}]}},
+                ]
+            },
+        }
+        result = await _docs_tools["get_doc_structure"](
+            doc_id="doc1", ctx=_make_ctx(docs_service=docs_svc)
+        )
+        _section, table, para = result["elements"]
+        # Table marker 1, row 2, cell 3, cell text 4-6, table close 6.
+        assert [(r["startIndex"], r["endIndex"]) for r in table["cells"][0]["runs"]] == [(4, 6)]
+        assert (table["startIndex"], table["endIndex"]) == (1, 7)
+        assert (para["startIndex"], para["runs"][0]["startIndex"]) == (7, 7)
+
+    async def test_paragraph_text_is_still_its_text_runs(self):
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.get.return_value.execute.return_value = {
+            "documentId": "doc1",
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 1,
+                        "paragraph": {
+                            "elements": [
+                                {"startIndex": 1, "textRun": {"content": "a"}},
+                                {"startIndex": 2, "pageBreak": {}},
+                                {"startIndex": 3, "textRun": {"content": "b\n"}},
+                            ]
+                        },
+                    }
+                ]
+            },
+        }
+        result = await _docs_tools["get_doc_structure"](
+            doc_id="doc1", ctx=_make_ctx(docs_service=docs_svc)
+        )
+        assert result["elements"][0]["text"] == "ab\n"
+
+
 # ---------------------------------------------------------------------------
 # Heading-anchor resolution (#409): _has_pending_anchor_links,
 # _resolve_heading_anchors, and end-to-end via create_doc_from_file.

@@ -8864,3 +8864,31 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Result (2026-12-10) ⚠️ PARTIAL — Kit, PR #1864 round 1 (`2a3a1912`).** Live on `mcp-gee-sweet-kit` after `/mcp reconnect`, Shared Drive default folder; the doc also had an emoji paragraph and a one-cell table. Step 2: `find_in_doc` returned the "took longer than 5 seconds" error, `get_cache_ttl` returned normally, and `pgrep` listed no process afterward. Not checked live: that the two calls overlapped, or how long the first took, since this server writes no access log. The unit test `test_pathological_regex_times_out_without_blocking_the_loop` covers the overlap and passed. Step 3: one match, `test@example.com`. Extra probes: regex offsets after an emoji and inside a table cell equal the literal search's, `case_sensitive=True` excluded `Hello`, and `(unclosed` returned `Invalid regex: missing )...`. Doc trashed.
 
 **Result (2026-12-10) ✅ PASS — Kit, PR #1864 round 2 (`5ed3fa36`).** Live on `mcp-gee-sweet-kit` after `/mcp reconnect`, Shared Drive default folder, same doc content as round 1. Step 2: `find_in_doc` returned the "regex search took longer than 5 seconds" error, `get_cache_ttl` returned normally, and `pgrep` listed no process afterward. This server writes no access log, so the order of the two calls was not observed; the unit test covers the loop staying free. Step 3: one match, `test@example.com`. Extra probes: regex offsets after an emoji and inside a table cell read as in round 1, a literal search with `max_results=1` returned only the first match, and `(unclosed` returned `Invalid regex: missing )...`. Doc trashed.
+
+---
+
+### TC-DOC304: `get_doc_structure` reports every paragraph element as a typed, styled run with its own indices, a table cell's included (#1657, #1154) ⚠️ destructive
+
+**Purpose:** an inline image's run used to report its bold, italic and link as null, whatever its own `textStyle` held, and every other non-text element had no run at all. Text runs had no `type` or indices, so summing run lengths to place text after an image came out one short per image. A cell's image had no run.
+
+**Steps**
+1. `create_doc(title="TC-DOC304", folder_id={FOLDER_ID}, content="<p>aa bb</p><table><tr><td>cell</td></tr></table>")` → `{DOC}`
+2. `insert_inline_image(doc_id={DOC}, index=3, uri="https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png", width=40)`
+3. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 3, "end_index": 4, "bold": true, "italic": true, "link_url": "https://example.com/img"}])`
+4. `insert_page_break(doc_id={DOC}, index=7)`
+5. `get_doc_structure(doc_id={DOC})`. Note the table cell's `paragraphStartIndex` as `{P}`
+6. `insert_inline_image(doc_id={DOC}, index={P}+4, uri=<the same PNG>, width=40)` (after `cell`), then `get_doc_structure(doc_id={DOC})` again
+7. Raw `documents().get()` from a fresh interpreter, for the comparison below
+
+**Checks**
+- Step 5, first paragraph: every run has `type`, `startIndex` and `endIndex`. Runs in order: `textRun` `aa` [1, 3); `inlineObject` [3, 4) with its `inlineObjectId`, `bold: true`, `italic: true`, `link_url: "https://example.com/img"`, `text: ""`; `textRun` ` bb` starting at 4. The paragraph's `text` is `aa bb` plus whatever follows, with no character for the image
+- Step 5: the page break is a run with `type: "pageBreak"` and its own one-index span, wherever Docs placed it (its own paragraph or the first's)
+- Step 5: each run's `startIndex`/`endIndex` and style equal the raw element's (step 7), for the image run's `bold`, `italic` and `link.url` too
+- Step 6: the cell's `text` is still `cell`, and its `runs` are a `textRun` `cell`, then an `inlineObject` at `{P}+4` with its `inlineObjectId`, then the cell's closing `textRun`
+- No call returns an error
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-12-13) ✅ PASS — Sky, PR #1872 round 1 (`f27f6d41`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 5: first paragraph runs `textRun` `aa` [1, 3), `inlineObject` [3, 4) with its `inlineObjectId`, `bold`/`italic` true, `link_url` `https://example.com/img` (and `underline: true`, which Docs adds with the link), `textRun` ` bb` [4, 7), `pageBreak` [7, 8) in the same paragraph, closing `textRun` [8, 9). Step 6: cell `text` `cell`, runs `textRun` `cell` [14, 18), `inlineObject` [18, 19) with its ID, `textRun` `\n` [19, 20). Step 7: every run's indices and style equal the raw element's. No errors. Doc trashed. Not covered live: a paragraph the API returns with no `startIndex` (this doc's first paragraph had one); see the round's send-back.
+
+**Result (2026-12-13) ✅ PASS — Sky, PR #1872 round 2 (`a459c45b`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Steps 5 and 6 returned the same runs, indices and styles as round 1, and step 7's raw elements matched. Extra probe for the round 1 send-back: a doc with an emoji heading, an inline image, a 2x2 table with a nested table and a list, read raw, then with every `startIndex`, every `endIndex`, or both stripped before `_structure_item_spans`/`_structure_cells`/`_structure_runs`/`_structure_cell_runs`: all three gave Google's own paragraph, cell and run positions. The same probe on this case's doc matched too. Docs trashed.
