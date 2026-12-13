@@ -1300,7 +1300,7 @@ Read paragraph styles as in TC-DOC274.
 
 **Purpose:** a `weightedFontFamily` update with no `bold` clears the direct bold of every element in its range, an inline image included (checked live while fixing #1635). `style_doc_range` restores the bold it read first, and that read now counts every element that carries a text style, not only text. `insert_softbreak_paragraph`'s restore uses the same read: TC-DOC272 steps 4 and 5 cover it.
 
-Read element styles from a fresh interpreter with a raw `documents().get()`: `get_doc_structure` reports `bold: null` for every inline image.
+Read element styles with `get_doc_structure`, which reports an inline image's own bold since #1657, or from a fresh interpreter with a raw `documents().get()`.
 
 **Steps**
 1. `create_doc(title="TC-DOC279", folder_id={FOLDER_ID}, content="<p>aa bb</p>")` → `{DOC}`

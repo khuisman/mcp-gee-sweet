@@ -1713,6 +1713,133 @@ async def _resolve_heading_anchors(
     return {"resolved": resolved, "stripped": stripped}
 
 
+def _structure_run_style(text_style: dict) -> dict[str, Any]:
+    """The character-style fields get_doc_structure reports for a run, read from a
+    ParagraphElement's own `textStyle`: one reader for a text run and every other
+    element, so an image's bold or link reads the way a text run's does (#1657)."""
+    font_size = text_style.get("fontSize")
+    link = text_style.get("link")
+    return {
+        "bold": text_style.get("bold"),
+        "italic": text_style.get("italic"),
+        "underline": text_style.get("underline"),
+        "strikethrough": text_style.get("strikethrough"),
+        "font_size": font_size.get("magnitude") if isinstance(font_size, dict) else None,
+        "link_url": link.get("url") if isinstance(link, dict) else None,
+    }
+
+
+def _structure_element_details(kind: str, payload: dict) -> dict[str, Any]:
+    """The identifying fields get_doc_structure reports for a non-text element of
+    `kind`, beside its type, indices and style (#1657). Only fields the Docs API
+    documents for the kind; an absent one reads as None."""
+    if kind == "inlineObjectElement":
+        return {"inlineObjectId": payload.get("inlineObjectId")}
+    if kind == "person":
+        props = payload.get("personProperties") or {}
+        return {
+            "personId": payload.get("personId"),
+            "name": props.get("name"),
+            "email": props.get("email"),
+        }
+    if kind == "richLink":
+        props = payload.get("richLinkProperties") or {}
+        return {
+            "richLinkId": payload.get("richLinkId"),
+            "title": props.get("title"),
+            "uri": props.get("uri"),
+            "mimeType": props.get("mimeType"),
+        }
+    if kind == "dateElement":
+        props = payload.get("dateElementProperties") or {}
+        return {"dateId": payload.get("dateId"), "displayText": props.get("displayText")}
+    if kind == "dropdown":
+        props = payload.get("dropdownProperties") or {}
+        return {"dropdownId": payload.get("dropdownId"), "displayValue": props.get("displayValue")}
+    if kind == "footnoteReference":
+        return {
+            "footnoteId": payload.get("footnoteId"),
+            "footnoteNumber": payload.get("footnoteNumber"),
+        }
+    if kind == "autoText":
+        return {"autoTextType": payload.get("type")}
+    return {}
+
+
+def _structure_runs(para: dict, para_start: int) -> list[dict[str, Any]]:
+    """get_doc_structure's runs for one paragraph, one per ParagraphElement, each
+    with a `type`, its own startIndex/endIndex, its text, and its own `textStyle`
+    read through `_structure_run_style` (#1154, #1657). A text run is type
+    "textRun". Every other element (an inline image, person chip, rich link, date,
+    dropdown, footnote reference, autoText, page or column break, horizontal rule,
+    equation, or a kind added later) has empty text and the fields that identify
+    it. Docs styles text inserted beside such an element from that style (#1635),
+    so leaving it out or reporting it unstyled misled, and summing run lengths to
+    place text skipped the index each one takes. Offsets come from
+    indices.element_spans, which works out a missing index."""
+    runs: list[dict[str, Any]] = []
+    for start, end, pe in element_spans(para, para_start):
+        tr = pe.get("textRun")
+        if isinstance(tr, dict):
+            ts = tr.get("textStyle") or {}
+            runs.append(
+                {
+                    "type": "textRun",
+                    "startIndex": start,
+                    "endIndex": end,
+                    "text": decode_code_run_text(tr.get("content", ""), ts),
+                    **_structure_run_style(ts),
+                }
+            )
+            continue
+        kind = next(
+            (
+                k
+                for k, v in pe.items()
+                if k not in ("startIndex", "endIndex") and isinstance(v, dict)
+            ),
+            None,
+        )
+        if kind is None:
+            continue
+        payload = pe[kind]
+        runs.append(
+            {
+                # "inlineObject", not the element's own key, is the name #1070 shipped.
+                "type": "inlineObject" if kind == "inlineObjectElement" else kind,
+                **_structure_element_details(kind, payload),
+                "startIndex": start,
+                "endIndex": end,
+                "text": "",
+                **_structure_run_style(payload.get("textStyle") or {}),
+            }
+        )
+    return runs
+
+
+def _structure_cell_runs(cell: dict) -> list[dict[str, Any]]:
+    """The runs of every paragraph directly in a table cell, in order, the same
+    shape as a body paragraph's (`_structure_runs`), so an image in a cell has an
+    index a caller can target (#1154). A nested table's own paragraphs aren't
+    included: the cell's text never held them. A paragraph with no startIndex
+    starts where the item before it ended, one past the cell's own marker for
+    the first."""
+    runs: list[dict[str, Any]] = []
+    cell_start = cell.get("startIndex")
+    offset = cell_start + 1 if isinstance(cell_start, int) else 0
+    for item in cell.get("content") or []:
+        start = item.get("startIndex", offset)
+        para = item.get("paragraph")
+        if isinstance(para, dict):
+            item_runs = _structure_runs(para, start)
+            runs.extend(item_runs)
+            fallback_end = item_runs[-1]["endIndex"] if item_runs else start + 1
+        else:
+            fallback_end = start + 1
+        offset = item.get("endIndex", fallback_end)
+    return runs
+
+
 def register(tool):
     @tool(annotations=ToolAnnotations(title="Create Document", destructive_hint=True), default=True)
     async def create_doc(
@@ -2213,10 +2340,18 @@ def register(tool):
             - startIndex, endIndex
             Paragraphs also include namedStyleType, text, headingId (Google's internal
             ID for this heading, present only when namedStyleType is HEADING_1..6,
-            TITLE or SUBTITLE — e.g. "h.abc123"; null otherwise), a runs list (each run has text,
-            bold, italic, underline, strikethrough, font_size, link_url; an
-            inline image is a run with type "inlineObject", its inlineObjectId,
-            and its own startIndex/endIndex, and empty text), and
+            TITLE or SUBTITLE — e.g. "h.abc123"; null otherwise), a runs list (one
+            run per paragraph element, each with type, startIndex, endIndex, text,
+            bold, italic, underline, strikethrough, font_size, link_url: a text
+            run is type "textRun"; every non-text element has empty text, its
+            own style and index, and is type "inlineObject" (an inline image,
+            with inlineObjectId), "person"
+            (personId, name, email), "richLink" (richLinkId, title, uri,
+            mimeType), "dateElement" (dateId, displayText), "dropdown"
+            (dropdownId, displayValue), "footnoteReference" (footnoteId,
+            footnoteNumber), "autoText" (autoTextType), "pageBreak",
+            "columnBreak", "horizontalRule" or "equation"; text typed next to
+            one of these takes its style), and
             bullet (null for a non-list paragraph; otherwise {listId,
             nestingLevel} — nestingLevel is 0 for a top-level list item, absent
             from the raw API response in that case, normalized to 0 here so
@@ -2226,7 +2361,9 @@ def register(tool):
             the same nestingLevel — then fix it with create_paragraph_bullets
             (if it isn't listed, through run_tool where available).
             Tables include rows, columns, and a cells list (each cell has row, col,
-            startIndex, endIndex, paragraphStartIndex, text).
+            startIndex, endIndex, paragraphStartIndex, text, and runs: the runs
+            of the cell's own paragraphs, shaped as above, so an image in a cell
+            has an index too; a table nested in the cell isn't included).
 
         Note:
             headingId is the piece needed to build a working in-doc jump link: set
@@ -2262,45 +2399,7 @@ def register(tool):
                     if bullet
                     else None
                 )
-                runs = []
-                for pe in para.get("elements", []):
-                    if "inlineObjectElement" in pe:
-                        # #1070: an inline image occupies one index but has no text.
-                        # Report it with its own index so edits can target it.
-                        ioe = pe["inlineObjectElement"]
-                        runs.append(
-                            {
-                                "type": "inlineObject",
-                                "inlineObjectId": ioe.get("inlineObjectId"),
-                                "startIndex": pe.get("startIndex", 0),
-                                "endIndex": pe.get("endIndex", 0),
-                                "text": "",
-                                "bold": None,
-                                "italic": None,
-                                "underline": None,
-                                "strikethrough": None,
-                                "font_size": None,
-                                "link_url": None,
-                            }
-                        )
-                        continue
-                    tr = pe.get("textRun")
-                    if not tr:
-                        continue
-                    ts = tr.get("textStyle", {})
-                    runs.append(
-                        {
-                            "text": decode_code_run_text(tr.get("content", ""), ts),
-                            "bold": ts.get("bold"),
-                            "italic": ts.get("italic"),
-                            "underline": ts.get("underline"),
-                            "strikethrough": ts.get("strikethrough"),
-                            "font_size": ts["fontSize"].get("magnitude")
-                            if "fontSize" in ts
-                            else None,
-                            "link_url": ts["link"].get("url") if "link" in ts else None,
-                        }
-                    )
+                runs = _structure_runs(para, elem.get("startIndex", 0))
                 elements.append(
                     {
                         "type": "paragraph",
@@ -2320,15 +2419,8 @@ def register(tool):
                     for c, cell in enumerate(row.get("tableCells", [])):
                         content = cell.get("content", [])
                         para_start = content[0].get("startIndex") if content else None
-                        cell_text = "".join(
-                            decode_code_run_text(
-                                pe.get("textRun", {}).get("content", ""),
-                                pe.get("textRun", {}).get("textStyle", {}),
-                            )
-                            for ce in content
-                            if "paragraph" in ce
-                            for pe in ce["paragraph"].get("elements", [])
-                        )
+                        cell_runs = _structure_cell_runs(cell)
+                        cell_text = "".join(r["text"] for r in cell_runs)
                         cells.append(
                             {
                                 "row": r,
@@ -2337,6 +2429,7 @@ def register(tool):
                                 "endIndex": cell.get("endIndex"),
                                 "paragraphStartIndex": para_start,
                                 "text": cell_text.strip(),
+                                "runs": cell_runs,
                             }
                         )
                 elements.append(
