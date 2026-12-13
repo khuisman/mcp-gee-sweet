@@ -751,6 +751,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 - [x] HTML tables: a cell's `colspan`/`rowspan` has no upper limit, so a tiny table can hang the server. `severe/rare`; community PR #1854 fixes it, with #1853; joined the locked fill on the maintainer's OK, 2026-12-10 ([#1846](https://github.com/khuisman/mcp-gee-sweet/issues/1846)) (PR #1854)
 - [ ] An HTML table row shorter than the table crashes the write after the Doc's content has been replaced. `loud/narrow, observed`; a regression once #1854 merges (an unparseable span then parses as 1 and leaves the row short), so it joined the locked fill on the maintainer's OK, 2026-12-13, moved from troodon; lane A ([#1858](https://github.com/khuisman/mcp-gee-sweet/issues/1858))
 - [x] `find_in_doc`: a pathological regex hangs the server. `severe/rare`; needs a real time limit, since a thread doesn't help while Python's regex engine holds the GIL; not alongside #1657/#1154 (same file); joined the locked fill on the maintainer's OK, 2026-12-10 ([#1847](https://github.com/khuisman/mcp-gee-sweet/issues/1847)) (PR #1864)
+- [ ] Log files: create `LOG_FILE`/`ACCESS_LOG_FILE` owner-only, and refuse one another user owns or that has a second hard link. `severe/narrow` (another local user can read the log in a shared directory such as `/tmp`); from community PR #1871's review, builds on it; joined the locked fill on the maintainer's OK, 2026-12-13 ([#1874](https://github.com/khuisman/mcp-gee-sweet/issues/1874))
 
 **Non-lane work (design, docs, live QA, contributors)**
 
