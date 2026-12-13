@@ -18,7 +18,7 @@ from email.mime.text import MIMEText
 from email.utils import getaddresses
 from types import SimpleNamespace
 from typing import ClassVar
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -3397,6 +3397,78 @@ class TestForwardMessage:
         related = next(p for p in parsed.walk() if p.get_content_type() == "multipart/related")
         assert [p.get_content_type() for p in related.iter_parts()] == ["text/html", "image/png"]
         assert list(parsed.iter_attachments()) == []
+
+    async def test_an_html_body_split_into_whole_documents_is_forwarded_whole(self):
+        # Apple Mail sends each chunk of a split body as a whole document, so the
+        # chunks go through _html_body_content one at a time (PR #1873 QA round 2).
+        root = MIMEMultipart("mixed")
+        root.attach(
+            MIMEText("<html><head></head><body><div>FIRST CHUNK</div></body></html>", "html")
+        )
+        root.attach(_inline_image("<img1@x>"))
+        root.attach(
+            MIMEText(
+                "<html><head><style>b{}</style></head><body><div>SECOND CHUNK</div>"
+                '<img src="cid:img1@x"></body></html>',
+                "html",
+            )
+        )
+        root["From"] = "a@example.com"
+        root["Subject"] = "Split documents"
+
+        _, _, parsed, _ = await _forward(root, include_attachments=False)
+
+        plain, html = _bodies(parsed)
+        assert (
+            "<div>FIRST CHUNK</div><style>b{}</style><div>SECOND CHUNK</div>"
+            '<img src="cid:img1@x"></div>'
+        ) in html
+        assert "</body>" not in html
+        assert "FIRST CHUNK\nSECOND CHUNK" in plain
+        related = next(p for p in parsed.walk() if p.get_content_type() == "multipart/related")
+        assert [p.get_content_type() for p in related.iter_parts()] == ["text/html", "image/png"]
+
+    @pytest.mark.parametrize(
+        "html",
+        [
+            '<html><head><link href="cid:img1@example.com"></head><body>x</body></html>',
+            '<body>x</body><img src="cid:img1@example.com">',
+        ],
+    )
+    async def test_a_cid_only_in_what_the_forward_drops_is_not_shown(self, html):
+        original = _forward_original(html=html, inline_cid="<img1@example.com>")
+
+        _, _, parsed, _ = await _forward(original, include_attachments=False)
+
+        assert "image/png" not in [p.get_content_type() for p in parsed.walk()]
+
+    async def test_the_html_is_scanned_for_cids_once_whatever_the_part_count(self):
+        root = MIMEMultipart("related")
+        root.attach(MIMEText('<img src="cid:i0@x"><img src="cid:i2@x">', "html"))
+        for i in range(5):
+            root.attach(_inline_image(f"<i{i}@x>"))
+        root["From"] = "a@example.com"
+        root["Subject"] = "Many inline parts"
+
+        with patch.object(gmail_module, "_shown_cids", wraps=gmail_module._shown_cids) as spy:
+            _, _, parsed, _ = await _forward(root, include_attachments=False)
+
+        assert spy.call_count == 1
+        kept = [p["Content-ID"] for p in parsed.walk() if p.get_content_type() == "image/png"]
+        assert kept == ["<i0@x>", "<i2@x>"]
+
+
+class TestShownCids:
+    def test_collects_each_value_as_written_and_decoded_lowercased(self):
+        html = "<img src='CID:A%20B@x'><img src=cid:c@x>url(cid:d@x)"
+
+        assert gmail_module._shown_cids(html) == {"a%20b@x", "a b@x", "c@x", "d@x"}
+
+    @pytest.mark.parametrize("html", ["cid:" * 500_000, "cid:a" * 400_000, "cid:a " * 300_000])
+    def test_hostile_html_takes_linear_time(self, html):
+        start = time.perf_counter()
+        gmail_module._shown_cids(html)
+        assert time.perf_counter() - start < 1.0
 
 
 class TestHtmlBodyContent:

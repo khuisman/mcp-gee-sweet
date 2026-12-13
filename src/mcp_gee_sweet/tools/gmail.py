@@ -23,7 +23,7 @@ from html import escape as _html_escape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import unquote
 
 import anyio
 from mcp.server.elicitation import render_elicitation_schema
@@ -1038,10 +1038,10 @@ _FORWARDED_HEADERS = ("From", "Date", "Subject", "To", "Cc")
 
 _FORWARD_DIVIDER = "---------- Forwarded message ---------"
 
-# What may follow a cid: URL in HTML: the end of an attribute value or of the text.
-_CID_URL_END = frozenset("\"' \t\n\r\f>)&;")
-# The characters RFC 2392's URL-encoding of a Content-ID may leave as they are.
-_CID_SAFE = "@.!$&'()*+,;=:-_~"
+# A cid: URL in (lowercased) HTML, its value running to the end of an attribute
+# value or of the text. One negated class with no alternation can't backtrack, and
+# finditer's matches don't overlap, so a scan is linear in the text.
+_CID_URL_RE = re.compile(r"cid:([^\"' \t\n\r\f>)&;]*)")
 
 
 @dataclass
@@ -1124,32 +1124,45 @@ def _html_body_content(html: str) -> str:
     return "".join(styles) + content
 
 
-def _references_cid(part: Message, lowered_html: str) -> bool:
-    """Whether HTML (lowercased) shows `part` through a cid: URL naming its
-    Content-ID, as written or URL-encoded. Each find starts past the last, so it's
-    linear in the text."""
-    cid = str(part["Content-ID"] or "").strip().removeprefix("<").removesuffix(">").strip()
-    if not cid:
-        return False
-    for token in {f"cid:{cid}".lower(), f"cid:{quote(cid, safe=_CID_SAFE)}".lower()}:
-        i = lowered_html.find(token)
-        while i != -1:
-            end = i + len(token)
-            if end == len(lowered_html) or lowered_html[end] in _CID_URL_END:
-                return True
-            i = lowered_html.find(token, i + 1)
-    return False
+def _shown_cids(html: str) -> set[str]:
+    """Every Content-ID the HTML shows by a cid: URL, lowercased, both as written
+    and URL-decoded (RFC 2392 URL-encodes it). One pass over the text, so checking
+    every inline part against it is a set lookup each, never a scan per part (PR
+    #1873 QA round 2)."""
+    cids: set[str] = set()
+    for match in _CID_URL_RE.finditer(html.lower()):
+        value = match.group(1)
+        cids.add(value)
+        cids.add(unquote(value))
+    return cids
+
+
+def _content_id(part: Message) -> str:
+    """A part's Content-ID without its angle brackets, lowercased; "" without one."""
+    cid = str(part["Content-ID"] or "").strip().removeprefix("<").removesuffix(">")
+    return cid.strip().lower()
 
 
 def _joined_text(first: Message | None, more: list[Message], *, separator: str) -> str | None:
-    """A body's text with its later parts (_split_parts' join_bodies) appended in
-    order, each after `separator` unless the text so far ends with a line break."""
+    """A plain body's text with its later parts (_split_parts' join_bodies)
+    appended in order, each after `separator` unless the text so far ends with a
+    line break."""
     text = _part_text(first)
     for part in more:
         if text and separator and not text.endswith(("\n", "\r")):
             text += separator
         text = (text or "") + (_part_text(part) or "")
     return text
+
+
+def _forwarded_html(first: Message | None, more: list[Message]) -> str | None:
+    """What a forward shows of an HTML body: each part's _html_body_content, joined
+    in order. Each part goes through it alone, since a client that splits its body
+    around an inline image sends every chunk as a whole document, and one pass over
+    the joined text stopped at the first </body> (PR #1873 QA round 2)."""
+    if first is None:
+        return None
+    return "".join(_html_body_content(_part_text(p) or "") for p in [first, *more])
 
 
 def _build_forward(
@@ -1171,10 +1184,15 @@ def _build_forward(
     quoted = [(name, _unfold(headers.get(name))) for name in _FORWARDED_HEADERS]
     quoted = [(name, value) for name, value in quoted if value]
     plain = _joined_text(parts.plain, parts.more_plain, separator="\n")
-    html = _joined_text(parts.html, parts.more_html, separator="")
-    lowered_html = (html or "").lower()
-    shown = [p for p in parts.inline if _references_cid(p, lowered_html)]
-    unshown = [p for p in parts.inline if not _references_cid(p, lowered_html)]
+    html = _forwarded_html(parts.html, parts.more_html)
+    # Read from the HTML the forward carries, so a cid: only in what it drops (the
+    # <head>, after </body>) doesn't count as shown.
+    cids = _shown_cids(html or "")
+    shown: list[Message] = []
+    unshown: list[Message] = []
+    for part in parts.inline:
+        cid = _content_id(part)
+        (shown if cid and cid in cids else unshown).append(part)
     if plain is None:
         plain = _html_to_text(html) if html else ""
 
@@ -1191,7 +1209,7 @@ def _build_forward(
         )
         html_body = (
             f'<div class="gmail_quote"><div dir="ltr" class="gmail_attr">{header_html}'
-            f"</div><br><br>{_html_body_content(html)}</div>"
+            f"</div><br><br>{html}</div>"
         )
         if note:
             note_html = "<br>".join(_html_escape(line) for line in note.splitlines())
