@@ -688,6 +688,7 @@ async def _create_doc_with_content(
     revoke_sharing: bool,
     auto_downscale: bool,
     source_dir: Path | None = None,
+    raise_http_errors: bool = False,
 ) -> dict[str, Any]:
     """create_doc's body: creates the Doc, then writes `content` through
     _apply_doc_content. Shared with upload_file's Markdown-to-Doc path (#1102), so
@@ -699,7 +700,8 @@ async def _create_doc_with_content(
     AppliedContent's response_fields (images, dropped_links); {"error"} when the
     create hits the storage quota or the content can't be converted (nothing is
     created then); and {"error", "docId"} plus those fields when the content step
-    fails after the create."""
+    fails after the create. raise_http_errors=True raises the create's quota error
+    instead, for upload_file, a Drive tool, which ends on it like every other (#1340)."""
     converted = None
     if content:
         try:
@@ -718,7 +720,7 @@ async def _create_doc_with_content(
     try:
         doc = await _create_doc_file(lc, file_body, target_folder_id)
     except HttpError as e:
-        if is_storage_quota_error(e):
+        if is_storage_quota_error(e) and not raise_http_errors:
             return {"error": _quota_error_text(drive_service)}
         raise
 

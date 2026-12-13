@@ -107,6 +107,8 @@ from .auth import (  # noqa: E402
 from .http_auth import BearerAuth  # noqa: E402
 from .http_transport import track_refresh_failures  # noqa: E402
 from .sse_shutdown import SingleResponseGuard  # noqa: E402
+from .tools.drive import _quota_error_text  # noqa: E402
+from .tools.http_errors import is_storage_quota_error  # noqa: E402
 
 
 def _configured_value() -> str | None:
@@ -244,6 +246,11 @@ def _client_error(exc: Exception, ctx) -> tuple[str, int] | None:
         )
     if isinstance(exc, MissingOAuthScopesError):
         return text, 401
+    if is_storage_quota_error(exc):
+        # Every tool's storageQuotaExceeded gets the same advice, picked for this
+        # call's identity (#670, #1009), here rather than at each tool (#1340).
+        service = getattr(reauth.lifespan_context(ctx), "drive_service", None)
+        return _quota_error_text(service), 500
     if isinstance(exc, _CLIENT_VISIBLE_ERRORS):
         return text, 500
     return None

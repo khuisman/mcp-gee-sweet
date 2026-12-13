@@ -1173,7 +1173,7 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 ---
 
 ### TC-D303: A quote in `folder_id` stays inside the quoted value (#1084) ⚠️ local-filesystem
-**Purpose:** `transfer.py`'s four `files().list()` sites (`download_folder`, `sync_folder`'s Drive listing, and the `skip_if_exists` checks in `upload_local_folder` and `upload_local_file`) now escape the caller's folder ID with `_escape_drive_query_value`. Unit tests pin the escaped string. This case checks that Drive itself reads `\'` as a literal quote.
+**Purpose:** `transfer.py`'s four `files().list()` sites (`download_folder`, `sync_folder`'s Drive listing, and the `skip_if_exists` checks in `upload_local_folder` and `upload_local_file`) now escape the caller's folder ID (with `_escape_drive_query_value`, since #1166 `_drive_query_literal`). Unit tests pin the escaped string. This case checks that Drive itself reads `\'` as a literal quote.
 
 **Setup:**
 1. A local directory holding `a.txt`, `b.txt` and `new.txt`, with different content from the Drive `a.txt` below. Backdate the local `a.txt` so it's older than the Drive copy will be: `touch -t <an hour ago, as YYYYMMDDhhmm> <local dir>/a.txt`.
@@ -1205,6 +1205,8 @@ Run against PR #1140's merge in an isolated service-account sandbox on a Shared 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — step 1 returned Drive's 404 "File not found: ." for `q='x\' in parents or trashed=true or \'y' in parents and trashed=false`, no listing, no local dir created; step 2 `downloaded: [a.txt]`; step 3 a.txt `download` ("drive newer by 3636s"), b.txt/new.txt `upload` (local only), nothing else; step 4 `skipped: true` with the Drive a.txt ID; step 5 uploaded `[b.txt, new.txt]`, skipped `[a.txt]`, list_files one of each. Note: step 1 came back as a `{"error": ...}` result rather than a raised error (still a clean not-found).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — (folder `QA-TC-D303` and canary under the run folder, canary trashed). Step 1 returned `{"error"}` with Drive's 404 "File not found: ." for `q='x\' in parents or trashed=true or \'y' in parents and trashed=false`, no listing, no local dir created. Step 2 `downloaded: ["a.txt"]`. Step 3 dry-run: `a.txt` download "drive newer by 10858s", `b.txt`/`new.txt` upload "local only", nothing else. Step 4 `skipped: true` with the Drive a.txt ID. Step 5 `uploaded: [b.txt, new.txt]`, `skipped: [a.txt]`; `list_files` one of each.
+
+**Result (2026-12-13) ✅ PASS — PR #1877 QA round 1 (Kit), head `668bd6b3`, via `mcp-gee-sweet-kit` (OAuth) on the Shared Drive.** Step 1 raised a tool error, Drive's 404 "File not found: ." for `q='x\' in parents or trashed=true or \'y' in parents and trashed=false`: no listing, and no local directory created. Step 2 `downloaded: ["a.txt"]`. Step 3 dry run: `a.txt` `download` "drive newer by 10840s", `b.txt`/`new.txt` `upload` "local only", nothing else. Step 4 `skipped: true` with the Drive `a.txt`'s ID. Step 5 `uploaded: [b.txt, new.txt]`, `skipped: [a.txt]`; `list_files` showed one of each name. Folder and canary trashed, local directories deleted.
 
 ---
 
@@ -4158,3 +4160,57 @@ Trash each `{FOLDER_ID}` with its contents, then `rm -rf /tmp/qa-304`.
 **Result (2026-12-06) ✅ PASS — PR #1800 QA round 2, head `2e69dd6b` (4 at once, anyio task group), via `mcp-gee-sweet-kit` (OAuth, not the service account) on the Shared Drive.** Call 1 returned to the client in 454.6 s (access log), with TC-D304's three runs on the same server part of that time. It listed 1,005 `uploaded` in sorted order (`f0001.txt` … `f1005.txt`) and `failed` = `zz-unreadable.txt` (Errno 13). No upload got a rate-limit refusal. Step 2: one `WARNING … upload_local_folder: zz-unreadable.txt failed: [Errno 13] Permission denied: …` line from this run. Call 3: 1,005 `f*.txt` planned `skip` "in sync", and `zz-unreadable.txt` planned `upload` "local only". Progress notifications still weren't observable, since Claude Code moved the call to the background.
 
 **Result (2026-12-06) ✅ PASS — ankylosaurus release pass, #1416 re-check by Aziz @ bf953110 (contains 7730af80, merged PR #1800), a throwaway stdio server from that source, service account on the Shared Drive, `DEBUG_LEVEL=INFO` + `LOG_FILE` set; local files under the job's scratch dir instead of /tmp** — Call 1 returned to the client in **496 s** (no timeout; the ornithomimus run took ~1,990 s): `uploaded` 1,005 names in sorted order, `f0001.txt` first, `f1005.txt` last; `failed` exactly one entry, `zz-unreadable.txt`, `[Errno 13] Permission denied`. The client received **1,006 progress notifications**, the last `1006/1006`. Step 2: one `WARNING mcp_gee_sweet.tools.drive.transfer upload_local_folder: zz-unreadable.txt failed: [Errno 13] Permission denied: …` line. Call 3 (dry run, `result_local_path`): all 1,005 `f*.txt` planned `skip` "in sync", none `conflict`/`collision`; `zz-unreadable.txt` planned `upload` ("local only"). Folder trashed, local files removed with the scratch dir.
+
+### TC-D334: A Drive error that ends a transfer call is a logged tool error (#1340) ⚠️ local-filesystem
+
+**Background:** #1278 (#1275) made `upload_local_file`, `upload_local_folder`, `download_folder` and `sync_folder` return a Drive error as `{"error": ...}`. The client saw the same text it had seen as a tool error, but the server stopped logging the error and recorded the call as a 200, while `download_file` and `upload_file` still raised. Since #1340 every Drive tool raises an error that ends its call. The server logs it with its traceback, records a 500, and gives the client its text as a tool error. A storage-quota error gets the identity's advice there, not in each tool. One file's failure inside a folder call is still a `failed` entry.
+
+**Setup**
+1. The server must log to a file: `DEBUG_LEVEL=INFO` and `LOG_FILE` in its `.env`. Call that file `{LOG}`. Without one, run the tool calls and skip the log checks.
+2. `rm -rf /tmp/qa-334 && mkdir -p /tmp/qa-334/src && printf x > /tmp/qa-334/src/a.txt`
+
+**Tool calls**
+1. `upload_local_file(local_path="/tmp/qa-334/src/a.txt", parent_folder_id="qa-bogus-folder-1340")`
+2. `upload_local_folder(local_path="/tmp/qa-334/src", parent_folder_id="qa-bogus-folder-1340")`
+3. `download_folder(folder_id="qa-bogus-folder-1340", local_path="/tmp/qa-334/down")`
+4. `sync_folder(folder_id="qa-bogus-folder-1340", local_path="/tmp/qa-334/src")`
+5. `grep -E '"TOOL (upload_local_file|upload_local_folder|download_folder|sync_folder)" ' {LOG} | tail -4`
+6. `grep -c "Reporting HttpError to the client" {LOG}` before call 1 and again after call 4.
+
+**Checks**
+- Calls 1–4 each fail as a tool error (`isError: true`) whose text is Drive's `HttpError 404 … "File not found: ."` (Drive leaves the ID out of this message). None returns a result with an `error` key.
+- `/tmp/qa-334/down` doesn't exist after call 3.
+- Step 5: four lines, one per tool, each with status `500`.
+- Step 6: the count went up by 4, one `WARNING` with a traceback per call.
+
+**Teardown**
+`rm -rf /tmp/qa-334`
+
+**Result (2026-12-13) ✅ PASS — PR #1877 QA round 1 (Kit), head `668bd6b3`, via `mcp-gee-sweet-kit` (OAuth) on the Shared Drive; `LOG_FILE`/`ACCESS_LOG_FILE` set.** Calls 1–4 each failed as a tool error with Drive's `HttpError 404 … "File not found: ."`; none returned an `error` key. `/tmp/qa-334/down` didn't exist after call 3. Step 5: four access-log lines, `upload_local_file`, `upload_local_folder`, `download_folder`, `sync_folder`, each `500`. Step 6: four `WARNING mcp_gee_sweet.server Reporting HttpError to the client` lines from these calls, each followed by a traceback from this worktree's `server.py`. The total count went up by more than 4, because other team servers write to the same `/tmp/mcp-gee-sweet.log`. Matched these four by timestamp and request URL instead.
+
+### TC-D335: A backslash in a Drive query value is escaped (#1166) ⚠️ local-filesystem
+
+**Background:** the MIME filter's escape handled the single quote but not the backslash, so a value ending in `\` escaped the closing quote and Drive answered with a 400. `_upload_local_file`'s name lookup escaped by hand. Every value a Drive query compares now goes through `_drive_query_literal`.
+
+In the calls below, `text/plain\` is the MIME string ending in one backslash (`"text/plain\\"` in JSON), and `qa\` is a file name ending in one backslash.
+
+**Setup**
+1. `create_folder(name="qa-335-escaping", parent_folder_id="{FOLDER_ID}")`; call the returned ID `{P}`.
+2. `rm -rf /tmp/qa-335 && mkdir -p /tmp/qa-335/src && printf x > '/tmp/qa-335/src/qa\'`
+
+**Tool calls**
+1. `list_files(folder_id="{P}", mime_type="text/plain\")`
+2. `search_files(query="qa", mime_type="text/plain\")`
+3. `download_folder(folder_id="{P}", local_path="/tmp/qa-335/down", mime_type_filter="text/plain\")`
+4. `upload_local_file(local_path="/tmp/qa-335/src/qa\", parent_folder_id="{P}")`
+5. The same call again.
+
+**Checks**
+- Calls 1–3 succeed with nothing found: `list_files` returns `[]`, `search_files` returns `files: []` with no `error`, and `download_folder` returns empty `downloaded` and `failed`. No call reports a 400 or `Invalid Value`.
+- Call 4 uploads a file named `qa\` (`skipped: false`).
+- Call 5 returns `skipped: true` with call 4's `fileId`: the name lookup matched the backslash literally.
+
+**Teardown**
+Trash `{P}` with its contents, then `rm -rf /tmp/qa-335`.
+
+**Result (2026-12-13) ✅ PASS — PR #1877 QA round 1 (Kit), head `668bd6b3`, via `mcp-gee-sweet-kit` (OAuth) on the Shared Drive.** Call 1 `list_files` returned `[]`. Call 2 `search_files` returned `{"files": [], "exhaustive": true}` with no `error`. Call 3 `download_folder` returned empty `downloaded`/`failed`. No call reported a 400. Call 4 uploaded `qa\` (`skipped: false`). Call 5 returned `skipped: true` with call 4's `fileId`. Folder trashed, `/tmp/qa-335` removed.

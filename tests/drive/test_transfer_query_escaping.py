@@ -135,8 +135,9 @@ class TestDownloadFolderQuery:
         assert _q(svc) == f"'{ESCAPED_PROBE}' in parents and trashed=false"
 
     async def test_escaped_id_and_mime_filter_coexist(self, tmp_path):
-        # The mime filter was already escaped (#1054 review); the folder ID now
-        # is too, and neither escape may leak into the other value.
+        # Both values go through _drive_query_literal (#1166), and neither escape
+        # may leak into the other value. A backslash in the MIME type is
+        # tests/drive/test_drive_query_literal.py's case.
         svc = _drive_svc()
         ctx = _make_ctx(drive_service=svc, drive_folder_cache=MagicMock())
 
