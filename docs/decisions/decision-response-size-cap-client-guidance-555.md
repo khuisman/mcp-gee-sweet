@@ -42,7 +42,7 @@ Claude Code over HTTP/SSE also refuses a response over 16 MiB, as LibreChat does
    - **Truncate** (Cline, Codex, Open WebUI, ChatGPT): the model silently gets part of the result. A middle-cut JSON array looks like data and isn't all of it. This server's over-cap error says how to narrow the call where the tool has a narrower (a range, a time window, a page size), and offers `local_path` only when the local-file policy allows it (by default not outside stdio). A cap that trips before the client's limit swaps silent partial data for that error. `list_calendar_acl` passes no hint, so its error names only the setting.
    - **No limit** (Roo Code, Continue, Zed): a 1,000,000-char result is about 250,000 tokens*, beyond most models' context windows. Lower the cap to something the model's context can hold.
 3. **The cap applies only to the tools listed for `MAX_TOOL_RESPONSE_CHARS` in [configuration.md](../configuration.md)** (24 at this snapshot; the list there was brought up to date in this PR, since ten tools that enforce the cap were missing from it). Every other tool's result reaches the client whatever its size, so on a truncating client a lower cap narrows the gap without closing it.
-4. **The server and the client measure different text, and the client's is usually longer.** The server counts `len(json.dumps(result))`, compact JSON. The client receives mcp's text content, `pydantic_core.to_json(result, indent=2)` (`func_metadata.py`), and a tool with an output schema sends a structured copy too. Measured on sample results: a grid of short cells was 2.2–2.8 times longer as the client gets it, a list of file records 1.2 times, and a Doc's Markdown (one long string) the same length. Only heavily non-ASCII text counts higher on the server's side, since `json.dumps` escapes each such character to 6. So a cap equal to the client's limit trips *late*: the client truncates results the server let through. The suggested values below are therefore about a third of each client's limit.
+4. **The server and the client measure different text, and the client's is usually longer.** The server counts `len(json.dumps(result))`, compact JSON. The client receives mcp's text content, `pydantic_core.to_json(result, indent=2)` (`func_metadata.py`), and a tool with an output schema sends a structured copy too. Measured on sample results: a list of file records was 1.2 times longer as the client gets it, a grid of short cells 2.2–2.9 times, a single-column grid of short values 3.3–4.2 times (`[[1]]*1000` is 4.19, the widest gap measured; a single-column range read through `get_multiple_sheet_data` or `find_in_spreadsheet` has this shape), and a Doc's Markdown (one long string) the same length. Only heavily non-ASCII text counts higher on the server's side, since `json.dumps` escapes each such character to 6. So a cap equal to the client's limit trips *late*: the client truncates results the server let through. The suggested values below are therefore about a fifth of each client's limit, which covers every shape measured. A third, as first proposed, let single-column grids through (PR #1878 QA round 2).
 
 ## Decision
 
@@ -51,12 +51,12 @@ Document per-client guidance for operators in [configuration.md](../configuratio
 | Client | Suggested `MAX_TOOL_RESPONSE_CHARS` |
 |---|---|
 | Claude Code, Cursor, VS Code / Copilot, Gemini CLI, Goose | default (`1000000`) |
-| claude.ai / Claude Desktop chat, as a remote connector | `50000` (a third of ~150,000) |
-| Open WebUI | `33000`, or a third of its own `TOOL_OUTPUT_MAX_CHARS` if changed |
-| Codex CLI | `13000` (a third of ~40,000 bytes) |
-| Cline | raise Cline's own limit; a third of 8,000 (about `2600`) refuses most useful results |
-| ChatGPT | unknown; start near `13000` and lower it if results arrive cut |
-| Roo Code, Continue, Zed | about a third of what the model's context should hold, e.g. `35000`–`70000` |
+| claude.ai / Claude Desktop chat, as a remote connector | `30000` (a fifth of ~150,000) |
+| Open WebUI | `20000`, or a fifth of its own `TOOL_OUTPUT_MAX_CHARS` if changed |
+| Codex CLI | `8000` (a fifth of ~40,000 bytes) |
+| Cline | raise Cline's own limit; a fifth of 8,000 (about `1600`) refuses most useful results |
+| ChatGPT | unknown; start near `8000` and lower it if results arrive cut |
+| Roo Code, Continue, Zed | about a fifth of what the model's context should hold, e.g. `20000`–`40000` |
 
 The code and the default don't change in this decision.
 

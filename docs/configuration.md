@@ -263,17 +263,17 @@ A tool that would return more than `MAX_TOOL_RESPONSE_CHARS` characters returns 
 - **The client truncates a large result.** The model gets part of the data without knowing what's missing. Set the cap low enough that this server refuses first, so the model gets an error it can act on instead.
 - **The client has no limit.** The whole result goes into the model's context. Set the cap to what the context window can hold.
 
-**The server and the client measure different text.** The server counts the result as compact JSON. The client gets it as indented JSON, which for a grid of short cells or a list of records is up to about 2.8 times longer; prose, such as a Doc as Markdown, is about the same length either way. So the values below are about a third of each client's own limit, which keeps the cap ahead of the client for every shape of result.
+**The server and the client measure different text.** The server counts the result as compact JSON. The client gets it as indented JSON, which is longer: about 1.2 times for a list of records, 2–3 times for a grid of short cells, and up to about 4.2 times for a single-column grid of short values, the widest gap measured. Prose, such as a Doc as Markdown, is about the same length either way. So the values below are about a fifth of each client's own limit, which keeps the cap ahead of the client for every shape measured.
 
 | Client | What it does past its own limit | Suggested `MAX_TOOL_RESPONSE_CHARS` |
 |---|---|---|
 | Claude Code, Cursor, VS Code / GitHub Copilot, Gemini CLI, Goose | saves to a file | default (`1000000`) |
-| claude.ai / Claude Desktop chat, as a remote connector | documented maximum ~150,000 characters | `50000` |
-| Open WebUI | truncates at 100,000 characters (`TOOL_OUTPUT_MAX_CHARS`) | `33000`, or a third of its own setting if you changed it |
-| OpenAI Codex CLI | truncates at each model's limit, 10,000 tokens (about 40,000 bytes) for the listed models | `13000` |
-| Cline | truncates at 8,000 characters | raise Cline's own limit (`CLINE_MESSAGE_BUILDER_MAX_TOOL_RESULT_CHARS`); a cap of about `2600` refuses most useful results |
-| ChatGPT (developer mode) | truncates; limit not documented | start near `13000`, lower it if results arrive cut |
-| Roo Code, Continue, Zed | no limit found | about a third of what your model's context should hold, e.g. `35000`–`70000` |
+| claude.ai / Claude Desktop chat, as a remote connector | documented maximum ~150,000 characters | `30000` |
+| Open WebUI | truncates at 100,000 characters (`TOOL_OUTPUT_MAX_CHARS`) | `20000`, or a fifth of its own setting if you changed it |
+| OpenAI Codex CLI | truncates at each model's limit, 10,000 tokens (about 40,000 bytes) for the listed models | `8000` |
+| Cline | truncates at 8,000 characters | raise Cline's own limit (`CLINE_MESSAGE_BUILDER_MAX_TOOL_RESULT_CHARS`); a cap of about `1600` refuses most useful results |
+| ChatGPT (developer mode) | truncates; limit not documented | start near `8000`, lower it if results arrive cut |
+| Roo Code, Continue, Zed | no limit found | about a fifth of what your model's context should hold, e.g. `20000`–`40000` |
 
 These limits come from each client's documentation and source code as of 2026-12-13. They weren't tested against a running client, and clients change them between releases. The cap covers only the tools listed for `MAX_TOOL_RESPONSE_CHARS` in the [table above](#environment-variables): any other tool's result reaches the client whatever its size. Details and sources: [decision-response-size-cap-client-guidance-555.md](decisions/decision-response-size-cap-client-guidance-555.md).
 
