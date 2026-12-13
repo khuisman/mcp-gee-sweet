@@ -1431,6 +1431,9 @@ A forward's subject is its original's behind `Fwd: ` (`Fwd: [mcp-qa:attachments]
 
 **Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — same as round 1: subject, note, divider block and body, body_html null, mcp-qa.pdf (191) and mcp-qa.csv (27), new thread; fixture keeps Label_1. Trashed.
 
+
+**Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede** — as round 1: subject, note, divider block and body, mcp-qa.pdf (191) and mcp-qa.csv (27), new thread; fixture keeps Label_1. Trashed.
+
 ---
 
 ### TC-GM72: `include_attachments: false` forwards without them (issue #1206) ⚠️ destructive
@@ -1449,6 +1452,9 @@ A forward's subject is its original's behind `Fwd: ` (`Fwd: [mcp-qa:attachments]
 
 
 **Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — attachments `[]`; subject and forwarded block as expected. Trashed.
+
+
+**Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede** — attachments `[]`; subject and forwarded block as expected. Trashed.
 
 ---
 
@@ -1471,6 +1477,9 @@ A forward's subject is its original's behind `Fwd: ` (`Fwd: [mcp-qa:attachments]
 
 **Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — body_html holds the divider, `<p>Inline image fixture.</p>` and `cid:mcp-qa-inline-png`; one image/png attachment, filename null, size 70 (kept: the HTML shows it by cid:). Trashed.
 
+
+**Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede** — body_html holds the divider and `cid:mcp-qa-inline-png`; one image/png attachment, filename null, size 70. Trashed.
+
 ---
 
 ### TC-GM74: A `Fwd:` or `FW:` subject isn't prefixed again (issue #1206) ⚠️ destructive
@@ -1491,6 +1500,9 @@ A forward's subject is its original's behind `Fwd: ` (`Fwd: [mcp-qa:attachments]
 
 
 **Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — B and C both `FW: [mcp-qa:tc-gm74] outlook prefix`; C holds two divider blocks. All three trashed.
+
+
+**Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede** — B and C both `FW: [mcp-qa:tc-gm74] outlook prefix`; C holds two divider blocks. All three trashed.
 
 ---
 
