@@ -6,6 +6,8 @@ import logging
 import math
 from bisect import bisect_left
 from collections.abc import Awaitable, Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from itertools import accumulate, pairwise
 from pathlib import PurePath
@@ -2459,7 +2461,12 @@ async def fill_tables(docs_service, doc_id: str, tables: list[Table], images: Ce
     """
     if not tables:
         return
+    with _table_grid_scope():
+        await _fill_tables(docs_service, doc_id, tables, images)
 
+
+async def _fill_tables(docs_service, doc_id: str, tables: list[Table], images: CellImages) -> None:
+    """fill_tables' body, inside its _table_grid_scope."""
     has_nested = any(
         any(isinstance(child, Table) for child in cell.children)
         for table in tables
@@ -2664,11 +2671,8 @@ def _ast_cell_to_doc_cell(doc_table: dict, ast_table: Table, r: int, ast_col: in
     doc_rows = doc_table.get("tableRows", [])
     if r >= len(doc_rows):
         return None
-    phantom = _build_phantom_set(ast_table)
-    ast_row = ast_table.rows[r]
-    total_cols = max((sum(c.colspan for c in row.cells) for row in ast_table.rows), default=0)
     doc_cells = sorted(doc_rows[r].get("tableCells", []), key=lambda c: c.get("startIndex", 0))
-    mapping = _physical_to_ast_indices(r, ast_row, phantom, total_cols)
+    mapping = _table_grid(ast_table).mappings[r]
     for doc_cell, ast_cell_idx in zip(doc_cells, mapping, strict=True):
         if ast_cell_idx == ast_col:
             return doc_cell
@@ -3088,8 +3092,64 @@ async def _apply_merges(
     return updated
 
 
+@dataclass(frozen=True)
+class _TableGrid:
+    """One table's cell layout, worked out once (#1858): the slots a merge covers
+    (_build_phantom_set's), the table's column count, and each row's physical-to-AST
+    cell mapping (_physical_to_ast_indices')."""
+
+    phantom: set[tuple[int, int]]
+    total_cols: int
+    mappings: list[list[int | None]]
+
+
+# Each table's grid, by id, for the length of one fill_tables call (#1858). The fill
+# looks a table's grid up per call and per cell; building it each time cost the
+# table's whole grid on every lookup. The table is held with its grid, so its id
+# can't be reused while the scope is open, and the AST isn't changed during a fill.
+_TABLE_GRIDS: ContextVar[dict[int, tuple[Table, _TableGrid]] | None] = ContextVar(
+    "_TABLE_GRIDS", default=None
+)
+
+
+@contextmanager
+def _table_grid_scope() -> Iterator[None]:
+    """Reuse each table's grid until the block ends; a scope already open is kept."""
+    if _TABLE_GRIDS.get() is not None:
+        yield
+        return
+    token = _TABLE_GRIDS.set({})
+    try:
+        yield
+    finally:
+        _TABLE_GRIDS.reset(token)
+
+
+def _table_grid(ast_table: Table) -> _TableGrid:
+    """ast_table's _TableGrid: built here, or reused inside a _table_grid_scope."""
+    grids = _TABLE_GRIDS.get()
+    if grids is not None:
+        held = grids.get(id(ast_table))
+        if held is not None and held[0] is ast_table:
+            return held[1]
+    phantom = _compute_phantom_set(ast_table)
+    total_cols = max((sum(c.colspan for c in row.cells) for row in ast_table.rows), default=0)
+    mappings = [
+        _physical_to_ast_indices(r, row, phantom, total_cols)
+        for r, row in enumerate(ast_table.rows)
+    ]
+    grid = _TableGrid(phantom=phantom, total_cols=total_cols, mappings=mappings)
+    if grids is not None:
+        grids[id(ast_table)] = (ast_table, grid)
+    return grid
+
+
 def _build_phantom_set(ast_table: Table) -> set[tuple[int, int]]:
     """Return (row, col) logical positions covered by rowspan from a cell in an earlier row."""
+    return _table_grid(ast_table).phantom
+
+
+def _compute_phantom_set(ast_table: Table) -> set[tuple[int, int]]:
     phantom: set[tuple[int, int]] = set()
     for r, ast_row in enumerate(ast_table.rows):
         col = 0
@@ -3131,9 +3191,13 @@ def _physical_to_ast_indices(
             mapping.append(None)
         elif (r, col) in phantom:
             mapping.append(None)  # rowspan phantom — physical but owned by an earlier row
-        else:
+        elif ast_idx < len(ast_row.cells):
             mapping.append(ast_idx)
             ast_idx += 1
+        else:
+            # A slot no cell of the row reaches (a short row the parser didn't pad,
+            # #1858): the doc cell stays empty rather than naming a cell that isn't there.
+            mapping.append(None)
     return mapping
 
 
@@ -3145,7 +3209,7 @@ def _build_merge_requests(doc_tables: list[dict], ast_tables: list[Table]) -> li
         if table_start is None:
             continue
 
-        phantom = _build_phantom_set(ast_table)
+        phantom = _table_grid(ast_table).phantom
 
         for r, ast_row in enumerate(ast_table.rows):
             logical_col = 0
@@ -3291,15 +3355,14 @@ def _doc_and_ast_cells(doc_table: dict, ast_table: Table):
 
     Doc cells are sorted by startIndex: after mergeTableCells, the API may return covered
     (phantom) cells last rather than in column order."""
-    phantom = _build_phantom_set(ast_table)
-    total_cols = max((sum(c.colspan for c in row.cells) for row in ast_table.rows), default=0)
-    if total_cols == 0:
+    grid = _table_grid(ast_table)
+    if grid.total_cols == 0:
         return
     for r, (doc_row, ast_row) in enumerate(
         zip(doc_table.get("tableRows", []), ast_table.rows, strict=True)
     ):
         doc_cells = sorted(doc_row.get("tableCells", []), key=lambda c: c.get("startIndex", 0))
-        mapping = _physical_to_ast_indices(r, ast_row, phantom, total_cols)
+        mapping = grid.mappings[r]
         for col, (doc_cell, ast_cell_idx) in enumerate(zip(doc_cells, mapping, strict=True)):
             if ast_cell_idx is not None:
                 yield r, col, doc_cell, ast_row.cells[ast_cell_idx]

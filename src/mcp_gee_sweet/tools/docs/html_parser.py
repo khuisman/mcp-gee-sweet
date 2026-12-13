@@ -1039,6 +1039,89 @@ def _cell_span(value: str | None) -> int:
     return min(max(1, number), _MAX_CELL_SPAN)
 
 
+# The most grid slots (rows x columns, counting every slot a colspan or rowspan
+# covers) one table may take (#1858). The emitter inserts that many Docs cells
+# and walks every slot to map them, so a grid past this, which a few kilobytes
+# of spans can build, is refused before the Doc is touched. Far past any table
+# a Doc holds comfortably.
+_MAX_TABLE_GRID_CELLS = 50_000
+
+
+class TableTooLargeError(ValueError):
+    """A table whose grid is over _MAX_TABLE_GRID_CELLS (#1858): the caller's
+    content, not a bug, so the conversion's caller reports it without a
+    traceback."""
+
+
+def _table_too_large(rows: int, columns: int | None = None) -> TableTooLargeError:
+    shape = f"{rows} rows by {columns} columns" if columns else f"{rows} rows"
+    return TableTooLargeError(
+        f"A table of {shape}, counting the cells its colspan and rowspan "
+        f"attributes cover, is over the limit of {_MAX_TABLE_GRID_CELLS:,} cells "
+        "for one table."
+    )
+
+
+def _grid_rows(rows: list[Row]) -> list[Row]:
+    """The table's rows placed on a grid as a browser places them (the HTML table
+    model), each row padded to the table's width (#1858), so the emitter's
+    phantom-set walk maps every Docs cell to an AST cell:
+
+    - a rowspan stops at the table's last row, so mergeTableCells never names a
+      row the table doesn't have;
+    - a colspan stops at a slot an earlier row's rowspan already covers, where a
+      browser would overlap the two cells and Docs can't;
+    - a row with fewer slots than the widest (a short row, or a row a rowspan
+      pushed wider) gets empty 1x1 cells after its own, where a browser draws
+      none, since a Docs row has a cell in every column.
+
+    Refuses (TableTooLargeError) a grid over _MAX_TABLE_GRID_CELLS, counting as
+    it places, so the work done before the refusal stays within that bound too.
+    Cells whose spans change, and rows that change, are new objects; the rest are
+    the builder's own."""
+    n = len(rows)
+    # Slots in later rows that an earlier row's rowspan covers, per row.
+    covered: list[set[int]] = [set() for _ in range(n)]
+    placed: list[tuple[list[Cell], bool]] = []
+    slots = 0
+    width = 0
+    for r, row in enumerate(rows):
+        row_covered = covered[r]
+        col = 0
+        cells: list[Cell] = []
+        changed = False
+        for cell in row.cells:
+            while col in row_covered:
+                col += 1
+            colspan = 1
+            while colspan < cell.colspan and col + colspan not in row_covered:
+                colspan += 1
+                if slots + colspan > _MAX_TABLE_GRID_CELLS:
+                    raise _table_too_large(n)
+            rowspan = min(cell.rowspan, n - r)
+            slots += rowspan * colspan
+            width = max(width, col + colspan)
+            if slots > _MAX_TABLE_GRID_CELLS or n * width > _MAX_TABLE_GRID_CELLS:
+                raise _table_too_large(n, width)
+            for dr in range(1, rowspan):
+                covered[r + dr].update(range(col, col + colspan))
+            if (colspan, rowspan) != (cell.colspan, cell.rowspan):
+                cell = replace(cell, colspan=colspan, rowspan=rowspan)
+                changed = True
+            cells.append(cell)
+            col += colspan
+        placed.append((cells, changed))
+    out: list[Row] = []
+    for r, (row, (cells, changed)) in enumerate(zip(rows, placed, strict=True)):
+        taken = len(covered[r]) + sum(cell.colspan for cell in cells)
+        if taken == width and not changed:
+            out.append(row)
+            continue
+        padding = [Cell(children=[]) for _ in range(width - taken)]
+        out.append(replace(row, cells=cells + padding))
+    return out
+
+
 @dataclass
 class _OrderedList:
     """What numbers an <ol>'s items (#1118): its attributes, and each item built so
@@ -4159,7 +4242,7 @@ class _TableBuilder:
             return None
         # Prefer <col width> widths; fall back to first-row <td width>
         widths = self.col_widths_from_col or self._cell_col_widths
-        return Table(rows=self.rows, col_widths=widths)
+        return Table(rows=_grid_rows(self.rows), col_widths=widths)
 
 
 def html_to_ast(html: str) -> list[DocNode]:

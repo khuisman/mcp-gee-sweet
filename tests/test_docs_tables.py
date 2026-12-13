@@ -32,7 +32,7 @@ from mcp_gee_sweet.tools.docs.emitter import (
     ast_to_requests,
     fill_tables,
 )
-from mcp_gee_sweet.tools.docs.html_parser import html_to_ast
+from mcp_gee_sweet.tools.docs.html_parser import TableTooLargeError, _grid_rows, html_to_ast
 from mcp_gee_sweet.tools.docs.md_to_html import _md_to_html
 
 
@@ -2673,3 +2673,191 @@ class TestCellAlignmentParserRound2:
             '<table><tbody align="center"><tr><td>a</td></tr></tbody></table>'
         )
         assert wrapped.rows[0].cells[0].children == plain.rows[0].cells[0].children
+
+
+# ---------------------------------------------------------------------------
+# Malformed spans and short rows through the fill (#1858)
+# ---------------------------------------------------------------------------
+
+
+def _fake_doc_service(doc: FakeDoc) -> tuple[MagicMock, list[list[dict]]]:
+    svc = MagicMock()
+    svc.documents.return_value.get.return_value.execute.side_effect = lambda **_kwargs: doc.get()
+    batches: list[list[dict]] = []
+
+    def do_batch(documentId, body):
+        batches.append(body["requests"])
+        doc.batch_update(body["requests"])
+        m = MagicMock()
+        m.execute.return_value = {}
+        return m
+
+    svc.documents.return_value.batchUpdate.side_effect = do_batch
+    return svc, batches
+
+
+def _cell_texts(node: TableNode) -> list[list[str]]:
+    return [
+        ["".join(c.text for c in cell.content if isinstance(c, Para)) for cell in row]
+        for row in node.rows
+    ]
+
+
+class TestMalformedSpansFill:
+    """A table parsed from HTML, then filled against FakeDoc at the size the emitter's
+    insertTable gives it: every cell's text lands, and every merge stays inside the
+    table and off the other merges (#1858)."""
+
+    @staticmethod
+    def _only_table(html: str) -> Table:
+        tables = [n for n in html_to_ast(html) if isinstance(n, Table)]
+        assert len(tables) == 1
+        return tables[0]
+
+    async def _fill(self, html: str) -> tuple[list[list[str]], list[dict]]:
+        table = self._only_table(html)
+        ncols = max(sum(c.colspan for c in r.cells) for r in table.rows)
+        doc = FakeDoc()
+        doc.content = [Para(""), TableNode(len(table.rows), ncols), Para("sep")]
+        svc, batches = _fake_doc_service(doc)
+        await fill_tables(svc, "doc1", [table], _plain_images(svc))
+        merges = [
+            req["mergeTableCells"]["tableRange"]
+            for batch in batches
+            for req in batch
+            if "mergeTableCells" in req
+        ]
+        return _cell_texts(doc.content[1]), merges
+
+    @staticmethod
+    def _merge(row: int, col: int, rows: int, cols: int) -> dict:
+        return {
+            "tableCellLocation": {
+                "tableStartLocation": {"index": 1},
+                "rowIndex": row,
+                "columnIndex": col,
+            },
+            "rowSpan": rows,
+            "columnSpan": cols,
+        }
+
+    @pytest.mark.parametrize(
+        "html",
+        [
+            # The issue's own: a row with fewer cells than the table has columns.
+            "<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>",
+            # rowspan="0" and an unparseable colspan both read as 1 (#1853), leaving
+            # the row short.
+            '<table><tr><td rowspan="0">a</td><td>b</td></tr><tr><td>c</td></tr></table>',
+            '<table><tr><td>a</td><td>b</td></tr><tr><td colspan="x">c</td></tr></table>',
+        ],
+    )
+    async def test_short_row_is_padded(self, html):
+        texts, merges = await self._fill(html)
+        assert texts == [["a", "b"], ["c", ""]]
+        assert merges == []
+
+    async def test_rowspan_stops_at_the_last_row(self):
+        texts, merges = await self._fill(
+            '<table><tr><td rowspan="1000">a</td><td>b</td></tr><tr><td>c</td></tr></table>'
+        )
+        assert texts == [["a", "b"], ["", "c"]]
+        assert merges == [self._merge(0, 0, 2, 1)]
+
+    async def test_row_a_rowspan_widens_keeps_its_last_cell(self):
+        # Row 1 starts after row 0's rowspan, so it reaches a third column; the
+        # table's width used to come from row 0 alone, and "d" was never written.
+        texts, merges = await self._fill(
+            '<table><tr><td rowspan="2">a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>'
+        )
+        assert texts == [["a", "b", ""], ["", "c", "d"]]
+        assert merges == [self._merge(0, 0, 2, 1)]
+
+    async def test_colspan_stops_at_a_rowspan_it_would_overlap(self):
+        # A browser overlaps the two cells; Docs can't merge across another merge.
+        texts, merges = await self._fill(
+            '<table><tr><td>a</td><td rowspan="2">b</td></tr>'
+            '<tr><td colspan="2">c</td></tr></table>'
+        )
+        assert texts == [["a", "b"], ["c", ""]]
+        assert merges == [self._merge(0, 1, 2, 1)]
+
+    async def test_short_row_in_a_nested_table(self):
+        table = self._only_table(
+            "<table><tr><td>x<table><tr><td>a</td><td>b</td></tr>"
+            "<tr><td>c</td></tr></table></td></tr></table>"
+        )
+        doc = FakeDoc()
+        doc.content = [Para(""), TableNode(1, 1), Para("sep")]
+        svc, _batches = _fake_doc_service(doc)
+        await fill_tables(svc, "doc1", [table], _plain_images(svc))
+        nested = [c for c in doc.content[1].rows[0][0].content if isinstance(c, TableNode)]
+        assert len(nested) == 1
+        assert _cell_texts(nested[0]) == [["a", "b"], ["c", ""]]
+
+    async def test_each_table_grid_is_built_once_per_fill(self, monkeypatch):
+        # The grid used to be rebuilt by every step and every cell lookup, at the cost
+        # of the whole table each time (#1858).
+        table = self._only_table(
+            '<table><tr><td rowspan="2">a<table><tr><td>n</td></tr></table></td>'
+            "<td>b<table><tr><td>m</td></tr></table></td></tr>"
+            '<tr><td style="background-color:#ff0000">c</td></tr></table>'
+        )
+        built: list[int] = []
+        real = emitter_module._compute_phantom_set
+
+        def counting(ast_table):
+            built.append(id(ast_table))
+            return real(ast_table)
+
+        monkeypatch.setattr(emitter_module, "_compute_phantom_set", counting)
+        doc = FakeDoc()
+        doc.content = [Para(""), TableNode(2, 2), Para("sep")]
+        svc, _batches = _fake_doc_service(doc)
+        await fill_tables(svc, "doc1", [table], _plain_images(svc))
+        # The outer table and its two nested ones, once each.
+        assert len(built) == 3
+        assert len(set(built)) == 3
+        assert _cell_texts(doc.content[1])[1] == ["", "c"]
+
+
+class TestGridRows:
+    """html_parser._grid_rows: the parser's table placed on a grid (#1858)."""
+
+    def test_a_well_formed_table_keeps_its_rows(self):
+        rows = [_row(_cell("a", rowspan=2), _cell("b")), _row(_cell("c"))]
+        out = _grid_rows(rows)
+        assert out[0] is rows[0]
+        assert out[1] is rows[1]
+
+    def test_padding_cells_are_plain_and_empty(self):
+        rows = [_row(_cell("a"), _cell("b"), _cell("c")), _row(_cell("d"))]
+        out = _grid_rows(rows)
+        assert out[0] is rows[0]
+        assert out[1].cells[0] is rows[1].cells[0]
+        assert out[1].cells[1:] == [Cell(children=[]), Cell(children=[])]
+        assert rows[1].cells == [rows[1].cells[0]]  # the builder's own row is left as it was
+
+    def test_padding_fills_the_gap_before_a_rowspan(self):
+        # Row 1's free slot sits between its own cell and the rowspan from above.
+        rows = [_row(_cell("a"), _cell("b"), _cell("c", rowspan=2)), _row(_cell("d"))]
+        out = _grid_rows(rows)
+        assert [c.children for c in out[1].cells] == [[Run(text="d")], []]
+
+    def test_grid_over_the_limit_is_refused(self):
+        rows = [_row(_cell("a", colspan=1000))] + [_row(_cell("b")) for _ in range(50)]
+        with pytest.raises(TableTooLargeError, match="51 rows by 1000 columns"):
+            _grid_rows(rows)
+
+    def test_grid_at_the_limit_is_kept(self):
+        rows = [_row(_cell("a", colspan=1000))] + [_row(_cell("b")) for _ in range(49)]
+        out = _grid_rows(rows)
+        assert all(sum(c.colspan for c in row.cells) == 1000 for row in out)
+
+    def test_spans_are_refused_before_the_grid_is_built(self):
+        # The issue's shape: 51 KB of rowspan="1000" cells used to build a 2M-entry
+        # phantom set. Clipped to the table's 100 rows, it's still past the limit,
+        # and is refused while placing the first row.
+        rows = [_row(*[_cell("x", rowspan=1000) for _ in range(20)]) for _ in range(100)]
+        with pytest.raises(TableTooLargeError):
+            _grid_rows(rows)

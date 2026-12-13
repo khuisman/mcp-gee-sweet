@@ -8892,3 +8892,44 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Result (2026-12-13) ✅ PASS — Sky, PR #1872 round 1 (`f27f6d41`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 5: first paragraph runs `textRun` `aa` [1, 3), `inlineObject` [3, 4) with its `inlineObjectId`, `bold`/`italic` true, `link_url` `https://example.com/img` (and `underline: true`, which Docs adds with the link), `textRun` ` bb` [4, 7), `pageBreak` [7, 8) in the same paragraph, closing `textRun` [8, 9). Step 6: cell `text` `cell`, runs `textRun` `cell` [14, 18), `inlineObject` [18, 19) with its ID, `textRun` `\n` [19, 20). Step 7: every run's indices and style equal the raw element's. No errors. Doc trashed. Not covered live: a paragraph the API returns with no `startIndex` (this doc's first paragraph had one); see the round's send-back.
 
 **Result (2026-12-13) ✅ PASS — Sky, PR #1872 round 2 (`a459c45b`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Steps 5 and 6 returned the same runs, indices and styles as round 1, and step 7's raw elements matched. Extra probe for the round 1 send-back: a doc with an emoji heading, an inline image, a 2x2 table with a nested table and a list, read raw, then with every `startIndex`, every `endIndex`, or both stripped before `_structure_item_spans`/`_structure_cells`/`_structure_runs`/`_structure_cell_runs`: all three gave Google's own paragraph, cell and run positions. The same probe on this case's doc matched too. Docs trashed.
+
+---
+
+### TC-DOC305: a table with a short row, an overlong rowspan or a rowspan that widens a later row fills every cell (#1858) ⚠️ destructive
+
+**Playwright: required**
+
+**Purpose:** a row with fewer cells than the table has columns (a short row, `rowspan="0"`, an unparseable colspan) raised `IndexError` in the cell fill, after the Doc's content had been replaced, leaving its tables empty. A rowspan past the table's last row sent `mergeTableCells` a `rowSpan` the table doesn't have. A row that a rowspan pushed past row 0's width lost its last cell.
+
+**Steps**
+1. `create_doc(title="TC-DOC305", folder_id={FOLDER_ID}, content="<p>start</p>")` → `{DOC}`
+2. `write_doc_content(doc_id={DOC}, content_format="html", allow_no_backup=true, content="<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table><p>gap</p><table><tr><td rowspan=\"9\">r</td><td>s</td></tr><tr><td>t</td></tr></table><p>gap</p><table><tr><td rowspan=\"2\">p</td><td>q</td></tr><tr><td>u</td><td>v</td></tr></table>")`
+3. `get_doc_structure(doc_id={DOC})`
+
+**Checks**
+- Step 2 returns no error
+- Table 1: 2 rows × 2 columns; row 0 `a`, `b`; row 1 `c`, then an empty cell
+- Table 2: 2 rows × 2 columns; `r` in [0,0] merged down over [1,0]; [0,1] `s`, [1,1] `t`
+- Table 3: 2 rows × 3 columns; row 0 `p` (merged down over [1,0]), `q`, an empty cell; row 1 `u`, `v` in columns 1 and 2
+- Browser: table 2's `r` and table 3's `p` each span both rows; table 3's `v` is present
+
+**Cleanup:** `delete_file` the doc
+
+---
+
+### TC-DOC306: a table whose spans make a grid over 50,000 cells is refused before the Doc changes (#1858) ⚠️ destructive
+
+**Purpose:** a few kilobytes of `rowspan`/`colspan` attributes can describe a table of millions of cells, which the fill builds and walks slot by slot. Over the limit, the conversion is refused before any write.
+
+**Steps**
+1. `create_doc(title="TC-DOC306", folder_id={FOLDER_ID}, content="<p>keep me</p>")` → `{DOC}`
+2. `write_doc_content(doc_id={DOC}, content_format="html", allow_no_backup=true, content=<HTML>)`, where `<HTML>` is `<table><tr><td colspan="1000">a</td></tr>` followed by `<tr><td>b</td></tr>` 50 times, then `</table>`
+3. `get_doc_as_markdown(doc_id={DOC})`
+4. The same as step 2, with `<tr><td>b</td></tr>` 49 times (exactly 50,000 cells)
+
+**Checks**
+- Step 2 returns `{"error": "A table of 51 rows by 1000 columns, counting the cells its colspan and rowspan attributes cover, is over the limit of 50,000 cells for one table. The content wasn't converted, so the document was left unchanged.", "docId": ...}`
+- Step 3: the doc still reads `keep me`
+- Step 4 isn't refused by the limit: no error naming it. (Docs itself may still refuse or time out on a table this size; note what it does.)
+
+**Cleanup:** `delete_file` the doc

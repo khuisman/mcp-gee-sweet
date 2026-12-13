@@ -57,7 +57,7 @@ from .emitter import (
     unstorable_links,
     without_paragraph_gaps,
 )
-from .html_parser import html_to_ast
+from .html_parser import TableTooLargeError, html_to_ast
 from .images import (
     ImageShareLifecycle,
     check_drive_image_metadata,
@@ -191,10 +191,13 @@ async def _convert_in_thread(
 
 def _conversion_error_text(e: Exception, outcome: str) -> str:
     """The error for a content conversion that raised; `outcome` says what that
-    left the Doc as ("no document was created", ...). Conversion has no expected
-    failures, so any hit is a bug: the traceback is logged here, since the caller
+    left the Doc as ("no document was created", ...). The one expected failure is a
+    table too large to write (TableTooLargeError, #1858), whose message is the
+    error. Any other hit is a bug: the traceback is logged here, since the caller
     returns the error instead of raising it, and the type is always named ("list
     index out of range" alone says little)."""
+    if isinstance(e, TableTooLargeError):
+        return f"{e} The content wasn't converted, so {outcome}."
     logger.error("Converting doc content failed (%s)", outcome, exc_info=e)
     detail = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
     return f"Couldn't convert the content, so {outcome}: {detail}"
