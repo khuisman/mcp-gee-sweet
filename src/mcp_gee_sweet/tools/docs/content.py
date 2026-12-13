@@ -71,7 +71,7 @@ from .indices import _collect_doc_paragraphs, decode_code_run_text, element_span
 from .markdown_export import _discard_temp_doc
 from .md_to_html import _md_to_html
 from .regex_search import RegexSearchError, find_spans, search_regex
-from .style import _add_or_clear_field, _own_paragraph_spacing_fields
+from .style import _add_or_clear_field, _own_paragraph_spacing_fields, _walk_body_items
 
 logger = logging.getLogger(__name__)
 
@@ -1817,26 +1817,51 @@ def _structure_runs(para: dict, para_start: int) -> list[dict[str, Any]]:
     return runs
 
 
-def _structure_cell_runs(cell: dict) -> list[dict[str, Any]]:
+def _structure_item_spans(items: list, start: int) -> Iterator[tuple[dict, int, int]]:
+    """Each body or cell content item as (item, start, end), the span worked out
+    the way every other body walk works it out: an item's own startIndex and
+    endIndex when present, else carried forward from the item before it, through
+    `style._walk_body_items` (#1636, #1728). get_doc_structure reads its paragraph
+    and run positions from it, so an index-less paragraph doesn't start at 0
+    (PR #1872 QA round 1)."""
+    offset = start
+    for item in items or []:
+        item_start = item.get("startIndex", offset)
+        offset = _walk_body_items([item], offset, lambda *_: None)
+        yield item, item_start, item.get("endIndex", offset)
+
+
+def _structure_cells(table: dict, table_start: int) -> Iterator[tuple[int, int, dict, int, int]]:
+    """Each cell of `table` as (row, col, cell, start, end). A row's or cell's own
+    startIndex and endIndex are trusted when present; a missing one is worked out
+    as `style._walk_body_items` works it out, each row and cell taking one index
+    for its own marker, so an index-less cell's runs don't start at 0 (PR #1872
+    QA round 1)."""
+    cell_offset = table_start + 1
+    for r, row in enumerate(table.get("tableRows") or []):
+        cell_offset = row.get("startIndex", cell_offset) + 1
+        for c, cell in enumerate(row.get("tableCells") or []):
+            cell_start = cell.get("startIndex", cell_offset)
+            content_end = _walk_body_items(
+                cell.get("content") or [], cell_start + 1, lambda *_: None
+            )
+            cell_offset = cell.get("endIndex", content_end)
+            yield r, c, cell, cell_start, cell_offset
+        if row.get("endIndex") is not None:
+            cell_offset = row["endIndex"]
+
+
+def _structure_cell_runs(cell: dict, cell_start: int) -> list[dict[str, Any]]:
     """The runs of every paragraph directly in a table cell, in order, the same
     shape as a body paragraph's (`_structure_runs`), so an image in a cell has an
     index a caller can target (#1154). A nested table's own paragraphs aren't
-    included: the cell's text never held them. A paragraph with no startIndex
-    starts where the item before it ended, one past the cell's own marker for
-    the first."""
+    included: the cell's text never held them. Positions come from
+    `_structure_item_spans`, starting one past the cell's own marker."""
     runs: list[dict[str, Any]] = []
-    cell_start = cell.get("startIndex")
-    offset = cell_start + 1 if isinstance(cell_start, int) else 0
-    for item in cell.get("content") or []:
-        start = item.get("startIndex", offset)
+    for item, start, _end in _structure_item_spans(cell.get("content") or [], cell_start + 1):
         para = item.get("paragraph")
         if isinstance(para, dict):
-            item_runs = _structure_runs(para, start)
-            runs.extend(item_runs)
-            fallback_end = item_runs[-1]["endIndex"] if item_runs else start + 1
-        else:
-            fallback_end = start + 1
-        offset = item.get("endIndex", fallback_end)
+            runs.extend(_structure_runs(para, start))
     return runs
 
 
@@ -2381,7 +2406,9 @@ def register(tool):
             return {"error": str(e)}
 
         elements = []
-        for elem in doc.get("body", {}).get("content", []):
+        # The body's first item, its section break, has no startIndex: it starts at 0.
+        body_items = doc.get("body", {}).get("content", [])
+        for elem, elem_start, elem_end in _structure_item_spans(body_items, 0):
             if "paragraph" in elem:
                 para = elem["paragraph"]
                 pstyle = para.get("paragraphStyle", {})
@@ -2399,12 +2426,12 @@ def register(tool):
                     if bullet
                     else None
                 )
-                runs = _structure_runs(para, elem.get("startIndex", 0))
+                runs = _structure_runs(para, elem_start)
                 elements.append(
                     {
                         "type": "paragraph",
-                        "startIndex": elem.get("startIndex", 0),
-                        "endIndex": elem.get("endIndex", 0),
+                        "startIndex": elem_start,
+                        "endIndex": elem_end,
                         "namedStyleType": named_style,
                         "headingId": heading_id,
                         "bullet": bullet_info,
@@ -2415,28 +2442,32 @@ def register(tool):
             elif "table" in elem:
                 table = elem["table"]
                 cells = []
-                for r, row in enumerate(table.get("tableRows", [])):
-                    for c, cell in enumerate(row.get("tableCells", [])):
-                        content = cell.get("content", [])
-                        para_start = content[0].get("startIndex") if content else None
-                        cell_runs = _structure_cell_runs(cell)
-                        cell_text = "".join(r["text"] for r in cell_runs)
-                        cells.append(
-                            {
-                                "row": r,
-                                "col": c,
-                                "startIndex": cell.get("startIndex"),
-                                "endIndex": cell.get("endIndex"),
-                                "paragraphStartIndex": para_start,
-                                "text": cell_text.strip(),
-                                "runs": cell_runs,
-                            }
-                        )
+                for r, c, cell, cell_start, cell_end in _structure_cells(table, elem_start):
+                    content = cell.get("content", [])
+                    para_start = next(
+                        (
+                            start
+                            for _item, start, _end in _structure_item_spans(content, cell_start + 1)
+                        ),
+                        None,
+                    )
+                    cell_runs = _structure_cell_runs(cell, cell_start)
+                    cells.append(
+                        {
+                            "row": r,
+                            "col": c,
+                            "startIndex": cell_start,
+                            "endIndex": cell_end,
+                            "paragraphStartIndex": para_start,
+                            "text": "".join(run["text"] for run in cell_runs).strip(),
+                            "runs": cell_runs,
+                        }
+                    )
                 elements.append(
                     {
                         "type": "table",
-                        "startIndex": elem.get("startIndex", 0),
-                        "endIndex": elem.get("endIndex", 0),
+                        "startIndex": elem_start,
+                        "endIndex": elem_end,
                         "rows": table.get("rows", 0),
                         "columns": table.get("columns", 0),
                         "cells": cells,
@@ -2446,16 +2477,16 @@ def register(tool):
                 elements.append(
                     {
                         "type": "sectionBreak",
-                        "startIndex": elem.get("startIndex", 0),
-                        "endIndex": elem.get("endIndex", 0),
+                        "startIndex": elem_start,
+                        "endIndex": elem_end,
                     }
                 )
             elif "tableOfContents" in elem:
                 elements.append(
                     {
                         "type": "tableOfContents",
-                        "startIndex": elem.get("startIndex", 0),
-                        "endIndex": elem.get("endIndex", 0),
+                        "startIndex": elem_start,
+                        "endIndex": elem_end,
                     }
                 )
 

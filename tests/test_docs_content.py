@@ -5027,6 +5027,94 @@ class TestGetDocStructureStyledElements:
         assert cell["runs"][1]["inlineObjectId"] == "kix.c"
         assert cell["runs"][1]["bold"] is True
 
+    async def test_index_less_paragraph_after_the_section_break_starts_at_1(self):
+        # PR #1872 QA round 1: a body paragraph with no startIndex started its
+        # runs at 0, one before where find_in_doc places the same text.
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.get.return_value.execute.return_value = {
+            "documentId": "doc1",
+            "body": {
+                "content": [
+                    {"endIndex": 1, "sectionBreak": {}},
+                    {
+                        "paragraph": {
+                            "elements": [
+                                {"textRun": {"content": "abc"}},
+                                {"textRun": {"content": "\n"}},
+                            ]
+                        }
+                    },
+                    {
+                        "paragraph": {
+                            "elements": [{"pageBreak": {}}, {"textRun": {"content": "d\n"}}]
+                        }
+                    },
+                ]
+            },
+        }
+        result = await _docs_tools["get_doc_structure"](
+            doc_id="doc1", ctx=_make_ctx(docs_service=docs_svc)
+        )
+        elements = result["elements"]
+        assert [(e["type"], e["startIndex"], e["endIndex"]) for e in elements] == [
+            ("sectionBreak", 0, 1),
+            ("paragraph", 1, 5),
+            ("paragraph", 5, 8),
+        ]
+        assert [(r["type"], r["startIndex"], r["endIndex"]) for r in elements[1]["runs"]] == [
+            ("textRun", 1, 4),
+            ("textRun", 4, 5),
+        ]
+        assert [(r["type"], r["startIndex"], r["endIndex"]) for r in elements[2]["runs"]] == [
+            ("pageBreak", 5, 6),
+            ("textRun", 6, 8),
+        ]
+
+    async def test_index_less_paragraph_after_a_table_starts_past_it(self):
+        # A table with no endIndex: the walk carries its cells' span forward.
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.get.return_value.execute.return_value = {
+            "documentId": "doc1",
+            "body": {
+                "content": [
+                    {"endIndex": 1, "sectionBreak": {}},
+                    {
+                        "startIndex": 1,
+                        "table": {
+                            "rows": 1,
+                            "columns": 1,
+                            "tableRows": [
+                                {
+                                    "tableCells": [
+                                        {
+                                            "content": [
+                                                {
+                                                    "paragraph": {
+                                                        "elements": [
+                                                            {"textRun": {"content": "x\n"}}
+                                                        ]
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ],
+                        },
+                    },
+                    {"paragraph": {"elements": [{"textRun": {"content": "y\n"}}]}},
+                ]
+            },
+        }
+        result = await _docs_tools["get_doc_structure"](
+            doc_id="doc1", ctx=_make_ctx(docs_service=docs_svc)
+        )
+        _section, table, para = result["elements"]
+        # Table marker 1, row 2, cell 3, cell text 4-6, table close 6.
+        assert [(r["startIndex"], r["endIndex"]) for r in table["cells"][0]["runs"]] == [(4, 6)]
+        assert (table["startIndex"], table["endIndex"]) == (1, 7)
+        assert (para["startIndex"], para["runs"][0]["startIndex"]) == (7, 7)
+
     async def test_paragraph_text_is_still_its_text_runs(self):
         docs_svc = MagicMock()
         docs_svc.documents.return_value.get.return_value.execute.return_value = {
