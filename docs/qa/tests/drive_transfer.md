@@ -1206,6 +1206,8 @@ Run against PR #1140's merge in an isolated service-account sandbox on a Shared 
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — (folder `QA-TC-D303` and canary under the run folder, canary trashed). Step 1 returned `{"error"}` with Drive's 404 "File not found: ." for `q='x\' in parents or trashed=true or \'y' in parents and trashed=false`, no listing, no local dir created. Step 2 `downloaded: ["a.txt"]`. Step 3 dry-run: `a.txt` download "drive newer by 10858s", `b.txt`/`new.txt` upload "local only", nothing else. Step 4 `skipped: true` with the Drive a.txt ID. Step 5 `uploaded: [b.txt, new.txt]`, `skipped: [a.txt]`; `list_files` one of each.
 
+**Result (2026-12-13) ✅ PASS — PR #1877 QA round 1 (Kit), head `668bd6b3`, via `mcp-gee-sweet-kit` (OAuth) on the Shared Drive.** Step 1 raised a tool error, Drive's 404 "File not found: ." for `q='x\' in parents or trashed=true or \'y' in parents and trashed=false`: no listing, and no local directory created. Step 2 `downloaded: ["a.txt"]`. Step 3 dry run: `a.txt` `download` "drive newer by 10840s", `b.txt`/`new.txt` `upload` "local only", nothing else. Step 4 `skipped: true` with the Drive `a.txt`'s ID. Step 5 `uploaded: [b.txt, new.txt]`, `skipped: [a.txt]`; `list_files` showed one of each name. Folder and canary trashed, local directories deleted.
+
 ---
 
 ## `sync_folder`
@@ -4184,6 +4186,8 @@ Trash each `{FOLDER_ID}` with its contents, then `rm -rf /tmp/qa-304`.
 **Teardown**
 `rm -rf /tmp/qa-334`
 
+**Result (2026-12-13) ✅ PASS — PR #1877 QA round 1 (Kit), head `668bd6b3`, via `mcp-gee-sweet-kit` (OAuth) on the Shared Drive; `LOG_FILE`/`ACCESS_LOG_FILE` set.** Calls 1–4 each failed as a tool error with Drive's `HttpError 404 … "File not found: ."`; none returned an `error` key. `/tmp/qa-334/down` didn't exist after call 3. Step 5: four access-log lines, `upload_local_file`, `upload_local_folder`, `download_folder`, `sync_folder`, each `500`. Step 6: four `WARNING mcp_gee_sweet.server Reporting HttpError to the client` lines from these calls, each followed by a traceback from this worktree's `server.py`. The total count went up by more than 4, because other team servers write to the same `/tmp/mcp-gee-sweet.log`. Matched these four by timestamp and request URL instead.
+
 ### TC-D335: A backslash in a Drive query value is escaped (#1166) ⚠️ local-filesystem
 
 **Background:** the MIME filter's escape handled the single quote but not the backslash, so a value ending in `\` escaped the closing quote and Drive answered with a 400. `_upload_local_file`'s name lookup escaped by hand. Every value a Drive query compares now goes through `_drive_query_literal`.
@@ -4208,3 +4212,5 @@ In the calls below, `text/plain\` is the MIME string ending in one backslash (`"
 
 **Teardown**
 Trash `{P}` with its contents, then `rm -rf /tmp/qa-335`.
+
+**Result (2026-12-13) ✅ PASS — PR #1877 QA round 1 (Kit), head `668bd6b3`, via `mcp-gee-sweet-kit` (OAuth) on the Shared Drive.** Call 1 `list_files` returned `[]`. Call 2 `search_files` returned `{"files": [], "exhaustive": true}` with no `error`. Call 3 `download_folder` returned empty `downloaded`/`failed`. No call reported a 400. Call 4 uploaded `qa\` (`skipped: false`). Call 5 returned `skipped: true` with call 4's `fileId`. Folder trashed, `/tmp/qa-335` removed.
