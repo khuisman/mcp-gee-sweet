@@ -10088,6 +10088,72 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 
 **Result (2026-12-13) ✅ PASS — Sky, PR #1872 round 2 (`a459c45b`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Steps 5 and 6 returned the same runs, indices and styles as round 1, and step 7's raw elements matched. Extra probe for the round 1 send-back: a doc with an emoji heading, an inline image, a 2x2 table with a nested table and a list, read raw, then with every `startIndex`, every `endIndex`, or both stripped before `_structure_item_spans`/`_structure_cells`/`_structure_runs`/`_structure_cell_runs`: all three gave Google's own paragraph, cell and run positions. The same probe on this case's doc matched too. Docs trashed.
 
+---
+
+### TC-DOC305: a table with a short row, an overlong rowspan or a rowspan that widens a later row fills every cell (#1858) ⚠️ destructive
+
+**Playwright: required**
+
+**Purpose:** a row with fewer cells than the table has columns (a short row, `rowspan="0"`, an unparseable colspan) raised `IndexError` in the cell fill, after the Doc's content had been replaced, leaving its tables empty. A rowspan past the table's last row sent `mergeTableCells` a `rowSpan` the table doesn't have. A row that a rowspan pushed past row 0's width lost its last cell.
+
+**Steps**
+1. `create_doc(title="TC-DOC305", folder_id={FOLDER_ID}, content="<p>start</p>")` → `{DOC}`
+2. `write_doc_content(doc_id={DOC}, content_format="html", allow_no_backup=true, content="<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table><p>gap</p><table><tr><td rowspan=\"9\">r</td><td>s</td></tr><tr><td>t</td></tr></table><p>gap</p><table><tr><td rowspan=\"2\">p</td><td>q</td></tr><tr><td>u</td><td>v</td></tr></table>")`
+3. `get_doc_structure(doc_id={DOC})`
+
+**Checks**
+- Step 2 returns no error
+- Table 1: 2 rows × 2 columns; row 0 `a`, `b`; row 1 `c`, then an empty cell
+- Table 2: 2 rows × 2 columns; `r` in [0,0] merged down over [1,0]; [0,1] `s`, [1,1] `t`
+- Table 3: 2 rows × 3 columns; row 0 `p` (merged down over [1,0]), `q`, an empty cell; row 1 `u`, `v` in columns 1 and 2
+- Browser: table 2's `r` and table 3's `p` each span both rows; table 3's `v` is present
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-12-13) ✅ PASS — Sky, PR #1876 round 1 (`4aa49c85`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 2 returned no error. Step 3: table 1 is 2x2 (`a`, `b` / `c`, empty); table 2 is 2x2 (`r`, `s` / empty, `t`); table 3 is 2x3 (`p`, `q`, empty / empty, `u`, `v`). Browser (account check passed on this doc's title; URL-verified): table 2's `r` and table 3's `p` each span both rows, and `v` is present. Doc trashed.
+
+---
+
+### TC-DOC306: a table whose spans make a grid over 50,000 cells is refused before the Doc changes (#1858) ⚠️ destructive
+
+**Purpose:** a few kilobytes of `rowspan`/`colspan` attributes can describe a table of millions of cells, which the fill builds and walks slot by slot. Over the limit, the conversion is refused before any write.
+
+**Steps**
+1. `create_doc(title="TC-DOC306", folder_id={FOLDER_ID}, content="<p>keep me</p>")` → `{DOC}`
+2. `write_doc_content(doc_id={DOC}, content_format="html", allow_no_backup=true, content=<HTML>)`, where `<HTML>` is `<table><tr><td colspan="1000">a</td></tr>` followed by `<tr><td>b</td></tr>` 50 times, then `</table>`
+3. `get_doc_as_markdown(doc_id={DOC})`
+4. The same as step 2, with `<tr><td>b</td></tr>` 49 times (exactly 50,000 cells)
+
+**Checks**
+- Step 2 returns `{"error": "A table of 51 rows by 1000 columns, counting the cells its colspan and rowspan attributes cover, is over the limit of 50,000 cells for one table. The content wasn't converted, so the document was left unchanged.", "docId": ...}`
+- Step 3: the doc still reads `keep me`
+- Step 4 isn't refused by the limit: no error naming it. (Docs itself may still refuse or time out on a table this size; note what it does.)
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-12-13) ✅ PASS — Sky, PR #1876 round 1 (`4aa49c85`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 2 returned exactly the expected error with `docId`. Step 3 read `keep me`. Step 4 wasn't refused by the limit: the write went on to Docs, which returned no data for 60 s, so the tool reported a timeout with `backupId` (the doc had been cleared and its backup kept). Doc and backup trashed.
+
+---
+
+### TC-DOC307: tables over 50,000 cells together are refused before the Doc changes, even when each is under the limit (#1858) ⚠️ destructive
+
+**Purpose:** the limit was counted per table, so a document of many tables each just under it got through: 47 KB of HTML took seconds to parse and to map, after the Doc was cleared (PR #1876 QA round 1). It now counts every table in the content together, nested tables included.
+
+**Steps**
+1. `create_doc(title="TC-DOC307", folder_id={FOLDER_ID}, content="<p>keep me</p>")` → `{DOC}`
+2. `write_doc_content(doc_id={DOC}, content_format="html", allow_no_backup=true, content=<HTML>)`, where `<HTML>` is this table 50 times: `<table><tr><td colspan="998" rowspan="49">a</td><td>b</td></tr>` followed by `<tr><td>c</td></tr>` 48 times, then `</table>`
+3. `get_doc_as_markdown(doc_id={DOC})`
+4. The same as step 2, with `<HTML>` one table holding five nested tables: `<table><tr>`, then 5 times `<td><table>` + `<tr><td colspan="1000">x</td></tr>` 10 times + `</table></td>`, then `</tr></table>`
+
+**Checks**
+- Step 2 returns, within a few seconds, `{"error": "The tables in this content, counting the cells their colspan and rowspan attributes cover, are over the limit of 50,000 cells for one document together. The content wasn't converted, so the document was left unchanged.", "docId": ...}`
+- Step 3: the doc still reads `keep me`
+- Step 4 returns the same error, and the doc still reads `keep me`
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-12-13) ✅ PASS — Sky, PR #1876 round 2 (`0451599c`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 2: the 49 KB, 50-table payload went through `update_doc_from_file` from a local `.html` file (too large to pass inline), and the same check inline through `write_doc_content` used 2 of the tables (97,902 slots together); both returned the exact expected error with `docId`, at once. Step 3 read `keep me`. Step 4 returned the same error, and the doc still read `keep me`. Extra: ordinary tables (a short row, and a rowspan that widens a later row) still wrote to the same doc afterwards, as TC-DOC305 expects. Doc trashed.
+
 
 
 
