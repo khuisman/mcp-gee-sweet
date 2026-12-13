@@ -738,6 +738,7 @@ _SA_LIMITATIONS = [
             "update_draft",
             "delete_draft",
             "reply_to_message",
+            "forward_message",
             "modify_labels",
             "trash_message",
         ],

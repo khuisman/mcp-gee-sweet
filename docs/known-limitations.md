@@ -901,7 +901,7 @@ by the server process, and expires it after 600 seconds. It refuses a state it c
 before the tool runs, with fixed text, so the tool can't add the draft's location. The seal is
 what stops a client from swapping in another draft, so it isn't loosened.
 
-Calling `send_message` or `reply_to_message` again saves a second draft, so the tool docstrings
+Calling `send_message`, `reply_to_message` or `forward_message` again saves a second draft, so the tool docstrings
 tell the model to look for the held one first.
 
 **Workaround:** Find the draft in Gmail's Drafts folder (or with `list_drafts`, through `run_read_tool` when

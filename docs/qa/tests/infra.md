@@ -905,8 +905,8 @@ Read the resource `server://auth-status` from the service-account server, then f
 
 **Checks**
 - `limitations` contains an entry with `category: "no_user_mailbox"`
-- That entry's `tools` is exactly: `list_messages`, `get_message`, `list_threads`, `get_thread`, `list_labels`, `send_message`, `create_draft`, `send_draft`, `reply_to_message`, `modify_labels`, `trash_message` (order not significant)
-- All 11 also appear in the flattened `limited_tools`
+- That entry's `tools` is exactly the Gmail tools in `docs/tools.md`'s Gmail section at the commit under test (order not significant; `forward_message` included since #1206)
+- Every one of them also appears in the flattened `limited_tools`
 - The entry's `alternatives` names OAuth and does not mention ADC
 - The existing `no_drive_storage_quota` and `no_personal_drive_identity` entries are unchanged (TC-I27)
 - On the OAuth server (whose token includes `gmail.modify`; otherwise see TC-I32): `limited_tools: []`, `limitations: []`
@@ -919,6 +919,8 @@ SA checks pass; the OAuth sub-check needs a different auth method.
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard M on a throwaway stdio SA server** — `no_user_mailbox` present; its tools are the 15 Gmail tools the server registers (create_draft, delete_draft, get_draft, get_message, get_thread, list_drafts, list_labels, list_messages, list_threads, modify_labels, reply_to_message, send_draft, send_message, trash_message, update_draft), all also in `limited_tools`; alternatives "Switch to OAuth (CREDENTIALS_PATH) to use the Gmail tools." (no ADC); the other two categories unchanged (TC-I27). Stale wording: the check's "exactly 11" list predates the draft tools (list_drafts, get_draft, update_draft, delete_draft) — the 15 is correct and complete. Didn't run: the OAuth server's `limited_tools: []` check (deferred to Aziz).
 
 **Result (2026-12-05) ✅ PASS (combined) — ankylosaurus release pass, shard P OAuth leg + shard M SA leg** — OAuth server (token's saved scopes include `gmail.modify`; `ENABLED_TOOLS=all`): `limited_tools: []`, `limitations: []`. Shard M's SA checks passed (15 Gmail tools under `no_user_mailbox`; its stale-wording note about "exactly 11" stands).
+
+**Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, throwaway stdio servers from the kit worktree @ 40174a0a** — SA (`AUTH_METHOD=service_account`): categories `no_drive_storage_quota`, `no_personal_drive_identity`, `no_user_mailbox`; `no_user_mailbox`'s tools are the 16 in `docs/tools.md`'s Gmail section at this commit, `forward_message` included (compared by script), all in `limited_tools`; alternatives "Switch to OAuth (CREDENTIALS_PATH) to use the Gmail tools." (no ADC). OAuth (kit config, token has `gmail.modify`): `limited_tools: []`, `limitations: []`.
 
 ---
 

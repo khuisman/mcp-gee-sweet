@@ -19,9 +19,11 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.parser import BytesHeaderParser
 from email.utils import formataddr, getaddresses
+from html import escape as _html_escape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import anyio
 from mcp.server.elicitation import render_elicitation_schema
@@ -895,16 +897,61 @@ def _unfold(value: Any) -> str | None:
     return "".join(str(value or "").splitlines()).strip() or None
 
 
-def _carried_parts(msg: Message) -> tuple[list[Message], list[Message]]:
-    """Every part of a parsed draft except its plain and HTML bodies, split into
-    (attachments, inline parts). That covers everything get_message lists as an
-    attachment. A body is the first nameless, non-attachment text/plain or text/html
-    part, the same rule _extract_bodies_and_attachments uses. An inline part has a
-    Content-ID and no attachment disposition. Doesn't look inside an attached
-    message, so its own parts stay with it."""
-    attachments: list[Message] = []
-    inline: list[Message] = []
-    claimed: set[str] = set()
+@dataclass
+class _SplitParts:
+    """A parsed message's parts: its plain and HTML body parts (None without one),
+    and every other part, split into attachments and inline parts."""
+
+    plain: Message | None = None
+    html: Message | None = None
+    attachments: list[Message] = field(default_factory=list)
+    inline: list[Message] = field(default_factory=list)
+    # With join_bodies: the later nameless, non-attachment text parts of a claimed
+    # body's type, in order (a client that splits its body around an inline image).
+    more_plain: list[Message] = field(default_factory=list)
+    more_html: list[Message] = field(default_factory=list)
+
+
+def _content_part(msg: Message) -> Message:
+    """A single-part message's content as a part of its own: its Content-* headers
+    and payload, without the message's own headers (From, To, Subject, ...)."""
+    part = Message()
+    for name, value in msg.items():
+        if name.lower().startswith("content-"):
+            part[name] = value
+    part.set_payload(msg.get_payload())
+    return part
+
+
+def _split_parts(msg: Message, *, join_bodies: bool = False) -> _SplitParts:
+    """Split a parsed message into its bodies and the rest. A body is the first
+    nameless, non-attachment text/plain or text/html part, the same rule
+    _extract_bodies_and_attachments uses; every other part is an attachment or, with
+    a Content-ID and no attachment disposition, an inline part. That covers
+    everything get_message lists as an attachment. Doesn't look inside an attached
+    message, so its own parts stay with it. A single-part message is its own body,
+    or else its one attachment.
+
+    With join_bodies, a later nameless, non-attachment part of a body's type is
+    more of that body (more_plain, more_html), not an attachment: a client that
+    splits its body around an inline image sends text, image, text (PR #1873 QA
+    round 1). update_draft leaves it off, so a draft's parts carry as before."""
+    out = _SplitParts()
+
+    def place(part: Message) -> None:
+        disposition = part.get_content_disposition()
+        slot = _BODY_SLOTS.get(part.get_content_type())
+        if slot and disposition != "attachment" and not part.get_filename():
+            if getattr(out, slot) is None:
+                setattr(out, slot, part)
+                return
+            if join_bodies:
+                getattr(out, f"more_{slot}").append(part)
+                return
+        if part["Content-ID"] and disposition != "attachment":
+            out.inline.append(part)
+        else:
+            out.attachments.append(part)
 
     def walk(part: Message) -> None:
         children = part.get_payload()
@@ -917,21 +964,23 @@ def _carried_parts(msg: Message) -> tuple[list[Message], list[Message]]:
                 continue
             if child.get_content_maintype() == "multipart":
                 walk(child)
-                continue
-            disposition = child.get_content_disposition()
-            slot = _BODY_SLOTS.get(child.get_content_type())
-            is_body = slot and disposition != "attachment" and not child.get_filename()
-            if is_body and slot not in claimed:
-                claimed.add(slot)  # pyright: ignore[reportArgumentType]  # is_body implies slot
-                continue
-            if child["Content-ID"] and disposition != "attachment":
-                inline.append(child)
             else:
-                attachments.append(child)
+                place(child)
 
     if msg.get_content_maintype() == "multipart":
         walk(msg)
-    return attachments, inline
+    else:
+        place(msg)
+        out.attachments = [_content_part(p) for p in out.attachments]
+        out.inline = [_content_part(p) for p in out.inline]
+    return out
+
+
+def _carried_parts(msg: Message) -> tuple[list[Message], list[Message]]:
+    """Every part of a parsed draft except its plain and HTML bodies, split into
+    (attachments, inline parts), by _split_parts' rule."""
+    parts = _split_parts(msg)
+    return parts.attachments, parts.inline
 
 
 @dataclass
@@ -976,6 +1025,202 @@ def _existing_draft_from_metadata(message: dict[str, Any]) -> _ExistingDraft:
         from_=headers.get("from") or None,
         in_reply_to=headers.get("in-reply-to") or None,
         references=headers.get("references") or None,
+    )
+
+
+# --- Forwarding (#1206) ----------------------------------------------------------------
+
+# Subject prefixes that already mark a forward: Gmail's "Fwd:" and Outlook's "FW:".
+_FORWARD_PREFIXES = ("fwd:", "fw:")
+
+# The original's headers a forward quotes, in Gmail's own order. Cc only when set.
+_FORWARDED_HEADERS = ("From", "Date", "Subject", "To", "Cc")
+
+_FORWARD_DIVIDER = "---------- Forwarded message ---------"
+
+# A cid: URL in (lowercased) HTML, its value running to the end of an attribute
+# value or of the text. One negated class with no alternation can't backtrack, and
+# finditer's matches don't overlap, so a scan is linear in the text.
+_CID_URL_RE = re.compile(r"cid:([^\"' \t\n\r\f>)&;]*)")
+
+
+@dataclass
+class _Forward:
+    """What a forward is composed from: its subject, bodies, and the original's
+    parts it carries."""
+
+    subject: str
+    plain: str
+    html: str | None
+    attachments: list[Message]
+    inline: list[Message]
+
+
+def _forward_subject(subject: str | None) -> str:
+    """The original's subject with "Fwd: " in front, unless it already starts with
+    a forward prefix."""
+    subject = (subject or "").strip()
+    if subject.lower().startswith(_FORWARD_PREFIXES):
+        return subject
+    return f"Fwd: {subject}" if subject else "Fwd:"
+
+
+def _part_text(part: Message | None) -> str | None:
+    """A body part's text, decoded from its transfer encoding and its declared
+    charset (remapped as _codec_for does), or None without a part."""
+    if part is None:
+        return None
+    raw = part.get_payload(decode=True)
+    if not isinstance(raw, bytes):
+        return ""
+    try:
+        return raw.decode(_codec_for(part.get_content_charset() or "utf-8"), errors="replace")
+    except (LookupError, UnicodeError):
+        return raw.decode("utf-8", errors="replace")
+
+
+def _find_tag(lowered: str, name: str, start: int, end: int) -> int:
+    """Where the next `<name` start tag opens in lowered[start:end], the name not
+    running on into a longer one (`<bodyx`), or -1. Each find starts past the last,
+    so a scan is linear in the text."""
+    token = "<" + name
+    i = lowered.find(token, start, end)
+    while i != -1:
+        after = i + len(token)
+        if after >= len(lowered) or not (lowered[after].isalnum() or lowered[after] in "_-:"):
+            return i
+        i = lowered.find(token, after, end)
+    return -1
+
+
+def _html_body_content(html: str) -> str:
+    """What an HTML document shows, to sit inside the forward's own HTML: the
+    content of its <body>, after any <style> blocks before it, so the original keeps
+    its look. A fragment with no <body> is used as it is.
+
+    A str.find scan over a lowercased copy, linear in the text: the message is
+    untrusted, and the regexes this replaced took quadratic time on crafted HTML
+    while holding the GIL (PR #1873 QA round 1). str.lower keeps every index here,
+    since the copy is searched only for ASCII and an ASCII letter lowers to one."""
+    lowered = html.lower()
+    if len(lowered) != len(html):
+        # A character whose lowercase is longer (U+0130) would shift every index.
+        lowered = "".join(c.lower() if c.isascii() else c for c in html)
+    body = _find_tag(lowered, "body", 0, len(lowered))
+    open_end = lowered.find(">", body) if body != -1 else -1
+    if open_end == -1:
+        return html
+    close = lowered.find("</body", open_end)
+    content = html[open_end + 1 : close if close != -1 else len(html)]
+    styles: list[str] = []
+    pos = 0
+    while (style := _find_tag(lowered, "style", pos, body)) != -1:
+        style_close = lowered.find("</style", style)
+        style_end = lowered.find(">", style_close) if style_close != -1 else -1
+        if style_end == -1 or style_end > body:
+            break
+        styles.append(html[style : style_end + 1])
+        pos = style_end + 1
+    return "".join(styles) + content
+
+
+def _shown_cids(html: str) -> set[str]:
+    """Every Content-ID the HTML shows by a cid: URL, lowercased, both as written
+    and URL-decoded (RFC 2392 URL-encodes it). One pass over the text, so checking
+    every inline part against it is a set lookup each, never a scan per part (PR
+    #1873 QA round 2)."""
+    cids: set[str] = set()
+    for match in _CID_URL_RE.finditer(html.lower()):
+        value = match.group(1)
+        cids.add(value)
+        cids.add(unquote(value))
+    return cids
+
+
+def _content_id(part: Message) -> str:
+    """A part's Content-ID without its angle brackets, lowercased; "" without one."""
+    cid = str(part["Content-ID"] or "").strip().removeprefix("<").removesuffix(">")
+    return cid.strip().lower()
+
+
+def _joined_text(first: Message | None, more: list[Message], *, separator: str) -> str | None:
+    """A plain body's text with its later parts (_split_parts' join_bodies)
+    appended in order, each after `separator` unless the text so far ends with a
+    line break."""
+    text = _part_text(first)
+    for part in more:
+        if text and separator and not text.endswith(("\n", "\r")):
+            text += separator
+        text = (text or "") + (_part_text(part) or "")
+    return text
+
+
+def _forwarded_html(first: Message | None, more: list[Message]) -> str | None:
+    """What a forward shows of an HTML body: each part's _html_body_content, joined
+    in order. Each part goes through it alone, since a client that splits its body
+    around an inline image sends every chunk as a whole document, and one pass over
+    the joined text stopped at the first </body> (PR #1873 QA round 2)."""
+    if first is None:
+        return None
+    return "".join(_html_body_content(_part_text(p) or "") for p in [first, *more])
+
+
+def _build_forward(
+    message: dict[str, Any], *, note: str | None, include_attachments: bool
+) -> _Forward:
+    """Compose a forward of a format='raw' message, the way Gmail's own Forward
+    does: a "Fwd:" subject, the caller's note, a header block quoting the
+    original's From, Date, Subject, To and Cc, then the original's bodies, each
+    with any later parts of it joined on. The original's parts are attached as they
+    are, without re-encoding: an inline part the forwarded HTML shows by its cid:
+    URL always, since it's part of the body, and every other part (an attachment,
+    or an inline part nothing shows) only when include_attachments is true. Runs
+    off the event loop: the raw message includes every attachment's bytes."""
+    data = message.get("raw") or ""
+    raw = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+    headers = BytesHeaderParser(policy=policy.default).parsebytes(raw)
+    parts = _split_parts(message_from_bytes(raw), join_bodies=True)
+
+    quoted = [(name, _unfold(headers.get(name))) for name in _FORWARDED_HEADERS]
+    quoted = [(name, value) for name, value in quoted if value]
+    plain = _joined_text(parts.plain, parts.more_plain, separator="\n")
+    html = _forwarded_html(parts.html, parts.more_html)
+    # Read from the HTML the forward carries, so a cid: only in what it drops (the
+    # <head>, after </body>) doesn't count as shown.
+    cids = _shown_cids(html or "")
+    shown: list[Message] = []
+    unshown: list[Message] = []
+    for part in parts.inline:
+        cid = _content_id(part)
+        (shown if cid and cid in cids else unshown).append(part)
+    if plain is None:
+        plain = _html_to_text(html) if html else ""
+
+    note = (note or "").strip("\r\n")
+    plain_lines = [_FORWARD_DIVIDER, *(f"{name}: {value}" for name, value in quoted), ""]
+    plain_body = "\n".join(plain_lines) + "\n" + plain
+    if note:
+        plain_body = f"{note}\n\n{plain_body}"
+
+    html_body: str | None = None
+    if html is not None:
+        header_html = "<br>".join(
+            [_FORWARD_DIVIDER, *(f"{name}: {_html_escape(value)}" for name, value in quoted)]
+        )
+        html_body = (
+            f'<div class="gmail_quote"><div dir="ltr" class="gmail_attr">{header_html}'
+            f"</div><br><br>{html}</div>"
+        )
+        if note:
+            note_html = "<br>".join(_html_escape(line) for line in note.splitlines())
+            html_body = f'<div dir="ltr">{note_html}</div><br>{html_body}'
+
+    return _Forward(
+        subject=_forward_subject(_unfold(headers.get("Subject"))),
+        plain=plain_body,
+        html=html_body,
+        attachments=[*parts.attachments, *unshown] if include_attachments else [],
+        inline=shown,
     )
 
 
@@ -2017,8 +2262,10 @@ def register(tool):
         Args:
             draft_id: The draft ID: the id from list_drafts (if it isn't
                       listed, through run_read_tool where available) or
-                      create_draft, or the draft_id of a send_message or
-                      reply_to_message whose email was held as a draft.
+                      create_draft, or the draft_id of a send_message,
+                      reply_to_message or forward_message (if it isn't
+                      listed, through run_tool where available) whose email
+                      was held as a draft.
 
         Returns:
             Once sent: sent true, the sent message id, thread_id, and label_ids,
@@ -2114,8 +2361,8 @@ def register(tool):
 
         Args:
             draft_id: The draft ID: the id from list_drafts or create_draft, or
-                      the draft_id of a send_message or reply_to_message whose
-                      email was held as a draft.
+                      the draft_id of a send_message, reply_to_message or
+                      forward_message whose email was held as a draft.
             local_path: Optional local filesystem path (file or directory) to write the
                         draft JSON to instead of returning it inline. Bypasses the
                         response-size cap, for drafts with very large bodies. A path
@@ -2195,8 +2442,8 @@ def register(tool):
 
         Args:
             draft_id: The draft ID: the id from list_drafts or create_draft, or
-                      the draft_id of a send_message or reply_to_message whose
-                      email was held as a draft.
+                      the draft_id of a send_message, reply_to_message or
+                      forward_message whose email was held as a draft.
             to: Recipient email address, or a list of addresses.
             subject: Email subject line.
             body: Plain-text body.
@@ -2277,8 +2524,8 @@ def register(tool):
 
         Args:
             draft_id: The draft ID: the id from list_drafts or create_draft, or
-                      the draft_id of a send_message or reply_to_message whose
-                      email was held as a draft.
+                      the draft_id of a send_message, reply_to_message or
+                      forward_message whose email was held as a draft.
 
         Returns:
             {"id": draft_id, "action": "deleted"}. On failure, {"error": "..."}.
@@ -2427,6 +2674,98 @@ def register(tool):
 
         logger.debug("Replied to message %s with %s", message_id, sent.get("id"))
         return {**_message_summary(sent), "sent": True, **extra}
+
+    @tool(annotations=ToolAnnotations(title="Forward Message", destructive_hint=True))
+    async def forward_message(
+        message_id: str,
+        to: str | list[str],
+        cc: str | list[str] | None = None,
+        bcc: str | list[str] | None = None,
+        note: NullableText = None,
+        include_attachments: bool = True,
+        ctx: ToolContext = INJECTED,
+    ) -> dict[str, Any] | InputRequiredResult:
+        """
+        Forward a message to new recipients, after the user confirms it (by default).
+
+        Builds a standard forward: a "Fwd:" subject (not added again when the
+        subject already starts with "Fwd:" or "FW:"), the optional note, a
+        "Forwarded message" block quoting the original's From, Date, Subject, To
+        and Cc, then the original's plain-text and HTML bodies (a body its sender
+        split around an inline image is forwarded whole). The original's
+        attachments are attached again as they are. An image the HTML body shows
+        inline (by cid:) goes with it whatever include_attachments says; any other
+        part, inline or not, counts as an attachment. The forward starts a new
+        thread for its recipients, and the original message isn't changed.
+
+        By default (GMAIL_SEND=confirm) the forward is saved as a draft and sent
+        only when the user confirms it, exactly as send_message describes;
+        otherwise it waits in Gmail's Drafts folder. If the call fails with
+        "Invalid or expired requestState" (a 2026-07-28 confirmation answered
+        after 10 minutes or after a server restart), the forward is already a
+        draft: find it with list_drafts (if it isn't listed, through
+        run_read_tool where available) before forwarding again, which would save
+        a second one. GMAIL_SEND=direct sends at once.
+
+        Args:
+            message_id: ID of the message to forward.
+            to: Recipient email address, or a list of addresses.
+            cc: Optional CC address or list of addresses.
+            bcc: Optional BCC address or list of addresses.
+            note: Optional text placed above the forwarded message.
+            include_attachments: When False, forward without the original's
+                                 attachments (images the HTML body shows
+                                 inline are still kept).
+
+        Returns:
+            The same shapes as send_message: sent true with the sent message id,
+            thread_id, and label_ids, or sent false with the held draft. On
+            failure, {"error": "..."}. Under confirm, a failure after this call
+            saved the forward as a draft also carries draft_id: check Drafts and
+            Sent before retrying, since calling again saves a second draft. A
+            failure while saving it (a timeout, say) carries no draft_id but may
+            still have saved one, so check Drafts then too.
+        """
+        if unauthorized := get_gmail_unauthorized_message():
+            return {"error": unauthorized}
+        lc = ctx.request_context.lifespan_context
+        if (second_round := await _confirmation_second_round(ctx, lc)) is not None:
+            # The forward was composed and saved in the first round.
+            return second_round
+        try:
+            # 'raw', so the attachments are carried byte for byte, not rebuilt.
+            original = await execute_in_thread(
+                lc.gmail_service.users()
+                .messages()
+                .get(userId=_USER, id=message_id, format="raw")
+                .execute,
+                lc.gmail_service,
+            )
+            forward = await asyncio.to_thread(
+                _build_forward, original, note=note, include_attachments=include_attachments
+            )
+            raw = await _compose_raw(
+                to=to,
+                subject=forward.subject,
+                body=forward.plain,
+                body_html=forward.html,
+                cc=cc,
+                bcc=bcc,
+                attachment_parts=forward.attachments,
+                inline_parts=forward.inline,
+            )
+            # No threadId, In-Reply-To or References: a forward starts a new thread.
+            if GMAIL_SEND == "confirm":
+                return await _draft_then_confirm(ctx, lc, {"raw": raw})
+            sent = await execute_in_thread(
+                lc.gmail_service.users().messages().send(userId=_USER, body={"raw": raw}).execute,
+                lc.gmail_service,
+            )
+        except Exception as e:
+            return {"error": str(e)}
+
+        logger.debug("Forwarded message %s as %s", message_id, sent.get("id"))
+        return {**_message_summary(sent), "sent": True}
 
     @tool(annotations=ToolAnnotations(title="Modify Labels", destructive_hint=True), default=True)
     async def modify_labels(

@@ -8,7 +8,7 @@ Source: `src/mcp_gee_sweet/tools/gmail.py`. Plan of record: [`gmail-test-plan.md
 
 - **Fixtures.** Read cases use the seeded fixture set, never real inbox contents. Seed it with `scripts/qa_gmail_fixtures.py` (setup.md §"Gmail fixture setup") and run its `status` command first. Placeholders in `{TEST_…}` form are the `.env` keys that script writes. Every fixture carries the user label `mcp-qa-fixture` (`{TEST_GMAIL_LABEL_ID}`) and a `[mcp-qa:<key>]` subject.
 - **Addresses.** `{QA}` is `TEST_GMAIL_ADDRESS`. `{QA+tag}` is its plus-address (`qa@example.com` → `qa+tag@example.com`). `{SENDER}` is `TEST_GMAIL_SENDER_ADDRESS`. Write cases send only to `{QA+tc-gmNN}` addresses, except TC-GM43 and the cross-mailbox cases (TC-GM44–45, TC-GM67), which also send to `{SENDER}`, and TC-GM25, which also sends to the bare `{QA}`. Nothing else is ever a recipient.
-- **Subjects.** Every message a case sends or drafts has a subject starting `[mcp-qa:tc-gmNN]`, so `qa_gmail_fixtures.py reset` sweeps anything a failed run leaves behind. (TC-GM42's empty-subject message is the one exception; its Cleanup trashes it by ID.)
+- **Subjects.** Every message a case sends or drafts has a subject starting `[mcp-qa:tc-gmNN]`, so `qa_gmail_fixtures.py reset` sweeps anything a failed run leaves behind. (TC-GM42's empty-subject message is the one exception; its Cleanup trashes it by ID. A forward, TC-GM71–75, takes its original's subject behind `Fwd:`, which `reset` still sweeps.)
 - **Sending to yourself is one message.** Mail to `{QA+tag}` comes back as one ID labeled `SENT`+`INBOX`, not a sent copy plus a delivered copy. Cleanup trashes that one ID.
 - **Don't break fixtures.** Never trash a fixture, and never remove `mcp-qa-fixture` from one. Cases that change a fixture's labels (TC-GM19) restore them in the same case.
 - **Sender mailbox.** TC-GM44–45 and TC-GM67 read the sender mailbox through the global `mcp-gee-sweet` server (`mcp__mcp-gee-sweet__*`). It's a personal inbox. Touch only `[mcp-qa`-subject messages there, and only the ones the case names. It may run different code than the release candidate, so it only observes; the QA-side call is the one under test.
@@ -1403,6 +1403,109 @@ Run 1 (oauth) and run 2 (oauth); fixtures 19/19 intact, all test mail trashed.
 
 ---
 
+## `forward_message`
+
+A forward's subject is its original's behind `Fwd: ` (`Fwd: [mcp-qa:attachments] PDF + CSV`), so it doesn't start with the case's own `[mcp-qa:tc-gmNN]` tag. It still holds `mcp-qa`, so `reset` sweeps a forward a failed run leaves behind. A forward doesn't carry its original's labels, so it never gets `mcp-qa-fixture`.
+
+### TC-GM71: Forward a message with two attachments, a note and a Cc (issue #1206) ⚠️ destructive
+
+**Action**
+1. `get_message` with `message_id: "{TEST_GMAIL_ATTACH_ID}"`, `include_body: false`. Record its `thread_id` and `label_ids`.
+2. `forward_message` with `message_id: "{TEST_GMAIL_ATTACH_ID}"`, `to: "{QA+tc-gm71}"`, `cc: "{QA+tc-gm71-cc}"`, `note: "mcp-gee-sweet TC-GM71 note"`. Record the returned `id` as `{GM71}`.
+3. `get_message` with `message_id: "{GM71}"`
+4. `get_message` with `message_id: "{TEST_GMAIL_ATTACH_ID}"`, `include_body: false`
+
+**Checks**
+- Step 2: `sent: true`, `id`, `thread_id`, `label_ids` with `SENT`
+- Step 3: `headers.subject` is exactly `Fwd: [mcp-qa:attachments] PDF + CSV`; `headers.to` is `{QA+tc-gm71}` and `headers.cc` is `{QA+tc-gm71-cc}`
+- Step 3: `body_plain` starts with `mcp-gee-sweet TC-GM71 note`, followed by a blank line, `---------- Forwarded message ---------`, then `From: `, `Date: `, `Subject: [mcp-qa:attachments] PDF + CSV` and `To: ` lines matching the fixture's own headers, and ends with `mcp-gee-sweet attachments fixture: a PDF and a CSV.`
+- Step 3: `body_html` is null (the fixture has no HTML part, so the forward has none)
+- Step 3: `attachments` has exactly 2 entries: `mcp-qa.pdf` (`application/pdf`) and `mcp-qa.csv` (`text/csv`), each the same `size` as the fixture's in TC-GM28 (191 and 27)
+- Step 3: `thread_id` differs from the fixture's (step 1): the forward is a new thread. `headers.in_reply_to` and `headers.references` are null.
+- Step 4: the fixture is unchanged: same `thread_id` and `label_ids` as step 1, `mcp-qa-fixture` (`{TEST_GMAIL_LABEL_ID}`) included
+
+**Cleanup:** `trash_message` `{GM71}`. Never trash the fixture.
+
+**Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness** (fresh stdio server from the kit worktree @ 40174a0a, `GMAIL_SEND=direct` in the child env only, legacy client; mode check `sent: true`). Subject `Fwd: [mcp-qa:attachments] PDF + CSV`; to/cc as sent; body_plain is the note, a blank line, the divider, From/Date/Subject/To matching the fixture, then the fixture's body (`…a PDF and a CSV.` plus the original's trailing CRLF); body_html null; attachments mcp-qa.pdf (application/pdf, 191) and mcp-qa.csv (text/csv, 27); new thread, in_reply_to/references null. Fixture unchanged (thread, labels with Label_1). Trashed.
+
+
+**Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — same as round 1: subject, note, divider block and body, body_html null, mcp-qa.pdf (191) and mcp-qa.csv (27), new thread; fixture keeps Label_1. Trashed.
+
+
+**Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede** — as round 1: subject, note, divider block and body, mcp-qa.pdf (191) and mcp-qa.csv (27), new thread; fixture keeps Label_1. Trashed.
+
+---
+
+### TC-GM72: `include_attachments: false` forwards without them (issue #1206) ⚠️ destructive
+
+**Action**
+1. `forward_message` with `message_id: "{TEST_GMAIL_ATTACH_ID}"`, `to: "{QA+tc-gm72}"`, `include_attachments: false`. Record the returned `id` as `{GM72}`.
+2. `get_message` with `message_id: "{GM72}"`
+
+**Checks**
+- Step 2: `attachments` is `[]`
+- Step 2: `headers.subject` is `Fwd: [mcp-qa:attachments] PDF + CSV`; `body_plain` holds the `---------- Forwarded message ---------` block and ends with `mcp-gee-sweet attachments fixture: a PDF and a CSV.`
+
+**Cleanup:** `trash_message` `{GM72}`.
+
+**Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness** (as TC-GM71). attachments `[]`; subject and forwarded block as expected, body ends with the fixture's text. Trashed.
+
+
+**Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — attachments `[]`; subject and forwarded block as expected. Trashed.
+
+
+**Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede** — attachments `[]`; subject and forwarded block as expected. Trashed.
+
+---
+
+### TC-GM73: An inline image stays inline, even without attachments (issue #1206) ⚠️ destructive
+
+**Action**
+1. `forward_message` with `message_id: "{TEST_GMAIL_INLINE_ID}"`, `to: "{QA+tc-gm73}"`, `include_attachments: false`. Record the returned `id` as `{GM73}`.
+2. `get_message` with `message_id: "{GM73}"`
+
+**Checks**
+- Step 2: `headers.subject` is `Fwd: [mcp-qa:inline] inline image, no filename`
+- Step 2: `body_html` contains `---------- Forwarded message ---------`, `<p>Inline image fixture.</p>` and `cid:mcp-qa-inline-png`
+- Step 2: `body_plain` ends with `Inline image fixture (plain part).`
+- Step 2: `attachments` has exactly one entry, `mime_type: "image/png"` with `filename: null`: the inline image, kept although `include_attachments` is false, because the forwarded HTML shows it by `cid:`. (A Content-ID part no HTML shows follows `include_attachments`; that and a body split around an image are covered by unit tests, since no fixture has either.)
+
+**Cleanup:** `trash_message` `{GM73}`.
+
+**Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness** (as TC-GM71). Subject `Fwd: [mcp-qa:inline] inline image, no filename`; body_html holds the divider, `<p>Inline image fixture.</p>` and `cid:mcp-qa-inline-png`; body_plain ends `Inline image fixture (plain part).`; one attachment, image/png, filename null, size 70. The case passes as written; the review found that a Content-ID part is kept under `include_attachments: false` even when no HTML body uses it (sent back in the round's comment), which this fixture doesn't reach. Trashed.
+
+
+**Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — body_html holds the divider, `<p>Inline image fixture.</p>` and `cid:mcp-qa-inline-png`; one image/png attachment, filename null, size 70 (kept: the HTML shows it by cid:). Trashed.
+
+
+**Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede** — body_html holds the divider and `cid:mcp-qa-inline-png`; one image/png attachment, filename null, size 70. Trashed.
+
+---
+
+### TC-GM74: A `Fwd:` or `FW:` subject isn't prefixed again (issue #1206) ⚠️ destructive
+
+**Action**
+1. `send_message` with `to: "{QA+tc-gm74}"`, `subject: "FW: [mcp-qa:tc-gm74] outlook prefix"`, `body: "mcp-gee-sweet TC-GM74"`. Record `id` as `{GM74_A}`.
+2. `forward_message` with `message_id: "{GM74_A}"`, `to: "{QA+tc-gm74}"`. Record `id` as `{GM74_B}`.
+3. `forward_message` with `message_id: "{GM74_B}"`, `to: "{QA+tc-gm74}"`. Record `id` as `{GM74_C}`.
+4. `get_message` on `{GM74_B}` and on `{GM74_C}`
+
+**Checks**
+- Step 4: `{GM74_B}`'s `headers.subject` is exactly `FW: [mcp-qa:tc-gm74] outlook prefix` (no `Fwd: FW:`)
+- Step 4: `{GM74_C}`'s `headers.subject` is the same, and its `body_plain` holds two `---------- Forwarded message ---------` blocks, the second quoting `Subject: FW: [mcp-qa:tc-gm74] outlook prefix`
+
+**Cleanup:** `trash_message` `{GM74_A}`, `{GM74_B}` and `{GM74_C}`.
+
+**Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness** (as TC-GM71). B and C both `FW: [mcp-qa:tc-gm74] outlook prefix`, no `Fwd: FW:`; C's body_plain holds two divider blocks, the second quoting `Subject: FW: [mcp-qa:tc-gm74] outlook prefix`. All three trashed.
+
+
+**Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — B and C both `FW: [mcp-qa:tc-gm74] outlook prefix`; C holds two divider blocks. All three trashed.
+
+
+**Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede** — B and C both `FW: [mcp-qa:tc-gm74] outlook prefix`; C holds two divider blocks. All three trashed.
+
+---
+
 ## `modify_labels`
 
 ### TC-GM19: Toggle UNREAD on a message and STARRED on a thread ⚠️ destructive
@@ -2000,6 +2103,28 @@ Hand-driven `mode="2026-07-28"` harness, sky slot. Step 1 returned an `InputRequ
 Re-run in the case's corrected order, with step 4's drafts taken by their `create_draft` IDs. Step 1: one `confirm_send` request, its state without the draft ID. Step 2: `changed`. Steps 3, 4 and 6 each raised `Invalid or expired requestState` (server log: `seal`, `request binding`, `unknown key`). Step 5: `reason: error` with step 1's `draft_id`. The callback was never called and `in:sent` found nothing for `tc-gm69`. Extra probe: `send_draft` with an answer and no `request_state` now says "this call sent nothing and saved no draft." Every draft deleted.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard K (confirm harness, hand-driven rounds)** — step 1: `InputRequiredResult` with one `confirm_send` request, request_state doesn't contain the draft ID, one `no retry` draft. Step 2: retry → `sent: false`, `reason: changed`, draft body `edited`. Steps 3 (forged), 4 (A's state on B) and 6 (after restart): each raised MCPError `Invalid or expired requestState`; A and B still found by their create_draft IDs; forged and restart drafts present. Step 5 (same client, before restart): `sent: false`, `reason: error`, step 1's draft_id. Callback never called. `in:sent tc-gm69` 0. All tc-gm69 drafts deleted.
+
+---
+
+### TC-GM75: A forward is confirmed like `send_message`, with its attachments in the form (issue #1206) ⚠️ destructive ⚠️ requires-fresh-interpreter
+
+**Action**
+1. `forward_message` with `message_id: "{TEST_GMAIL_ATTACH_ID}"`, `to: "{QA+tc-gm75}"`, `bcc: "{QA+tc-gm75-bcc}"`. The human **declines** the form.
+2. `list_drafts` with `query: "subject:(mcp-qa attachments)"`
+3. `forward_message` with the same arguments. The human **accepts** (box checked).
+4. `get_message` with the step-3 `id`
+
+**Checks**
+- The form (both steps) shows `⚠ 1 hidden (Bcc) recipient(s): {QA+tc-gm75-bcc}` first, then `To: {QA+tc-gm75}`, `Bcc: {QA+tc-gm75-bcc}`, `Subject: Fwd: [mcp-qa:attachments] PDF + CSV`, `Attachments: mcp-qa.pdf, mcp-qa.csv`, and the fenced body holding `│ ---------- Forwarded message ---------`
+- Step 1 returns `sent: false`, `reason: "declined"`, a `draft_id`, `recipient_flags` with one `hidden_recipients` entry, and the Drafts-folder note
+- Step 2 lists step 1's `draft_id`, and its `message.thread_id` isn't the fixture's
+- Step 3 returns `sent: true`, `id`, `thread_id`, `label_ids` with `SENT`, a `draft_id`, and the same `recipient_flags`
+- Step 4: `label_ids` doesn't include `DRAFT`; `attachments` lists `mcp-qa.pdf` and `mcp-qa.csv`
+- `list_messages` with `query: "in:sent subject:(Fwd mcp-qa attachments)"` finds only the step-3 message
+
+**Cleanup:** `delete_draft` step 1's `draft_id`; `trash_message` the step-3 `id`.
+
+**Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, confirm harness** (fresh stdio server from the kit worktree @ 40174a0a, `GMAIL_SEND` unset, legacy client, scripted callback; mode check `sent: false`, its draft deleted). Both forms: `⚠ 1 hidden (Bcc) recipient(s): {QA+tc-gm75-bcc}` first, then From, To, Bcc, `Subject: Fwd: [mcp-qa:attachments] PDF + CSV`, `Attachments: mcp-qa.pdf, mcp-qa.csv`, and the fenced body with `│ ---------- Forwarded message ---------`. Step 1: `sent: false`, `reason: "declined"`, draft_id, one `hidden_recipients` flag, the Drafts note. Step 2 lists that draft, on its own thread. Step 3: `sent: true`, id, thread_id, SENT, draft_id, same flags. Step 4: no DRAFT; both attachments. `in:sent` finds only the step-3 message. Draft deleted, message trashed.
 
 ---
 

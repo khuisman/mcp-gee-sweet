@@ -8,6 +8,9 @@ import time
 from contextlib import asynccontextmanager
 from email import message_from_bytes, policy
 from email.message import Message
+from email.mime.application import MIMEApplication
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -188,6 +191,15 @@ class _Messages:
         self.fake = fake
 
     def get(self, userId, id, format):
+        if format == "raw":
+            # forward_message reads the original whole (#1206).
+            return _Exec(
+                lambda: {
+                    "id": self.fake.original["id"],
+                    "threadId": self.fake.original["threadId"],
+                    "raw": _original_raw(),
+                }
+            )
         return _Exec(lambda: self.fake.original)
 
     def send(self, userId, body):
@@ -557,6 +569,64 @@ class TestReplyConfirm:
         assert fake.delivered[0]["threadId"] == "thread-orig"
 
 
+class TestForwardConfirm:
+    """#1206: forward_message goes through send_message's confirm-or-draft path."""
+
+    async def test_held_forward_is_a_new_thread_with_both_attachments(self):
+        fake = FakeGmail()
+
+        result = await TOOLS["forward_message"](
+            message_id="orig-1", to="sam@corp.example", ctx=_ctx(fake, can_send=False)
+        )
+
+        assert result["sent"] is False
+        assert result["reason"] == "no_elicitation"
+        draft = fake.drafts_store[result["draft_id"]]
+        # No threadId was given, so the fake opened a new thread.
+        assert draft["threadId"] != "thread-orig"
+        parsed = fake.parsed(draft["raw"])
+        assert parsed["Subject"] == "Fwd: Lunch"
+        assert parsed["In-Reply-To"] is None
+        assert parsed["References"] is None
+        names = [p.get_filename() for p in parsed.walk() if p.get_filename()]
+        assert names == ["menu.pdf", "map.png"]
+        assert fake.delivered == []
+
+    async def test_confirmation_lists_the_forward_and_its_flags(self):
+        fake = FakeGmail()
+        ctx = _ctx(fake, answer=_yes())
+
+        result = await TOOLS["forward_message"](
+            message_id="orig-1", to="sam@outside.example", bcc="x@corp.example", ctx=ctx
+        )
+
+        assert result["sent"] is True
+        assert [d["via"] for d in fake.delivered] == ["drafts.send"]
+        assert [f["flag"] for f in result["recipient_flags"]] == [
+            "outside_organization",
+            "hidden_recipients",
+        ]
+        message = ctx.elicit.call_args.args[0]
+        assert "Subject: Fwd: Lunch" in message
+        assert "Attachments: menu.pdf, map.png" in message
+        assert "│ ---------- Forwarded message ---------" in message
+        assert "│ Lunch at noon?" in message
+
+    async def test_decline_holds_the_forward(self):
+        fake = FakeGmail()
+
+        result = await TOOLS["forward_message"](
+            message_id="orig-1",
+            to="sam@corp.example",
+            ctx=_ctx(fake, answer=DeclinedElicitation()),
+        )
+
+        assert result["sent"] is False
+        assert result["reason"] == "declined"
+        assert result["draft_id"] in fake.drafts_store
+        assert fake.delivered == []
+
+
 class TestSendDraftConfirm:
     async def _draft(self, fake):
         created = await TOOLS["create_draft"](
@@ -849,6 +919,7 @@ class TestThroughMcpClient:
 
 
 _MESSAGE = {"to": "bob@corp.example", "subject": "Hi", "body": "Hello"}
+_FORWARD = {"message_id": "orig-1", "to": "sam@corp.example"}
 _MODERN = "2026-07-28"
 
 
@@ -980,6 +1051,7 @@ class TestInputRequiredRoundTrip:
         [
             ("send_message", _MESSAGE),
             ("reply_to_message", {"message_id": "orig-1", "body": "Sure"}),
+            ("forward_message", _FORWARD),
             ("send_draft", {"draft_id": "draft-x"}),
         ],
     )
@@ -994,6 +1066,18 @@ class TestInputRequiredRoundTrip:
         assert "without the state" in result.structured_content["error"]
         assert fake.created == []
         assert fake.delivered == []
+
+    async def test_forward_accept_sends_once_from_one_draft(self):
+        fake = FakeGmail()
+        accept = _answering(ElicitResult(action="accept", content={"send": True}))
+        async with Client(_server(fake), mode=_MODERN, elicitation_callback=accept) as client:
+            result = await client.call_tool("forward_message", _FORWARD)
+
+        assert not result.is_error
+        assert result.structured_content["sent"] is True
+        assert len(fake.created) == 1
+        assert [d["draft_id"] for d in fake.delivered] == fake.created
+        assert fake.delivered[0]["threadId"] != "thread-orig"
 
     async def test_send_draft_first_round_creates_nothing(self):
         fake = FakeGmail()
@@ -1195,6 +1279,22 @@ class TestSecondRoundUsesTheState:
 
         assert result["sent"] is True
         assert [d["draft_id"] for d in fake.delivered] == [named]
+
+
+def _original_raw() -> str:
+    """The FakeGmail original as raw MIME, with two attachments, for forward_message."""
+    root = MIMEMultipart("mixed")
+    root.attach(MIMEText("Lunch at noon?", "plain", "utf-8"))
+    for name in ("menu.pdf", "map.png"):
+        part = MIMEApplication(f"bytes of {name}".encode(), Name=name)
+        part.add_header("Content-Disposition", "attachment", filename=name)
+        root.attach(part)
+    root["From"] = "Alice <alice@corp.example>"
+    root["To"] = PRIMARY
+    root["Subject"] = "Lunch"
+    root["Date"] = "Mon, 7 Dec 2026 10:00:00 +0000"
+    root["Message-ID"] = "<orig@mail>"
+    return base64.urlsafe_b64encode(root.as_bytes()).decode()
 
 
 def _raw_message() -> str:
