@@ -3250,10 +3250,10 @@ def register(tool):
             written as plain text) when there are any. If Markdown content for a Doc
             can't be converted, returns {"error"} and creates no Doc, as create_doc
             does. If writing a Markdown Doc's content fails after the Doc was
-            created, returns {"error", "fileId"} plus those fields instead. A full
-            Drive storage quota on the file's or Doc's create returns {"error"}, with
-            nothing created; one on a Markdown image's upload is that image's
-            "images" entry.
+            created, returns {"error", "fileId"} plus those fields instead. A Drive
+            API error on the file's or Doc's create, a full storage quota included,
+            is raised as a tool error, with nothing created; a quota error on a
+            Markdown image's upload is that image's "images" entry.
 
         Note:
             A service identity (a service account, or ADC that resolves to one)
@@ -3281,6 +3281,7 @@ def register(tool):
                 autolink_urls=True,
                 revoke_sharing=True,
                 auto_downscale=auto_downscale,
+                raise_http_errors=True,
             )
             if "docId" not in doc:
                 return doc

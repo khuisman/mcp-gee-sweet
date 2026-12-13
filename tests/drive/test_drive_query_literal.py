@@ -116,13 +116,14 @@ class TestMimeFilterEscapesBackslash:
 
 class TestUploadNameClause:
     async def test_name_with_trailing_backslash(self, tmp_path):
-        # A backslash is legal in a POSIX file name; the clause used to escape it by
-        # hand and now goes through the builder like every other value.
-        local_file = tmp_path / "a\\"
+        # The clause used to escape by hand and now goes through the builder like
+        # every other value. Given as name=, since a trailing backslash in a local
+        # path is a separator on Windows.
+        local_file = tmp_path / "a.txt"
         local_file.write_text("x")
         svc = _drive_svc()
 
-        await transfer_module._upload_local_file(svc, str(local_file), "f1")
+        await transfer_module._upload_local_file(svc, str(local_file), "f1", name="a\\")
 
         assert _q(svc) == "(name='a\\\\') and 'f1' in parents and trashed=false"
 
@@ -184,7 +185,7 @@ class TestNoHandQuotedQueryValues:
         offenders = [
             f"{path.relative_to(SRC)}:{line}"
             for path in sorted(SRC.rglob("*.py"))
-            for line in _hand_quoted_interpolations(ast.parse(path.read_text()))
+            for line in _hand_quoted_interpolations(ast.parse(path.read_text(encoding="utf-8")))
         ]
         assert offenders == [], (
             "Quote a Drive query value with _drive_query_literal (tools/drive/__init__.py), "

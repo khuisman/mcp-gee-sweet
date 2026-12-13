@@ -195,7 +195,11 @@ class TestUploadFileMarkdown:
         ]
         assert "Courier New" in fonts  # code styled by us, not left to Drive
 
-    async def test_convert_to_doc_quota_error_is_friendly(self):
+    async def test_convert_to_doc_quota_error_is_a_tool_error_with_the_friendly_text(self):
+        # The same shape as upload_file's other branches: raised, and the server
+        # renders the quota advice (#1340), though create_doc returns it as a result.
+        from mcp_gee_sweet.server import _timed
+
         drive, docs = self._services()
         resp = MagicMock()
         resp.status = 403
@@ -203,14 +207,17 @@ class TestUploadFileMarkdown:
             resp=resp, content=b'{"error": {"reason": "storageQuotaExceeded"}}'
         )
         as_service_account(drive)
-        result = await _transfer_tools["upload_file"](
-            name="n.md",
-            content="# x",
-            source_format="markdown",
-            convert_to_doc=True,
-            ctx=self._ctx(drive, docs),
-        )
-        assert result == {"error": _SA_QUOTA_ERROR}
+        ctx = self._ctx(drive, docs)
+        ctx.request_context.lifespan_context.unauthorized_message = None
+        with pytest.raises(ToolError) as raised:
+            await _timed(_transfer_tools["upload_file"])(
+                name="n.md",
+                content="# x",
+                source_format="markdown",
+                convert_to_doc=True,
+                ctx=ctx,
+            )
+        assert str(raised.value) == _SA_QUOTA_ERROR
         docs.documents.return_value.batchUpdate.assert_not_called()
 
     async def test_convert_to_doc_content_failure_reports_file_id(self):
