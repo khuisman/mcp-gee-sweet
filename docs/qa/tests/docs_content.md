@@ -8915,6 +8915,8 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 
 **Cleanup:** `delete_file` the doc
 
+**Result (2026-12-13) ✅ PASS — Sky, PR #1876 round 1 (`4aa49c85`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 2 returned no error. Step 3: table 1 is 2x2 (`a`, `b` / `c`, empty); table 2 is 2x2 (`r`, `s` / empty, `t`); table 3 is 2x3 (`p`, `q`, empty / empty, `u`, `v`). Browser (account check passed on this doc's title; URL-verified): table 2's `r` and table 3's `p` each span both rows, and `v` is present. Doc trashed.
+
 ---
 
 ### TC-DOC306: a table whose spans make a grid over 50,000 cells is refused before the Doc changes (#1858) ⚠️ destructive
@@ -8933,3 +8935,5 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 - Step 4 isn't refused by the limit: no error naming it. (Docs itself may still refuse or time out on a table this size; note what it does.)
 
 **Cleanup:** `delete_file` the doc
+
+**Result (2026-12-13) ✅ PASS — Sky, PR #1876 round 1 (`4aa49c85`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 2 returned exactly the expected error with `docId`. Step 3 read `keep me`. Step 4 wasn't refused by the limit: the write went on to Docs, which returned no data for 60 s, so the tool reported a timeout with `backupId` (the doc had been cleared and its backup kept). Doc and backup trashed.
