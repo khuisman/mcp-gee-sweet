@@ -16,7 +16,9 @@ roadmap fit is settled before you put in the work.
 
 Anything a release note would mention gets a changelog fragment —
 `changelog.d/<this PR's number>.<type>.md` holding the entry's text (see
-CONTRIBUTING.md's "For every PR"). CHANGELOG.md itself is compiled at release time,
+CONTRIBUTING.md's "For every PR"). That number arrives only once the PR is
+open — add or rename the fragment then, before the merge (`0.<type>.md` is the
+draft-name convention). CHANGELOG.md itself is compiled at release time,
 so PRs don't edit it (#1497). -->
 
 ## Testing done
