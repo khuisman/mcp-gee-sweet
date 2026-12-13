@@ -2309,7 +2309,7 @@ The same calls, with the same results as round 3: RA and RB on one <code>listId<
 <hr />
 <h3 id="tc-doc279-a-font_family-range-keeps-the-bold-of-a-directly-bold-inline-image-inside-it-1635-destructive">TC-DOC279: A <code>font_family</code> range keeps the bold of a directly bold inline image inside it (#1635) ⚠️ destructive<a class="headerlink" href="#tc-doc279-a-font_family-range-keeps-the-bold-of-a-directly-bold-inline-image-inside-it-1635-destructive" title="Permanent link">&para;</a></h3>
 <p><strong>Purpose:</strong> a <code>weightedFontFamily</code> update with no <code>bold</code> clears the direct bold of every element in its range, an inline image included (checked live while fixing #1635). <code>style_doc_range</code> restores the bold it read first, and that read now counts every element that carries a text style, not only text. <code>insert_softbreak_paragraph</code>'s restore uses the same read: TC-DOC272 steps 4 and 5 cover it.</p>
-<p>Read element styles from a fresh interpreter with a raw <code>documents().get()</code>: <code>get_doc_structure</code> reports <code>bold: null</code> for every inline image.</p>
+<p>Read element styles with <code>get_doc_structure</code>, which reports an inline image's own bold since #1657, or from a fresh interpreter with a raw <code>documents().get()</code>.</p>
 <p><strong>Steps</strong>
 1. <code>create_doc(title="TC-DOC279", folder_id={FOLDER_ID}, content="&lt;p&gt;aa bb&lt;/p&gt;")</code> → <code>{DOC}</code>
 2. <code>insert_inline_image(doc_id={DOC}, index=3, uri="https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png", width=40)</code>
