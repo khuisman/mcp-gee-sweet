@@ -405,6 +405,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — no error; `qa-convert.md` is `application/vnd.google-apps.document`; `get_doc_content` (deprecated alias, still listed) returns "QA Heading / A paragraph of text.".
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `upload_local_file(convert=true)` into a scratch subfolder: no `error`; `get_file_metadata` mimeType `application/vnd.google-apps.document`; `get_doc_as_markdown` returned "# QA Heading 211\n\nA paragraph of QA text 211." (heading and paragraph both present).
+
 ---
 
 ### TC-D212: convert=True — PPTX converts to a native Google Slides file ⚠️ local-filesystem
@@ -635,6 +637,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — `uploaded: [a.csv, b.md]`, `failed: []`; Drive `a` is a Sheet (data `[[h1,h2],[r1,r2]]`), `b.md` is a Doc (text "B doc / Body text b.").
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `uploaded: [a.csv, b.md]`, `failed: []`; `list_files`: `a` spreadsheet, `b.md` document; `get_sheet_data` returns `[[h1,h2],[v1,v2]]`, `get_doc_as_markdown` returns "# B doc / Body b.".
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `uploaded: ["a.csv", "b.md"]`, `failed: []`; `list_files`: `a` is a spreadsheet, `b.md` a document; `get_sheet_data(sheet="a.csv")` returned `[[h1,h2],[v1,v2]]` and `get_doc_as_markdown` on `b.md` returned "# B doc\n\nBody b 240.".
 
 ---
 
@@ -1377,6 +1381,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — (run subfolder `c217`) `uploaded: ["notes.md"]`; `list_files` shows `notes.md` as `application/vnd.google-apps.document`, name kept; `get_doc_as_markdown` returns "# Notes / First paragraph." (used in place of deprecated `get_doc_content`).
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — scratch subfolder: `uploaded: ["notes.md"]`; `list_files` shows one `notes.md`, `application/vnd.google-apps.document`, name kept; `get_doc_as_markdown` returned "# Notes 217\n\nFirst paragraph 217.", matching the source.
+
 ---
 
 ### TC-D218: convert_markdown resync matches the converted Doc — no duplicate created ⚠️ local-filesystem
@@ -1424,6 +1430,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — after appending a paragraph: `uploaded: [notes.md]`; still one file with the same ID `1AbCoa…`; content now ends "A new paragraph added locally." (Drive's importer put two empty paragraphs before it, Drive-import rendering, not this server's).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — after adding a paragraph: `uploaded: ["notes.md"]`; still one `notes.md`, same fileId; markdown now includes "Added paragraph two." (Observation: the re-imported Doc reads `First paragraph.\n\n\n\nAdded paragraph two.` — two empty paragraphs between them that the first import didn't produce; Drive's importer on `update()`, not judged a defect here.)
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — after TC-D217 and TC-D218's bidirectional resync (`skipped: ["notes.md"]`), appended a paragraph: `uploaded: ["notes.md"]`; `list_files` still one `notes.md` with the TC-D217 file ID; `refresh_cache(doc_id=…)` then `get_doc_as_markdown` returned "…First paragraph 217.\n\n\n\nAdded paragraph 219." (same Drive-importer empty paragraphs as before).
 
 ---
 
@@ -1506,6 +1514,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — create_doc `notes.md` + write_doc_content placeholder; sync: `uploaded: [notes.md]`; folder now has two `notes.md` Docs; the original still reads "ORIGINAL PLACEHOLDER 222".
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `create_doc(title="notes.md")` with placeholder text, then sync: `uploaded: ["notes.md"]`; folder now has two `notes.md` Docs; the original still reads "Original placeholder content 222".
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `create_doc(title="notes.md")` + `write_doc_content` "ORIGINAL PLACEHOLDER 222", then sync: `uploaded: ["notes.md"]`; `list_files` shows two `notes.md` Docs with distinct IDs; `get_doc_as_markdown` on the original's ID still returns "ORIGINAL PLACEHOLDER 222".
 
 ---
 
@@ -2036,6 +2046,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — happy path as the case scopes it: `uploaded: [sub/local.txt]`, Drive folder `sub` created holding `local.txt`, `failed` empty. (The failure branch itself is unit-test-only per the case.)
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — `uploaded: ["sub/local.txt"]`, `failed: []`; Drive now has folder `sub` holding `local.txt`. (Failure branch is unit-test only, per the case.)
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `uploaded: ["sub/local.txt"]`, `failed: []`; `search_files(mime_type="application/vnd.google-apps.folder", folder_id=…)` returned the one new `sub` folder (`exhaustive: true`), and `list_files` on it shows `local.txt` (md5 of "hello"). Failure branch is unit-test only, per the case.
 
 ---
 
@@ -3618,6 +3630,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — call 1 uploaded all 6, `failed: []`; scratch-script listing: each Doc's `geeSweetSourceMtime` equals the local mtime to the microsecond (e.g. a.md `23:00:22.072978Z` vs stat `…22.072977457`), `geeSweetUploadedAt` 23:00:36Z, no baseline; call 2: all 6 `skipped`, each then `geeSweetImportRevision: "1"`; call 4 (dry run, within 30 s of the edit): a.md `conflict` "edited in Drive since the last upload, …", others `skip`; call 5 `conflicts: ["a.md"]`, 5 skipped, `uploaded: []`, a.md content still has "Drive edit"; call 6 (~6 min later) identical, b–f still `modifiedTime` 23:00:22Z.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — call 1 uploaded all 6, `failed: []`; scratch-script listing: each Doc's `geeSweetSourceMtime` equals the local mtime to the µs (e.g. a.md `20:10:01.665479Z` vs stat `…01.665478659`), `geeSweetUploadedAt` 20:10:20Z, no baseline; call 2: all 6 `skipped`, conflicts/failed empty, each then `geeSweetImportRevision: "1"`, its only revision; call 4 (dry run, seconds after the a.md edit): a.md `conflict` "edited in Drive since the last upload, …", others `skip`; call 5 `conflicts: ["a.md"]`, 5 skipped, `uploaded: []`, `get_doc_as_markdown` on a.md "# Drive edit\n\n# Heading\n\nBody a."; call 6 (~5 min later) identical, b–f still `modifiedTime` 20:10:01Z, a.md 20:11:32.856Z.
+
 ### TC-D272: `sync_folder(convert_markdown=True)` — a local-only change re-uploads and settles; a change on both sides is a `conflict`, never an overwrite of the Drive edit (issue #814) ⚠️ destructive ⚠️ local-filesystem
 
 **Background:** Before #814, a converted Doc edited in Drive *and* locally read as "local newer" and was re-uploaded, silently replacing the Drive edit. Now a re-upload stamps the Doc's latest revision from just before the upload as `geeSweetBaselineRevision`, and clears `geeSweetImportRevision`. The next sync takes the first revision after that baseline as the new import. A local change goes up only when the Drive side is unchanged.
@@ -3670,6 +3684,8 @@ Re-run after the fix commit re-locked pydantic 2.14.1 / pydantic-core 2.50.1 (co
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — setup recorded import revision 1 on both; call 1 `uploaded: ["x.md"]`, y.md skipped, same file ID, `geeSweetBaselineRevision: "1"` (the pre-upload latest), new source mtime, no import revision; call 2 both skipped, x.md `geeSweetImportRevision: "2"`; call 3 dry run y.md `conflict` "edited both locally and in Drive …"; call 4 `conflicts: ["y.md"]`, `uploaded: []`, y.md holds "Drive edit" and not "local edit"; call 5 (download, dry run) x.md `conflict` "local .md changed since the last upload but direction is download".
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — setup recorded `geeSweetImportRevision: "1"` on both; call 1 `uploaded: ["x.md"]`, y.md skipped, same file ID, `geeSweetBaselineRevision: "1"` (the only pre-upload revision), new `geeSweetSourceMtime` = stat to the µs, no import revision; call 2 both skipped, x.md `geeSweetImportRevision: "2"`; call 3 dry run y.md `conflict` "edited both locally and in Drive since the last upload — …", x.md "in sync"; call 4 `conflicts: ["y.md"]`, `uploaded: []`, `get_doc_as_markdown` on y.md "# Drive edit\n\n# Heading\n\nBody y." (no "local edit"); call 5 x.md `conflict` "local .md changed since the last upload but direction is download".
+
 ### TC-D273: `sync_folder(convert_markdown=True)` — recording the import revision leaves a Drive edit's `modifiedTime` alone, and a local save seconds after an upload still uploads (PR #854 QA round 1) ⚠️ destructive ⚠️ local-filesystem
 
 **Background:** PR #854 round 1 reproduced two bugs live. The first sync after an upload records the import's revision ID. It used to re-send the stamped source mtime as `modifiedTime` even on a Doc already edited in Drive, which reset the edit's real timestamp. Also, the local side was compared against its stamp with the 5s Drive clock-skew tolerance, so a save within 5s of the uploaded version never uploaded. The stamp now keeps microsecond precision and is compared exactly, and `modifiedTime` is re-sent only for an unedited Doc.
@@ -3704,6 +3720,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Setup upload stamped SourceMtime to the microsecond (g 17:44:52.135850Z, x 17:44:52.136049Z). Call 1: edit added revision 2; g.md modified_time 17:45:43.563Z (later than the upload). Call 2: conflicts ["g.md"], x.md skipped. Call 3: modified_time still 17:45:43.563Z; g.md carries ImportRevision "1". Call 4 (x.md appended, mtime = SourceMtime + 3 s): uploaded ["x.md"], conflicts ["g.md"]; get_doc_content shows "appended within 5s".
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — g.md edited before any other sync, `modified_time` became 23:01:56.234Z; call 2 `conflicts: ["g.md"]`, x.md skipped; call 3 `modified_time` still 23:01:56.234Z, g.md has `geeSweetImportRevision: "1"`; call 4 (line appended, mtime = source mtime + 3 s via `os.utime`) `uploaded: ["x.md"]`, Doc content contains "appended within 5s".
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — g.md edited right after the setup upload; `modified_time` 20:11:15.145Z (upload stamp 20:10:01); call 2 `conflicts: ["g.md"]`, x.md skipped; call 3 `modified_time` still 20:11:15.145Z, g.md carries `geeSweetImportRevision: "1"` (revisions 1, 2); call 4 (line appended, mtime = source mtime + 3 s via `os.utime`) `uploaded: ["x.md"]`, g.md still in `conflicts`, `get_doc_as_markdown` on x.md ends "appended within 5s".
 
 ### TC-D289: `sync_folder` — `size_bytes` counts uploaded bytes, on both the create and update paths (issue #1003) ⚠️ destructive ⚠️ local-filesystem
 
@@ -3779,6 +3797,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Setup: all three Docs ImportRevision "1"; each Drive edit added revision 2. Call 1: all `conflict`; p.md and m.md reasons are the both-sides text ending "re-sync with resolve 'keep_local' to upload the merged file" (no keep_drive); q.md ends "re-sync with resolve 'keep_drive' (or 'keep_local' to overwrite the Drive edit)". Call 2: p.md `keep_drive` ("resolve=keep_drive: accept the Doc's current Drive version as the new baseline; … (was: edited both locally and in Drive…"), q.md/m.md `keep_local`, resolved []; scratch properties+revisions listing identical before/after (diffed). Call 3: resolved ["m.md","p.md","q.md"], uploaded ["m.md","q.md"], conflicts/failed []. Call 4: same three IDs; p.md holds "Drive edit P"; q.md no longer has "Drive edit Q"; m.md holds both "local edit M" and "Drive edit M"; q.md and m.md went 2 → 3 revisions (BaselineRevision "2"); p.md ImportRevision "2" (latest), SourceMtime 17:52:48.173222Z = stat 1794160368.173222183. Call 5: all three skipped, conflicts []. Call 6: uploaded ["p.md"], conflicts []; p.md content has "local edit after resolve".
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — call 1: p.md/m.md "edited both locally and in Drive …" ending "re-sync with resolve 'keep_local' to upload the merged file" (no keep_drive), q.md ending "… resolve 'keep_drive' (or 'keep_local' to overwrite the Drive edit)"; call 2: p.md `keep_drive` "resolve=keep_drive: accept the Doc's current Drive version as the new baseline… (was: edited both locally and in Drive…", q/m `keep_local`, `resolved: []`, properties identical before/after (compared ignoring key order); call 3 `resolved: [m,p,q]`, `uploaded: [m,q]`, no conflicts/failed; call 4 same 3 IDs, p has "Drive edit P", q no longer has "Drive edit Q", m has both lines, q/m went rev 2→3 with `geeSweetBaselineRevision: "2"`, p `geeSweetImportRevision: "2"` (latest) with `geeSweetSourceMtime` = stat to the µs; call 5 all skipped; call 6 `uploaded: ["p.md"]`, content has "local edit after resolve".
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — setup: all three `geeSweetImportRevision: "1"`, each Drive edit added revision 2. Call 1: all `conflict`; p.md/m.md both-sides reason ending "re-sync with resolve 'keep_local' to upload the merged file" (no keep_drive), q.md ending "re-sync with resolve 'keep_drive' (or 'keep_local' to overwrite the Drive edit)". Call 2: p.md `keep_drive` "resolve=keep_drive: accept the Doc's current Drive version as the new baseline; … (was: edited both locally and in Drive …", q/m `keep_local`, `resolved: []`; properties+revisions listing identical before and after. Call 3: `resolved: ["m.md","p.md","q.md"]`, `uploaded: ["m.md","q.md"]`, conflicts/failed empty. Call 4: same three IDs; `get_doc_as_markdown`: p.md has "Drive edit P", q.md is "# Heading\n\nBody q." (no "Drive edit Q"), m.md has "local edit M" and "Drive edit M"; q/m went 2 → 3 revisions with `geeSweetBaselineRevision: "2"`; p.md `geeSweetImportRevision: "2"` (its latest), `geeSweetSourceMtime` 20:12:47.208764Z = stat to the µs. Call 5: all three skipped. Call 6: `uploaded: ["p.md"]`, conflicts empty; after `refresh_cache(doc_id=…)`, `get_doc_as_markdown` contains "local edit after resolve" (it already did before the refresh: the doc cache's revisionId check served the new content).
 
 ### TC-D293: `sync_folder(resolve=...)` — a name that isn't a convert_markdown conflict refuses the whole call and changes nothing, including in a subfolder (issue #860) ⚠️ destructive ⚠️ local-filesystem
 

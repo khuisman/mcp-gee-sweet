@@ -66,6 +66,8 @@ Run 2 (sa) on a throwaway doc.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — `insert_doc_text` at cells[0].paragraphStartIndex=5 → `{insertions: 1}`; re-fetch cell [0,0] text "Cell content", other cells empty, no index error. Cleanup `delete_doc_range [1,30]` succeeded.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `insert_doc_table` 2x2 at index 1, then `insert_doc_text` "Cell content" at the first cell's `paragraphStartIndex` returned `{insertions: 1}`; the re-fetch shows it in cell [0,0], no index errors.
+
 ---
 
 ## `insert_table_row_or_column` / `delete_table_row_or_column`: one side of a row or column (#146)
@@ -116,6 +118,8 @@ Run 2 (sa) on a throwaway doc.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — Fresh 2×2 with orig0/orig1; `insert_table_row(row_index=1, insert_below=False)` → `{docId, table_start_index: 2, row_index: 1}`, no error. Re-fetch: 3 rows, row 0 "orig0", row 1 empty (new), row 2 "orig1". Screenshot `tc-doc62.png` (URL-verified, different heading id from DOC61's table so it's the new state) shows the empty row between orig0 and orig1.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `insert_table_row_or_column(dimension="row", index=1)`, inserting before row 1, returned `{docId, table_start_index, dimension: "row", index: 1}`; the table now has three rows with the empty one between the two original rows (export and tc-doc62.png, URL-verified).
+
 ---
 
 ### TC-DOC63: (retired)
@@ -163,6 +167,8 @@ Run 2 (sa) on a throwaway doc.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S3 on `ash`** — 2×2 labeled c0/c1 in row 0; `insert_table_column(column_index=0)` → `{docId, table_start_index: 2, column_index: 0}`. Re-fetch: 3 columns, row 0 = c0, (new empty), c1. Screenshot `2026-11-08-tc-doc64.png` matches.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — Fresh 2×2 labeled c0/c1 in row 0; `insert_table_column(column_index=0)` (deprecated alias) → `{docId, table_start_index: 2, column_index: 0}`. Re-fetch: 3 columns, row 0 = c0, (new empty), c1. Screenshot `tc-doc64.png` (URL-verified) matches.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Setup through a Markdown 2x2 table (c0|c1 over x|y). Column insert at index 0 returned `{docId, table_start_index, dimension: "column", index: 0}`; three columns, c0 | empty | c1 (export and tc-doc64.png, URL-verified).
 
 ---
 
@@ -225,6 +231,8 @@ Run 2 (sa) on a throwaway doc.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S3 on `ash`** — On a 2×2 table, `delete_table_row(row_index=99)` returned `{"error": "<HttpError 400 ... deleteTableRow: The row index 99 should be less than the total number of rows 2.>"}`; no exception.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — On the 2×2 left by DOC63, `delete_table_row(row_index=99)` returned `{"error": "<HttpError 400 ... deleteTableRow: The row index 99 should be less than the total number of rows 2.>"}`; no exception.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `delete_table_row_or_column(dimension="row", index=99)` on a 2-row table returned `{"error": "<HttpError 400 … The row index 99 should be less than the total number of rows 2.>"}`, no exception.
 
 ---
 
@@ -344,5 +352,7 @@ Run 2 (sa) on a throwaway doc.
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — `{T}`=2. Step 2: `{docId, table_start_index: 2, dimension: "row", index: 0}`; 3×2, row 1 empty, a/b in row 0. Step 3: 3×3, column 0 empty, `a` in column 1. Step 4: 2×3, empty col first, a/b over 1/2. Step 5: 2×2, `a | b` over `1 | 2`. Step 6: `insert_table_row` → `{docId, table_start_index: 2, row_index: 0}`, `delete_table_column` → `{docId, table_start_index: 2, column_index: 1}` (no `dimension`); table ends 3×1 holding a, empty, 1. Step 7: refused by the argument check, `Input should be 'row' or 'column'` naming `dimension`; re-fetch shows table unchanged (3×1). Step 8: the four deprecated tools' descriptions (from ToolSearch schemas) each start `Deprecated: use` and name `insert_table_row_or_column`/`delete_table_row_or_column` with the matching `dimension`. Doc trashed.
 
 Layout copies: "L layout copy" ({DOC_A}: DOC68/70/74) and "L layout content copy" ({DOC_B}: DOC69/71/72/73), both fresh copies of the fixture doc with no header/footer.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Steps 2–5 returned `{docId, table_start_index, dimension, index}` each: an empty row 0, then an empty column first, then both deleted back to a|b over 1|2. Step 6 `dimension="cell"` refused by validation ("Input should be 'row' or 'column'"), table unchanged. Doc trashed.
 
 ---

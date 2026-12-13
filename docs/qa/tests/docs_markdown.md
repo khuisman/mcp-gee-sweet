@@ -1796,6 +1796,8 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 
 **Result (2026-12-05) ✅ PASS — failures: none, both runs — ankylosaurus release pass, shard N6 on `mcp-gee-sweet-jay`** — LM-04 and LX-09 as new Docs and over an existing Doc (header and changed H3 kept); HTML numbering 3 2 1 then 5 6; link to a hand-numbered heading.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ⚠️ PARTIAL** — every check passes, one run. LM-02, LM-04 and LX-09 in one file through EP-1, EP-2, EP-3, EP-4 and EP-8: `documents().get()` is identical across all five but for list IDs. LM-04 is three unbulleted "3.`\t`Three" paragraphs at `indentFirstLine` 18 / `indentStart` 36, like LM-02's items; LX-09's two items share one `listId`, the code block has no bullet and no indent. On screen at EP-1 only (tc-md505-ep1.png): 3. 4. 5. aligned with LM-02, then 1., the code at the margin, 2. Existing Doc with a header and HEADING_3 changed to Georgia 18: `write_doc_content` with LM-04 kept both. HTML through EP-1: 3. 2. 1. and 5. 6. on screen. A HEADING_2 "1.`\t`Introduction" written by `write_doc_content` keeps its number, and its `#1-introduction` link resolves to that heading. Round trip: `3. Three`/`4. Four`/`5. Five`, no backslashes; LX-09 `1.`, fence, `2.`. Not run: the second run, and EP-2 to EP-4 and EP-8 on screen. Docs trashed.
+
 ### TC-MD506: A gap between paragraphs, on its own and under a theme ⚠️ destructive
 **Prompt**
 **Playwright: required**

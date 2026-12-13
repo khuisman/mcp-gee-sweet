@@ -244,6 +244,8 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — [0,0] background 0.8/0.9/1.0 → `requests: 1`, no oneof 400. Raw matches; Playwright: [0,0] light blue, distinct from the grey of TC-DOC18.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `style_doc_table_cells` on cell [0,0] of a fresh 2x2 table with a background of 0.8/0.9/1.0 returned `{requests: 1}`, no oneof 400; the cell is light blue on screen (tc-doc25.png, URL-verified). Doc trashed.
+
 ---
 
 ## `get_doc_theme` / `apply_theme`
@@ -1134,6 +1136,8 @@ The same calls, with the same results as round 3: RA and RB on one `listId`, wit
 `mcp-gee-sweet-kit`, reconnected after the reset. Step 2: `{requests: 1}`. Step 3: the default call returned `{}` (the Markdown write sets no explicit body styles), and `source="both"` returned `{"body": {}, "named_styles": …}`; `source="named_styles"` and `get_doc_named_styles` returned identical dicts with `HEADING_1.font_family` `Georgia`. Step 4: refused with `Input should be 'body', 'named_styles' or 'both'` from the argument check (check corrected this round: it expected the tool's own `{"error"}`, which a `Literal` parameter never reaches). Step 5: `readOnlyHint=True` on `get_doc_theme`'s decorator; `get_doc_named_styles`' description starts `Deprecated: use \`get_doc_theme\` with \`source='named_styles'\``. Doc trashed.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Step 2 `requests: 1`. Step 3: default `{}` equals `source="body"` `{}`; `source="named_styles"` and `get_doc_named_styles` returned identical dicts with `HEADING_1.font_family` Georgia; `source="both"` = `{"body": {}, "named_styles": <same>}`. Step 4: `source="theme"` refused by argument validation: `Input should be 'body', 'named_styles' or 'both'`. Step 5: this client's tool list doesn't show annotations, so read from source: `get_doc_theme` decorator `readOnlyHint=True`; the listed `get_doc_named_styles` description starts "Deprecated: use `get_doc_theme` with `source='named_styles'` instead."
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `apply_theme` HEADING_1 Georgia returned `requests: 1`. `get_doc_theme` default and `source="body"` both return `{}` (the body has no explicit styles); `named_styles` shows HEADING_1 Georgia; `both` returns `{body, named_styles}` with the same two. `source="theme"` is refused: "Input should be 'body', 'named_styles' or 'both'". `tools/list` from a fresh stdio subprocess shows `read_only_hint=True`. Doc trashed.
 
 ---
 

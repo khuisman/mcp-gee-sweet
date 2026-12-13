@@ -152,6 +152,8 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — create_doc with one `<p>` of hand-typed "test " repeats (find_in_doc counts 503, not exactly 500): no error, no size-limit error, content present.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `create_doc` with one long hand-typed `<p>` of repeated "test " returned a `docId`, no error and no size limit; `get_doc_as_markdown(local_path=...)` read the text back whole (566 "test", the string was typed by hand, not exactly 500). Doc trashed.
+
 ---
 
 ## `get_doc_as_markdown`: wrong file type, a large doc, the response-size cap
@@ -226,6 +228,8 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — get_doc_content(TEST_SPREADSHEET_ID) raised a clean HttpError 400 "The requested conversion is not supported."; no crash.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `get_doc_as_markdown` on the test spreadsheet's ID returned a clean `{"error"}` carrying the HttpError 404 "Requested entity was not found", no crash. The 404 comes from the doc cache's `revisionId` pre-read (`documents/<id>?fields=revisionId`), not the export itself; still the Docs API refusing the ID.
+
 ---
 
 ### TC-D47: (retired)
@@ -270,6 +274,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — get_doc_content(TEST_LARGE_DOC_ID, local_path=scratch) wrote 54891 bytes; the JSON parses, content is 54339 chars and ends with the full closing sentence ("…id est laborum."). No timeout or truncation; 54.9k is far under the 1M default cap. (Run via local_path to keep the shard's context small, not inline.)
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — get_doc_content(TEST_LARGE_DOC_ID, local_path) wrote 54891 bytes; content 54339 chars ending "…id est laborum."; no timeout/truncation, far under the 1M cap. (local_path used to keep context small.)
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `local_path` returned `{local_path, bytes_written: 54408, doc_id, title}` and the file ends "…id est laborum.". The inline call, run through a fresh stdio subprocess at this head with the default cap, returned 54408 characters of Markdown, byte-identical to the file, ending "…id est laborum.".
 
 ---
 
@@ -323,6 +329,8 @@ Low-cap script needs a usable OAuth token (aziz token fails to refresh; copying 
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A (script-driven, not the MCP wrapper)** — `MAX_TOOL_RESPONSE_CHARS=40000 uv run python3` scratch script from Aziz's worktree (its own token in place) calling the registered get_doc_content fn with a real Drive service and a scratch DocContentCache. Call 1 logged "Cached doc" and raised ValueError "the response is 54891 characters, over the 40000-character safety cap … MAX_TOOL_RESPONSE_CHARS"; call 2 logged "Doc cache hit" and raised the identical error; local_path returned {local_path, bytes_written: 54891, id}, file holds the full 54339-char content. Measured size 54891.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Fresh stdio subprocess at this head with `MAX_TOOL_RESPONSE_CHARS=40000`, after `refresh_cache`: the first call (log: "Cached doc document") and the second (log: "Doc document cache hit") both raised the same ValueError naming 54811 characters, the 40000 cap and `MAX_TOOL_RESPONSE_CHARS`. `local_path` wrote 54408 bytes of plain Markdown, identical to TC-D48's file.
+
 ---
 
 ## `write_doc_content`
@@ -373,6 +381,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — On the fixture copy (content cached first by get_doc_content): overwrite left only HEADING_2 "Replaced" + "New content only."; the next get_doc_content returned "Replaced / New content only." (cache refreshed, not the cached fixture text).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — On the fixture copy (content cached first by get_doc_content): overwrite left only HEADING_2 "Replaced" + "New content only."; next get_doc_content returned "Replaced / New content only." (cache refreshed).
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On a copy of the fixture doc, cached first, `write_doc_content` with `<h2>Replaced</h2><p>New content only.</p>`; the next `get_doc_as_markdown` returned `## Replaced` / `New content only.` and the structure shows only HEADING_2 and NORMAL_TEXT. Prior content gone.
 
 ---
 
@@ -524,6 +534,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — After get_doc_content had cached the D56 content, wrote `<p>CacheTest</p>`; the immediate get_doc_content returned "CacheTest". (Side note, not a defect: its modified_time still read 08:19:25Z, Drive's own lagging modifiedTime.)
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — After get_doc_content cached D56's content, wrote `<p>CacheTest</p>`; immediate get_doc_content returned "CacheTest". (modified_time still showed Drive's lagging value, as before; not a defect.)
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — With the doc cached, `write_doc_content` `<p>CacheTest</p>` was seen at once by the next `get_doc_as_markdown`. To isolate #1621's prefix-only `mark_dirty`, a fresh subprocess with `CACHE_VALIDATE_MODIFIED_TIME=false` (no revisionId check): two reads hit the cache, a `write_doc_content` logged "Marked doc cache dirty" and the next read missed and returned the new text; `insert_doc_text` did the same. Copy trashed at the end.
 
 ---
 
@@ -1839,6 +1851,8 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — get_doc_content: "…Deductible / $6,000 / Copay / $25 / Plain text with an escaped price: $1,200 due at signing." No `\$` anywhere.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `create_doc_from_file` on `tc-d213-dollar-escape.md`; the text export shows "$6,000", "$25" and "…escaped price: $1,200 due at signing." with no `\$` anywhere. Doc trashed.
+
 ---
 
 ## `create_doc` autolinks bare URLs (issue #248)
@@ -2684,6 +2698,8 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — Cases 1–3 nest as DOC105. Case 4: "Bullet before"/empty/"Bullet after" one bulleted list; 1., 2. (empty), 3.; "Rule item before", empty bullet with a thin gray rule at the item's text indent, "Rule item after". No literal `-`/`2.`. Playwright (URL-verified) tc-doc106.png / tc-doc106-1.png.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `update_doc_from_file` with the fixture into a copy of the fixture doc (not the fixture itself). On screen (tc-doc106.png, URL-verified): Cases 1 and 3 nest and number correctly; Case 2 is an empty bullet with C1/C2 one level under it; Case 4 has "Bullet before"/empty/"Bullet after", 1./2. (empty)/3., and "Rule item before", an empty bullet with a thin gray line at the item's text indent, "Rule item after". No literal `-` or `2.`. Copy trashed.
+
 ---
 
 ## `create_named_range` (#152)
@@ -2781,6 +2797,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — Returned docId, namedRangeId `kix.9ryw83175qk0`, name "intro", index 3. Playwright: Insert link dialog → "Headings, bookmarks, and tabs" lists only "Tab 1", no "intro" (shot tc-doc109.png).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — `create_bookmark` (now a deprecated alias for `create_named_range`, still listed, called as the case names) returned docId, namedRangeId `kix.udl0p1t9m4ov`, name "intro", index 3. Playwright (URL-verified): Cmd+K → "Headings, bookmarks, and tabs" lists only "Tab 1", no "intro" (tc-doc109.png). Docstring now states it isn't a Docs bookmark; #1076 is closed.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On TC-DOC265's doc, `create_named_range(name="intro", start_index=5)` with no `end_index` returned startIndex 5, endIndex 6 and a `namedRangeId`. QA browser: Cmd+K → "Headings, bookmarks, and tabs" lists only "Tab 1", no "intro" (tc-doc109.png, URL-verified). Doc trashed.
 
 ---
 
@@ -4586,6 +4604,8 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — `{"error": "File not found: ~/does-not-exist.md"}`; structure unchanged (still DOC169's content, read via get_doc_structure, not the deprecated get_doc_content).
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `update_doc_from_file(local_path='~/does-not-exist.md')` returned `{"error": "File not found: ~/does-not-exist.md"}`; the doc's text export was identical before and after.
+
 ### TC-DOC171: `update_doc_from_file` unsupported extension with no override returns an error, doc untouched
 **Setup:** create a local file `qa-update.txt` with arbitrary plain text
 
@@ -6178,6 +6198,8 @@ The scratch script needs a usable OAuth token (see DOC80).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Ran scripts/qa_cancel_insert_local_images.py at share, share-fail, edit, edit --keep-shared, inflight (INFLIGHT883), revoke (REVOKE883). Each printed `cancelled at '<point>'; the tool returned nothing` and the WARNING naming one created file and `pre-existing files: none`; "still link-shared" was the kept file's own ID for --keep-shared and `none` otherwise (share-fail and revoke both logged). list_permissions: no anyone grant on the five revoked files; anyoneWithLink/reader on the kept one. After refresh_cache, get_doc_content (deprecated name, still listed) has IMGMARKER883, and neither INFLIGHT883 nor REVOKE883 (both edits landed; inflight run showed a second "marked dirty (edit landed: yes)").
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `scripts/qa_cancel_insert_local_images.py` at all six points (share, share-fail, edit, edit `--keep-shared`, inflight, revoke): each printed "cancelled at '<point>'; the tool returned nothing" and the warning naming one created file and no pre-existing ones; only `--keep-shared` left a file link-shared. Steps 1–4 sent and landed 0; inflight showed "edit landed: no" then "yes" (1/1), revoke landed 1. `list_permissions`: no anyone grant on the other five files. After `refresh_cache` the doc reads Before, IMGMARKER883, two images, After. All files and the doc trashed.
+
 ## Unreadable source file returns an error — `create_doc_from_file` / `update_doc_from_file` (PR #961)
 
 Both tools read the local file through the shared `_read_doc_source_file` helper. Before PR #961's round 2, a path that existed but wasn't a readable UTF-8 regular file raised out of the tool (`[Errno 21] Is a directory`, `'utf-8' codec can't decode byte 0xe9 ...`) instead of returning `{"error": ...}`.
@@ -6212,6 +6234,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard C on `mcp-gee-sweet-jay`** — Fixtures in the scratch dir. All four calls returned dicts: "Not a regular file: <…/dir.md>" (create and update) and "File is not valid UTF-8: <…/latin1.html> (invalid continuation byte at byte 6)" (create and update). No `dir`/`latin1` doc in the run folder; the copy's content unchanged from the snapshot.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Files in scratch dir (not /tmp), target = fixture copy. Both create_doc_from_file calls and both update_doc_from_file calls returned {"error"} naming the path ("Not a regular file: …dir.md", "File is not valid UTF-8: …latin1.html (invalid continuation byte at byte 6)"), none raised. Run folder has no new Doc; the copy's modifiedTime is unchanged.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Fixtures in a scratch dir (a directory named `dir.md`, a Latin-1 `latin1.html`). All four calls returned a dict, none raised: "Not a regular file: …dir.md" and "File is not valid UTF-8: …latin1.html (invalid continuation byte at byte 6)". `list_files` on the folder shows no doc from them, and the update target's Markdown was unchanged.
 
 ## Comment quoted text is plain text, not HTML-escaped (#984)
 
@@ -6414,6 +6438,8 @@ Part A passes; parts B and C need the OAuth scratch script.
 **Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard C on `jay`** — Parts A, B and C step 6 pass. Step 7 (503 after the copy): the script exited 1 as the disk filled, so its printed message wasn't seen. Doc still reads "before C2"; search_files finds the leftover copy. Step 7's message check not run.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — On the fixture copy. Step 1 returned docId/web_link only; step 2 search found no backup; step 3 "TC-DOC219 after / Replaced." only. Step 4 (scratch script, fill_tables injected) returned the exact "doc edit failed: injected failure. The document's previous content was cleared first; a full copy of it is kept as 'QA-C fixture copy (backup before replace)' (backupId)." plus backupId; step 5 backup holds "TC-DOC219 after / Replaced.". Step 6 (503 after the clear): error "…may have been cleared…" with backupId; doc empty, backup holds "TC-DOC219 before C". Step 7 (503 after /copy): "Couldn't back up the document before replacing its content, so it was left unchanged: … check for it and delete it"; doc still "TC-DOC219 before C2"; search_files found the stray copy. All backups trashed.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On a fixture copy. Step 1 returned only `docId`/`web_link`, and step 2 found no backup. Step 4 (mode B) printed the "doc edit failed: injected failure … a full copy … kept as '… (backup before replace)'" message with a `backupId`, and the backup holds the prior content. Step 6 (`:batchUpdate`) said the doc "may have been cleared", with a backup holding "TC-DOC219 before C". Step 7 (`/copy`) said the doc was left unchanged and a stray copy may exist; the doc kept its text, and `search_files` found the stray. All backups trashed. (The 503's reason text is a script MagicMock, as earlier runs noted.)
 
 ### TC-DOC224: A caller who can edit the doc but can't add to its folder replaces it without a backup, and is told so (#1018) ⚠️ destructive ⚠️ requires-oauth
 #878's backup copy has no `parents`, so it goes into the doc's folder. A caller who can edit the doc but only read or comment on that folder gets 403 `insufficientFilePermissions` on the copy. That caller could write the doc before #878, so the replace now goes ahead without a backup and says so (`docs/design/doc-replace-backup.md`, "The copy fails"). Two identities are needed: the OAuth account owns the fixture, and the service account is the caller. The case runs as a scratch script from the checkout under test, with no MCP server involved, so it needs both `token.json` and service-account credentials in `src/mcp_gee_sweet/.env`. The fixture is a fresh My Drive folder, not `{DOC_ID}`, since the service account needs exactly reader access on the folder and writer access on the doc.
@@ -7606,6 +7632,8 @@ Live on `mcp-gee-sweet-sky` at 5619ff36, after `/mcp reconnect` (OAuth, Shared D
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Steps 1, 2, 6 no error. Playwright (URL-verified, tc-doc248a–d): "One quote" has one unbroken bar from the first line, past the V/W table, to the last line, and the table lines up with the quote text; V/3 sit left and W/4 right. First/T-U/Third are three bars with gaps between them. Outer's bar is at level 1; Inner line and N/M share a level-2 bar. Quote in item and A/B share one bar under Item one, and Item two is the next bullet. C/D sits under Quoted item with a bar, and Quoted item two follows. Plain/Table sits at the margin with no bar. Sized quote: the bar runs beside a narrow table, and "merged" spans both columns. Edges: a/b and c/d share one unbroken bar and don't touch. Before, After and List item after each have a gap. i/j and k/l are two bars with a gap between them. Step 3: V/W is inside one quote, joined by `>` lines. First/T-U/Third are three separate quotes. N/M lines start `> > `. A/B is indented `  > |`, joined by `  >`. C/D lines start `>   | `. Plain has no `>`, and there is no "nested table omitted". Step 4: P=28, so the inner table starts at 29. Step 5: no error, and V/W now has an empty third row `> |  |  |` still inside the quote. Step 7: a/b and c/d are joined by `>`. i/j and k/l are separated by blank lines with no `>`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Steps 1, 2 and 6 returned `docId`s with no error. On screen (URL-verified, tc-doc248-md1/md2/html/edges1): "One quote" has one unbroken bar past the V/W table, the table on the quote's text, V/3 left and W/4 right; First/T-U/Third are three bars with gaps; Inner line and N/M share the level-2 bar; Quote in item + A/B share one bar under Item one, with Item two next; C/D sits under Quoted item with a bar, then Quoted item two; Plain/Table at the margin, no bar. Sized quote: a narrow table, "merged" spanning both columns. Edges: a/b + c/d one bar, not touching; gaps around Before, After and List item after; i/j and k/l two bars. Step 3 and step 7 Markdown as the checks list (N/M's blank quote line still `>>`). Step 5 at P+1=29: no error, V/W gains `> |  |  |` inside the quote. Docs trashed.
+
 ### TC-DOC249: Text directly inside a div, section, dl or other block container reaches the Doc, and hidden text stays out (#1391) ⚠️ requires-oauth
 **Purpose:** `create_doc` with its default HTML format reported success while dropping any text not in a `<p>`, heading or list item: `html_parser` kept text only with no tag around it at all. Text directly inside a tag a browser draws as a block is now its own paragraph, inline-only content included, in a `<blockquote>` too. A `<script>`, `<style>` or `<title>`'s text stays out, and a `<span>` with no block around it stays a no-op (superseded by #1795: its text is now the implicit paragraph bare text gets, see TC-DOC301).
 
@@ -7992,6 +8020,8 @@ Step 2 matches every listed line (`   1. Nested`, `      - deep bullet`, `  - b`
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Step 2 returns `{docId, namedRangeId: "kix.mk5…", name: "anchor", startIndex: 3, endIndex: 4}`. Step 3 returns `{docId, namedRangeId, name: "old", index: 3}`. Step 4: create_bookmark's description starts "Deprecated: use `create_named_range` with `start_index` set to `index` and `end_index` omitted".
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `create_named_range(name="anchor", start_index=3)` on a "Some paragraph text" doc returned `{docId, namedRangeId, name: "anchor", startIndex: 3, endIndex: 4}`.
+
 ---
 
 ### TC-DOC266: `get_doc_as_markdown` is cached, and an edit is seen at once ⚠️ destructive
@@ -8022,6 +8052,8 @@ Step 2 matches every listed line (`   1. Nested`, `      - deep bullet`, `  - b`
 `mcp-gee-sweet-kit`, reconnected after the reset to the revisionId fix. Steps 1–3 as round 1: both step 2 calls `# Title\n\nFirst paragraph\n\n`, step 3 `First paragraph edited`. The cache DB held a `<doc_id>:document` row with a `revision_id`, and a repeat export left its `fetched_at` unchanged (a hit). An edit sent straight to the Docs API (` ext`, bypassing the server) showed up in the very next export, where round 1 served it stale for about 2.5 minutes. Step 4 (default `playwright`, sign-in check passed, URL-verified): ` typed` typed in the Docs editor ("Saved to Drive"); the export read `First paragraph edited ext typed` within seconds, matching `get_doc_structure`. Step 5: `## Comments` lists `cached?`. Step 6: plain text returned; the new deprecation note (`get_doc_as_markdown` with `local_path`, `export_file`/`download_file` with `export_format='txt'`, `get_file_metadata`) checked in `content.py` at this head, since `ToolSearch` kept the pre-reset description. Doc trashed.
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard C on `jay`** — Step 2: both calls return `# Title\n\nFirst paragraph\n\n`. Step 3: the export after insert_doc_text reads `First paragraph edited`. Step 4: not run as written. The QA browser driver's `press` (bare, and with the `iframe.docs-texteventtarget-iframe` selector) put no keystrokes into the Docs editor in three attempts (shot tc-doc266.png, URL-verified). As a substitute, a raw Docs API `insertText` from a scratch script (outside this server) added " typed". The next get_doc_as_markdown read `First paragraph edited typed` at once, so the revisionId check caught an edit made outside the server. Step 5: `## Comments` lists `cached?`. Step 6: get_doc_content returns plain text (`Title\r\nFirst paragraph edited typed`), and its description starts "Deprecated: use `get_doc_as_markdown`", naming `export_file`/`download_file` with `export_format='txt'` and `get_file_metadata`.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Step 2: both calls returned `# Title` / `First paragraph`. Step 3: `insert_doc_text` " edited" and the next read shows "First paragraph edited" at once. Step 4: typed " typed" in the QA browser (tc-doc266.png, "Saved to Drive"), and after 10 s the read shows "First paragraph edited typed". Step 5: `add_file_comment` "cached?" appears under `## Comments`. Doc trashed.
 
 ---
 

@@ -166,6 +166,8 @@ Run 2 (oauth) and Aziz follow-ups after the user's sharing approvals; throwaway 
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — failures `[{error: "Failed to share: File not found: invalidid123xyz."}]`, not a top-level exception. Danger check: no ownership validation (as documented).
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `share_file(file_id="invalidid123xyz", permissions=[{type: user, email_address: qa-recipient1@example.com, role: reader}])` returned `{"successes": [], "failures": [{"entry": {"type": "user", "email_address": "qa-recipient1@example.com", "role": "reader"}, "error": "Failed to share: File not found: invalidid123xyz."}]}`, not a top-level exception. 🔍 Danger check: no ownership check before the share call; Drive's own access check is the only gate.
+
 ---
 
 ### TC-D176: (retired)

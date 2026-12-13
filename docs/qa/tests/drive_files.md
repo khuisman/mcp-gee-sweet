@@ -137,6 +137,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Response title exactly 'Exact Title Test' (created in the run folder rather than the default folder, per rule 9).
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — on `mcp-gee-sweet-kit` (OAuth), `create_spreadsheet('Exact Title Test')` in a throwaway run folder under {FOLDER_ID}: response `title` exactly 'Exact Title Test'. Deleted with the run folder.
+
 ---
 
 ## `search_files` for spreadsheets (was `list_spreadsheets`, removed by #1621)
@@ -201,6 +203,8 @@ Ran the revised 3-step setup with fresh fixtures. Step 2 positive control: `list
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — Created QA-Trashed-1054 in the run folder; positive controls `list_spreadsheets(run folder)` and `search_spreadsheets("QA-Trashed-1054")` both returned its id first try. Trashed it (`get_file_metadata` trashed:true); then `list_spreadsheets({FOLDER_ID})` returned only the fixture and `list_spreadsheets(run folder)` returned only the share-probe copy — trashed id absent.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `QA-Trashed-1054` created in {FOLDER_ID}; both positive controls (`search_files` folder-scoped spreadsheet search and the name search) returned its id on the first try. After `delete_file(permanent=False)` with `get_file_metadata` showing `trashed: true`, the call returned `{files, exhaustive: true}` holding only the fixture spreadsheet, `parent` = {FOLDER_ID}; the name search returned `files: []`. Permanently deleted.
+
 ---
 
 ### TC-D15: List from root (no folder)
@@ -224,6 +228,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — 🔍 `list_spreadsheets()` with no folder resolves to the configured default folder (Shared Drive root) and returned `[]` without error; no separate root/all-accessible mode on this deployment.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — returned `{files, exhaustive: true}`, 7 entries, all spreadsheets, from several folders across the drive (not only the `DRIVE_FOLDER_ID` root), with {SPREADSHEET_ID} (parent {FOLDER_ID}) first.
+
 ---
 
 ### TC-D16: Empty folder
@@ -245,6 +251,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on `mcp-gee-sweet-sa`** — `list_spreadsheets(G-empty folder)` returned `[]`, not an error.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `list_spreadsheets` on an empty subfolder of the run folder returned `[]`, not an error.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — spreadsheet search on an empty throwaway subfolder returned `{"files": [], "exhaustive": true}`, no error.
 
 ---
 
@@ -396,6 +404,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `search_spreadsheets('Widget')` returned {SPREADSHEET_ID} plus this shard's copy of it (QA-anky-E share probe), both content matches.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `search_files(query="Widget", mime_type=spreadsheet)` returned `{files: [{SPREADSHEET_ID}], exhaustive: true}`.
+
 ---
 
 ### TC-D31: (retired)
@@ -449,6 +459,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on `mcp-gee-sweet-sa`** — returned `[]`, not an error.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — returned `[]`, not an error.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — returned `{"files": [], "exhaustive": true}`, no error.
 
 ---
 
@@ -990,6 +1002,8 @@ Run 1 (kai-oauth); folder/move/rename/copy/delete checks matched.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — HttpError 404 "File not found: invalidid123xyz." propagated cleanly.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — tool error `HttpError 404 ... "File not found: invalidid123xyz."`, propagated cleanly.
+
 ---
 
 ## `star_file` (issue #139; `unstar_file` deprecated by #1528 and removed by #1621)
@@ -1015,6 +1029,8 @@ Run on a throwaway spreadsheet; starred state visible in metadata, list_files an
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on `mcp-gee-sweet-sa`** — run on the run-folder copy `G-copy-qa-fixtures-sheet` (fixture spreadsheet not touched), from an unstarred state: response `{fileId: <copy>, name: "G-copy-qa-fixtures-sheet", starred: true}`, no error.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — run on throwaway QA-Star-1528 (run folder) instead of the fixture (rule 8): no error, `starred: true`, fileId and name match.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — run on throwaway 'Exact Title Test' in the run folder instead of the fixture: `star_file` → `{fileId: <matches>, name: "Exact Title Test", starred: true}`, no error. Unstarred with `star_file(starred=False)` → `starred: false`.
 
 ---
 
@@ -1063,6 +1079,8 @@ Run on a throwaway spreadsheet; starred state visible in metadata, list_files an
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on `mcp-gee-sweet-sa`** — on the copy: after star, `get_file_metadata` `starred: true`; `refresh_cache(run folder)`; `list_files(run folder)` entry `starred: true`; `search_files("G-copy-qa-fixtures-sheet")` `starred: true`; `unstar_file` then `get_file_metadata` `starred: false`. Also: the warm `list_files` with no refresh showed `starred: false` right after unstar (parent marked dirty).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — on QA-Star-1528 (run folder) after starring: `get_file_metadata` starred:true, `list_files(run folder)` entry starred:true, `search_files('QA-Star-1528')` entry starred:true; after unstarring, `get_file_metadata` starred:false. (Skipped the redundant refresh_cache step; D309 shows no refresh is needed.)
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — on the same throwaway after starring: `get_file_metadata` `starred: true`; `list_files(run folder)` (warm cache, before any refresh) entry `starred: true`; `search_files(query="Exact Title Test")` entry `starred: true`. After `star_file(starred=False)`, `get_file_metadata` `starred: false`. `refresh_cache(folder_id=<run folder>)` ran after the list check rather than before it; the warm listing was already correct.
 
 ---
 
@@ -1234,6 +1252,8 @@ Run 1 (kai-oauth); folder/move/rename/copy/delete checks matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on `mcp-gee-sweet-sa`** — trashed run-folder `QA-Folder-Renamed` (holding spreadsheet `QA-Folder-Content`): `{action: "trashed"}`; `list_folders(run folder)` no longer shows it; the child's metadata reads `trashed: true`.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `delete_file(QA-Folder-Renamed)` → `{action: "trashed"}`; `list_folders(run folder)` no longer shows it.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — in a throwaway run folder, a folder renamed to 'QA-Folder-Renamed' holding spreadsheet 'QA-Folder-Content': `delete_file` → `{action: "trashed"}`; `search_files(mime_type=folder, folder_id=<run folder>, max_results=100)` no longer lists its id, and the child's metadata reads `trashed: true`. Permanently deleted with the run folder.
 
 ---
 
@@ -1560,6 +1580,8 @@ Rerun from scratch on the new head, because it moves the all-drives flags into `
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M on `mcp-gee-sweet-sa`** — Setup substitute: no OAuth server in this shard, so instead of creating two fixtures I picked two existing Shared Drive files another identity created today and the SA never read by id: doc `qa-959-rev` and spreadsheet `QA TC-D328 wide`. A scratch script (SA key in place, listing calls only) confirmed both are outside the SA's default `user` corpus: the same `files().list` by name without `corpora` returned neither, with `corpora="allDrives"` both (the case's own bug reproduction, standing in for the folder-scoped control). Checks, no folder: `search_files(query="QA TC-D328 wide")` → the spreadsheet; `search_files(query="qa-959-rev")` → the doc; `search_spreadsheets(query="QA TC-D328 wide")` → the spreadsheet; `list_recent_files(days=1, mime_type=spreadsheet, max_results=100)` includes the spreadsheet; `list_recent_files(days=1, mime_type=document, max_results=100)` includes the doc. Deprecated `search_spreadsheets`/`list_recent_files` called by their listed names (the server lists them). No cleanup: the files aren't this shard's.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ⏭️ SKIP** — every check has to run as the service account. This shard may not call the `-sa` server, and neither the worktree's `.env` nor `src/mcp_gee_sweet/.env` names service-account credentials (`CREDENTIALS_CONFIG`/`SERVICE_ACCOUNT_PATH`), so a fresh `AUTH_METHOD=service_account` subprocess couldn't authenticate. Setup fixtures not created.
+
 ---
 
 ### TC-D304: `search_files` finds without a query, and returns `{files, exhaustive}` (#1528)
@@ -1578,6 +1600,8 @@ Rerun from scratch on the new head, because it moves the all-drives flags into `
 **Result (2026-11-20) ✅ PASS — PR #1558 QA round 1 (Sky) @ f52134dc** — On `mcp-gee-sweet-sky` (OAuth). {FOLDER_ID} was a scratch folder on the Shared Drive. Its fixtures were two spreadsheets (TC-D306's `-A` and `-B`) and `QA-Finder-1528-Folder`. The spreadsheet search returned exactly `{files, exhaustive}` with both sheets, no other type, and `exhaustive: true`. The folder search returned only the folder, the same ids as `list_folders(parent_folder_id={FOLDER_ID})`. Every entry carried all nine fields, with `parent` = {FOLDER_ID}. `owners` is `[]` on a Shared Drive, since Shared Drive files have no owner. `query=""` and `query="   "` each returned all three entries in `{files, exhaustive}`. The injection-shaped `folder_id` returned `{"error": "Search failed: <HttpError 404 … File not found …>"}`: the quotes were escaped, and the query stayed one `in parents` clause.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — run folder substituted for {FOLDER_ID}. mime=spreadsheet, max 1000: dict with exactly `files`/`exhaustive`, includes QA-Finder-1528-Sheet, only spreadsheets, `exhaustive:true`. mime=folder: QA-Finder-1528-Folder + 'empty', same ids as `list_folders(run folder)`. Every entry has id,name,mimeType,created_time,modified_time,owners,parent,web_link,starred, parent = run folder. `query=""` and `"   "` → `{files, exhaustive}`. Quote-injection folder_id → `{"error": "Search failed: …"}` dict.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — throwaway run folder under {FOLDER_ID} substituted for {FOLDER_ID}. Spreadsheet search: exactly `files`/`exhaustive`, `QA-Finder-1528-Sheet` included, only spreadsheets, `exhaustive: true`. Folder search: `QA-Finder-1528-Folder` (plus the run folder's other subfolder), only folders. Every entry has all nine fields with `parent` = the run folder. `query=""` and `query="   "` each returned `{files, exhaustive}` (20 files, `exhaustive: false`). Injection-shaped `folder_id` → `{"error": "Search failed: <HttpError 404 ... File not found ...>"}` with the quotes backslash-escaped. Permanently deleted with the run folder.
 
 ---
 
@@ -1859,6 +1883,8 @@ Standing unit-test-only (docs/qa/runs/README.md pre-approved list).
 
 **Result (2026-12-05) ⏭️ SKIP — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — standing decision (#305), unit-test-only.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ⏭️ SKIP** — standing decision (#305), unit-test-only. Case text checked: it names only `list_drives` and `TestListDrives::test_follows_next_page_token_across_pages`, which still exists in `tests/drive/test_files.py`; nothing removed by #1621 is referenced.
+
 ---
 
 ## `search_files(shared_with_me=True)` (was `list_shared_with_me`, removed by #1621)
@@ -1900,6 +1926,8 @@ This head adds `includeItemsFromAllDrives`/`supportsAllDrives` to `list_shared_w
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — OAuth: `list_shared_with_me()` → `[]`, no error. Not run: per-entry field and flat-owners checks (no entries); query clauses aren't visible from the tool surface. Needs a share seeded to the OAuth user from another identity.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ⚠️ PARTIAL** — OAuth: `search_files(shared_with_me=True, max_results=50)` → `{"files": [], "exhaustive": true}`, no error. Not run: per-entry field and flat-`owners` checks (nothing is shared directly with this account); the query clauses aren't visible from the tool surface.
+
 ---
 
 ### TC-D153: Filter shared files by MIME type
@@ -1929,6 +1957,8 @@ Run 1 (kai-oauth).
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — OAuth: mime=spreadsheet → `[]`, no error. Not run: filter check (no entries).
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ⚠️ PARTIAL** — OAuth: mime=spreadsheet → `{"files": [], "exhaustive": true}`, no error. Not run: the filter on a non-empty set (nothing shared with this account).
+
 ---
 
 ### TC-D154: Limit shared files with max_results
@@ -1957,6 +1987,8 @@ Run 1 (kai-oauth).
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `list_shared_with_me(max_results=3)` → `[]`, no error. Not run: cap and ordering on a non-empty set; deferred to Aziz.
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — OAuth: max_results=3 → `[]`, no error. Not run: cap and ordering checks (no entries).
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ⚠️ PARTIAL** — OAuth: `max_results=3` → `{"files": [], "exhaustive": true}`, no error. Not run: cap and newest-first order on a non-empty set (nothing shared with this account).
 
 ---
 
@@ -1995,6 +2027,8 @@ Run 1 (kai-oauth).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on `mcp-gee-sweet-sa`** — `mime_type="it's a test"` → `[]` cleanly, no HttpError 400. Named unit tests pass (see TC-D248).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `list_shared_with_me(mime_type="it's a test")` → `[]`, no HttpError. Unit-test checks are Aziz's suite gate.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `search_files(shared_with_me=True, mime_type="it's a test")` → `{"files": [], "exhaustive": true}`, no HttpError. `tests/drive/test_drive_query_literal.py`: 11 passed. The failure-as-dict check: TC-D304's injection-shaped `folder_id` returned `{"error": "Search failed: ..."}` in this run.
 
 ---
 

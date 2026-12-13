@@ -35,6 +35,8 @@ Run 2 (sa) on a throwaway doc.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — `create_header` (deprecated alias, no content) → `{docId, headerId: "kix.cgup0rcvyjr7"}`, no error. An empty header draws nothing and the driver has no double-click, so the visual check is via DOC74: text inserted into this exact returned headerId renders in the page header (`tc-doc74.png`, URL-verified), showing the returned ID is the doc's rendered header section.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `create_header_or_footer(kind="header")` on a fixture copy returned `{docId, kind: "header", headerId}`, no error.
+
 ---
 
 ### TC-DOC69: (retired)
@@ -81,6 +83,8 @@ Run 2 (sa) on a throwaway doc.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S3 on `ash`** — `create_footer` (no content) → `{docId, footerId: "kix.rfo0h8lxe0ct"}`. Empty footer isn't drawn; double-clicking the bottom margin opened the Footer edit bar (DOM shows "Footer"/"Different first page"; the screenshot `2026-11-08-tc-doc70.png` caught the page after Docs scrolled, so it doesn't show the bar). To check it, I inserted "S3 footer probe" into the returned footerId with `insert_doc_text`, and it renders at the page bottom (`2026-11-08-tc-doc70-probe.png`).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — `create_footer` (deprecated alias, no content) → `{docId, footerId: "kix.bb7e3d970qkt"}`. Empty footer isn't drawn, so I inserted "L footer probe" into the returned footerId (`insert_doc_text` segment_id, `insertions: 1`); after scrolling the editor, it renders at the page bottom (`tc-doc70.png`, URL-verified).
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `kind="footer"` returned `{docId, kind: "footer", footerId}`; text inserted into it renders at the page's foot (layout-footer.png, URL-verified).
 
 ---
 
@@ -166,6 +170,8 @@ Run 2 (sa) on a throwaway doc.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — `insert_doc_text([{index: 0, text: "Header text via insert_doc_text", segment_id: "kix.cgup0rcvyjr7"}])` (DOC68's headerId) → `{docId, insertions: 1}`, no error. Screenshot `tc-doc74.png` (URL-verified) shows the text in the page header above "Test Document".
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `insert_doc_text` at index 0 with `segment_id` = the header ID returned `{insertions: 1}`, and "Header text via insert_doc_text" shows in the page header on screen (layout-header.png, URL-verified). Copy trashed.
+
 ---
 
 
@@ -196,5 +202,7 @@ Run 2 (sa) on a throwaway doc.
 `mcp-gee-sweet-kit`, reconnected after the reset. Step 2: `{docId, kind: "header", headerId: "kix.…"}`, no `warning`. Step 3: `{docId, kind: "footer", footerId: "kix.…"}`. Step 4: the same `headerId` as step 2. Step 5: both return the first-page `error` pointing to Insert > Headers & footers. Step 6 (default `playwright`, sign-in check passed on the fixture doc's title; URL-verified both captures): header `More Top text`, footer `Bottom text` on the doc's one page, no first-page header or footer. Doc trashed.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — Step 2: `{docId, kind: "header", headerId: "kix.tml95pd5vzzj"}`, no warning. Step 3: `{docId, kind: "footer", footerId: "kix.h6miehn04g5u"}`. Step 4: same headerId as step 2, no error. Step 5: `create_header(FIRST_PAGE_HEADER)` / `create_footer(FIRST_PAGE_FOOTER)` each return an `error` saying a first-page header/footer can't be created through the Docs API, pointing to Insert > Headers & footers, 'Different first page'. Step 6 (QA browser, account check passed; both captures URL-verified, `tc-doc263-header.png`, `tc-doc263-footer.png`): header reads "More Top text", footer "Bottom text", on the doc's one page, no first-page header/footer. Doc trashed.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Step 2 returned `{docId, kind: "header", headerId}` with no warning, step 3 `{docId, kind: "footer", footerId}`, step 4 the same `headerId` with no error. On screen the header reads "More Top text" and the footer "Bottom text" (doc263-header/footer.png, URL-verified). Doc trashed.
 
 ---

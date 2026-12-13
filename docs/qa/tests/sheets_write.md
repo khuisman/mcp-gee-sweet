@@ -529,6 +529,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"!!!BadRange!!!": [["x"]]}` → `{"error": "<HttpError 400 … Invalid data[0]: Unable to parse range: Sales!!!!BadRange!!!>"}`; no write.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `batch_update_cells(sheet="Sales", ranges={"!!!BadRange!!!": [["x"]]})` → `{"error":"<HttpError 400 … Invalid data[0]: Unable to parse range: 'Sales'!!!!BadRange!!!>"}`, not a raw exception; Sales re-read unchanged.
+
 ---
 
 ## `add_rows_or_columns` (rows)
@@ -548,6 +550,8 @@ Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_rows(Sales, 1)` (deprecated alias, still listed) → row 1 blank, "Product" header in row 2. inheritFromBefore=False is code-level (index 0 has no row above), not separately observable.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On a copy of Sales (`KitW`), `add_rows_or_columns(dimension="rows", count=1)` → row 1 blank, Product header in row 2, data below it unchanged. `inheritFromBefore=False`: the new row's cells took the header's LEFT alignment (the row after it), and `test_add_defaults_to_the_beginning_without_inheriting` passes. Row removed after.
 
 ---
 
@@ -571,6 +575,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_rows(count=1, start_row=3)` → row 4 blank, Donut/Gizmo/Totals shifted to rows 5–7.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — (layout restored first) `add_rows(count=1, start_row=3)` → row 4 blank; Donut/Gizmo/Totals shifted to rows 5–7; Totals formulas auto-adjusted to `=SUM(B2:B6)`.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On `KitW` (layout restored), `start=3` → row 4 blank; Donut/Gizmo/Totals shifted to rows 5–7, Totals formulas auto-adjusted to `=SUM(B2:B6)`. Row removed after.
 
 ---
 
@@ -596,6 +602,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `start_row=0` inserted another blank row at the top (header moved from row 2 to row 3): same as no position. 🔍 start_row=0 and None behave identically.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `start=0` → blank row 1, header to row 2: the same result as no position. Its cells took the header's LEFT alignment, from the row after (inheritFromBefore False). 🔍 `start=0` and `None` behave identically.
+
 ---
 
 ### TC-W13: start=1 — inheritFromBefore=True
@@ -618,6 +626,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `start_row=1` → blank row 2. Live evidence of inheritance: new B2 has userEnteredFormat horizontalAlignment LEFT (from header B1), while the Widget row's B has RIGHT + number format, so the row inherited from the row above.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `start_row=1` → blank row 2. New row's cells have userEnteredFormat horizontalAlignment LEFT (from header row 1); the Widget row's B–D have RIGHT + NUMBER, so it inherited from the row above.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `start=1` → blank row 2 whose cells have LEFT alignment from the header row above, while Widget's B–D are RIGHT, so it inherited from the row before. Row removed after.
 
 ---
 
@@ -642,6 +652,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_rows(count=5, start_row=996)` (end) succeeded; with TC-W16 after it rowCount went 996→2001 (996+5+1000). Data rows 1–6 unchanged.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `count=5, start=996` (KitW's row count) → used range grew to A1:AB1001; data rows 1–6 unchanged.
+
 ---
 
 ### TC-W15: Invalid sheet name
@@ -665,6 +677,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"error": "Sheet 'NoSuchSheet' not found"}`, no exception.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `add_rows_or_columns(sheet="NoSuchSheet", dimension="rows", count=1)` → `{"error":"Sheet 'NoSuchSheet' not found"}`, no exception.
+
 ---
 
 ### TC-W16: Large count value
@@ -687,6 +701,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_rows(count=1000, start_row=1001)` succeeded (rowCount → 2001), no cap, no API error. Inserted at the end rather than the default top to keep the copy usable. Product decision: tool doesn't cap count.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_rows(count=1000, start_row=1001)` succeeded (rowCount → 2001), no cap, no API error. Inserted at the end to keep the copy usable. 🔍 Tool doesn't cap count.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `count=1000, start=1001` on KitW → succeeded, grid now A1:AB2001, data rows unchanged; no cap and no API error. 🔍 The tool doesn't cap `count`. KitW deleted after.
 
 ---
 
@@ -713,6 +729,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_columns(Sales, 1)` (deprecated alias) → A blank, Product in B.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On a fresh copy (`KitWC`), `add_rows_or_columns(dimension="columns", count=1)` → A blank, Product in B.
+
 ---
 
 ### TC-W18: start=0 — inheritFromBefore=False
@@ -735,6 +753,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `start_column=0` → another blank leftmost column (Product moved to C). inheritFromBefore=False per code (structure.py:962).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `start_column=0` → another blank leftmost column (Product moved to C). inheritFromBefore=False is code-level.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `start=0` → another blank leftmost column, Product moved to C. inheritFromBefore False is in the request builder (`test_add_defaults_to_the_beginning_without_inheriting` covers the `start=None` form; 0 takes the same branch). Columns removed after.
 
 ---
 
@@ -759,6 +779,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — (after restoring) `start_column=1` → blank B, Q1 in C. New B2 has no number format/alignment (like A2) while C2 "100" has RIGHT + NUMBER, and B's width is 52 px like A's: inherited from the column before.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `start=1` → blank B, Q1 in C. New B has width 52 px like A (C is 28), B2 has no number format or alignment like A2 while C2 has RIGHT + NUMBER: inherited from the column before. Column removed after.
+
 ---
 
 ### TC-W20: Add multiple columns
@@ -781,6 +803,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_columns(count=3, start_column=2)` → C, D, E blank; Q1/Q2/Q3 moved to F/G/H.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — (after restoring) `add_columns(count=3, start_column=2)` → C, D, E blank; Q2/Q3 moved to F/G (Product/Q1 stay A/B). Columns removed afterward.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `count=3, start=2` → Product, Q1, then C–E blank, Q2/Q3 moved to F/G. KitWC deleted after.
 
 ---
 
