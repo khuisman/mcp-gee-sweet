@@ -1040,29 +1040,48 @@ def _cell_span(value: str | None) -> int:
 
 
 # The most grid slots (rows x columns, counting every slot a colspan or rowspan
-# covers) one table may take (#1858). The emitter inserts that many Docs cells
-# and walks every slot to map them, so a grid past this, which a few kilobytes
-# of spans can build, is refused before the Doc is touched. Far past any table
-# a Doc holds comfortably.
-_MAX_TABLE_GRID_CELLS = 50_000
+# covers) one conversion's tables may take together, nested tables included
+# (#1858). The emitter inserts that many Docs cells and walks every slot to map
+# them, so a grid past this, which a few kilobytes of spans can build, is
+# refused before the Doc is touched. Counted across the document, not per
+# table, or many tables just under it add up to the same work (PR #1876 QA
+# round 1).
+_MAX_GRID_CELLS = 50_000
 
 
 class TableTooLargeError(ValueError):
-    """A table whose grid is over _MAX_TABLE_GRID_CELLS (#1858): the caller's
-    content, not a bug, so the conversion's caller reports it without a
-    traceback."""
+    """Tables whose grids are over _MAX_GRID_CELLS (#1858), one table or all of
+    a document's together: the caller's content, not a bug, so the conversion's
+    caller reports it without a traceback."""
 
 
-def _table_too_large(rows: int, columns: int | None = None) -> TableTooLargeError:
-    shape = f"{rows} rows by {columns} columns" if columns else f"{rows} rows"
-    return TableTooLargeError(
-        f"A table of {shape}, counting the cells its colspan and rowspan "
-        f"attributes cover, is over the limit of {_MAX_TABLE_GRID_CELLS:,} cells "
-        "for one table."
-    )
+@dataclass
+class _GridBudget:
+    """The grid slots one conversion's tables have taken so far (#1858), shared
+    by every table the parser builds, nested ones included."""
+
+    used: int = 0
 
 
-def _grid_rows(rows: list[Row]) -> list[Row]:
+def _check_grid(table_slots: int, used: int, rows: int, columns: int | None) -> None:
+    """Refuse a table whose `table_slots` (so far) are over _MAX_GRID_CELLS alone,
+    or together with the `used` slots of the tables built before it."""
+    if table_slots > _MAX_GRID_CELLS:
+        shape = f"{rows} rows by {columns} columns" if columns else f"{rows} rows"
+        raise TableTooLargeError(
+            f"A table of {shape}, counting the cells its colspan and rowspan "
+            f"attributes cover, is over the limit of {_MAX_GRID_CELLS:,} cells "
+            "for one table."
+        )
+    if used + table_slots > _MAX_GRID_CELLS:
+        raise TableTooLargeError(
+            "The tables in this content, counting the cells their colspan and "
+            f"rowspan attributes cover, are over the limit of {_MAX_GRID_CELLS:,} "
+            "cells for one document together."
+        )
+
+
+def _grid_rows(rows: list[Row], budget: _GridBudget | None = None) -> list[Row]:
     """The table's rows placed on a grid as a browser places them (the HTML table
     model), each row padded to the table's width (#1858), so the emitter's
     phantom-set walk maps every Docs cell to an AST cell:
@@ -1075,10 +1094,12 @@ def _grid_rows(rows: list[Row]) -> list[Row]:
       pushed wider) gets empty 1x1 cells after its own, where a browser draws
       none, since a Docs row has a cell in every column.
 
-    Refuses (TableTooLargeError) a grid over _MAX_TABLE_GRID_CELLS, counting as
-    it places, so the work done before the refusal stays within that bound too.
-    Cells whose spans change, and rows that change, are new objects; the rest are
-    the builder's own."""
+    Refuses (TableTooLargeError) a grid over _MAX_GRID_CELLS, alone or with the
+    slots `budget` says earlier tables took, counting as it places, so the work
+    done before the refusal stays within that bound too; adds the table's slots,
+    padding included, to `budget`. Cells whose spans change, and rows that change,
+    are new objects; the rest are the builder's own."""
+    used = budget.used if budget is not None else 0
     n = len(rows)
     # Slots in later rows that an earlier row's rowspan covers, per row.
     covered: list[set[int]] = [set() for _ in range(n)]
@@ -1096,13 +1117,11 @@ def _grid_rows(rows: list[Row]) -> list[Row]:
             colspan = 1
             while colspan < cell.colspan and col + colspan not in row_covered:
                 colspan += 1
-                if slots + colspan > _MAX_TABLE_GRID_CELLS:
-                    raise _table_too_large(n)
+                _check_grid(slots + colspan, used, n, None)
             rowspan = min(cell.rowspan, n - r)
             slots += rowspan * colspan
             width = max(width, col + colspan)
-            if slots > _MAX_TABLE_GRID_CELLS or n * width > _MAX_TABLE_GRID_CELLS:
-                raise _table_too_large(n, width)
+            _check_grid(max(slots, n * width), used, n, width)
             for dr in range(1, rowspan):
                 covered[r + dr].update(range(col, col + colspan))
             if (colspan, rowspan) != (cell.colspan, cell.rowspan):
@@ -1119,6 +1138,8 @@ def _grid_rows(rows: list[Row]) -> list[Row]:
             continue
         padding = [Cell(children=[]) for _ in range(width - taken)]
         out.append(replace(row, cells=cells + padding))
+    if budget is not None:
+        budget.used = used + n * width
     return out
 
 
@@ -1202,6 +1223,8 @@ class _AstParser(HTMLParser):
     def __init__(self):
         super().__init__()
         self._nodes: list[DocNode] = []
+        # The grid slots this conversion's tables have taken (#1858).
+        self._grid_budget = _GridBudget()
 
         # --- block context ---
         self._block_tag: str | None = None  # current block tag (h1-h6, p, li, pre)
@@ -3391,7 +3414,7 @@ class _AstParser(HTMLParser):
                 )
                 if self._table_stack:
                     self._table_stack[-1].saved_cell_pre_depth = 0
-                node = tb.build()
+                node = tb.build(self._grid_budget)
                 caption = tb.caption_paragraphs
                 # The caption is the table's own text, so it reads above it, as a
                 # browser draws it (#1402) — one paragraph per captured stretch,
@@ -4237,12 +4260,12 @@ class _TableBuilder:
         # PR #1586 review).
         self._pending_cell_break = False
 
-    def build(self) -> Table | None:
+    def build(self, budget: _GridBudget | None = None) -> Table | None:
         if not self.rows:
             return None
         # Prefer <col width> widths; fall back to first-row <td width>
         widths = self.col_widths_from_col or self._cell_col_widths
-        return Table(rows=_grid_rows(self.rows), col_widths=widths)
+        return Table(rows=_grid_rows(self.rows, budget), col_widths=widths)
 
 
 def html_to_ast(html: str) -> list[DocNode]:

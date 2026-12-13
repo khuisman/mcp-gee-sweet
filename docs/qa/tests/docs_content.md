@@ -8937,3 +8937,22 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Cleanup:** `delete_file` the doc
 
 **Result (2026-12-13) ✅ PASS — Sky, PR #1876 round 1 (`4aa49c85`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 2 returned exactly the expected error with `docId`. Step 3 read `keep me`. Step 4 wasn't refused by the limit: the write went on to Docs, which returned no data for 60 s, so the tool reported a timeout with `backupId` (the doc had been cleared and its backup kept). Doc and backup trashed.
+
+---
+
+### TC-DOC307: tables over 50,000 cells together are refused before the Doc changes, even when each is under the limit (#1858) ⚠️ destructive
+
+**Purpose:** the limit was counted per table, so a document of many tables each just under it got through: 47 KB of HTML took seconds to parse and to map, after the Doc was cleared (PR #1876 QA round 1). It now counts every table in the content together, nested tables included.
+
+**Steps**
+1. `create_doc(title="TC-DOC307", folder_id={FOLDER_ID}, content="<p>keep me</p>")` → `{DOC}`
+2. `write_doc_content(doc_id={DOC}, content_format="html", allow_no_backup=true, content=<HTML>)`, where `<HTML>` is this table 50 times: `<table><tr><td colspan="998" rowspan="49">a</td><td>b</td></tr>` followed by `<tr><td>c</td></tr>` 48 times, then `</table>`
+3. `get_doc_as_markdown(doc_id={DOC})`
+4. The same as step 2, with `<HTML>` one table holding five nested tables: `<table><tr>`, then 5 times `<td><table>` + `<tr><td colspan="1000">x</td></tr>` 10 times + `</table></td>`, then `</tr></table>`
+
+**Checks**
+- Step 2 returns, within a few seconds, `{"error": "The tables in this content, counting the cells their colspan and rowspan attributes cover, are over the limit of 50,000 cells for one document together. The content wasn't converted, so the document was left unchanged.", "docId": ...}`
+- Step 3: the doc still reads `keep me`
+- Step 4 returns the same error, and the doc still reads `keep me`
+
+**Cleanup:** `delete_file` the doc

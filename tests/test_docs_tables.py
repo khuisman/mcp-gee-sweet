@@ -2861,3 +2861,50 @@ class TestGridRows:
         rows = [_row(*[_cell("x", rowspan=1000) for _ in range(20)]) for _ in range(100)]
         with pytest.raises(TableTooLargeError):
             _grid_rows(rows)
+
+
+class TestDocumentGridLimit:
+    """The grid limit counts every table in one conversion together, nested ones
+    included (#1858, PR #1876 QA round 1)."""
+
+    _DOC_MESSAGE = "are over the limit of 50,000 cells for one document together"
+
+    @staticmethod
+    def _table(rows: int, cols: int) -> str:
+        # One wide cell per row: the slots of a rows x cols grid, cheaply.
+        row = f'<tr><td colspan="{cols}">x</td></tr>'
+        return "<table>" + row * rows + "</table>"
+
+    def test_tables_under_the_limit_together_are_kept(self):
+        nodes = html_to_ast(self._table(10, 1000) * 5)  # 50,000 slots together
+        assert sum(isinstance(n, Table) for n in nodes) == 5
+
+    def test_tables_over_the_limit_together_are_refused(self):
+        with pytest.raises(TableTooLargeError, match=self._DOC_MESSAGE):
+            html_to_ast(self._table(10, 1000) * 5 + self._table(1, 1))
+
+    def test_nested_tables_count_toward_the_limit(self):
+        nested = self._table(10, 1000)
+        outer = "<table><tr>" + f"<td>{nested}</td>" * 5 + "</tr></table>"
+        # Five nested 10,000-slot tables, then the outer one's 5 slots.
+        with pytest.raises(TableTooLargeError, match=self._DOC_MESSAGE):
+            html_to_ast(outer)
+
+    def test_qa_round_1_document_is_refused(self):
+        # Sky's measured case: 50 tables of 48,951 slots each, 47 KB of HTML,
+        # took 4.2 s to parse and 10.5 s to map on the first round's head.
+        table = (
+            '<table><tr><td colspan="998" rowspan="49">a</td><td>b</td></tr>'
+            + "<tr><td>c</td></tr>" * 48
+            + "</table>"
+        )
+        with pytest.raises(TableTooLargeError, match=self._DOC_MESSAGE):
+            html_to_ast(table * 50)
+
+    def test_a_table_alone_over_the_limit_keeps_its_own_message(self):
+        with pytest.raises(TableTooLargeError, match="for one table"):
+            html_to_ast(self._table(51, 1000))
+
+    def test_each_conversion_has_its_own_count(self):
+        html_to_ast(self._table(10, 1000) * 5)
+        html_to_ast(self._table(10, 1000) * 5)  # not refused by the first call's count
