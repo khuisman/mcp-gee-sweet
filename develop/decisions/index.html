@@ -1631,6 +1631,12 @@
 <td>decided</td>
 <td>What Drive returns, live, for each transfer the tool can't complete (shared drive item, consumer consent, cross-organization under two reasons); the tool rewrites the two refusals whose text misleads and lets the clear one through. The consumer <code>pendingOwner</code> flow works through <code>permissions.update</code>, not <code>create</code>; sending it is #1601 (#1181)</td>
 </tr>
+<tr>
+<td><a href="decision-response-size-cap-client-guidance-555/">Response-Size Cap Guidance per Client</a></td>
+<td>2026-12-13</td>
+<td>decided</td>
+<td>Documentation- and source-checked (not live) survey of 16 MCP clients' own tool-result limits: file-saving clients keep the 1000000 default, truncating clients (Cline, Codex, Open WebUI, ChatGPT) should cap at about a fifth of their limit, since clients get indented JSON up to ~4.2x the server's count; no-limit clients (Roo Code, Continue, Zed) should cap to the context window; guidance in configuration.md, no code change; a per-client default via <code>clientInfo.name</code> left open</td>
+</tr>
 </tbody>
 </table>
 

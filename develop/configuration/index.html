@@ -606,6 +606,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#response-size-cap-per-client" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Response-size cap per client
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#gmail-sending" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1678,7 +1689,7 @@
 </tr>
 <tr>
 <td><code>MAX_TOOL_RESPONSE_CHARS</code></td>
-<td>Safety cap on response size, in characters, for tools that can return large inline payloads (<code>get_sheet_data</code>, <code>get_multiple_sheet_data</code>, <code>get_multiple_spreadsheet_summary</code>, <code>find_in_spreadsheet</code>, <code>get_doc_content</code>, <code>find_in_doc</code>, <code>list_file_comments</code>, <code>list_file_activity</code>, <code>export_file</code>, <code>sync_folder</code>, <code>list_all_events</code>, <code>list_calendar_acl</code>, <code>get_message</code>, <code>get_thread</code>). Defense-in-depth against MCP clients that don't degrade gracefully on an oversized tool response — see <a href="../decisions/decision-response-size-cap-reevaluation-519/">decision-response-size-cap-reevaluation-519.md</a> for why the default was raised and what it does and doesn't protect against</td>
+<td>Safety cap on response size, in characters, for tools that can return large inline payloads (<code>get_sheet_data</code> with <code>include_grid_data=True</code>, <code>get_multiple_sheet_data</code>, <code>get_multiple_spreadsheet_summary</code>, <code>find_in_spreadsheet</code>, <code>get_doc_content</code>, <code>get_doc_as_markdown</code>, <code>find_in_doc</code>, <code>list_file_comments</code>, <code>get_file_comment</code>, <code>list_file_activity</code>, <code>export_file</code>, <code>export_revision</code>, <code>upload_local_folder</code>, <code>download_folder</code>, <code>sync_folder</code>, <code>list_events</code>, <code>list_all_events</code>, <code>list_calendar_acl</code>, <code>list_messages</code>, <code>get_message</code>, <code>list_threads</code>, <code>get_thread</code>, <code>list_drafts</code>, <code>get_draft</code>). Defense-in-depth against MCP clients that don't degrade gracefully on an oversized tool response — see <a href="../decisions/decision-response-size-cap-reevaluation-519/">decision-response-size-cap-reevaluation-519.md</a> for why the default was raised and what it does and doesn't protect against, and <a href="#response-size-cap-per-client">Response-size cap per client</a> for the value to use behind a client that truncates or has no limit</td>
 <td><code>1000000</code></td>
 </tr>
 <tr>
@@ -1996,6 +2007,61 @@
 <p>The cache directory is created owner-only (<code>0700</code>) and the DB and its <code>-wal</code>/<code>-shm</code> files are <code>0600</code>; an existing default directory with looser permissions is tightened. An explicit <code>CACHE_DB_PATH</code>'s files get the same <code>0600</code>, but its directory is left as it is. A cache directory or file owned by another user, or a symlink in place of one, isn't used: the server warns and caches in memory instead. The same happens when there's no home directory to put the cache in, e.g. a container run with <code>--user</code> and no home.</p>
 <p>Each entry is stored under the Google identity it was fetched as (the account's Drive permission ID, or a service account's email when Drive can't say), so two accounts sharing one DB file never see each other's entries. Invalidation isn't per identity: <code>refresh_cache</code> and a write's invalidation reach every identity's copy. Until the server has read the identity (at connection start, retried on every tool call), nothing is cached. A cached sheet list is served stale only when Google couldn't answer (a 5xx, a 429, or a network failure), never in place of a refusal such as a 403 or 404.</p>
 <p>Versions up to 0.9.2 kept the cache in <code>/tmp/mcp_gee_sweet.db</code>, readable by every local user. The server never reads that file again; on start-up with <code>CACHE_DB_PATH</code> unset it makes the file owner-only if it's yours, but doesn't delete it. Delete <code>/tmp/mcp_gee_sweet.db</code> and its <code>-wal</code>/<code>-shm</code> files yourself.</p>
+<h2 id="response-size-cap-per-client">Response-size cap per client<a class="headerlink" href="#response-size-cap-per-client" title="Permanent link">&para;</a></h2>
+<p>A tool that would return more than <code>MAX_TOOL_RESPONSE_CHARS</code> characters returns an error instead. Where the tool has a way to ask for less (a range, a time window, a page size), the error says so, and it offers <code>local_path</code> only when the <a href="#local-file-access">local-file policy</a> allows it, which by default it doesn't outside stdio. Most MCP clients have a size limit of their own, and what they do past it decides whether you should lower this server's cap:</p>
+<ul>
+<li><strong>The client saves a large result to a file</strong> and the model reads it from there. Nothing is lost, so keep the default.</li>
+<li><strong>The client truncates a large result.</strong> The model gets part of the data without knowing what's missing. Set the cap low enough that this server refuses first, so the model gets an error it can act on instead.</li>
+<li><strong>The client has no limit.</strong> The whole result goes into the model's context. Set the cap to what the context window can hold.</li>
+</ul>
+<p><strong>The server and the client measure different text.</strong> The server counts the result as compact JSON. The client gets it as indented JSON, which is longer: about 1.2 times for a list of records, 2–3 times for a grid of short cells, and up to about 4.2 times for a single-column grid of short values, the widest gap measured. Prose, such as a Doc as Markdown, is about the same length either way. So the values below are about a fifth of each client's own limit, which keeps the cap ahead of the client for every shape measured.</p>
+<table>
+<thead>
+<tr>
+<th>Client</th>
+<th>What it does past its own limit</th>
+<th>Suggested <code>MAX_TOOL_RESPONSE_CHARS</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude Code, Cursor, VS Code / GitHub Copilot, Gemini CLI, Goose</td>
+<td>saves to a file</td>
+<td>default (<code>1000000</code>)</td>
+</tr>
+<tr>
+<td>claude.ai / Claude Desktop chat, as a remote connector</td>
+<td>documented maximum ~150,000 characters</td>
+<td><code>30000</code></td>
+</tr>
+<tr>
+<td>Open WebUI</td>
+<td>truncates at 100,000 characters (<code>TOOL_OUTPUT_MAX_CHARS</code>)</td>
+<td><code>20000</code>, or a fifth of its own setting if you changed it</td>
+</tr>
+<tr>
+<td>OpenAI Codex CLI</td>
+<td>truncates at each model's limit, 10,000 tokens (about 40,000 bytes) for the listed models</td>
+<td><code>8000</code></td>
+</tr>
+<tr>
+<td>Cline</td>
+<td>truncates at 8,000 characters</td>
+<td>raise Cline's own limit (<code>CLINE_MESSAGE_BUILDER_MAX_TOOL_RESULT_CHARS</code>); a cap of about <code>1600</code> refuses most useful results</td>
+</tr>
+<tr>
+<td>ChatGPT (developer mode)</td>
+<td>truncates; limit not documented</td>
+<td>start near <code>8000</code>, lower it if results arrive cut</td>
+</tr>
+<tr>
+<td>Roo Code, Continue, Zed</td>
+<td>no limit found</td>
+<td>about a fifth of what your model's context should hold, e.g. <code>20000</code>–<code>40000</code></td>
+</tr>
+</tbody>
+</table>
+<p>These limits come from each client's documentation and source code as of 2026-12-13. They weren't tested against a running client, and clients change them between releases. The cap covers only the tools listed for <code>MAX_TOOL_RESPONSE_CHARS</code> in the <a href="#environment-variables">table above</a>: any other tool's result reaches the client whatever its size. Details and sources: <a href="../decisions/decision-response-size-cap-client-guidance-555/">decision-response-size-cap-client-guidance-555.md</a>.</p>
 <h2 id="gmail-sending">Gmail sending<a class="headerlink" href="#gmail-sending" title="Permanent link">&para;</a></h2>
 <p>By default (<code>GMAIL_SEND=confirm</code>) no email goes out on the agent's call alone:</p>
 <ul>
