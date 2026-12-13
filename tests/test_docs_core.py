@@ -384,6 +384,34 @@ class TestHtmlToAst:
         nodes = html_to_ast('<table><tr><td rowspan="0">x</td></tr></table>')
         assert nodes[0].rows[0].cells[0].rowspan == 1
 
+    def test_colspan_clamped_at_the_browser_maximum(self):
+        # Browsers cap colspan at 1000; the emitter's phantom-set fill costs
+        # rowspan x colspan per cell, so a chat-sized table can't drive a ~10^9
+        # fill (#1846). Same bound for rowspan.
+        nodes = html_to_ast('<table><tr><td colspan="99999" rowspan="99999">x</td></tr></table>')
+        cell = nodes[0].rows[0].cells[0]
+        assert cell.colspan == 1000
+        assert cell.rowspan == 1000
+
+    def test_non_integer_colspan_parses_as_span_1(self):
+        # A browser reads an unparseable span attribute as absent (#1853); the
+        # old raw int() raised ValueError out of the whole parse.
+        nodes = html_to_ast('<table><tr><td colspan="abc">x</td></tr></table>')
+        assert nodes[0].rows[0].cells[0].colspan == 1
+
+    def test_partially_parseable_rowspan_keeps_its_prefix(self):
+        # _html_integer reads "3.5" as 3, same as <ol start> (#1118): the
+        # digits before the junk are the value, so the old raw int() crash
+        # (#1853) becomes a plain prefix parse.
+        nodes = html_to_ast('<table><tr><td rowspan="3.5">x</td></tr></table>')
+        assert nodes[0].rows[0].cells[0].rowspan == 3
+
+    def test_huge_digit_string_span_parses_as_span_1(self):
+        # Past Python's digit limit int() itself raises (#1853); a browser
+        # ignores the attribute entirely (past int32), so it reads as 1.
+        nodes = html_to_ast('<table><tr><td colspan="' + "9" * 5000 + '">x</td></tr></table>')
+        assert nodes[0].rows[0].cells[0].colspan == 1
+
     def test_col_width_parsed_from_col_tag(self):
         # 96px → 72pt (96 * 72 / 96 = 72)
         nodes = html_to_ast('<table><col width="96"><tr><td>x</td></tr></table>')

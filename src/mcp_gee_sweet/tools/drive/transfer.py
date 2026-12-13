@@ -3520,6 +3520,8 @@ def register(tool):
             'failed' entry is {name, error} plus a 'fileId' in the narrow convert=True
             case where the file was actually created in Drive but a follow-up metadata
             call then failed — see upload_local_file's own Returns docs.
+            Raises ValueError if the response exceeds a safety cap (set by the
+            server's MAX_TOOL_RESPONSE_CHARS).
 
         Note:
             A service identity (a service account, or ADC that resolves to one)
@@ -3757,12 +3759,28 @@ def register(tool):
             if may_have_changed:
                 invalidate()
 
-            return {
+            result = {
                 "uploaded": uploaded,
                 "skipped": skipped,
                 "skipped_unverified": skipped_unverified,
                 "failed": failed,
             }
+            # local_path is the upload source, not an offramp for the response
+            # (sync_folder's #512 distinction), so the error can't offer it. This
+            # is the same non-recursive direct-children shape sync_folder caps
+            # below, so its hint rules apply (#1552/#1560): a narrower
+            # subdirectory can't shrink a non-recursive list whose overflow is
+            # this folder's own direct children (#1560), and skip_if_exists
+            # can't either, since a skipped file is listed by name in
+            # 'skipped' just as an uploaded one is in 'uploaded'.
+            hint = "A folder's direct children can still produce a very large result list. "
+            enforce_response_size_cap(
+                result,
+                tool_name="upload_local_folder",
+                hint=hint,
+                local_path_available=False,
+            )
+            return result
         except HttpError as e:
             # #1275: a Drive API failure anywhere in this tool — a 404 for a
             # missing or inaccessible folder ID is the reported case — reads
@@ -3958,6 +3976,8 @@ def register(tool):
         Returns:
             Summary with 'downloaded' and 'skipped' filenames, 'failed' entries as
             {name, error}, plus total 'size_bytes' downloaded.
+            Raises ValueError if the response exceeds a safety cap (set by the
+            server's MAX_TOOL_RESPONSE_CHARS).
         """
         try:
             drive_service = ctx.request_context.lifespan_context.drive_service
@@ -4199,12 +4219,35 @@ def register(tool):
                 else:
                     failed.append({"name": o["name"], "error": o["error"]})
 
-            return {
+            result = {
                 "downloaded": downloaded,
                 "skipped": skipped,
                 "failed": failed,
                 "size_bytes": total_bytes,
             }
+            # local_path is the download destination, not an offramp for the
+            # response (sync_folder's #512 distinction), so the error can't
+            # offer it. The hint names only the actions this call can still
+            # take, sync_folder's own rule below (#1552): a mime_type_filter
+            # already set has nothing more to give, and a smaller folder is no
+            # remedy for a non-recursive list either (#1560) — its overflow is
+            # this folder's own direct children. skip_if_exists is never named:
+            # a skipped file is listed by name in 'skipped' just as a
+            # downloaded one is in 'downloaded', so it doesn't shrink the result.
+            if mime_type_filter:
+                hint = "A folder's direct children can still produce a very large result list. "
+            else:
+                hint = (
+                    "A folder's direct children can still produce a very large "
+                    "result list. Filter by mime_type_filter. "
+                )
+            enforce_response_size_cap(
+                result,
+                tool_name="download_folder",
+                hint=hint,
+                local_path_available=False,
+            )
+            return result
         except HttpError as e:
             # #1275: a Drive API failure anywhere in this tool — a 404 for a
             # missing or inaccessible folder ID is the reported case — reads
