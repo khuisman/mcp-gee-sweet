@@ -1025,6 +1025,20 @@ def _html_integer(value: str | None) -> int | None:
     return number if abs(number) <= _HTML_INTEGER_MAX else None
 
 
+# Browsers clamp colspan at 1000 and rowspan at 65534 (the HTML td/th parsing
+# rules). A Docs table never carries a span anywhere near either bound, and the
+# emitter's phantom-set fill costs rowspan x colspan per cell (#1846), so the
+# parse clamps both at the colspan bound.
+_MAX_CELL_SPAN = 1000
+
+
+def _cell_span(value: str | None) -> int:
+    """A colspan/rowspan as a browser reads it: the attribute's integer clamped
+    to 1.._MAX_CELL_SPAN, and 1 when absent or unparseable (#1846, #1853)."""
+    number = _html_integer(value) or 1
+    return min(max(1, number), _MAX_CELL_SPAN)
+
+
 @dataclass
 class _OrderedList:
     """What numbers an <ol>'s items (#1118): its attributes, and each item built so
@@ -2632,12 +2646,12 @@ class _AstParser(HTMLParser):
                 # unrecognized-tag path below, as it did before #1095.
                 tb.section_alignment = _cell_alignment(attr_dict)
             if tag in ("td", "th"):
-                # `or 1` only covers a missing attribute — an explicit colspan="0"/
-                # rowspan="0" is falsy-looking HTML but a truthy non-empty string,
-                # so it survives the `or` and must be clamped separately. A cell
-                # can't span zero columns/rows.
-                colspan = max(1, int(attr_dict.get("colspan") or 1))
-                rowspan = max(1, int(attr_dict.get("rowspan") or 1))
+                # _cell_span reads the attribute the browser way (#1853): absent
+                # or unparseable means span 1, "0" and negatives clamp to 1, and
+                # everything past _MAX_CELL_SPAN clamps there, before the
+                # emitter's phantom-set fill can multiply it (#1846).
+                colspan = _cell_span(attr_dict.get("colspan"))
+                rowspan = _cell_span(attr_dict.get("rowspan"))
                 is_header = tag == "th"
                 width_str = attr_dict.get("width", "")
                 width_pt = _px_to_pt(width_str) if width_str else None
