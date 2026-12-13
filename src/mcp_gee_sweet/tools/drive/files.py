@@ -19,16 +19,14 @@ from ...auth import INJECTED, ToolContext, execute_in_thread, invalidating, is_r
 from ...deprecation import deprecated_tool
 from ...local_files import LocalFileAccessError, check_read
 from ..concurrency import gather_with_fallback, report_progress_safe
-from ..http_errors import is_storage_quota_error
 from ..pagination import iter_pages
 from ..params import NullableRef, NullableText
 from ..response_limits import clamp_max_results
 from ..sheets.helpers import _quote_sheet_name
 from . import (
-    _escape_drive_query_mime_type,
-    _escape_drive_query_value,
+    _drive_query_literal,
     _FolderInvalidation,
-    _quota_error_text,
+    _in_parents_clause,
 )
 
 logger = logging.getLogger(__name__)
@@ -424,19 +422,14 @@ def register(tool):
             file_body["parents"] = [target_folder_id]
 
         invalidate = _FolderInvalidation(lc, target_folder_id)
-        try:
-            with invalidating(invalidate):
-                spreadsheet = await execute_in_thread(
-                    drive_service.files()
-                    .create(supportsAllDrives=True, body=file_body, fields="id, name, parents")
-                    .execute,
-                    drive_service,
-                )
-                invalidate.found(spreadsheet.get("parents"))
-        except HttpError as e:
-            if is_storage_quota_error(e):
-                return {"error": _quota_error_text(drive_service)}
-            raise
+        with invalidating(invalidate):
+            spreadsheet = await execute_in_thread(
+                drive_service.files()
+                .create(supportsAllDrives=True, body=file_body, fields="id, name, parents")
+                .execute,
+                drive_service,
+            )
+            invalidate.found(spreadsheet.get("parents"))
 
         spreadsheet_id = spreadsheet.get("id")
         parents = spreadsheet.get("parents")
@@ -615,24 +608,19 @@ def register(tool):
         # Right after the create, not after the chunk writes: the spreadsheet is in
         # the folder from here on, however the rest of the import ends.
         invalidate = _FolderInvalidation(lc, target_folder_id)
-        try:
-            with invalidating(invalidate):
-                spreadsheet = await execute_in_thread(
-                    drive_service.files()
-                    .create(
-                        supportsAllDrives=True,
-                        body=file_body,
-                        # canDelete picks how a failed import removes it (#1574).
-                        fields="id, name, parents, webViewLink, capabilities(canDelete)",
-                    )
-                    .execute,
-                    drive_service,
+        with invalidating(invalidate):
+            spreadsheet = await execute_in_thread(
+                drive_service.files()
+                .create(
+                    supportsAllDrives=True,
+                    body=file_body,
+                    # canDelete picks how a failed import removes it (#1574).
+                    fields="id, name, parents, webViewLink, capabilities(canDelete)",
                 )
-                invalidate.found(spreadsheet.get("parents"))
-        except HttpError as e:
-            if is_storage_quota_error(e):
-                return {"error": _quota_error_text(drive_service)}
-            raise
+                .execute,
+                drive_service,
+            )
+            invalidate.found(spreadsheet.get("parents"))
 
         spreadsheet_id = spreadsheet.get("id")
         target_folder_id = target_folder_id or (spreadsheet.get("parents", [None])[0])
@@ -913,7 +901,7 @@ def register(tool):
 
         query = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"
         if target_folder_id:
-            query += f" and '{_escape_drive_query_value(target_folder_id)}' in parents"
+            query += f" and {_in_parents_clause(target_folder_id)}"
             logger.debug("Searching for spreadsheets in folder: %s", target_folder_id)
         else:
             logger.debug("Searching for spreadsheets across 'My Drive' and shared drives")
@@ -976,7 +964,7 @@ def register(tool):
 
         query = "mimeType='application/vnd.google-apps.folder' and trashed=false"
         if target_folder_id:
-            query += f" and '{_escape_drive_query_value(target_folder_id)}' in parents"
+            query += f" and {_in_parents_clause(target_folder_id)}"
             logger.debug("Searching for folders in parent folder: %s", target_folder_id)
         else:
             logger.debug("Searching for folders across 'My Drive' and shared drives")
@@ -1108,10 +1096,9 @@ def register(tool):
         if cached is not None:
             return cached
 
-        query = f"'{_escape_drive_query_value(folder_id)}' in parents and trashed=false"
+        query = f"{_in_parents_clause(folder_id)} and trashed=false"
         if mime_type:
-            safe_mime = _escape_drive_query_mime_type(mime_type)
-            query += f" and mimeType='{safe_mime}'"
+            query += f" and mimeType={_drive_query_literal(mime_type)}"
 
         try:
             epoch = folder_cache.snapshot_epoch()
@@ -1254,14 +1241,13 @@ def register(tool):
         parts = []
         if has_query:
             # has_query is only true for a non-blank query.
-            safe_query = _escape_drive_query_value(query)  # pyright: ignore[reportArgumentType]
-            parts.append(f"(name contains '{safe_query}' or fullText contains '{safe_query}')")
+            term = _drive_query_literal(query)  # pyright: ignore[reportArgumentType]
+            parts.append(f"(name contains {term} or fullText contains {term})")
         parts.append("trashed=false")
         if mime_type:
-            safe_mime = _escape_drive_query_mime_type(mime_type)
-            parts.append(f"mimeType='{safe_mime}'")
+            parts.append(f"mimeType={_drive_query_literal(mime_type)}")
         if folder_id:
-            parts.append(f"'{_escape_drive_query_value(folder_id)}' in parents")
+            parts.append(_in_parents_clause(folder_id))
         if shared_with_me:
             parts.append("sharedWithMe=true")
         if modified_within_days is not None:
@@ -1270,7 +1256,8 @@ def register(tool):
             # checked live), and a window reaching back that far holds every file,
             # so it adds no clause.
             if cutoff > _DRIVE_EARLIEST_TIME:
-                parts.append(f"modifiedTime > '{cutoff.strftime('%Y-%m-%dT%H:%M:%S')}'")
+                since = _drive_query_literal(cutoff.strftime("%Y-%m-%dT%H:%M:%S"))
+                parts.append(f"modifiedTime > {since}")
 
         # sharedWithMe=true is its own scope, and the default "user" corpus already
         # holds what's shared directly with the caller, so it keeps that corpus.
@@ -1354,10 +1341,10 @@ def register(tool):
         drive_service = ctx.request_context.lifespan_context.drive_service
         max_results = clamp_max_results(max_results, 100)
 
-        safe_query = _escape_drive_query_value(query)
+        term = _drive_query_literal(query)
         search_query = (
             f"mimeType='application/vnd.google-apps.spreadsheet' and trashed=false and "
-            f"(name contains '{safe_query}' or fullText contains '{safe_query}')"
+            f"(name contains {term} or fullText contains {term})"
         )
 
         try:
@@ -1599,24 +1586,19 @@ def register(tool):
             body["parents"] = [folder_id]
 
         invalidate = _FolderInvalidation(lc, folder_id)
-        try:
-            with invalidating(invalidate):
-                copied = await execute_in_thread(
-                    drive_service.files()
-                    .copy(
-                        fileId=file_id,
-                        body=body,
-                        supportsAllDrives=True,
-                        fields="id, name, mimeType, parents, webViewLink",
-                    )
-                    .execute,
-                    drive_service,
+        with invalidating(invalidate):
+            copied = await execute_in_thread(
+                drive_service.files()
+                .copy(
+                    fileId=file_id,
+                    body=body,
+                    supportsAllDrives=True,
+                    fields="id, name, mimeType, parents, webViewLink",
                 )
-                invalidate.found(copied.get("parents"))
-        except HttpError as e:
-            if is_storage_quota_error(e):
-                return {"error": _quota_error_text(drive_service)}
-            raise
+                .execute,
+                drive_service,
+            )
+            invalidate.found(copied.get("parents"))
 
         parents = copied.get("parents", [])
         logger.debug("Copied file %s → %s", file_id, copied.get("id"))
@@ -1806,8 +1788,7 @@ def register(tool):
 
         parts = ["sharedWithMe=true", "trashed=false"]
         if mime_type:
-            safe_mime = _escape_drive_query_mime_type(mime_type)
-            parts.append(f"mimeType='{safe_mime}'")
+            parts.append(f"mimeType={_drive_query_literal(mime_type)}")
 
         return await _list_drive_files(
             drive_service, " and ".join(parts), max_results, "List shared with me"
@@ -1849,10 +1830,9 @@ def register(tool):
         parts = ["trashed=false"]
         if days is not None and days > 0:
             cutoff = (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
-            parts.append(f"modifiedTime > '{cutoff}'")
+            parts.append(f"modifiedTime > {_drive_query_literal(cutoff)}")
         if mime_type:
-            safe_mime = _escape_drive_query_mime_type(mime_type)
-            parts.append(f"mimeType='{safe_mime}'")
+            parts.append(f"mimeType={_drive_query_literal(mime_type)}")
 
         return await _list_drive_files(
             drive_service,

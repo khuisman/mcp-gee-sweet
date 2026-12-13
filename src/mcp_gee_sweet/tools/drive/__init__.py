@@ -48,24 +48,24 @@ def _user_fields(resource: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _escape_drive_query_mime_type(mime_type: str) -> str:
-    """Escape a mimeType value for embedding in a Drive `files().list()` `q` string.
+def _drive_query_literal(value: str) -> str:
+    """`value` as a quoted string literal for a Drive `files().list()` `q` string,
+    quotes included. Every value a Drive query compares (a folder ID, a name, a
+    MIME type, a search term, a time) goes through this one builder (#1166), so no
+    site escapes on its own and misses a case (#1083 missed four, #1084).
 
-    Drive's query grammar uses a backslash escape for a literal single quote inside
-    a quoted string value (not SQL-style quote-doubling — see #494). A mimeType
-    never itself contains a backslash, so unlike a free-text search term this only
-    needs the single-quote escape, not the backslash-then-quote pair.
+    Drive's grammar escapes with a backslash, not SQL-style quote-doubling (#494):
+    the backslash first, then the single quote. Unescaped, a `'` could close the
+    string and OR in its own terms, e.g. `trashed=true` past the `trashed=false`
+    filter (#1054), and a trailing `\\` would escape the closing quote, which Drive
+    answers with a 400. That covers a MIME type too, since the caller supplies it.
     """
-    return mime_type.replace("'", "\\'")
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-def _escape_drive_query_value(value: str) -> str:
-    """Escape an arbitrary caller-supplied value (a search term, a folder ID) for a
-    quoted string in a Drive `files().list()` `q` string: backslash first, then the
-    single quote. Unescaped, a `'` in a folder ID could close the string and OR in
-    its own terms, e.g. `trashed=true` past the `trashed=false` filter (#1054).
-    """
-    return value.replace("\\", "\\\\").replace("'", "\\'")
+def _in_parents_clause(folder_id: str) -> str:
+    """The `'<folder_id>' in parents` term of a Drive query, escaped."""
+    return f"{_drive_query_literal(folder_id)} in parents"
 
 
 class _FolderInvalidation:

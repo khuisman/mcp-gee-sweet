@@ -880,6 +880,28 @@ class TestClientVisibleErrors:
         with pytest.raises(ToolError, match=str(exc)):
             await self._raising(exc)(ctx=self._ctx())
 
+    @pytest.mark.parametrize("service_account", [True, False], ids=["service_account", "user"])
+    async def test_storage_quota_error_gets_the_identitys_advice(self, service_account):
+        # The one place every tool's storageQuotaExceeded is rendered (#670, #1009,
+        # #1340), so no tool catches it to return the advice itself.
+        from mcp_gee_sweet.tools.drive import _SA_QUOTA_ERROR, _USER_QUOTA_ERROR
+
+        from .fakes import as_service_account
+
+        body = json.dumps(
+            {"error": {"code": 403, "errors": [{"reason": "storageQuotaExceeded"}]}}
+        ).encode()
+        exc = HttpError(Response({"status": 403}), body, uri="https://example.invalid/x")
+        ctx = self._ctx()
+        service = MagicMock()
+        ctx.request_context.lifespan_context.drive_service = (
+            as_service_account(service) if service_account else service
+        )
+        with pytest.raises(ToolError) as raised:
+            await self._raising(exc)(ctx=ctx)
+        assert str(raised.value) == (_SA_QUOTA_ERROR if service_account else _USER_QUOTA_ERROR)
+        assert raised.value.__cause__ is exc
+
     async def test_oauth_refresh_failure_points_at_the_auth_command(self):
         # google-auth raises RefreshError(message, response_dict): the client gets the
         # message, not the tuple's repr.

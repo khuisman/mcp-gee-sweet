@@ -82,7 +82,7 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 **Setup:** `{PERSONAL_DRIVE_FOLDER_ID}` = a folder in the OAuth user's personal My Drive that the service account has no write quota for (e.g. the pre-Shared-Drive `TEST_FOLDER_ID`, or any personal-Drive folder shared to the SA). If no such folder is available this run, record SKIP(environmental) — the unit-level equivalent (`tests/drive/test_files.py::TestQuotaErrors`) still covers the error path.
 
 **Checks**
-- Call returns `{"error": ...}` containing `_SA_QUOTA_ERROR` text: "This service account has no My Drive storage, so it can create files only in a Shared Drive…"
+- Call fails with a tool error whose text is `_SA_QUOTA_ERROR`: "This service account has no My Drive storage, so it can create files only in a Shared Drive…". Since #1340 the server renders it; before that the tool returned it as `{"error": ...}`.
 - Run the same prompt with **no** folder (default → `DRIVE_FOLDER_ID` Shared Drive) and confirm it now **succeeds** for the SA — trash the result
 
 **Result (2026-09-04) ⏭️ SKIP**
@@ -2656,11 +2656,11 @@ import_csv_to_sheet; 12k-row import verified at every chunk boundary.
 **Prompt**
 > "Import `/tmp/qa-import.csv` into a new spreadsheet called 'QA-CSV-SA-Limit' in folder `{PERSONAL_DRIVE_FOLDER_ID}` — I want to verify whether the service account can create in personal Drive"
 
-**Setup:** `{PERSONAL_DRIVE_FOLDER_ID}` as in TC-D04. If unavailable this run, record SKIP(environmental) — `test_storage_quota_error_returns_helpful_message` covers the error path at unit level.
+**Setup:** `{PERSONAL_DRIVE_FOLDER_ID}` as in TC-D04. If unavailable this run, record SKIP(environmental) — `test_storage_quota_error_is_a_tool_error_with_helpful_text` covers the error path at unit level.
 
 **Checks**
 - 🔍 **Known limitation:** same as `create_spreadsheet` (TC-D04) — service account cannot create in personal Drive, only Shared Drives / shared folders it has access to
-- Call returns `{"error": ...}` with the `_SA_QUOTA_ERROR` text
+- Call fails with a tool error whose text is `_SA_QUOTA_ERROR` (since #1340; before, the tool returned it as `{"error": ...}`)
 
 **Result (2026-07-05) ✅ PASS — superseded (#680), re-run under the personal-Drive-destination method above.** _Prior run, when the default path still targeted personal Drive:_ against `mcp-gee-sweet-sa` the call returned `{"error": "Service accounts cannot create or copy files in personal Drive (no storage quota). Use OAuth or ADC auth for full Drive write access, or use a Shared Drive destination. Check server://auth-status for your current auth method and affected tools."}` — the shared `_SA_QUOTA_ERROR` path. Not valid for v0.9.0: the default destination is now a Shared Drive where the SA succeeds.
 

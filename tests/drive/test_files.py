@@ -6,8 +6,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from googleapiclient.errors import HttpError
+from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_gee_sweet.cache import DriveFolderCache
+from mcp_gee_sweet.server import _timed
 from mcp_gee_sweet.tools.drive import _SA_QUOTA_ERROR, _USER_QUOTA_ERROR
 from mcp_gee_sweet.tools.drive import files as drive_files_module
 
@@ -927,52 +929,51 @@ def _other_403_error():
     return HttpError(resp=resp, content=b'{"error": {"reason": "forbidden"}}')
 
 
+_QUOTA_TOOL_KWARGS = {"create_spreadsheet": {"title": "Test"}, "copy_file": {"file_id": "fid"}}
+
+
 class TestQuotaErrors:
-    """create_spreadsheet and copy_file return a helpful error dict on storageQuotaExceeded.
+    """create_spreadsheet and copy_file raise storageQuotaExceeded like any other Drive
+    error (#1340), and the server gives the client the identity's advice in place of
+    the raw 403 (#670, #1009). Run through the server's own `_timed` wrapper, the
+    path a client's call takes."""
 
-    The raw Google 403 is replaced with an actionable message pointing the caller
-    at server://auth-status and suggesting OAuth/ADC.  Non-quota 403s must still
-    propagate so callers can distinguish permission errors from quota errors.
-    """
+    @staticmethod
+    async def _call(tool, ctx, **kwargs):
+        ctx.request_context.lifespan_context.unauthorized_message = None
+        return await _timed(_drive_tools[tool])(ctx=ctx, **kwargs)
 
-    def _assert_helpful_error(self, result):
-        assert "error" in result
-        assert "storageQuotaExceeded" not in result["error"]
-        assert "This service account has no My Drive storage" in result["error"]
-        assert "server://auth-status" in result["error"]
-
-    async def test_create_spreadsheet_quota_returns_error_dict(self):
-        mock = as_service_account(MagicMock())
+    @staticmethod
+    def _failing(mock):
         mock.files.return_value.create.return_value.execute.side_effect = _quota_http_error()
-        ctx = _make_ctx(drive_service=mock, drive_folder_cache=MagicMock(), folder_id=None)
-        result = await _drive_tools["create_spreadsheet"](title="Test", ctx=ctx)
-        self._assert_helpful_error(result)
-
-    async def test_copy_file_quota_returns_error_dict(self):
-        mock = as_service_account(MagicMock())
         mock.files.return_value.copy.return_value.execute.side_effect = _quota_http_error()
-        ctx = _make_ctx(drive_service=mock, drive_folder_cache=MagicMock())
-        result = await _drive_tools["copy_file"](file_id="fid", ctx=ctx)
-        self._assert_helpful_error(result)
+        return _make_ctx(drive_service=mock, drive_folder_cache=MagicMock(), folder_id=None)
+
+    @pytest.mark.parametrize("tool", ["create_spreadsheet", "copy_file"])
+    async def test_service_account_quota_points_at_a_shared_drive(self, tool):
+        ctx = self._failing(as_service_account(MagicMock()))
+        with pytest.raises(ToolError) as raised:
+            await self._call(tool, ctx, **_QUOTA_TOOL_KWARGS[tool])
+        assert str(raised.value) == _SA_QUOTA_ERROR
+        assert isinstance(raised.value.__cause__, HttpError)
 
     @pytest.mark.parametrize("tool", ["create_spreadsheet", "copy_file"])
     async def test_user_identity_quota_says_storage_is_full(self, tool):
         # A user whose own Drive is full must not be told to switch to OAuth (#1009).
-        mock = MagicMock()
-        mock.files.return_value.create.return_value.execute.side_effect = _quota_http_error()
-        mock.files.return_value.copy.return_value.execute.side_effect = _quota_http_error()
-        ctx = _make_ctx(drive_service=mock, drive_folder_cache=MagicMock(), folder_id=None)
-        kwargs = {"title": "Test"} if tool == "create_spreadsheet" else {"file_id": "fid"}
-        result = await _drive_tools[tool](ctx=ctx, **kwargs)
-        assert result == {"error": _USER_QUOTA_ERROR}
+        ctx = self._failing(MagicMock())
+        with pytest.raises(ToolError) as raised:
+            await self._call(tool, ctx, **_QUOTA_TOOL_KWARGS[tool])
+        assert str(raised.value) == _USER_QUOTA_ERROR
 
-    async def test_create_spreadsheet_non_quota_403_still_raises(self):
-        """A 403 that is not storageQuotaExceeded must propagate — not be swallowed."""
+    async def test_create_spreadsheet_non_quota_403_keeps_its_own_text(self):
+        """A 403 that is not storageQuotaExceeded isn't given the quota advice."""
         mock = MagicMock()
         mock.files.return_value.create.return_value.execute.side_effect = _other_403_error()
         ctx = _make_ctx(drive_service=mock, drive_folder_cache=MagicMock(), folder_id=None)
-        with pytest.raises(HttpError):
-            await _drive_tools["create_spreadsheet"](title="Test", ctx=ctx)
+        with pytest.raises(ToolError) as raised:
+            await self._call("create_spreadsheet", ctx, title="Test")
+        assert str(raised.value) not in (_SA_QUOTA_ERROR, _USER_QUOTA_ERROR)
+        assert isinstance(raised.value.__cause__, HttpError)
 
 
 class TestListDrives:
@@ -2325,13 +2326,18 @@ class TestImportCsvToSheet:
             {"start_row": 5, "end_row": 7},
         ]
 
-    async def test_storage_quota_error_returns_helpful_message(self, tmp_path):
+    async def test_storage_quota_error_is_a_tool_error_with_helpful_text(self, tmp_path):
         path = self._write_csv(tmp_path, [["a"], ["1"]])
         drive_svc = as_service_account(MagicMock())
         drive_svc.files.return_value.create.return_value.execute.side_effect = _quota_http_error()
         ctx = _make_ctx(drive_service=drive_svc, sheets_service=MagicMock(), folder_id=None)
-        result = await _drive_tools["import_csv_to_sheet"](local_path=str(path), title="X", ctx=ctx)
-        assert result["error"] == _SA_QUOTA_ERROR
+        ctx.request_context.lifespan_context.unauthorized_message = None
+        # Raised like any Drive error; the server renders the quota advice (#1340).
+        with pytest.raises(ToolError) as raised:
+            await _timed(_drive_tools["import_csv_to_sheet"])(
+                local_path=str(path), title="X", ctx=ctx
+            )
+        assert str(raised.value) == _SA_QUOTA_ERROR
 
     async def test_other_403_error_reraises(self, tmp_path):
         path = self._write_csv(tmp_path, [["a"], ["1"]])
