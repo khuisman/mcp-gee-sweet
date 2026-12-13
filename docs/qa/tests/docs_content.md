@@ -8888,3 +8888,5 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 - No call returns an error
 
 **Cleanup:** `delete_file` the doc
+
+**Result (2026-12-13) ✅ PASS — Sky, PR #1872 round 1 (`f27f6d41`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 5: first paragraph runs `textRun` `aa` [1, 3), `inlineObject` [3, 4) with its `inlineObjectId`, `bold`/`italic` true, `link_url` `https://example.com/img` (and `underline: true`, which Docs adds with the link), `textRun` ` bb` [4, 7), `pageBreak` [7, 8) in the same paragraph, closing `textRun` [8, 9). Step 6: cell `text` `cell`, runs `textRun` `cell` [14, 18), `inlineObject` [18, 19) with its ID, `textRun` `\n` [19, 20). Step 7: every run's indices and style equal the raw element's. No errors. Doc trashed. Not covered live: a paragraph the API returns with no `startIndex` (this doc's first paragraph had one); see the round's send-back.
