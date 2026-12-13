@@ -1872,6 +1872,31 @@ class TestCarriedParts:
         existing = gmail_module._existing_draft_from_raw({"raw": raw})
         assert [a.get_filename() for a in existing.attachments] == ["notes.txt"]
 
+    def test_single_part_text_draft_carries_nothing(self):
+        raw = gmail_module._build_raw_message(to="a@example.com", subject="s", body="the body")
+        existing = gmail_module._existing_draft_from_raw({"raw": raw})
+        assert existing.attachments == []
+        assert existing.inline == []
+
+    def test_single_part_attachment_draft_keeps_its_attachment(self):
+        # get_draft lists the lone part as an attachment, so keep_attachments keeps
+        # it, without the draft's own To/Subject headers (#1206).
+        msg = MIMEBase("application", "pdf")
+        msg.set_payload(b"%PDF")
+        encoders.encode_base64(msg)
+        msg.add_header("Content-Disposition", "attachment", filename="a.pdf")
+        msg["To"] = "a@example.com"
+        msg["Subject"] = "s"
+        data = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+
+        existing = gmail_module._existing_draft_from_raw({"raw": data})
+
+        [part] = existing.attachments
+        assert part.get_filename() == "a.pdf"
+        assert part.get_payload(decode=True) == b"%PDF"
+        assert part["To"] is None
+        assert part["Subject"] is None
+
 
 class TestUpdateDraftFixes:
     """PR #1227 QA round 1."""
@@ -3034,3 +3059,258 @@ class TestOwnAddressResolution:
 
         send_as_list = gmail_svc.users.return_value.settings.return_value.sendAs.return_value.list
         assert send_as_list.call_count == 1
+
+
+def _forward_original(
+    *,
+    subject: str = "Quarterly report",
+    plain: str | None = "See attached.",
+    html: str
+    | None = "<html><head><title>T</title></head><body><p>See attached.</p></body></html>",
+    attachment_names: tuple[str, ...] = ("report.pdf", "data.csv"),
+    inline_cid: str | None = None,
+    cc: str | None = None,
+) -> MIMEMultipart:
+    """An original message for forward_message: bodies, attachments, and optionally
+    an inline image the HTML shows by cid:."""
+    root = MIMEMultipart("mixed")
+    bodies: list = []
+    if plain is not None:
+        bodies.append(MIMEText(plain, "plain", "utf-8"))
+    if html is not None:
+        html_part = MIMEText(html, "html", "utf-8")
+        if inline_cid:
+            related = MIMEMultipart("related")
+            related.attach(html_part)
+            related.attach(_inline_image(inline_cid))
+            html_part = related
+        bodies.append(html_part)
+    if len(bodies) == 2:
+        alt = MIMEMultipart("alternative")
+        for b in bodies:
+            alt.attach(b)
+        root.attach(alt)
+    else:
+        for b in bodies:
+            root.attach(b)
+    for name in attachment_names:
+        part = MIMEBase("application", "octet-stream")
+        part.set_payload(b"\x00\xffbytes of " + name.encode())
+        encoders.encode_base64(part)
+        part.add_header("Content-Disposition", "attachment", filename=name)
+        root.attach(part)
+    root["From"] = "=?utf-8?q?Ren=C3=A9?= <rene@example.com>"
+    root["To"] = "me@example.com"
+    if cc:
+        root["Cc"] = cc
+    root["Subject"] = subject
+    root["Date"] = "Mon, 7 Dec 2026 10:00:00 +0000"
+    root["Message-ID"] = "<orig@example.com>"
+    return root
+
+
+def _forward_service(original) -> MagicMock:
+    raw = original if isinstance(original, bytes) else original.as_bytes()
+    gmail_svc = MagicMock()
+    messages = gmail_svc.users.return_value.messages.return_value
+    messages.get.return_value.execute.return_value = {
+        "id": "m1",
+        "threadId": "t1",
+        "raw": base64.urlsafe_b64encode(raw).decode().rstrip("="),
+    }
+    messages.send.return_value.execute.return_value = {
+        "id": "fwd-1",
+        "threadId": "t-new",
+        "labelIds": ["SENT"],
+    }
+    return gmail_svc
+
+
+async def _forward(original, **kwargs):
+    gmail_svc = _forward_service(original)
+    kwargs.setdefault("to", "sam@example.com")
+    result = await _gmail_tools["forward_message"](
+        message_id="m1", ctx=_make_ctx(gmail_service=gmail_svc), **kwargs
+    )
+    send_body = gmail_svc.users.return_value.messages.return_value.send.call_args.kwargs["body"]
+    parsed = message_from_bytes(
+        base64.urlsafe_b64decode(send_body["raw"].encode()), policy=email.policy.default
+    )
+    return result, send_body, parsed, gmail_svc
+
+
+def _bodies(parsed) -> tuple[str | None, str | None]:
+    plain = parsed.get_body(("plain",))
+    html = parsed.get_body(("html",))
+    return (
+        plain.get_content() if plain is not None else None,
+        html.get_content() if html is not None else None,
+    )
+
+
+def _attachments(parsed) -> dict[str, bytes]:
+    return {p.get_filename(): p.get_content() for p in parsed.iter_attachments()}
+
+
+class TestForwardMessage:
+    """#1206."""
+
+    async def test_forwards_bodies_header_block_and_both_attachments(self):
+        result, _, parsed, gmail_svc = await _forward(
+            _forward_original(cc="Carol <carol@example.com>"),
+            cc="dana@example.com",
+            bcc="eve@example.com",
+        )
+
+        assert result == {"id": "fwd-1", "thread_id": "t-new", "label_ids": ["SENT"], "sent": True}
+        gmail_svc.users.return_value.messages.return_value.get.assert_called_once_with(
+            userId="me", id="m1", format="raw"
+        )
+        assert parsed["Subject"] == "Fwd: Quarterly report"
+        assert parsed["To"] == "sam@example.com"
+        assert parsed["Cc"] == "dana@example.com"
+        assert parsed["Bcc"] == "eve@example.com"
+        plain, html = _bodies(parsed)
+        assert plain.splitlines()[:7] == [
+            "---------- Forwarded message ---------",
+            "From: René <rene@example.com>",
+            "Date: Mon, 07 Dec 2026 10:00:00 +0000",
+            "Subject: Quarterly report",
+            "To: me@example.com",
+            "Cc: Carol <carol@example.com>",
+            "",
+        ]
+        assert plain.rstrip().endswith("See attached.")
+        assert "From: René &lt;rene@example.com&gt;" in html
+        assert "<p>See attached.</p>" in html
+        # The original's <title> isn't carried into the forward's body.
+        assert "<title>" not in html
+        assert _attachments(parsed) == {
+            "report.pdf": b"\x00\xffbytes of report.pdf",
+            "data.csv": b"\x00\xffbytes of data.csv",
+        }
+
+    async def test_is_a_new_thread_and_leaves_the_original_alone(self):
+        _, send_body, parsed, gmail_svc = await _forward(_forward_original())
+
+        assert "threadId" not in send_body
+        assert parsed["In-Reply-To"] is None
+        assert parsed["References"] is None
+        messages = gmail_svc.users.return_value.messages.return_value
+        messages.modify.assert_not_called()
+        messages.trash.assert_not_called()
+
+    async def test_without_attachments(self):
+        _, _, parsed, _ = await _forward(_forward_original(), include_attachments=False)
+
+        assert _attachments(parsed) == {}
+        plain, html = _bodies(parsed)
+        assert "See attached." in plain
+        assert "<p>See attached.</p>" in html
+
+    async def test_inline_image_stays_inline_without_attachments(self):
+        original = _forward_original(
+            html='<p>Chart: <img src="cid:img1@example.com"></p>',
+            inline_cid="<img1@example.com>",
+        )
+
+        _, _, parsed, _ = await _forward(original, include_attachments=False)
+
+        related = next(p for p in parsed.walk() if p.get_content_type() == "multipart/related")
+        kinds = [p.get_content_type() for p in related.iter_parts()]
+        assert kinds == ["text/html", "image/png"]
+        assert related.get_payload()[1]["Content-ID"] == "<img1@example.com>"
+        assert _attachments(parsed) == {}
+
+    @pytest.mark.parametrize(
+        ("subject", "expected"),
+        [
+            ("Fwd: Quarterly report", "Fwd: Quarterly report"),
+            ("FWD: shouting", "FWD: shouting"),
+            ("FW: from Outlook", "FW: from Outlook"),
+            ("Re: a reply", "Fwd: Re: a reply"),
+            ("Fwdx", "Fwd: Fwdx"),
+            ("", "Fwd:"),
+        ],
+    )
+    async def test_subject_prefix_is_not_doubled(self, subject, expected):
+        _, _, parsed, _ = await _forward(_forward_original(subject=subject))
+
+        assert parsed["Subject"] == expected
+
+    async def test_note_goes_above_the_forward_and_is_escaped_in_html(self):
+        _, _, parsed, _ = await _forward(_forward_original(), note="FYI <Sam>\nsecond line")
+
+        plain, html = _bodies(parsed)
+        assert plain.startswith("FYI <Sam>\nsecond line\n\n---------- Forwarded message")
+        assert html.startswith('<div dir="ltr">FYI &lt;Sam&gt;<br>second line</div><br>')
+
+    async def test_plain_only_original_forwards_plain_only(self):
+        _, _, parsed, _ = await _forward(_forward_original(html=None))
+
+        plain, html = _bodies(parsed)
+        assert html is None
+        assert plain.rstrip().endswith("See attached.")
+
+    async def test_html_only_original_gets_a_plain_body_from_its_text(self):
+        _, _, parsed, _ = await _forward(
+            _forward_original(plain=None, html="<div>First</div><div>Second</div>")
+        )
+
+        plain, html = _bodies(parsed)
+        assert plain.rstrip().endswith("First\nSecond")
+        assert "<div>First</div><div>Second</div>" in html
+
+    async def test_body_decodes_by_its_declared_charset(self):
+        original = MIMEText("Caf\xe9", "plain", "iso-8859-1")
+        original["From"] = "a@example.com"
+        original["Subject"] = "Latin-1"
+
+        _, _, parsed, _ = await _forward(original)
+
+        plain, _ = _bodies(parsed)
+        assert plain.rstrip().endswith("Café")
+
+    async def test_single_part_attachment_is_carried_without_the_originals_headers(self):
+        original = MIMEBase("application", "pdf")
+        original.set_payload(b"%PDF-1.4")
+        encoders.encode_base64(original)
+        original.add_header("Content-Disposition", "attachment", filename="only.pdf")
+        original["From"] = "a@example.com"
+        original["Subject"] = "Just a file"
+
+        _, _, parsed, _ = await _forward(original)
+
+        [part] = list(parsed.iter_attachments())
+        assert part.get_filename() == "only.pdf"
+        assert part.get_content() == b"%PDF-1.4"
+        assert part["From"] is None
+        assert part["Subject"] is None
+
+    async def test_fetch_failure_returns_error_and_sends_nothing(self):
+        gmail_svc = MagicMock()
+        messages = gmail_svc.users.return_value.messages.return_value
+        messages.get.return_value.execute.side_effect = Exception("Requested entity was not found")
+
+        result = await _gmail_tools["forward_message"](
+            message_id="missing", to="sam@example.com", ctx=_make_ctx(gmail_service=gmail_svc)
+        )
+
+        assert result == {"error": "Requested entity was not found"}
+        messages.send.assert_not_called()
+
+
+class TestHtmlBodyContent:
+    def test_takes_the_body_and_the_head_styles(self):
+        html = (
+            "<!doctype html><html><head><style>p{color:red}</style><title>T</title>"
+            '</head><body class="x"><p>Hi</p></body></html>'
+        )
+
+        assert gmail_module._html_body_content(html) == "<style>p{color:red}</style><p>Hi</p>"
+
+    def test_an_unclosed_body_runs_to_the_end(self):
+        assert gmail_module._html_body_content("<body><p>Hi</p>") == "<p>Hi</p>"
+
+    def test_a_fragment_is_kept_whole(self):
+        assert gmail_module._html_body_content("<p>Hi</p>") == "<p>Hi</p>"

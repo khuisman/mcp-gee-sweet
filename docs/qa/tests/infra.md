@@ -905,8 +905,8 @@ Read the resource `server://auth-status` from the service-account server, then f
 
 **Checks**
 - `limitations` contains an entry with `category: "no_user_mailbox"`
-- That entry's `tools` is exactly: `list_messages`, `get_message`, `list_threads`, `get_thread`, `list_labels`, `send_message`, `create_draft`, `send_draft`, `reply_to_message`, `modify_labels`, `trash_message` (order not significant)
-- All 11 also appear in the flattened `limited_tools`
+- That entry's `tools` is exactly the Gmail tools in `docs/tools.md`'s Gmail section at the commit under test (order not significant; `forward_message` included since #1206)
+- Every one of them also appears in the flattened `limited_tools`
 - The entry's `alternatives` names OAuth and does not mention ADC
 - The existing `no_drive_storage_quota` and `no_personal_drive_identity` entries are unchanged (TC-I27)
 - On the OAuth server (whose token includes `gmail.modify`; otherwise see TC-I32): `limited_tools: []`, `limitations: []`

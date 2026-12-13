@@ -8,7 +8,7 @@ An MCP server that gives AI clients deep, direct access to Google Workspace — 
 - **Manage Google Drive** — list, search, upload, download, move, copy, and sync files and folders (local-folder upload, download and sync are in the `local-files` [tool group](configuration.md#tool-groups) and need [local file access](configuration.md#local-file-access), which is off by default over HTTP)
 - **Work with Google Docs** — create documents, read content, write formatted content from HTML or Markdown (a Doc from a local Markdown file is in the `local-files` [tool group](configuration.md#tool-groups) and needs [local file access](configuration.md#local-file-access))
 - **Access Google Calendar** — list calendars and events, create and update events, find free slots
-- **Use Gmail** — search and read messages and threads, send and reply, manage drafts and labels (OAuth only)
+- **Use Gmail** — search and read messages and threads, send, reply and forward, manage drafts and labels (OAuth only)
 
 ## Why it exists
 
