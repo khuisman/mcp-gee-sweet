@@ -23,8 +23,6 @@ from ...auth import (
     invalidating,
 )
 from ...auth import is_rejection as _was_rejected
-from ...cache import CACHE_VALIDATE_MODIFIED_TIME
-from ...deprecation import deprecated_tool
 from ...local_files import LocalFileAccessError, check_read, check_write, shown_path
 from ..drive import _FolderInvalidation, _quota_error_text
 from ..drive.transfer import _GOOGLE_DOC_MIME
@@ -2047,108 +2045,6 @@ def register(tool):
             auto_downscale=auto_downscale,
             source_dir=Path(local_path).parent,
         )
-
-    @tool(annotations=ToolAnnotations(title="Get Document Content", read_only_hint=True))
-    @deprecated_tool(
-        use="`get_doc_as_markdown` for the Doc's content (with `local_path` for a large "
-        "Doc); `export_file` with `export_format='txt'` for plain text, or "
-        "`download_file` with `export_format='txt'` to write it to disk; and "
-        "`get_file_metadata` for its name, modified time and web link",
-        removed_in="the next feature release",
-    )
-    async def get_doc_content(
-        file_id: str, local_path: NullableRef = None, ctx: ToolContext = INJECTED
-    ) -> dict[str, Any]:
-        """
-        Get the plain text content of a Google Doc.
-
-        Args:
-            file_id: The Google Drive file ID of the document.
-            local_path: Optional local filesystem path (file or directory) to write the
-                result to instead of returning it inline. Bypasses the response-size cap.
-                A path ending in '/' is a directory, created if missing. A file in place
-                of a parent directory, or at a path ending in '/', raises ValueError; an
-                existing file at a plain file path is replaced.
-                Same caveat as download_file/download_folder: this path is resolved on the
-                *server's* filesystem, not the caller's.
-
-        Returns:
-            Dictionary with the document's text content and metadata. Results are
-            cached; call refresh_cache(doc_id=file_id) to invalidate, or
-            refresh_cache() to clear all caches. Raises ValueError if the response
-            exceeds a safety cap (set by the server's MAX_TOOL_RESPONSE_CHARS) and local_path is not
-            set. If local_path is set, returns
-            {local_path, id, bytes_written} instead.
-        """
-        if local_path:
-            # Before any fetch, so a refused destination costs no API call (#796).
-            check_write(local_path)
-        lc = ctx.request_context.lifespan_context
-        drive_service = lc.drive_service
-        doc_cache = lc.doc_cache
-
-        # When validation is on, fetch full metadata (not just modifiedTime) up
-        # front: it's the same call cost as the lightweight helper, and reusing it
-        # on a cache miss avoids a second, redundant files().get() for the same
-        # fields.
-        metadata = None
-        current_mtime = None
-        if CACHE_VALIDATE_MODIFIED_TIME:
-            metadata = await execute_in_thread(
-                drive_service.files()
-                .get(
-                    fileId=file_id,
-                    fields="id, name, modifiedTime, webViewLink",
-                    supportsAllDrives=True,
-                )
-                .execute,
-                drive_service,
-            )
-            current_mtime = metadata.get("modifiedTime")
-
-        result = doc_cache.get(file_id, current_modified_time=current_mtime)
-        if result is None:
-            # After the cache read, not before it: get() marks a stale row dirty
-            # itself, which would also cancel this call's own store. Before the
-            # export, so an edit's mark_dirty landing during it stops the
-            # pre-edit text being stored over it (#1032).
-            epoch = doc_cache.snapshot_epoch()
-            if metadata is None:
-                metadata = await execute_in_thread(
-                    drive_service.files()
-                    .get(
-                        fileId=file_id,
-                        fields="id, name, modifiedTime, webViewLink",
-                        supportsAllDrives=True,
-                    )
-                    .execute,
-                    drive_service,
-                )
-
-            content = await execute_in_thread(
-                drive_service.files().export(fileId=file_id, mimeType="text/plain").execute,
-                drive_service,
-            )
-
-            result = {
-                "id": metadata["id"],
-                "name": metadata["name"],
-                "modified_time": metadata.get("modifiedTime"),
-                "web_link": metadata.get("webViewLink"),
-                "content": content.decode("utf-8") if isinstance(content, bytes) else content,
-            }
-            doc_cache.store(file_id, result, epoch=epoch)
-
-        if local_path:
-            return await write_capped_result_to_disk(
-                result,
-                local_path,
-                default_filename=f"{file_id}_content.json",
-                manifest_extra={"id": file_id},
-            )
-
-        enforce_response_size_cap(result, tool_name="get_doc_content")
-        return result
 
     @tool(
         annotations=ToolAnnotations(title="Write Document Content", destructive_hint=True),

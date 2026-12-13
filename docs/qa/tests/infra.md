@@ -248,7 +248,7 @@ A single client session awaits each tool result before issuing the next, so it c
 - On every iteration, `result-a-*` contains only `{SPREADSHEET_ID}`'s data and `result-b-*` only the second spreadsheet's — no row from one appears in the other's file
 - No result on any iteration is empty, truncated, or an SSL/connection error (`record layer failure`, `Connection reset by peer`, `Remote end closed connection without response`) — any of these is the signature of the two concurrent `.execute()` calls interfering with a shared transport
 
-**Note:** also implicitly covered by TC-D176/TC-D177/TC-D178/TC-D179/TC-R36/TC-R37 above, each of which forces several genuinely concurrent `.execute()` calls within a single gather()-restructured tool and checks per-item attribution. This case adds the cross-request angle (two separate tool calls, not one batched call) that those don't cover.
+**Note:** also implicitly covered by TC-D177/TC-D178/TC-D179/TC-R36/TC-R37 above, each of which forces several genuinely concurrent `.execute()` calls within a single gather()-restructured tool and checks per-item attribution. This case adds the cross-request angle (two separate tool calls, not one batched call) that those don't cover.
 
 **Result (2026-09-04) ✅ PASS**
 Two-subagent mkdir-barrier procedure, mcp-gee-sweet-kai-sa, 25 iterations, two distinct spreadsheets. 24/25 (subagent a) and 23/25 (subagent b) valid data points after self-inflicted param-syntax errors in the first 1-2 iterations self-corrected (not transport errors). Every result-a-* held only {SPREADSHEET_ID} data, every result-b-* only the second spreadsheet's — zero cross-contamination across 47 valid calls, zero SSL/connection-error signature (record layer failure / Connection reset by peer / Remote end closed connection). #183 shared-transport fix holds.
@@ -941,14 +941,14 @@ CREDENTIALS_PATH=<oauth client json>
 ```
 
 Then call, in order:
-1. `list_spreadsheets` with `max_results: 1`
+1. `search_files` with `max_results: 1`
 2. `list_labels` (no arguments)
 3. `send_message` with `to: "nobody@example.com"`, `subject: "TC-I32"`, `body: "should not send"`
 4. Read the resource `server://auth-status` with any MCP client that can read resources (e.g. Claude Code's `ReadMcpResourceTool`, or an `mcp` SDK stdio client that spawns the server with the slot's config)
 
 **Checks**
 - The server connects (no `Connection closed`), with no browser window and no `Please visit this URL to authorize` prompt
-- `list_spreadsheets` returns a normal result (the expired token refreshed at its own scopes)
+- `search_files` returns a normal result (the expired token refreshed at its own scopes)
 - `list_labels` and `send_message` each return `{"error": ...}` whose text names `https://www.googleapis.com/auth/gmail.modify`, says to run `mcp-gee-sweet auth` with the server's `TOKEN_PATH`/`CREDENTIALS_PATH` and then restart (issue #811; before it, the text said to delete the token file or run `scripts/oauth_setup.py`), and mentions leaving the Gmail tools out of `ENABLED_TOOLS` / `--include-tools`. No message is sent.
 - `auth-status` reports `auth_method: "oauth"` and a `limitations` entry with `category: "gmail_not_authorized"` whose `tools` lists all 11 Gmail tools; those 11 are also the whole of `limited_tools`
 - The server did **not** start on a service account instead
@@ -982,14 +982,14 @@ Register this as a temporary stdio MCP server (or run it under an MCP client) wi
 TOKEN_PATH=<copy>
 CREDENTIALS_PATH=<oauth client json>
 AUTH_METHOD=oauth
-ENABLED_TOOLS=list_spreadsheets,get_cache_ttl
+ENABLED_TOOLS=search_files,get_cache_ttl
 ```
 
-Call `list_spreadsheets` with `max_results: 1`, then read the resource `server://auth-status` with any MCP client that can read resources (e.g. Claude Code's `ReadMcpResourceTool`, or an `mcp` SDK stdio client that spawns the server with the slot's config).
+Call `search_files` with `max_results: 1`, then read the resource `server://auth-status` with any MCP client that can read resources (e.g. Claude Code's `ReadMcpResourceTool`, or an `mcp` SDK stdio client that spawns the server with the slot's config).
 
 **Checks**
 - The server starts with no browser consent and no `MissingOAuthScopesError`
-- `list_spreadsheets` returns a normal result (the expired token refreshed successfully)
+- `search_files` returns a normal result (the expired token refreshed successfully)
 - The token copy's `scopes` afterwards still lack every `gmail.*` scope (nothing extra was requested on refresh)
 - `auth-status` reports `auth_method: "oauth"`, `limited_tools: []`
 
@@ -1062,13 +1062,13 @@ CREDENTIALS_PATH=<oauth client json>
 BROWSER=/usr/bin/true
 ```
 
-Then call `list_spreadsheets` with `max_results: 1`, and read `server://auth-status`.
+Then call `search_files` with `max_results: 1`, and read `server://auth-status`.
 
 **Checks**
 - `initialize` completes within a few seconds, with no browser window and no `Please visit` text (the stdio stream stays valid JSON-RPC)
-- `list_spreadsheets` returns an error result whose text says there's no usable OAuth token at `<nonexistent path>`. Since #873 (a client with no elicitation callback, as here) the text then gives a `https://accounts.google.com/...` consent link, and the alternative of running `mcp-gee-sweet auth` (and `uvx mcp-gee-sweet auth` for a PyPI install) with the same `TOKEN_PATH`/`CREDENTIALS_PATH`/`ENABLED_TOOLS`, then retrying the call. It no longer says to restart.
+- `search_files` returns an error result whose text says there's no usable OAuth token at `<nonexistent path>`. Since #873 (a client with no elicitation callback, as here) the text then gives a `https://accounts.google.com/...` consent link, and the alternative of running `mcp-gee-sweet auth` (and `uvx mcp-gee-sweet auth` for a PyPI install) with the same `TOKEN_PATH`/`CREDENTIALS_PATH`/`ENABLED_TOOLS`, then retrying the call. It no longer says to restart.
 - `auth-status` reports `auth_method: "none"`, `limited_tools: ["*"]`, and one `oauth_not_authorized` limitation
-- `<tmp log>` has a `WARNING ... Starting without Google access:` line and a `"TOOL list_spreadsheets" 401` access line
+- `<tmp log>` has a `WARNING ... Starting without Google access:` line and a `"TOOL search_files" 401` access line
 - `<nonexistent path>` still does not exist
 
 **Cleanup:** delete the temp log.
@@ -1101,11 +1101,11 @@ Needs OAuth token manipulation, a degraded start, SSE, or the auth consent flow.
 **Setup:** same as TC-I35, plus the team service-account key file for run 1.
 
 **Action**
-Run 1 (`AUTH_METHOD` unset, `SERVICE_ACCOUNT_PATH=<SA key>`): call `list_spreadsheets` with `max_results: 1`, then read `server://auth-status`.
+Run 1 (`AUTH_METHOD` unset, `SERVICE_ACCOUNT_PATH=<SA key>`): call `search_files` with `max_results: 1`, then read `server://auth-status`.
 Run 2 (`AUTH_METHOD` unset, `SERVICE_ACCOUNT_PATH=<nonexistent>`, `CREDENTIALS_CONFIG` empty, `GOOGLE_APPLICATION_CREDENTIALS=<nonexistent>`): same calls.
 
 **Checks**
-- Run 1: `list_spreadsheets` returns a normal result; `auth-status` reports `auth_method: "service_account"`; the log has `Waterfall: OAuth needs consent` then `Waterfall: using service account`
+- Run 1: `search_files` returns a normal result; `auth-status` reports `auth_method: "service_account"`; the log has `Waterfall: OAuth needs consent` then `Waterfall: using service account`
 - Run 2: same outcome as TC-I35 (error result with the `mcp-gee-sweet auth` instructions, `auth_method: "none"`)
 - Neither run shows a browser window or a `Please visit` prompt
 
@@ -1135,15 +1135,15 @@ Needs OAuth token manipulation, a degraded start, SSE, or the auth consent flow.
 - Playwright to complete the consent page (see `docs/qa/playwright_oauth.md`), respecting the Playwright mutex in `docs/qa/run.md`.
 
 **Action**
-1. In a terminal: `TOKEN_PATH=<scratch> CREDENTIALS_PATH=<client json> ENABLED_TOOLS=list_spreadsheets uv run mcp-gee-sweet auth --no-browser`
+1. In a terminal: `TOKEN_PATH=<scratch> CREDENTIALS_PATH=<client json> ENABLED_TOOLS=search_files uv run mcp-gee-sweet auth --no-browser`
 2. Navigate Playwright to the printed URL and complete the consent.
-3. Start a stdio server with the same three env vars and `AUTH_METHOD=oauth`; call `list_spreadsheets` with `max_results: 1`.
+3. Start a stdio server with the same three env vars and `AUTH_METHOD=oauth`; call `search_files` with `max_results: 1`.
 4. Deny path: delete `<scratch>`, rerun step 1, and on the consent page click **Cancel** / deny instead of allowing.
 
 **Checks**
 - Step 1 prints `Credentials :`, `Token target:` and `Scopes :` lines. The scopes are the four base scopes only, with no `gmail.modify` (the `ENABLED_TOOLS` filter narrows them), followed by a `Please visit this URL` line with an `accounts.google.com` URL
 - After consent, the command prints `Saved the token to <scratch>` and exits 0; `<scratch>` exists, its `scopes` list the four base scopes, and its mode is `0600` (`stat -f %Lp <scratch>` on macOS, `stat -c %a` on Linux prints `600`)
-- Step 3's `list_spreadsheets` returns a normal result, and `auth-status` reports `auth_method: "oauth"`
+- Step 3's `search_files` returns a normal result, and `auth-status` reports `auth_method: "oauth"`
 - Step 4: the command exits 1 with a single `ERROR: ...` line on stderr naming the denial (e.g. `access_denied`), no Python traceback, and `<scratch>` is not created
 - With a nonexistent `CREDENTIALS_PATH`, `mcp-gee-sweet auth` exits 1 with `ERROR: ... not found` on stderr
 
@@ -1206,7 +1206,7 @@ Needs OAuth token manipulation, a degraded start, SSE, or the auth consent flow.
 **Setup:** any OAuth client JSON (no consent is completed), a scratch directory.
 
 **Action** (each with `CREDENTIALS_PATH=<client json>`, `BROWSER=/usr/bin/true`, stdin from `/dev/null`)
-1. `TOKEN_PATH=<scratch>/t.json uv run mcp-gee-sweet --include-tools list_spreadsheets auth --no-browser`: kill it once the URL is printed
+1. `TOKEN_PATH=<scratch>/t.json uv run mcp-gee-sweet --include-tools search_files auth --no-browser`: kill it once the URL is printed
 2. `uv run mcp-gee-sweet auth --no-browswer` (typo intended)
 3. `TOKEN_PATH=<scratch>/no-such-dir/t.json uv run mcp-gee-sweet auth --no-browser`
 4. `uv run mcp-gee-sweet --include-tools auth` with `AUTH_METHOD=oauth TOKEN_PATH=<scratch>/t.json`: kill it after a few seconds (a tool named `auth` is a value here, not the subcommand)
@@ -1240,7 +1240,7 @@ Needs OAuth token manipulation, a degraded start, SSE, or the auth consent flow.
 
 **Action**
 Run 1: start `uv run mcp-gee-sweet --transport sse` with `AUTH_METHOD=oauth`, `TOKEN_PATH=<nonexistent>`, `CREDENTIALS_PATH=<client json>`, `BROWSER=/usr/bin/true`, `PORT=<free port>`, `OAUTH_CONSENT_TIMEOUT_SECONDS=4`, stderr to a file, in its own process group.
-1. Open connection A, `initialize`, call `list_spreadsheets` with `max_results: 1`
+1. Open connection A, `initialize`, call `search_files` with `max_results: 1`
 2. While A stays open, open connection B, `initialize`, call the same tool, and close B
 3. Call the tool on A again
 
@@ -1397,7 +1397,7 @@ Needs an SSE/streamable-http server or SIGTERM.
 
 **Action**
 Start `uv run mcp-gee-sweet --transport sse` with `AUTH_METHOD=oauth`, `TOKEN_PATH=<scratch>/token.json`, `CREDENTIALS_PATH=<client json>`, `PORT=<free port>`, `DEBUG_LEVEL=INFO`, `PYTHONUNBUFFERED=1`, stderr to a file, in its own process group.
-1. With the `mcp` SDK's `sse_client` + `ClientSession`: `initialize`, then call `list_spreadsheets` with `max_results: 1`
+1. With the `mcp` SDK's `sse_client` + `ClientSession`: `initialize`, then call `search_files` with `max_results: 1`
 2. The race, 10 times against a fresh server each time: open `GET /sse` on a raw socket, and the moment the `endpoint` event's `session_id` arrives, `POST /messages/?session_id=<id>` with an `initialize` request. Wait 0.5s, then send the server `SIGTERM` and time its exit
 3. Restart the same way with `AUTH_METHOD` unset and no service account or ADC configured; repeat step 1
 
@@ -2452,11 +2452,11 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 8. `ENABLED_TOOLS=docs,list_events TOKEN_PATH=<scratch>/t.json uv run mcp-gee-sweet auth --no-browser`: kill it once the URL is printed. Then the same with `ENABLED_TOOLS` unset.
 
 **Checks**
-- 1: `<default>` tools, where `<default>` is `default`'s count in `docs/configuration.md`'s group table, `<total>` the tool count in that section's opening sentence ("of the `<total>` tools"), and `<aliases>` the `all` count in the table minus `<total>` (the deprecated aliases `all` also registers; 2 since #663). `list_messages`, `list_labels` and `list_calendars` listed, `add_file_comment` not (`add_doc_comment` before #663; 38 before PR 2 of #1364 added `list_labels` and `list_calendars`, so the 2026-11-14 results below say 38). `instructions` starts `Tools: this server loads <default> of <total> tools (the default tool group).` and names `ENABLED_TOOLS` and the other groups. `tool_selection` is `{"entries": ["default"], "configured": false, "registered_tools": <default>, "deprecated_aliases": [], "deprecated_tools": []}` (`deprecated_tools` added by #1209, after the first 2026-11-14 result below). stderr has `Registered <default> of <total> tools from the default tool group (ENABLED_TOOLS is unset). Set ENABLED_TOOLS=all to register every tool.` exactly once, and no `smaller default tool set` line. `search_files` returns a list, not an error. `list_calendars` returns a list that includes the primary calendar, and `list_labels` returns a list holding the user-defined labels as well as `INBOX`, each with its `id`: the IDs `list_events`' `calendar_id` and `modify_labels` need, so `default` alone can reach a secondary calendar and a custom label
-- 2: `<total>` + `<aliases>` tools, `list_doc_comments` and `add_doc_comment` among them. `instructions` is `Tools: every tool is loaded (<total>, plus <aliases> deprecated aliases), because ENABLED_TOOLS includes all.` The startup line ends `plus <aliases> deprecated aliases from ENABLED_TOOLS=all.` Repeated with `LOCAL_FILE_ACCESS=off`: `<total>` − 9 + `<aliases>` tools (the nine local-only tools left out), and `instructions` is `Tools: this server loads <total − 9> of <total> tools, plus <aliases> deprecated aliases. ENABLED_TOOLS includes all, and the local-file policy (LOCAL_FILE_ACCESS) leaves out the rest.` (Before #663 `all` registered no alias, so the results below have no `plus` clause.)
+- 1: `<default>` tools, where `<default>` is `default`'s count in `docs/configuration.md`'s group table, `<total>` the tool count in that section's opening sentence ("of the `<total>` tools"), and `<aliases>` the `all` count in the table minus `<total>` (the deprecated aliases `all` also registers; 2 from #663, 0 since #1621 removed them). `list_messages`, `list_labels` and `list_calendars` listed, `add_file_comment` not (`add_doc_comment` before #663; 38 before PR 2 of #1364 added `list_labels` and `list_calendars`, so the 2026-11-14 results below say 38). `instructions` starts `Tools: this server loads <default> of <total> tools (the default tool group).` and names `ENABLED_TOOLS` and the other groups. `tool_selection` is `{"entries": ["default"], "configured": false, "registered_tools": <default>, "deprecated_aliases": [], "deprecated_tools": []}` (`deprecated_tools` added by #1209, after the first 2026-11-14 result below). stderr has `Registered <default> of <total> tools from the default tool group (ENABLED_TOOLS is unset). Set ENABLED_TOOLS=all to register every tool.` exactly once, and no `smaller default tool set` line. `search_files` returns a list, not an error. `list_calendars` returns a list that includes the primary calendar, and `list_labels` returns a list holding the user-defined labels as well as `INBOX`, each with its `id`: the IDs `list_events`' `calendar_id` and `modify_labels` need, so `default` alone can reach a secondary calendar and a custom label
+- 2: `<total>` + `<aliases>` tools. With `<aliases>` 0 (since #1621), `instructions` is `Tools: every tool is loaded (<total>), because ENABLED_TOOLS includes all.` and the startup line ends `from ENABLED_TOOLS=all.`, with no `plus` clause; with `<aliases>` above 0, both carry `plus <aliases> deprecated aliases` (as between #663 and #1621, in the results below). Repeated with `LOCAL_FILE_ACCESS=off`: `<total>` − 9 + `<aliases>` tools (the nine local-only tools left out), and `instructions` is `Tools: this server loads <total − 9> of <total> tools. ENABLED_TOOLS includes all, and the local-file policy (LOCAL_FILE_ACCESS) leaves out the rest.` (with `, plus <aliases> deprecated aliases` before the first period when `<aliases>` is above 0).
 - 3: `docs`'s count in the group table plus 1 (every Docs tool plus `list_events`), `list_messages` and `add_file_comment` not listed: the comment tools are in `drive` since #663 (the results below, from before it, have 35 tools with `add_doc_comment` listed). `tool_selection.entries` is `["docs", "list_events"]`. No `ENABLED_TOOLS: ignoring` line
 - 4: 0 tools, and stderr has `ENABLED_TOOLS: ignoring ALL, which names no tool or tool group. Names are case-sensitive; see docs/tools.md for tool names.` The server still starts
-- 5: 7 tools (`list_file_comments`, `add_file_comment`, `reply_to_comment`, `get_file_comment`, `update_comment`, `delete_comment`, `resolve_doc_comment`), no deprecated alias, and the `ignoring` line names `get_sheet_dta` only (3 tools before #663, 4 before #664)
+- 5: 6 tools (`list_file_comments`, `add_file_comment`, `reply_to_comment`, `get_file_comment`, `update_comment`, `delete_comment`), no deprecated alias, and the `ignoring` line names `get_sheet_dta` only (3 tools before #663, 4 before #664, 7 until #1621 removed `resolve_doc_comment`)
 - 6: 1 tool (`get_sheet_data`), and stderr has `not registering local-only tools named in ENABLED_TOOLS:` followed by all nine local-only tools. `instructions` starts `Tools: this server loads 1 of <total> tools (1 individually named tool).` and doesn't claim the `local-files` group, which registered nothing (PR #1501 QA round 1)
 - 7: `drive`'s count in the group table minus its six local-only tools (32 before #663 moved the comment tools into `drive`), and no `not registering local-only tools` line
 - 8: with `docs,list_events`, the `Scopes :` line has no `gmail.modify`. Unset, it has `gmail.modify`, since `default` includes Gmail tools
@@ -2494,14 +2494,14 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Action**
 1. Start `uv run mcp-gee-sweet` through the SDK client with `ENABLED_TOOLS=sheets`. List the tools.
-2. On that server: `create_spreadsheet(title="zz-1511-sheets-group", folder_id="<folder>")`, then `search_spreadsheets(query="zz-1511-sheets-group", max_results=5)`, then `list_spreadsheets(folder_id="<folder>", max_results=50)`, then `import_csv_to_sheet(local_path="<scratch>/qa.csv", title="zz-1511-import", folder_id="<folder>", sheet_name="Sheet1")`, then `share_spreadsheet(spreadsheet_id=<step 2's id>, recipients=[], send_notification=false)`, then `get_sheet_data(spreadsheet_id=<the import's id>, sheet="Sheet1")`.
+2. On that server: `create_spreadsheet(title="zz-1511-sheets-group", folder_id="<folder>")`, then `search_files(query="zz-1511-sheets-group", max_results=5)`, then `search_files(folder_id="<folder>", mime_type="application/vnd.google-apps.spreadsheet", max_results=50)`, then `import_csv_to_sheet(local_path="<scratch>/qa.csv", title="zz-1511-import", folder_id="<folder>", sheet_name="Sheet1")`, then `share_file(file_id=<step 2's id>, permissions=[], send_notification=false)`, then `get_sheet_data(spreadsheet_id=<the import's id>, sheet="Sheet1")`.
 3. Same server start with `ENABLED_TOOLS=drive`. List the tools.
 4. Same server start with `ENABLED_TOOLS=sheets` and `LOCAL_FILE_ACCESS=off`. List the tools.
 
 **Checks**
-- 1: `<sheets>` tools, where `<sheets>`, `<drive>` and `<total>` are the `sheets`, `drive` and `all` counts in `docs/configuration.md`'s group table, including all five tools above, plus `get_sheet_data` and `update_cells`. No Docs, Gmail or Calendar tool, and no other Drive tool (`list_files`, `share_file`, `upload_local_file` not listed). `instructions` starts `Tools: this server loads <sheets> of <total> tools (the sheets tool group).` No `ENABLED_TOOLS: ignoring` line
-- 2: each call returns its normal result, not an unknown-tool error: the create returns a spreadsheet ID, the search and the folder listing both include `zz-1511-sheets-group`, the import returns a spreadsheet ID, the share with no recipients returns `{"successes": [], "failures": []}`, and `get_sheet_data` returns the rows `a,b` and `1,2`
-- 3: `<drive>` tools, still including all five tools above, and `list_files`
+- 1: `<sheets>` tools, where `<sheets>`, `<drive>` and `<total>` are the `sheets`, `drive` and `all` counts in `docs/configuration.md`'s group table, including `create_spreadsheet`, `import_csv_to_sheet`, `search_files` and `share_file` (since #1621 removed `list_spreadsheets`, `search_spreadsheets` and `share_spreadsheet`, `search_files` and `share_file` are how `sheets` finds and shares a spreadsheet), plus `get_sheet_data` and `update_cells`. No Docs, Gmail or Calendar tool, and no other Drive tool (`list_files`, `upload_local_file` not listed). `instructions` starts `Tools: this server loads <sheets> of <total> tools (the sheets tool group).` No `ENABLED_TOOLS: ignoring` line
+- 2: each call returns its normal result, not an unknown-tool error: the create returns a spreadsheet ID, both `search_files` calls' `files` include `zz-1511-sheets-group`, the import returns a spreadsheet ID, the share with no permissions returns `{"successes": [], "failures": []}`, and `get_sheet_data` returns the rows `a,b` and `1,2`
+- 3: `<drive>` tools, still including the four tools above, and `list_files`
 - 4: `<sheets>` − 1 tools: `import_csv_to_sheet` isn't listed, and stderr has no `not registering local-only tools` line, since it was asked for only through a service group
 
 **Cleanup:** `delete_file` both spreadsheets created in step 2 (on an `ENABLED_TOOLS=all` server, or the slot's own MCP server). Delete `<scratch>`.
@@ -2525,11 +2525,11 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Action**
 1. Start `uv run mcp-gee-sweet` through the SDK client with `ENABLED_TOOLS=all`. List the tools.
-2. On the slot's own MCP server: `get_doc_theme` and `get_doc_named_styles` from the client's tool list (no call needed).
+2. On the slot's own MCP server: `get_doc_theme` from the client's tool list (no call needed). (`get_doc_named_styles` was checked here too until #1621 removed it.)
 
 **Checks**
 - 1: no tool's `description` is longer than 4,096 characters. `sync_folder`'s description ends its first section with `Full rules: https://khuisman.github.io/mcp-gee-sweet/latest/sync-folder/`, and `mkdocs.yml`'s `nav` lists `sync-folder.md`. Under a `dry_run`, the description says a refused name is an `unsafe_name` action, and `write_doc_content`/`update_doc_from_file` name `allow_no_backup` only for copy-blocking sharing settings and the item-creation limit. Every tool whose name starts with `get_`, `list_`, `search_` or `find_` has `readOnlyHint: true`
-- 2: both show `readOnlyHint: true`
+- 2: it shows `readOnlyHint: true`
 
 **Cleanup:** none.
 
@@ -2556,10 +2556,10 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 6. `run_tool` with `name="rename_file"`, `arguments={"file_id": "<doc>", "new_name": "zz-1750-renamed"}`, then `run_read_tool` with `name="get_file_metadata"`, `arguments={"file_id": "<doc>"}`.
 7. `run_read_tool` with `name="list_revisions"`, `arguments={"file_id": "<doc>", "bogus": 1}`, then with `arguments={}`.
 8. `search_tools` with `query="send message"`, `group="gmail"`. Then `run_read_tool` with `name="list_messages"`, `arguments={}`.
-9. `run_tool` with `name="list_doc_comments"`, `arguments={"file_id": "<doc>"}`. Then `search_tools` with `query="list_doc_comments"`. Then `run_read_tool` with `name="create_doc"`, `arguments={"title": "x"}`.
+9. `run_read_tool` with `name="create_doc"`, `arguments={"title": "x"}`. (Until #1621 this step also ran the renamed `list_doc_comments` through `run_tool`; with `tool_groups.RENAMED_TOOLS` empty there's no renamed name to call, and the unit tests in `tests/test_tool_search.py` cover that path.)
 10. Restart with `ENABLED_TOOLS=docs` and `LOCAL_FILE_ACCESS=off`. `search_tools` with `query="sync folder"`, then `run_tool` with `name="sync_folder"`, `arguments={"local_path": "<scratch>", "folder_id": "<the QA folder>", "dry_run": true}`.
 11. Restart with `ENABLED_TOOLS=docs` and `TOOL_SEARCH=off`; then with `ENABLED_TOOLS=all` and `TOOL_SEARCH` unset; then with `ENABLED_TOOLS` unset. List the tools each time.
-12. Restart with `ENABLED_TOOLS=docs,list_doc_comments` and `LOCAL_FILE_ACCESS=full`. `search_tools` with `query="download"`. `run_read_tool` with `name="download_file"`, `arguments={"file_id": "<doc>", "local_path": "<scratch>", "export_format": "txt"}`, then list `<scratch>`. `run_tool` with `name="search_tools"`, `arguments={}`, then with `name="list_doc_comments"`, `arguments={"file_id": "<doc>"}`. `search_tools` with `query="get the revisions of a doc"`, then with `query="move a file to a folder"`.
+12. Restart with `ENABLED_TOOLS=docs,list_file_comments` and `LOCAL_FILE_ACCESS=full`. `search_tools` with `query="download"`. `run_read_tool` with `name="download_file"`, `arguments={"file_id": "<doc>", "local_path": "<scratch>", "export_format": "txt"}`, then list `<scratch>`. `run_tool` with `name="search_tools"`, `arguments={}`, then with `name="list_file_comments"`, `arguments={"file_id": "<doc>"}`. `search_tools` with `query="get the revisions of a doc"`, then with `query="move a file to a folder"`.
 13. Restart with `ENABLED_TOOLS=docs` and `TOOL_SEARCH=OFF`, then with `TOOL_SEARCH=no`. List the tools each time, and read stderr.
 
 **Checks**
@@ -2570,10 +2570,10 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - 6: the rename succeeds; `get_file_metadata` shows `name` `zz-1750-renamed`. A client that confirms destructive tools asks before `run_tool` (note whether it did, for the issue's live checks)
 - 7: both `isError`, text starts `Invalid arguments for list_revisions`: the first names `bogus` with `Extra inputs are not permitted`, the second `file_id` with `Field required`
 - 8: `send_message` is listed with `availability: "not_enabled"` and an `availability_detail` saying to add `gmail` to `ENABLED_TOOLS` and restart. The `list_messages` call is `isError`, text `list_messages can't run on this server.` followed by the same detail, returned at once
-- 9: the `run_tool` call is `isError` with `list_doc_comments was renamed list_file_comments`. The search returns `list_file_comments` first and no entry named `list_doc_comments`. The `create_doc` call is `isError` with `create_doc is already one of this server's tools: call it directly.`
+- 9: the `create_doc` call is `isError` with `create_doc is already one of this server's tools: call it directly.`
 - 10: no `sync_folder` (or any of the nine local-only tools) in the search results. The run is `isError` with text saying `sync_folder` only works on files on the server's machine and naming `LOCAL_FILE_ACCESS=off`
 - 11: `TOOL_SEARCH=off`: exactly `docs`'s count, none of the three, and `instructions` doesn't mention `search_tools`. `all`: none of the three. Unset: 40 tools, `get_event` and `list_drafts` not listed, the three listed (since #1751 that's what a client off the lazy-loading list sees, such as the SDK script's `mcp`; a `claude-code` client lists every tool and none of the three, TC-I75)
-- 12: `download_file` and `download_folder` are listed with `run_with: "run_tool"` (their `annotations.readOnlyHint` still `true`). The `run_read_tool` call is `isError` with `download_file writes files on the server's machine, so run_read_tool won't run it. Use run_tool.`, and `<scratch>` is still empty. Both `run_tool` calls are `isError` with `<name> is already one of this server's tools: call it directly.`, for `search_tools` and for `list_doc_comments` alike. The first `list_revisions`, the second `move_file`
+- 12: `download_file` and `download_folder` are listed with `run_with: "run_tool"` (their `annotations.readOnlyHint` still `true`). The `run_read_tool` call is `isError` with `download_file writes files on the server's machine, so run_read_tool won't run it. Use run_tool.`, and `<scratch>` is still empty. Both `run_tool` calls are `isError` with `<name> is already one of this server's tools: call it directly.`, for `search_tools` and for `list_file_comments` alike. The first `list_revisions`, the second `move_file`
 - 13: neither server lists any of the three: exactly `docs`'s count. `OFF` logs no warning. `no` logs `TOOL_SEARCH: 'no' is neither auto nor off; using off, so no tool-search tools are registered.`
 
 **Cleanup:** `delete_file` with `file_id=<doc>`, `permanent=true` (on the step-1 server through `run_tool`, or the slot's own MCP server). Delete `<scratch>`.
@@ -2606,10 +2606,10 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 5. Restart stdio with `TOOL_SEARCH=off` (`ENABLED_TOOLS` unset) and list as `cursor`, then as `claude-code`.
 
 **Checks**
-- 1: `<total>` tools, where `<total>` is the tool count in `docs/configuration.md`'s Tool filtering opening sentence. `list_doc_comments`, `add_doc_comment`, `search_tools`, `run_read_tool` and `run_tool` not listed. `instructions` is exactly `Tools: which tools are listed depends on the client and on ENABLED_TOOLS. If a tool you need isn't listed and \`search_tools\` is available, use it to find and run the tool; otherwise set ENABLED_TOOLS (tool names, groups, or all) and restart.` `list_calendars` returns the calendars. `search_tools` is `isError` with text `Unknown tool: search_tools`. stderr has `ENABLED_TOOLS is unset, so the tool set is chosen per client: every tool (<total> of <total>) ...` once, and `Client 'claude-code' is on the lazy-loading list: listing every tool (<total> tools).` once
+- 1: `<total>` tools, where `<total>` is the tool count in `docs/configuration.md`'s Tool filtering opening sentence. `search_tools`, `run_read_tool` and `run_tool` not listed. `instructions` is exactly `Tools: which tools are listed depends on the client and on ENABLED_TOOLS. If a tool you need isn't listed and \`search_tools\` is available, use it to find and run the tool; otherwise set ENABLED_TOOLS (tool names, groups, or all) and restart.` `list_calendars` returns the calendars. `search_tools` is `isError` with text `Unknown tool: search_tools`. stderr has `ENABLED_TOOLS is unset, so the tool set is chosen per client: every tool (<total> of <total>) ...` once, and `Client 'claude-code' is on the lazy-loading list: listing every tool (<total> tools).` once
 - 2: `default`'s count in the group table plus 3, the three tool-search tools among them, `get_event` not. The same `instructions` as step 1. `list_calendars` returns the calendars. Both `get_event` calls are `isError` with text exactly `Unknown tool: get_event`: the second, with a bad argument, doesn't mention the argument. The `list_calendar_acl` run is not `isError` and returns the primary calendar's ACL rules (a hidden tool reached through the runner). The `list_calendars` run is `isError` with `list_calendars is already one of this server's tools: call it directly.` stderr has `Client 'cursor' isn't on the lazy-loading list: listing the default tool group (<default + 3> tools).` once
 - 3: the `claude-code` session lists `<total>` minus the nine local-only tools (`LOCAL_FILE_ACCESS` defaults to `off` under SSE, so they're absent) and the `cursor` session `<default + 3>`, at the same time. `<scratch>/sse.txt` has one `Client ...` line per connection
-- 4: `ENABLED_TOOLS=default` as `claude-code`: `<default + 3>` tools, and `instructions` starts `Tools: this server loads <default> of <total> tools (the default tool group).` `ENABLED_TOOLS=all` as `cursor`: `<total>` + 2 tools, the two deprecated aliases among them. Neither stderr has a `lazy-loading list` line
+- 4: `ENABLED_TOOLS=default` as `claude-code`: `<default + 3>` tools, and `instructions` starts `Tools: this server loads <default> of <total> tools (the default tool group).` `ENABLED_TOOLS=all` as `cursor`: `<total>` tools (`<total>` + 2 until #1621 removed the two deprecated aliases). Neither stderr has a `lazy-loading list` line
 - 5: as `cursor`: exactly `default`'s count, none of the three. As `claude-code`: `<total>` tools
 
 **Cleanup:** delete `<scratch>`.
@@ -2824,3 +2824,27 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-10) ✅ PASS — PR #1839 QA round 1 (Sky), `b3284caa`; Playwright, account check passed (fixture doc title)** — The URL line was in each output file while the command waited. 1: **Cancel** on Google's consent screen gave a centered card titled `mcp-gee-sweet: consent not completed` with check 1's text (screenshot); exit 1 with the `ConsentNotCompletedError ... (the callback carried error=access_denied)` line; no token file. 2: **Allow** gave `mcp-gee-sweet: authorization received` with check 2's text; exit 0, `Saved the token to <scratch token>.`, mode `0600`. Google's screen listed only the Sheets scope, and the callback carried all five. 3: `curl` got `200`, `text/html; charset=utf-8` and the cancelled page; the script exited 1 with the same error line. Scratch token deleted.
 
 **Result (2026-12-10) ⚠️ PARTIAL — PR #1839 QA round 2 (Sky), `7090c9d3`; steps 1, 3 and 4, real `CREDENTIALS_PATH`, scratch `TOKEN_PATH`s** — 1: Playwright, **Cancel** on Google's consent screen: the redirect to `localhost` reached the cancelled page with `::1` held by the command; exit 1 with the `ConsentNotCompletedError ... (the callback carried error=access_denied)` line. 2: not run (passed in round 1; the fix doesn't touch the exchange or the token write). 3: `curl` got `200`, `text/html; charset=utf-8` and the cancelled page in 0.2 s; the script exited 1 with the same line. 4: stderr had the "Couldn't open a browser. ..." line and the command kept waiting; binding `::1:<port>` failed with `Address already in use`; SIGINT printed `Cancelled.` with no traceback, exit 130. `scripts/oauth_setup.py` on SIGINT: the same. No token file was created.
+
+---
+
+### TC-I82: the tools, names and parameters deprecated in ankylosaurus are gone (issue #1621)
+
+**Background:** #1621 removed every tool, old tool name and old parameter name that ankylosaurus deprecated (29 tools, the `list_doc_comments`/`add_doc_comment` aliases, `doc_id` on the comment tools, `copy_sheet`'s `src_*`/`dst_*`). This checks that no path still reaches one: the tool list, `ENABLED_TOOLS`, the tool-search runners, and an old parameter name.
+
+**Setup**
+- `DEBUG_LEVEL` and `LOG_FILE` set empty, since a slot's `.env` may set them. `TOOL_SEARCH` unset.
+- The TC-I74 `mcp` SDK `stdio_client` + `ClientSession` script (lists tools, calls a tool by name with JSON arguments, prints `isError`, text and `instructions`), with server stderr written to a file.
+
+**Action**
+1. Start `uv run mcp-gee-sweet` through the script with `ENABLED_TOOLS=all`. List the tools, and read `server://auth-status`.
+2. Restart with `ENABLED_TOOLS=list_doc_comments,get_sheet_formulas,add_rows,get_sheet_data`. List the tools.
+3. Restart with `ENABLED_TOOLS=docs`. Call `run_tool` with `name="list_doc_comments"`, `arguments={"doc_id": "x"}`, then `run_read_tool` with `name="get_doc_content"`, `arguments={"doc_id": "x"}`, then `search_tools` with `query="get_doc_content"`.
+4. On the step 1 server (restart it): call `list_file_comments` with `{"doc_id": "x"}`, and `copy_sheet` with `{"src_spreadsheet": "x", "src_sheet": "Sheet1"}`.
+
+**Checks**
+- 1: none of the removed names is listed: `get_sheet_formulas`, `duplicate_sheet`, `add_rows`, `add_columns`, `delete_rows`, `delete_columns`, `hide_rows`, `unhide_rows`, `hide_columns`, `unhide_columns`, `resize_rows`, `resize_columns`, `list_spreadsheets`, `search_spreadsheets`, `list_folders`, `list_recent_files`, `list_shared_with_me`, `unstar_file`, `share_spreadsheet`, `resolve_doc_comment`, `list_doc_comments`, `add_doc_comment`, `get_doc_content`, `get_doc_named_styles`, `insert_table_row`, `delete_table_row`, `insert_table_column`, `delete_table_column`, `create_header`, `create_footer`, `create_bookmark`. The count equals the `all` row of `docs/configuration.md`'s group table, and `instructions` is `Tools: every tool is loaded (<that count>), because ENABLED_TOOLS includes all.`, with no `deprecated aliases` clause. `tool_selection.deprecated_aliases` and `tool_selection.deprecated_tools` are both `[]`, and stderr has no `is deprecated` or `was renamed` line
+- 2: `get_sheet_data` plus the three tool-search tools. stderr has an `ENABLED_TOOLS: ignoring ...` line naming `list_doc_comments`, `get_sheet_formulas` and `add_rows`, and no `was renamed` line
+- 3: both runner calls are `isError` with text starting `No tool named '<name>'. Use search_tools`, and the search returns no entry with a removed name
+- 4: both calls are `isError` as unexpected arguments (`doc_id`, `src_spreadsheet` and `src_sheet` named in the validation error), and nothing reaches Google
+
+**Cleanup:** none.

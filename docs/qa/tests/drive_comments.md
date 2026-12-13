@@ -284,25 +284,9 @@ Run 2 (ash).
 
 ---
 
-### TC-D314: The old comment tool names and `doc_id` still work for one release ⚠️ destructive
-**Background:** #663 renamed `list_doc_comments`/`add_doc_comment` and their `doc_id` parameter, and deprecated `resolve_doc_comment`, under `docs/design.md`'s "Renaming or Removing a Tool". Run it on a server with `ENABLED_TOOLS=all`, which registers the old names as aliases (the team servers do).
+### TC-D314: (retired)
 
-**Steps**
-1. `list_file_comments(doc_id={DOC_ID})`
-2. `list_doc_comments(doc_id={DOC_ID})`
-3. `add_doc_comment(file_id={DOC_ID}, content="QA TC-D314: alias.")`
-4. `list_file_comments(file_id={DOC_ID}, doc_id={DOC_ID})`
-5. `resolve_doc_comment(doc_id={DOC_ID}, comment_id=<step 3's id>, reply_content="QA TC-D314: resolved.")`
-6. Read the tool list (`list_tools`, or the client's tool descriptions) for `list_doc_comments` and `resolve_doc_comment`
-
-**Checks**
-- 1 and 2: the same comments as `list_file_comments(file_id={DOC_ID})`, with `file_id` echoed and `deprecation_warnings` holding one entry naming `doc_id` and `file_id`
-- 3: the comment is added, and the result has no `deprecation_warnings`: the old tool name alone isn't flagged in the result, only the old parameter
-- 4: a tool error saying to pass only `file_id`
-- 5: returns `doc_id`, `comment_id`, `reply_id` and `action: "resolve"` (its old shape), and `list_file_comments` shows that comment resolved
-- 6: `list_doc_comments`' description starts ``Deprecated: use `list_file_comments`.``; `resolve_doc_comment`'s starts ``Deprecated: use `reply_to_comment` with `action='resolve'` instead.``
-
-**Cleanup:** see the note at the top
+Retired by #1621: the old names `list_doc_comments`, `add_doc_comment` and `resolve_doc_comment`, and the `doc_id` parameter of `list_file_comments`/`add_file_comment`, were removed. Nothing replaces it; the current names are covered by TC-DOC96 to TC-DOC99. Don't reuse this ID.
 
 **Result (2026-11-20) ✅ PASS — PR #1563 round 1 (Kit), `mcp-gee-sweet-kit` at `07e02d0`, OAuth, on a throwaway Doc (`QA PR1563 comments scratch`) in the QA folder, deleted afterward** — 1 and 2: the same comments, `file_id` echoed, `deprecation_warnings` `["`doc_id` is deprecated: use `file_id`. `doc_id` is removed in the next feature release."]`. 3: comment added, no `deprecation_warnings`. 4: tool error `Pass only `file_id`: `doc_id` is its deprecated old name.` 5: returned `doc_id`, `comment_id`, `reply_id`, `action: "resolve"`; the list shows that comment `resolved: true` with the reply `QA TC-D314: resolved.` 6: `list_doc_comments`' description starts ``Deprecated: use `list_file_comments`.``; `resolve_doc_comment`'s starts ``Deprecated: use `reply_to_comment` with `action='resolve'` instead.``
 

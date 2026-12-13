@@ -6,16 +6,18 @@ Fixtures: see [`docs/qa/setup.md`](../setup.md). Substitute `{DOC_ID}` from `fix
 
 ---
 
-## `create_header` / `create_footer` (#147)
+## `create_header_or_footer`: the default header and footer (#147)
 
 ### TC-DOC68: Create a default page header ⚠️ destructive
+Moved to `create_header_or_footer` by #1621: `create_header` was removed.
+
 **Prompt**
 **Playwright: required**
-> "Add a page header to doc {DOC_ID}"
+> "Call `create_header_or_footer(doc_id={DOC_ID}, kind="header")` with no content"
 
 **Checks**
 - Call succeeds with no API error
-- Response contains `docId` and `headerId` (non-empty string)
+- Response contains `docId`, `kind: "header"` and `headerId` (non-empty string)
 - 🔍 Visual check in Google Docs: document shows a header section
 
 **Cleanup:** none needed (headers persist; restore fixture doc if desired)
@@ -35,17 +37,9 @@ Run 2 (sa) on a throwaway doc.
 
 ---
 
-### TC-DOC69: Create a header with content ⚠️ destructive
-**Prompt**
-**Playwright: required**
-> "Add a page header to doc {DOC_ID} with content 'Confidential — Internal Only'"
+### TC-DOC69: (retired)
 
-**Checks**
-- Response contains `docId` and `headerId`
-- Two API calls were made (create + insert text) — verifiable via no error in response
-- 🔍 Visual check: header text "Confidential — Internal Only" appears in the document header
-
-**Cleanup:** none needed
+Retired by #1621: `create_header` was removed. A header created with content is covered by TC-DOC263 steps 2 and 6 (`create_header_or_footer` with `kind="header"`). Don't reuse this ID.
 
 **Result (2026-06-22) ✅ PASS** Called `create_header(doc_id=temp_doc, content="Confidential — Internal Only")`. Returned `{"docId": ..., "headerId": "kix.xxxxxxxxxx"}` with no `warning` key — both header creation (via `documentStyle` fallback) and content insertion at `index=0` succeeded.
 
@@ -63,12 +57,14 @@ Run 2 (sa) on a throwaway doc.
 ---
 
 ### TC-DOC70: Create a default page footer ⚠️ destructive
+Moved to `create_header_or_footer` by #1621: `create_footer` was removed.
+
 **Prompt**
 **Playwright: required**
-> "Add a page footer to doc {DOC_ID}"
+> "Call `create_header_or_footer(doc_id={DOC_ID}, kind="footer")` with no content"
 
 **Checks**
-- Response contains `docId` and `footerId` (non-empty string)
+- Response contains `docId`, `kind: "footer"` and `footerId` (non-empty string)
 - 🔍 Visual check: document shows a footer section
 
 **Cleanup:** none needed
@@ -88,16 +84,9 @@ Run 2 (sa) on a throwaway doc.
 
 ---
 
-### TC-DOC71: Create a footer with content ⚠️ destructive
-**Prompt**
-**Playwright: required**
-> "Add a page footer to doc {DOC_ID} with content 'Page 1'"
+### TC-DOC71: (retired)
 
-**Checks**
-- Response contains `docId` and `footerId`
-- 🔍 Visual check: footer shows "Page 1"
-
-**Cleanup:** none needed
+Retired by #1621: `create_footer` was removed. A footer created with content is covered by TC-DOC263 steps 3 and 6 (`create_header_or_footer` with `kind="footer"`). Don't reuse this ID.
 
 **Result (2026-06-22) ✅ PASS** Called `create_footer(doc_id=temp_doc, content="Page 1")`. Returned `{"docId": ..., "footerId": "kix.xxxxxxxxxx"}` with no `warning` key — footer created and content inserted at `index=0`.
 
@@ -114,12 +103,9 @@ Run 2 (sa) on a throwaway doc.
 
 ---
 
-### TC-DOC72: Invalid header_type returns error
-**Prompt**
-> "Call create_header on doc {DOC_ID} with header_type 'INVALID'"
+### TC-DOC72: (retired)
 
-**Checks**
-- Returns `{"error": "Invalid header_type 'INVALID'..."}`
+Retired by #1621: `create_header` was removed, and with it `header_type`. `create_header_or_footer` has no type parameter, and its `kind` is a `Literal` the MCP argument check validates, so nothing replaces it. Don't reuse this ID.
 
 **Result (2026-06-22) ✅ PASS** Returned `{"error": "Invalid header_type 'INVALID'. Use DEFAULT or FIRST_PAGE_HEADER"}`. No API call made.
 
@@ -135,12 +121,9 @@ Run 2 (sa) on a throwaway doc.
 
 ---
 
-### TC-DOC73: Invalid footer_type returns error
-**Prompt**
-> "Call create_footer on doc {DOC_ID} with footer_type 'INVALID'"
+### TC-DOC73: (retired)
 
-**Checks**
-- Returns `{"error": "Invalid footer_type 'INVALID'..."}`
+Retired by #1621: `create_footer` was removed, and with it `footer_type`. `create_header_or_footer` has no type parameter, and its `kind` is a `Literal` the MCP argument check validates, so nothing replaces it. Don't reuse this ID.
 
 **Result (2026-06-22) ✅ PASS** Returned `{"error": "Invalid footer_type 'BOGUS'. Use DEFAULT or FIRST_PAGE_FOOTER"}`. No API call made.
 
@@ -157,7 +140,7 @@ Run 2 (sa) on a throwaway doc.
 ---
 
 ### TC-DOC74: insert_doc_text with segment_id writes into header ⚠️ destructive
-**Setup:** call `create_header` first to get a `headerId`
+**Setup:** call `create_header_or_footer(doc_id={DOC_ID}, kind="header")` first to get a `headerId`
 
 **Prompt**
 **Playwright: required**
@@ -192,22 +175,20 @@ Run 2 (sa) on a throwaway doc.
 
 **Playwright: required**
 
-**Purpose:** `create_header` and `create_footer` merge into `create_header_or_footer`, where `kind` picks which. It reads the new ID from the API's reply (the old tools looked under the wrong key and fetched it again).
+**Purpose:** `create_header_or_footer` makes the default header or footer, where `kind` picks which (it replaced `create_header` and `create_footer`, which #1621 removed). It reads the new ID from the API's reply (the old tools looked under the wrong key and fetched it again).
 
 **Steps**
 1. `create_doc(title="TC-DOC263", folder_id={FOLDER_ID}, content="Body")` → `{DOC}`
 2. `create_header_or_footer(doc_id={DOC}, kind="header", content="Top text")`
 3. `create_header_or_footer(doc_id={DOC}, kind="footer", content="Bottom text")`
 4. `create_header_or_footer(doc_id={DOC}, kind="header", content="More ")` (the doc already has a header)
-5. `create_header(doc_id={DOC}, header_type="FIRST_PAGE_HEADER")` and `create_footer(doc_id={DOC}, footer_type="FIRST_PAGE_FOOTER")`
-6. Open `{DOC}` in Playwright
+5. Open `{DOC}` in Playwright
 
 **Checks**
 - Step 2: `{docId, kind: "header", headerId}` with a non-empty `headerId` and no `warning`
 - Step 3: `{docId, kind: "footer", footerId}`, likewise
 - Step 4: the same `headerId` as step 2, no error
-- Step 5: each returns an `error` saying a first-page header (or footer) can't be created through the Docs API and pointing to the Docs UI, and neither makes a change (re-check in step 6)
-- Step 6: the page header reads `More Top text` and the footer `Bottom text`
+- Step 5: the page header reads `More Top text` and the footer `Bottom text`
 
 **Cleanup:** `delete_file` the doc
 

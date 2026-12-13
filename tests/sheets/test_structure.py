@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from mcp_gee_sweet.cache import SheetInfo
-from mcp_gee_sweet.deprecation import tool_deprecation
 from mcp_gee_sweet.tools.sheets import structure as sheets_structure_module
 
 
@@ -556,61 +555,8 @@ class TestCopySheet:
         assert result == {"sheetId": 9, "title": "Copy", "index": 3, "spreadsheetId": "src"}
 
 
-class TestCopySheetRenamedParams:
-    """copy_sheet's src_/dst_ parameters keep working for one release (#1526)."""
-
-    def _ctx(self):
-        mock = MagicMock()
-        (
-            mock.spreadsheets.return_value.sheets.return_value.copyTo.return_value.execute.return_value
-        ) = {"sheetId": 42, "title": "Copy of Sheet1", "index": 3}
-        cache = MagicMock()
-        cache.get_sheets.return_value = [SheetInfo(title="Sheet1", sheet_id=0)]
-        return _make_ctx(sheets_service=mock, cache=cache), mock
-
-    async def test_old_names_copy_and_rename_with_a_warning(self):
-        ctx, mock = self._ctx()
-        result = await _structure_tools["copy_sheet"](
-            src_spreadsheet="src",
-            src_sheet="Sheet1",
-            dst_spreadsheet="dst",
-            dst_sheet="Renamed",
-            ctx=ctx,
-        )
-        copy_to = mock.spreadsheets.return_value.sheets.return_value.copyTo
-        assert copy_to.call_args.kwargs["body"] == {"destinationSpreadsheetId": "dst"}
-        assert result["title"] == "Renamed"
-        assert result["spreadsheetId"] == "dst"
-        assert result["deprecation_warnings"] == [
-            f"`{old}` is deprecated: use `{new}`. `{old}` is removed in the next feature release."
-            for old, new in (
-                ("src_spreadsheet", "spreadsheet_id"),
-                ("src_sheet", "sheet"),
-                ("dst_spreadsheet", "destination_spreadsheet_id"),
-                ("dst_sheet", "new_name"),
-            )
-        ]
-
-    async def test_new_names_carry_no_warning(self):
-        ctx, _ = self._ctx()
-        result = await _structure_tools["copy_sheet"](
-            spreadsheet_id="src", sheet="Sheet1", destination_spreadsheet_id="dst", ctx=ctx
-        )
-        assert "deprecation_warnings" not in result
-
-    def test_signature_publishes_old_names_as_optional(self):
-        import inspect
-
-        params = inspect.signature(_structure_tools["copy_sheet"]).parameters
-        for old in ("src_spreadsheet", "src_sheet", "dst_spreadsheet", "dst_sheet"):
-            assert params[old].default is None
-
-
 class TestCopySheetInPlace:
-    """copy_sheet with no destination is duplicateSheet, the request the deprecated
-    duplicate_sheet sends; both tools run every test here (#1526)."""
-
-    _TOOLS = ("copy_sheet", "duplicate_sheet")
+    """copy_sheet with no destination is duplicateSheet (#1526)."""
 
     def _sheets_service(self, sheet_id=0, source_index=0, reply_props=None):
         mock = MagicMock()
@@ -640,75 +586,66 @@ class TestCopySheetInPlace:
         body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
         return body["requests"][0]["duplicateSheet"]
 
-    async def _call(self, name, svc, cache=None, **kwargs):
+    async def _call(self, svc, cache=None, **kwargs):
         ctx = _make_ctx(sheets_service=svc, cache=cache or self._cache_with_sheet(sheet_id=7))
         args = {"spreadsheet_id": "ss1", "sheet": "Sheet1"}
-        return await _structure_tools[name](ctx=ctx, **{**args, **kwargs})
+        return await _structure_tools["copy_sheet"](ctx=ctx, **{**args, **kwargs})
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_sends_duplicate_sheet_request_with_source_id(self, name):
+    async def test_sends_duplicate_sheet_request_with_source_id(self):
         svc = self._sheets_service(sheet_id=7, source_index=0)
-        await self._call(name, svc)
+        await self._call(svc)
         assert self._request(svc)["sourceSheetId"] == 7
         assert not svc.spreadsheets.return_value.sheets.return_value.copyTo.called
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_new_name_included_when_given(self, name):
+    async def test_new_name_included_when_given(self):
         svc = self._sheets_service(sheet_id=7)
-        await self._call(name, svc, new_name="My Copy")
+        await self._call(svc, new_name="My Copy")
         assert self._request(svc)["newSheetName"] == "My Copy"
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_insert_index_included_when_given(self, name):
+    async def test_insert_index_included_when_given(self):
         svc = self._sheets_service(sheet_id=7)
-        await self._call(name, svc, insert_index=3)
+        await self._call(svc, insert_index=3)
         assert self._request(svc)["insertSheetIndex"] == 3
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_explicit_insert_index_skips_source_index_lookup(self, name):
+    async def test_explicit_insert_index_skips_source_index_lookup(self):
         """When the caller supplies insert_index, no extra API call is needed to
         compute a default — the direct spreadsheets().get() (used only for that
         lookup) must not be invoked."""
         svc = self._sheets_service(sheet_id=7)
-        await self._call(name, svc, insert_index=3)
+        await self._call(svc, insert_index=3)
         assert not svc.spreadsheets.return_value.get.called
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_negative_insert_index_copies_nothing(self, name):
+    async def test_negative_insert_index_copies_nothing(self):
         svc = self._sheets_service(sheet_id=7)
-        result = await self._call(name, svc, insert_index=-2)
+        result = await self._call(svc, insert_index=-2)
         assert result == {"error": "insert_index must be non-negative, got -2"}
         assert not svc.spreadsheets.return_value.batchUpdate.called
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_new_name_omitted_when_not_given(self, name):
+    async def test_new_name_omitted_when_not_given(self):
         svc = self._sheets_service(sheet_id=7)
-        await self._call(name, svc)
+        await self._call(svc)
         assert "newSheetName" not in self._request(svc)
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_insert_index_defaults_to_immediately_after_source(self, name):
+    async def test_insert_index_defaults_to_immediately_after_source(self):
         """Matches Sheets' native UI 'Duplicate' behavior: the copy lands right
         after the source tab. The Sheets API's own default (observed via live
         QA) is index 0 regardless of source position, so this must be computed
         and passed explicitly rather than relying on the API's default."""
         svc = self._sheets_service(sheet_id=7, source_index=2)
-        await self._call(name, svc)
+        await self._call(svc)
         assert self._request(svc)["insertSheetIndex"] == 3
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_insert_index_omitted_when_source_index_lookup_fails(self, name):
+    async def test_insert_index_omitted_when_source_index_lookup_fails(self):
         svc = self._sheets_service(sheet_id=7)
         svc.spreadsheets.return_value.get.return_value.execute.return_value = {"sheets": []}
-        await self._call(name, svc)
+        await self._call(svc)
         assert "insertSheetIndex" not in self._request(svc)
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_returns_new_sheet_info(self, name):
+    async def test_returns_new_sheet_info(self):
         svc = self._sheets_service(
             sheet_id=7, reply_props={"sheetId": 99, "title": "Copy of Sheet1", "index": 2}
         )
-        result = await self._call(name, svc)
+        result = await self._call(svc)
         assert result == {
             "sheetId": 99,
             "title": "Copy of Sheet1",
@@ -716,23 +653,20 @@ class TestCopySheetInPlace:
             "spreadsheetId": "ss1",
         }
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_returns_error_when_source_sheet_not_found(self, name):
+    async def test_returns_error_when_source_sheet_not_found(self):
         svc = self._sheets_service(sheet_id=7)
         cache = self._cache_with_sheet(title="Other", sheet_id=7)
-        result = await self._call(name, svc, cache=cache, sheet="Missing")
+        result = await self._call(svc, cache=cache, sheet="Missing")
         assert result == {"error": "Sheet 'Missing' not found"}
         assert not svc.spreadsheets.return_value.batchUpdate.called
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_marks_cache_dirty_on_success(self, name):
+    async def test_marks_cache_dirty_on_success(self):
         svc = self._sheets_service(sheet_id=7)
         cache = self._cache_with_sheet(sheet_id=7)
-        await self._call(name, svc, cache=cache)
+        await self._call(svc, cache=cache)
         cache.mark_dirty.assert_called_with("ss1")
 
-    @pytest.mark.parametrize("name", _TOOLS)
-    async def test_forwards_drive_service_to_get_sheet_id(self, name, monkeypatch):
+    async def test_forwards_drive_service_to_get_sheet_id(self, monkeypatch):
         """Regression: this call site omitted drive_service, reintroducing the
         cache-poisoning bug fixed in #284 (modified_time silently disabled for
         all subsequent readers of the spreadsheet)."""
@@ -742,19 +676,8 @@ class TestCopySheetInPlace:
         ctx = _make_ctx(sheets_service=svc, cache=cache, drive_service=drive_svc)
         mock_get_sheet_id = AsyncMock(return_value=7)
         monkeypatch.setattr(sheets_structure_module, "_get_sheet_id", mock_get_sheet_id)
-        await _structure_tools[name](spreadsheet_id="ss1", sheet="Sheet1", ctx=ctx)
+        await _structure_tools["copy_sheet"](spreadsheet_id="ss1", sheet="Sheet1", ctx=ctx)
         mock_get_sheet_id.assert_called_once_with(svc, "ss1", "Sheet1", cache, drive_svc)
-
-    def test_duplicate_sheet_is_deprecated_for_copy_sheet(self):
-        deprecation = tool_deprecation(_structure_tools["duplicate_sheet"])
-        assert deprecation is not None
-        assert deprecation.use == "`copy_sheet` with no `destination_spreadsheet_id`"
-        assert _structure_tools["duplicate_sheet"].__doc__.startswith(
-            "Deprecated: use `copy_sheet`"
-        )
-
-    def test_copy_sheet_is_not_deprecated(self):
-        assert tool_deprecation(_structure_tools["copy_sheet"]) is None
 
 
 class TestRenameSheet:
@@ -844,134 +767,6 @@ class TestGetSheetIdCallSitesForwardDriveService:
             )
 
 
-class TestAddRows:
-    def _sheets_service(self, sheet_id=0):
-        mock = MagicMock()
-        mock.spreadsheets.return_value.get.return_value.execute.return_value = {
-            "sheets": [{"properties": {"title": "Sheet1", "sheetId": sheet_id}}]
-        }
-        mock.spreadsheets.return_value.batchUpdate.return_value.execute.return_value = {}
-        return mock
-
-    def _dimension_range(self, svc):
-        body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
-        return body["requests"][0]["insertDimension"]["range"]
-
-    async def test_default_start_is_zero(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["add_rows"](spreadsheet_id="ss1", sheet="Sheet1", count=3, ctx=ctx)
-        r = self._dimension_range(svc)
-        assert r["startIndex"] == 0
-        assert r["endIndex"] == 3
-        assert r["dimension"] == "ROWS"
-
-    async def test_explicit_start_row_used(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["add_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", count=2, start_row=5, ctx=ctx
-        )
-        r = self._dimension_range(svc)
-        assert r["startIndex"] == 5
-        assert r["endIndex"] == 7
-
-    async def test_returns_error_when_sheet_not_found(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["add_rows"](
-            spreadsheet_id="ss1", sheet="Missing", count=1, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_zero_count_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["add_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", count=0, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_count_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["add_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", count=-2, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_start_row_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["add_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", count=1, start_row=-1, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-
-class TestAddColumns:
-    def _sheets_service(self, sheet_id=0):
-        mock = MagicMock()
-        mock.spreadsheets.return_value.get.return_value.execute.return_value = {
-            "sheets": [{"properties": {"title": "Sheet1", "sheetId": sheet_id}}]
-        }
-        mock.spreadsheets.return_value.batchUpdate.return_value.execute.return_value = {}
-        return mock
-
-    def _dimension_range(self, svc):
-        body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
-        return body["requests"][0]["insertDimension"]["range"]
-
-    async def test_default_start_is_zero(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["add_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", count=3, ctx=ctx
-        )
-        r = self._dimension_range(svc)
-        assert r["startIndex"] == 0
-        assert r["endIndex"] == 3
-        assert r["dimension"] == "COLUMNS"
-
-    async def test_returns_error_when_sheet_not_found(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["add_columns"](
-            spreadsheet_id="ss1", sheet="Missing", count=1, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_zero_count_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["add_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", count=0, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_count_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["add_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", count=-1, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_start_column_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["add_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", count=1, start_column=-1, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-
 class TestDeleteSheet:
     def _sheets_service(self, sheet_id=7):
         mock = MagicMock()
@@ -1005,614 +800,6 @@ class TestDeleteSheet:
         ctx = _make_ctx(sheets_service=svc, cache=None)
         result = await _structure_tools["delete_sheet"](
             spreadsheet_id="ss1", sheet="Missing", ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-
-class TestDeleteRows:
-    def _sheets_service(self, sheet_id=0):
-        mock = MagicMock()
-        mock.spreadsheets.return_value.get.return_value.execute.return_value = {
-            "sheets": [{"properties": {"title": "Sheet1", "sheetId": sheet_id}}]
-        }
-        mock.spreadsheets.return_value.batchUpdate.return_value.execute.return_value = {}
-        return mock
-
-    def _dimension_range(self, svc):
-        body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
-        return body["requests"][0]["deleteDimension"]["range"]
-
-    async def test_single_row_end_index_is_start_plus_one(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["delete_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=3, ctx=ctx
-        )
-        r = self._dimension_range(svc)
-        assert r["startIndex"] == 3
-        assert r["endIndex"] == 4
-        assert r["dimension"] == "ROWS"
-
-    async def test_range_of_rows_end_index_is_inclusive(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["delete_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=2, end_row=5, ctx=ctx
-        )
-        r = self._dimension_range(svc)
-        assert r["startIndex"] == 2
-        assert r["endIndex"] == 6  # end_row=5 inclusive → exclusive index 6
-
-    async def test_returns_error_when_sheet_not_found(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["delete_rows"](
-            spreadsheet_id="ss1", sheet="Missing", start_row=0, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_end_row_before_start_row_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["delete_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=5, end_row=2, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_start_row_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["delete_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=-1, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-
-class TestDeleteColumns:
-    def _sheets_service(self, sheet_id=0):
-        mock = MagicMock()
-        mock.spreadsheets.return_value.get.return_value.execute.return_value = {
-            "sheets": [{"properties": {"title": "Sheet1", "sheetId": sheet_id}}]
-        }
-        mock.spreadsheets.return_value.batchUpdate.return_value.execute.return_value = {}
-        return mock
-
-    def _dimension_range(self, svc):
-        body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
-        return body["requests"][0]["deleteDimension"]["range"]
-
-    async def test_single_column_end_index_is_start_plus_one(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["delete_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=0, ctx=ctx
-        )
-        r = self._dimension_range(svc)
-        assert r["startIndex"] == 0
-        assert r["endIndex"] == 1
-        assert r["dimension"] == "COLUMNS"
-
-    async def test_range_of_columns_end_index_is_inclusive(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["delete_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=1, end_column=3, ctx=ctx
-        )
-        r = self._dimension_range(svc)
-        assert r["startIndex"] == 1
-        assert r["endIndex"] == 4  # end_column=3 inclusive → exclusive index 4
-
-    async def test_returns_error_when_sheet_not_found(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["delete_columns"](
-            spreadsheet_id="ss1", sheet="Missing", start_column=0, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_end_column_before_start_column_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["delete_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=5, end_column=2, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_start_column_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["delete_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=-1, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-
-class TestHideRows:
-    def _sheets_service(self, sheet_id=0):
-        mock = MagicMock()
-        mock.spreadsheets.return_value.get.return_value.execute.return_value = {
-            "sheets": [{"properties": {"title": "Sheet1", "sheetId": sheet_id}}]
-        }
-        mock.spreadsheets.return_value.batchUpdate.return_value.execute.return_value = {}
-        return mock
-
-    def _dimension_request(self, svc):
-        body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
-        return body["requests"][0]["updateDimensionProperties"]
-
-    async def test_single_row_end_index_is_start_plus_one(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["hide_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=3, ctx=ctx
-        )
-        req = self._dimension_request(svc)
-        assert req["range"]["startIndex"] == 3
-        assert req["range"]["endIndex"] == 4
-        assert req["range"]["dimension"] == "ROWS"
-        assert req["properties"] == {"hiddenByUser": True}
-        assert req["fields"] == "hiddenByUser"
-
-    async def test_range_of_rows_end_index_is_inclusive(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["hide_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=2, end_row=5, ctx=ctx
-        )
-        req = self._dimension_request(svc)
-        assert req["range"]["startIndex"] == 2
-        assert req["range"]["endIndex"] == 6  # end_row=5 inclusive → exclusive index 6
-
-    async def test_returns_error_when_sheet_not_found(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["hide_rows"](
-            spreadsheet_id="ss1", sheet="Missing", start_row=0, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_end_row_before_start_row_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["hide_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=5, end_row=2, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_start_row_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["hide_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=-1, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-
-class TestUnhideRows:
-    def _sheets_service(self, sheet_id=0):
-        mock = MagicMock()
-        mock.spreadsheets.return_value.get.return_value.execute.return_value = {
-            "sheets": [{"properties": {"title": "Sheet1", "sheetId": sheet_id}}]
-        }
-        mock.spreadsheets.return_value.batchUpdate.return_value.execute.return_value = {}
-        return mock
-
-    def _dimension_request(self, svc):
-        body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
-        return body["requests"][0]["updateDimensionProperties"]
-
-    async def test_single_row_sets_hidden_false(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["unhide_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=3, ctx=ctx
-        )
-        req = self._dimension_request(svc)
-        assert req["range"]["startIndex"] == 3
-        assert req["range"]["endIndex"] == 4
-        assert req["range"]["dimension"] == "ROWS"
-        assert req["properties"] == {"hiddenByUser": False}
-
-    async def test_range_of_rows_end_index_is_inclusive(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["unhide_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=2, end_row=5, ctx=ctx
-        )
-        req = self._dimension_request(svc)
-        assert req["range"]["startIndex"] == 2
-        assert req["range"]["endIndex"] == 6
-
-    async def test_returns_error_when_sheet_not_found(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["unhide_rows"](
-            spreadsheet_id="ss1", sheet="Missing", start_row=0, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_end_row_before_start_row_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["unhide_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=5, end_row=2, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_start_row_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["unhide_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=-1, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-
-class TestHideColumns:
-    def _sheets_service(self, sheet_id=0):
-        mock = MagicMock()
-        mock.spreadsheets.return_value.get.return_value.execute.return_value = {
-            "sheets": [{"properties": {"title": "Sheet1", "sheetId": sheet_id}}]
-        }
-        mock.spreadsheets.return_value.batchUpdate.return_value.execute.return_value = {}
-        return mock
-
-    def _dimension_request(self, svc):
-        body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
-        return body["requests"][0]["updateDimensionProperties"]
-
-    async def test_single_column_end_index_is_start_plus_one(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["hide_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=0, ctx=ctx
-        )
-        req = self._dimension_request(svc)
-        assert req["range"]["startIndex"] == 0
-        assert req["range"]["endIndex"] == 1
-        assert req["range"]["dimension"] == "COLUMNS"
-        assert req["properties"] == {"hiddenByUser": True}
-
-    async def test_range_of_columns_end_index_is_inclusive(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["hide_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=1, end_column=3, ctx=ctx
-        )
-        req = self._dimension_request(svc)
-        assert req["range"]["startIndex"] == 1
-        assert req["range"]["endIndex"] == 4  # end_column=3 inclusive → exclusive index 4
-
-    async def test_returns_error_when_sheet_not_found(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["hide_columns"](
-            spreadsheet_id="ss1", sheet="Missing", start_column=0, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_end_column_before_start_column_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["hide_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=5, end_column=2, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_start_column_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["hide_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=-1, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-
-class TestUnhideColumns:
-    def _sheets_service(self, sheet_id=0):
-        mock = MagicMock()
-        mock.spreadsheets.return_value.get.return_value.execute.return_value = {
-            "sheets": [{"properties": {"title": "Sheet1", "sheetId": sheet_id}}]
-        }
-        mock.spreadsheets.return_value.batchUpdate.return_value.execute.return_value = {}
-        return mock
-
-    def _dimension_request(self, svc):
-        body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
-        return body["requests"][0]["updateDimensionProperties"]
-
-    async def test_single_column_sets_hidden_false(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["unhide_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=0, ctx=ctx
-        )
-        req = self._dimension_request(svc)
-        assert req["range"]["startIndex"] == 0
-        assert req["range"]["endIndex"] == 1
-        assert req["range"]["dimension"] == "COLUMNS"
-        assert req["properties"] == {"hiddenByUser": False}
-
-    async def test_range_of_columns_end_index_is_inclusive(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["unhide_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=1, end_column=3, ctx=ctx
-        )
-        req = self._dimension_request(svc)
-        assert req["range"]["startIndex"] == 1
-        assert req["range"]["endIndex"] == 4
-
-    async def test_returns_error_when_sheet_not_found(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["unhide_columns"](
-            spreadsheet_id="ss1", sheet="Missing", start_column=0, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_end_column_before_start_column_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["unhide_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=5, end_column=2, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_start_column_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["unhide_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=-1, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-
-class TestResizeRows:
-    def _sheets_service(self, sheet_id=0):
-        mock = MagicMock()
-        mock.spreadsheets.return_value.get.return_value.execute.return_value = {
-            "sheets": [{"properties": {"title": "Sheet1", "sheetId": sheet_id}}]
-        }
-        mock.spreadsheets.return_value.batchUpdate.return_value.execute.return_value = {}
-        return mock
-
-    def _request(self, svc):
-        body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
-        return body["requests"][0]
-
-    async def test_pixel_size_sets_updateDimensionProperties(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["resize_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=3, pixel_size=50, ctx=ctx
-        )
-        req = self._request(svc)["updateDimensionProperties"]
-        assert req["range"]["startIndex"] == 3
-        assert req["range"]["endIndex"] == 4
-        assert req["range"]["dimension"] == "ROWS"
-        assert req["properties"] == {"pixelSize": 50}
-        assert req["fields"] == "pixelSize"
-
-    async def test_range_of_rows_end_index_is_inclusive(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["resize_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=2, end_row=5, pixel_size=30, ctx=ctx
-        )
-        req = self._request(svc)["updateDimensionProperties"]
-        assert req["range"]["startIndex"] == 2
-        assert req["range"]["endIndex"] == 6  # end_row=5 inclusive → exclusive index 6
-
-    async def test_auto_resize_sets_autoResizeDimensions(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["resize_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=3, auto_resize=True, ctx=ctx
-        )
-        req = self._request(svc)["autoResizeDimensions"]
-        assert req["dimensions"]["startIndex"] == 3
-        assert req["dimensions"]["endIndex"] == 4
-        assert req["dimensions"]["dimension"] == "ROWS"
-
-    async def test_returns_error_when_neither_option_given(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=0, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_returns_error_when_both_options_given(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_rows"](
-            spreadsheet_id="ss1",
-            sheet="Sheet1",
-            start_row=0,
-            pixel_size=50,
-            auto_resize=True,
-            ctx=ctx,
-        )
-        assert "error" in result
-
-    async def test_returns_error_when_sheet_not_found(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_rows"](
-            spreadsheet_id="ss1", sheet="Missing", start_row=0, pixel_size=50, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_bad_sheet_name_reported_before_missing_params(self):
-        # Sheet lookup must be checked before the pixel_size/auto_resize mutual
-        # exclusivity check, matching format_cells' sheet-first ordering — a bad
-        # sheet name should surface its own error, not mask it behind a params error.
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_rows"](
-            spreadsheet_id="ss1", sheet="Missing", start_row=0, ctx=ctx
-        )
-        assert "not found" in result["error"]
-
-    async def test_non_positive_pixel_size_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=0, pixel_size=0, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_end_row_before_start_row_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=5, end_row=2, pixel_size=50, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_start_row_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_rows"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_row=-1, pixel_size=50, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-
-class TestResizeColumns:
-    def _sheets_service(self, sheet_id=0):
-        mock = MagicMock()
-        mock.spreadsheets.return_value.get.return_value.execute.return_value = {
-            "sheets": [{"properties": {"title": "Sheet1", "sheetId": sheet_id}}]
-        }
-        mock.spreadsheets.return_value.batchUpdate.return_value.execute.return_value = {}
-        return mock
-
-    def _request(self, svc):
-        body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
-        return body["requests"][0]
-
-    async def test_pixel_size_sets_updateDimensionProperties(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["resize_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=0, pixel_size=120, ctx=ctx
-        )
-        req = self._request(svc)["updateDimensionProperties"]
-        assert req["range"]["startIndex"] == 0
-        assert req["range"]["endIndex"] == 1
-        assert req["range"]["dimension"] == "COLUMNS"
-        assert req["properties"] == {"pixelSize": 120}
-        assert req["fields"] == "pixelSize"
-
-    async def test_range_of_columns_end_index_is_inclusive(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["resize_columns"](
-            spreadsheet_id="ss1",
-            sheet="Sheet1",
-            start_column=1,
-            end_column=3,
-            pixel_size=80,
-            ctx=ctx,
-        )
-        req = self._request(svc)["updateDimensionProperties"]
-        assert req["range"]["startIndex"] == 1
-        assert req["range"]["endIndex"] == 4  # end_column=3 inclusive → exclusive index 4
-
-    async def test_auto_resize_sets_autoResizeDimensions(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        await _structure_tools["resize_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=0, auto_resize=True, ctx=ctx
-        )
-        req = self._request(svc)["autoResizeDimensions"]
-        assert req["dimensions"]["startIndex"] == 0
-        assert req["dimensions"]["endIndex"] == 1
-        assert req["dimensions"]["dimension"] == "COLUMNS"
-
-    async def test_returns_error_when_neither_option_given(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=0, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_returns_error_when_both_options_given(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_columns"](
-            spreadsheet_id="ss1",
-            sheet="Sheet1",
-            start_column=0,
-            pixel_size=80,
-            auto_resize=True,
-            ctx=ctx,
-        )
-        assert "error" in result
-
-    async def test_returns_error_when_sheet_not_found(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_columns"](
-            spreadsheet_id="ss1", sheet="Missing", start_column=0, pixel_size=80, ctx=ctx
-        )
-        assert "error" in result
-
-    async def test_bad_sheet_name_reported_before_missing_params(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_columns"](
-            spreadsheet_id="ss1", sheet="Missing", start_column=0, ctx=ctx
-        )
-        assert "not found" in result["error"]
-
-    async def test_non_positive_pixel_size_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=0, pixel_size=-5, ctx=ctx
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_end_column_before_start_column_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_columns"](
-            spreadsheet_id="ss1",
-            sheet="Sheet1",
-            start_column=5,
-            end_column=2,
-            pixel_size=80,
-            ctx=ctx,
-        )
-        assert "error" in result
-        assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    async def test_negative_start_column_returns_error_without_api_call(self):
-        svc = self._sheets_service()
-        ctx = _make_ctx(sheets_service=svc, cache=None)
-        result = await _structure_tools["resize_columns"](
-            spreadsheet_id="ss1", sheet="Sheet1", start_column=-1, pixel_size=80, ctx=ctx
         )
         assert "error" in result
         assert not svc.spreadsheets.return_value.batchUpdate.called
@@ -1920,7 +1107,7 @@ class TestUpdateBorders:
     async def test_validation_runs_before_sheet_lookup(self):
         # A bad style paired with a bad sheet name should surface the (cheap,
         # local) validation error without ever paying for the sheet-name
-        # lookup — matching add_chart/resize_rows/resize_columns' own
+        # lookup — matching add_chart's own
         # cheap-params-first ordering (issue #330).
         svc = self._sheets_service()
         ctx = _make_ctx(sheets_service=svc, cache=None)
@@ -2939,33 +2126,6 @@ async def _run_dimension_tool(name, **kwargs):
 
 _API_DIMENSION = {"rows": "ROWS", "columns": "COLUMNS"}
 
-# Each deprecated tool with a call in its own parameters, and its replacement with
-# the same call in the new parameters. Both must send the same request.
-_REPLACED_CALLS = [
-    ("add_rows", {"count": 2, "start_row": 4}, "add_rows_or_columns",
-     {"dimension": "rows", "count": 2, "start": 4}),
-    ("add_columns", {"count": 2, "start_column": 4}, "add_rows_or_columns",
-     {"dimension": "columns", "count": 2, "start": 4}),
-    ("add_rows", {"count": 1}, "add_rows_or_columns", {"dimension": "rows", "count": 1}),
-    ("delete_rows", {"start_row": 1, "end_row": 3}, "delete_rows_or_columns",
-     {"dimension": "rows", "start": 1, "end": 3}),
-    ("delete_columns", {"start_column": 1}, "delete_rows_or_columns",
-     {"dimension": "columns", "start": 1}),
-    ("hide_rows", {"start_row": 2, "end_row": 5}, "hide_rows_or_columns",
-     {"dimension": "rows", "start": 2, "end": 5}),
-    ("unhide_rows", {"start_row": 2}, "hide_rows_or_columns",
-     {"dimension": "rows", "start": 2, "hidden": False}),
-    ("hide_columns", {"start_column": 0, "end_column": 1}, "hide_rows_or_columns",
-     {"dimension": "columns", "start": 0, "end": 1, "hidden": True}),
-    ("unhide_columns", {"start_column": 3}, "hide_rows_or_columns",
-     {"dimension": "columns", "start": 3, "hidden": False}),
-    ("resize_rows", {"start_row": 3, "pixel_size": 40}, "resize_rows_or_columns",
-     {"dimension": "rows", "start": 3, "pixel_size": 40}),
-    ("resize_columns", {"start_column": 0, "end_column": 2, "auto_resize": True},
-     "resize_rows_or_columns",
-     {"dimension": "columns", "start": 0, "end": 2, "auto_resize": True}),
-]  # fmt: skip
-
 # The minimum arguments each new tool needs beyond spreadsheet_id/sheet/dimension.
 _ROWS_OR_COLUMNS_TOOLS = {
     "add_rows_or_columns": {"count": 1},
@@ -2976,14 +2136,6 @@ _ROWS_OR_COLUMNS_TOOLS = {
 
 
 class TestRowsOrColumnsTools:
-    @pytest.mark.parametrize(("old", "old_kwargs", "new", "new_kwargs"), _REPLACED_CALLS)
-    async def test_sends_the_same_request_as_the_tool_it_replaces(
-        self, old, old_kwargs, new, new_kwargs
-    ):
-        old_svc, _ = await _run_dimension_tool(old, **old_kwargs)
-        new_svc, _ = await _run_dimension_tool(new, **new_kwargs)
-        assert _sent_request(new_svc) == _sent_request(old_svc)
-
     @pytest.mark.parametrize("dimension", ["rows", "columns"])
     async def test_add_inserts_count_at_start(self, dimension):
         svc, _ = await _run_dimension_tool(
@@ -3057,19 +2209,51 @@ class TestRowsOrColumnsTools:
         [
             ("add_rows_or_columns", {"count": 1, "start": -1}, "start must be non-negative"),
             ("add_rows_or_columns", {"count": 0}, "count"),
+            ("add_rows_or_columns", {"count": -2}, "count"),
             ("delete_rows_or_columns", {"start": -1}, "start must be non-negative"),
             ("delete_rows_or_columns", {"start": 5, "end": 2}, "end"),
             ("hide_rows_or_columns", {"start": -1}, "start must be non-negative"),
             ("hide_rows_or_columns", {"start": 5, "end": 2}, "end"),
+            ("hide_rows_or_columns", {"start": -1, "hidden": False}, "start must be non-negative"),
+            ("hide_rows_or_columns", {"start": 5, "end": 2, "hidden": False}, "end"),
             ("resize_rows_or_columns", {"start": 0}, "pixel_size or set auto_resize"),
+            (
+                "resize_rows_or_columns",
+                {"start": 0, "pixel_size": 50, "auto_resize": True},
+                "only one of pixel_size or auto_resize",
+            ),
+            (
+                "resize_rows_or_columns",
+                {"start": -1, "pixel_size": 9},
+                "start must be non-negative",
+            ),
             ("resize_rows_or_columns", {"start": 5, "end": 2, "pixel_size": 9}, "end"),
             ("resize_rows_or_columns", {"start": 0, "pixel_size": 0}, "pixel_size"),
+            ("resize_rows_or_columns", {"start": 0, "pixel_size": -5}, "pixel_size"),
         ],
     )
-    async def test_invalid_arguments_return_error_without_api_call(self, name, kwargs, message):
-        svc, result = await _run_dimension_tool(name, dimension="rows", **kwargs)
+    @pytest.mark.parametrize("dimension", ["rows", "columns"])
+    async def test_invalid_arguments_return_error_without_api_call(
+        self, name, kwargs, message, dimension
+    ):
+        svc, result = await _run_dimension_tool(name, dimension=dimension, **kwargs)
         assert message in result["error"]
         assert not svc.spreadsheets.return_value.batchUpdate.called
+
+    @pytest.mark.parametrize("dimension", ["rows", "columns"])
+    async def test_delete_defaults_to_one(self, dimension):
+        svc, _ = await _run_dimension_tool("delete_rows_or_columns", dimension=dimension, start=3)
+        rng = _sent_request(svc)["deleteDimension"]["range"]
+        assert (rng["startIndex"], rng["endIndex"]) == (3, 4)
+
+    async def test_resize_reports_a_missing_sheet_before_missing_size(self):
+        """The sheet lookup comes before the pixel_size/auto_resize check, matching
+        format_cells' sheet-first ordering: a bad sheet name surfaces its own error
+        rather than hiding behind a parameter error."""
+        _, result = await _run_dimension_tool(
+            "resize_rows_or_columns", sheet="Missing", dimension="rows", start=0
+        )
+        assert "not found" in result["error"]
 
     @pytest.mark.parametrize("name", sorted(_ROWS_OR_COLUMNS_TOOLS))
     async def test_unknown_dimension_returns_error_before_any_api_call(self, name):
@@ -3088,15 +2272,3 @@ class TestRowsOrColumnsTools:
         )
         assert "not found" in result["error"]
         assert not svc.spreadsheets.return_value.batchUpdate.called
-
-    @pytest.mark.parametrize("old", sorted({call[0] for call in _REPLACED_CALLS}))
-    def test_replaced_tool_is_deprecated_naming_its_replacement(self, old):
-        deprecation = tool_deprecation(_structure_tools[old])
-        replacement = next(new for o, _, new, _ in _REPLACED_CALLS if o == old)
-        assert deprecation is not None
-        assert deprecation.use.startswith(f"`{replacement}` with `dimension=")
-        assert _structure_tools[old].__doc__.startswith(f"Deprecated: use `{replacement}`")
-
-    @pytest.mark.parametrize("name", sorted(_ROWS_OR_COLUMNS_TOOLS))
-    def test_new_tool_is_not_deprecated(self, name):
-        assert tool_deprecation(_structure_tools[name]) is None

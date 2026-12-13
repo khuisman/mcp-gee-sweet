@@ -114,8 +114,6 @@ class TestNoPreParsedTextParameters:
             "list_messages.query",
             "add_chart.title",
             "search_files.query",
-            "copy_sheet.sheet",  # widened by renamed_params
-            "add_file_comment.doc_id",  # an old name renamed_params adds
         } <= {p.id for p in _TEXT_FIELDS}
         assert {
             "get_sheet_data.local_path",

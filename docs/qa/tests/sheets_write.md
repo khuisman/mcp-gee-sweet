@@ -531,16 +531,18 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ---
 
-## `add_rows`
+## `add_rows_or_columns` (rows)
 
 ### TC-W10: Add row at beginning (no position specified)
 
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
+
 **Prompt**
-> "Add 1 row at the very beginning of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1 row at the very beginning of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1)`"
 
 **Checks**
 - New blank row appears above the current row 1 (headers pushed to row 2)
-- `inheritFromBefore=False` (inserting at index 0 — no row above to inherit from)
+- `inheritFromBefore=False` (inserting at index 0 — no row above to inherit from; `TestRowsOrColumnsTools::test_add_defaults_to_the_beginning_without_inheriting`)
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
@@ -551,8 +553,10 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ### TC-W11: Add row at explicit position ⚠️ destructive
 
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
+
 **Prompt**
-> "Add 1 row after row 3 of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1 row after row 3 of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1, start=3)`"
 
 **Checks**
 - New blank row at position 4
@@ -570,15 +574,17 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ---
 
-### TC-W12: start_row=0 — inheritFromBefore=False
+### TC-W12: start=0 — inheritFromBefore=False
+
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
 
 **Prompt**
-> "Add 1 row at position 0 (the very first row) of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1 row at position 0 (the very first row) of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1, start=0)`"
 
 **Checks**
 - Row inserted at the top
 - `inheritFromBefore` is False (0 is not > 0)
-- 🔍 **Product decision:** is `start_row=0` meaningfully different from `start_row=None`?
+- 🔍 **Product decision:** is `start=0` meaningfully different from `start=None`?
 
 **Result (2026-09-04) ✅ PASS**
 add 1 row start_row=0 → inserted at top, same as no-position. inheritFromBefore request shape unit-level
@@ -592,10 +598,12 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ---
 
-### TC-W13: start_row=1 — inheritFromBefore=True
+### TC-W13: start=1 — inheritFromBefore=True
+
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
 
 **Prompt**
-> "Add 1 row at position 1 in the Sales sheet of {SPREADSHEET_ID}"
+> "Add 1 row at position 1 in the Sales sheet of {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1, start=1)`"
 
 **Checks**
 - Row inserted at index 1 (after the first row)
@@ -615,8 +623,10 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ### TC-W14: Add multiple rows at once
 
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
+
 **Prompt**
-> "Add 5 blank rows at the end of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 5 blank rows at the end of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=5, start=<the sheet's current row count>)`"
 
 **Checks**
 - 5 new rows appear
@@ -636,8 +646,10 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ### TC-W15: Invalid sheet name
 
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
+
 **Prompt**
-> "Add 1 row to a sheet called 'NoSuchSheet' in {SPREADSHEET_ID}"
+> "Call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"rows\", count=1)` and report the raw result"
 
 **Checks**
 - Returns `{"error": ...}` without calling the Sheets API
@@ -657,8 +669,10 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ### TC-W16: Large count value
 
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
+
 **Prompt**
-> "Add 1000 rows to the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1000 rows to the Sales sheet in {SPREADSHEET_ID}, at the end so the copy stays usable: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1000, start=<the sheet's current row count>)`"
 
 **Checks**
 - Succeeds or returns a clear API limit error
@@ -676,12 +690,14 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ---
 
-## `add_columns`
+## `add_rows_or_columns` (columns)
 
 ### TC-W17: Add column at beginning (no position specified)
 
+Moved to `add_rows_or_columns` by #1621: `add_columns` was removed.
+
 **Prompt**
-> "Add 1 column at the very beginning of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1 column at the very beginning of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=1)`"
 
 **Checks**
 - New blank column A; existing columns shift right (Product moves to B)
@@ -699,10 +715,12 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ---
 
-### TC-W18: start_column=0 — inheritFromBefore=False
+### TC-W18: start=0 — inheritFromBefore=False
+
+Moved to `add_rows_or_columns` by #1621: `add_columns` was removed.
 
 **Prompt**
-> "Add 1 column at position 0 of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1 column at position 0 of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=1, start=0)`"
 
 **Checks**
 - Column inserted at the leftmost position
@@ -720,10 +738,12 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ---
 
-### TC-W19: start_column=1 — inheritFromBefore=True
+### TC-W19: start=1 — inheritFromBefore=True
+
+Moved to `add_rows_or_columns` by #1621: `add_columns` was removed.
 
 **Prompt**
-> "Add 1 column at position 1 in the Sales sheet of {SPREADSHEET_ID}"
+> "Add 1 column at position 1 in the Sales sheet of {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=1, start=1)`"
 
 **Checks**
 - Column inserted after column A
@@ -743,8 +763,10 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 ### TC-W20: Add multiple columns
 
+Moved to `add_rows_or_columns` by #1621: `add_columns` was removed.
+
 **Prompt**
-> "Add 3 columns at position 2 in the Sales sheet of {SPREADSHEET_ID}"
+> "Add 3 columns at position 2 in the Sales sheet of {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=3, start=2)`"
 
 **Checks**
 - 3 new blank columns inserted at the correct position

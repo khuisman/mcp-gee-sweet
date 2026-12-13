@@ -1779,7 +1779,7 @@ How our converter (EP-1 to EP-4 and EP-8) renders a soft break (a space) and a h
 **Checks**
 - LM-04: on screen 3. 4. 5., aligned like the list in LM-02. `get_doc_structure` shows three unbulleted paragraphs, "3.`\t`Three" and so on, with `indentFirstLine` 18 and `indentStart` 36.
 - LX-09: on screen 1., the code block at the margin, 2. Both items share one `listId`; the code block has no `bullet` and no indent.
-- Existing Doc: `write_doc_content` with LM-04 keeps the Doc's header and its changed named style (`get_doc_named_styles`), which a Drive import would have removed.
+- Existing Doc: `write_doc_content` with LM-04 keeps the Doc's header and its changed named style (`get_doc_theme(doc_id=..., source="named_styles")`), which a Drive import would have removed.
 - HTML through EP-1: `<ol reversed start="3">` with three items shows 3. 2. 1.; `<ol><li value="5">a</li><li>b</li></ol>` shows 5. 6.
 - Hand-numbered heading: a Doc with a real `HEADING_2` "1.`\t`Introduction" and a `#1-introduction` link written by `write_doc_content` keeps a working link.
 - Round trip: `get_doc_as_markdown` on the LM-04 Doc returns `3. Three`, `4. Four` and `5. Five` with no backslashes, and on the LX-09 Doc `1.`, a fence, `2.`.

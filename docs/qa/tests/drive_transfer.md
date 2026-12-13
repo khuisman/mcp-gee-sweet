@@ -396,7 +396,7 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 - Call `upload_local_file(local_path="/tmp/qa-convert.md", parent_folder_id="{FOLDER_ID}", convert=true)`
 - Response has no `error` key
 - File's `mimeType` is `application/vnd.google-apps.document`, not `text/markdown`
-- `get_doc_content` on the returned `fileId` returns readable text matching the markdown source (heading and paragraph both present)
+- `get_doc_as_markdown(doc_id=<the returned fileId>)` returns `markdown` matching the markdown source (heading and paragraph both present)
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
@@ -622,7 +622,7 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 - Call `upload_local_folder(local_path="/tmp/qa-folder-240/", parent_folder_id="{FOLDER_ID}", convert=true)`
 - Both `a.csv` and `b.md` appear in `uploaded`, `failed` is empty
 - `list_files` on `{FOLDER_ID}` shows `a.csv`'s Drive `mimeType` as `application/vnd.google-apps.spreadsheet` and `b.md`'s as `application/vnd.google-apps.document` — not their raw MIME types
-- `get_sheet_data`/`get_doc_content` against the respective returned content confirms Drive actually imported it, not just relabeled the MIME type
+- `get_sheet_data` on `a.csv`'s file ID and `get_doc_as_markdown(doc_id=<b.md's file ID>)` return the files' content, confirming Drive actually imported it, not just relabeled the MIME type
 
 **Teardown**
 Delete both converted files from `{FOLDER_ID}`. Remove `/tmp/qa-folder-240/`.
@@ -1366,7 +1366,7 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 - Call `sync_folder(folder_id="{FOLDER_ID}", local_path="/tmp/qa-sync-211/", direction="upload", convert_markdown=true)`
 - `uploaded` contains `notes.md`
 - `list_files` on `{FOLDER_ID}` shows the new file's `mimeType` as `application/vnd.google-apps.document`, still named `notes.md` (not renamed, not `.gdoc`)
-- `get_doc_content` on the new file's ID returns readable text matching the markdown source
+- `get_doc_as_markdown(doc_id=<the new file's ID>)` returns `markdown` matching the markdown source
 
 **Result (2026-07-25) ✅ PASS** Ran against a throwaway scratch subfolder of `{FOLDER_ID}` (not the shared top level, per `run.md`'s pollution guidance). `uploaded: ["notes.md"]`; `list_files` showed `mimeType: application/vnd.google-apps.document`, name still `notes.md`; `get_doc_content` returned the markdown source as readable text.
 
@@ -1409,7 +1409,7 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Checks**
 - `notes.md` appears in `uploaded`
 - `list_files` on `{FOLDER_ID}` still shows only one `notes.md` file (same `fileId` as TC-D217/218 — updated, not recreated)
-- `get_doc_content` on that file shows the new paragraph
+- `refresh_cache(doc_id=<that file's ID>)` (TC-D217 read it into the doc cache, which `sync_folder` doesn't invalidate), then `get_doc_as_markdown(doc_id=<that file's ID>)`: its `markdown` shows the new paragraph
 
 **Result, round 1 (2026-07-25) ✅ PASS** `uploaded: ["notes.md"]`; same file ID as TC-D217/218 (updated via `files().update()`, not recreated); `get_doc_content` showed both the original and new paragraph. Note: on this `update()` path Drive respected the `modifiedTime` we set exactly (`15:03:53.000Z`, no conversion-latency drift) — unlike the `create()` path in TC-D217/218, which is the asymmetry behind that failure.
 
@@ -1493,7 +1493,7 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 - Call `sync_folder(folder_id="{FOLDER_ID}", local_path="/tmp/qa-sync-222/", direction="bidirectional", convert_markdown=true)`
 - `notes.md` appears in `uploaded` (the local file is treated as local-only and converted into a *new* Doc — it does not match the pre-existing unrelated one)
 - `list_files` on `{FOLDER_ID}` now shows **two** files named `notes.md` (the original unrelated Doc, untouched, plus the newly-created converted one)
-- `get_doc_content` on the original Doc's ID still returns the original placeholder content — confirming it was never overwritten
+- `get_doc_as_markdown(doc_id=<the original Doc's ID>)` still returns the original placeholder content — confirming it was never overwritten
 
 **Result (2026-07-25) ✅ PASS** `uploaded: ["notes.md"]`; `list_files` showed two `notes.md` files after the sync (the pre-existing unrelated Doc plus a newly-created converted one, distinct IDs); `get_doc_content` on the original Doc's ID returned `"ORIGINAL unrelated Doc content — never touched by conversion."` unchanged — confirms the `properties`-marker fix prevents the collision.
 
@@ -2022,7 +2022,7 @@ Locally, create `/tmp/qa-sync-328b/sub/local.txt` with content `hello`.
 
 **Checks**
 - `uploaded` includes `sub/local.txt`
-- A new Drive folder named `sub` now exists inside `{FOLDER_ID}` (via `list_folders` or `list_files`), containing `local.txt`
+- A new Drive folder named `sub` now exists inside `{FOLDER_ID}` (via `list_files` or `search_files(mime_type="application/vnd.google-apps.folder", folder_id={FOLDER_ID})`), containing `local.txt`
 - `failed` is empty (happy path — the try/except added around folder creation doesn't change success behavior)
 
 **Result (2026-07-17) ✅ PASS**
@@ -3597,7 +3597,7 @@ Create a scratch Drive folder `{FOLDER_ID}`. Locally, create `/tmp/qa-271/` cont
 - A scratch-script `files().list(fields="files(name,properties)")` after call 1 shows on every Doc `geeSweetSourceMtime`, equal to that local file's mtime to the microsecond (`YYYY-MM-DDTHH:MM:SS.ffffffZ`); `geeSweetUploadedAt`, within a minute of call 1; and no `geeSweetBaselineRevision`.
 - Call 2: all 6 names are in `skipped`, and `conflicts == []` and `failed == []`, even for any Doc whose `get_file_metadata` `modified_time` has drifted from its local mtime. Afterwards each Doc carries `geeSweetImportRevision`, equal to the only revision ID `list_revisions` returns for it.
 - Call 4: the `a.md` action is `conflict`, with a reason starting "edited in Drive since the last upload". The other 5 are `skip`. `get_file_metadata` on `a.md` may still show the pre-edit `modified_time`, which is expected, and is exactly what used to hide the edit.
-- Call 5: `conflicts == ["a.md"]`, the other 5 are in `skipped`, and `uploaded == []`. `get_doc_content` on `a.md` still contains "Drive edit".
+- Call 5: `conflicts == ["a.md"]`, the other 5 are in `skipped`, and `uploaded == []`. `get_doc_as_markdown(doc_id={ID of a.md})`'s `markdown` still contains "Drive edit".
 - Call 6: the same as call 5. No drift-induced conflict appears on `b.md`–`f.md`.
 
 **Teardown**
@@ -3636,7 +3636,7 @@ Create a scratch Drive folder `{FOLDER_ID}` and `/tmp/qa-272/` containing `x.md`
 - Call 1: `uploaded == ["x.md"]` and `y.md` is in `skipped`. The same file ID is reused (not a new Doc). The scratch-script properties listing shows `x.md` with `geeSweetBaselineRevision` equal to its pre-upload latest revision ID (from `list_revisions` before call 1), a new `geeSweetSourceMtime`, and no `geeSweetImportRevision`.
 - Call 2: both names are in `skipped`, and `x.md` now carries `geeSweetImportRevision`, equal to the revision after the baseline. If call 2 runs before Drive lists the new revision, `x.md` is still `skipped` and the property is recorded on a later sync.
 - Call 3: the `y.md` action is `conflict`, with a reason starting "edited both locally and in Drive".
-- Call 4: `conflicts == ["y.md"]` and `uploaded == []`. `get_doc_content` on `y.md` still contains "Drive edit", and not "local edit".
+- Call 4: `conflicts == ["y.md"]` and `uploaded == []`. `get_doc_as_markdown(doc_id={ID of y.md})`'s `markdown` still contains "Drive edit", and not "local edit".
 - Call 5: the `x.md` action is `conflict`, with reason "local .md changed since the last upload but direction is download".
 
 **Teardown**
@@ -3686,7 +3686,7 @@ Create a scratch Drive folder `{FOLDER_ID}` and `/tmp/qa-273/` containing `g.md`
 **Checks**
 - Call 2: `conflicts` contains `g.md`. `x.md` is in `skipped`.
 - Call 3: `modified_time` is still the value noted in call 1, not reset to the upload's mtime. The scratch-script properties listing shows `geeSweetImportRevision` set on `g.md`.
-- Call 4: `uploaded == ["x.md"]`. `get_doc_content` on `x.md` contains the appended line.
+- Call 4: `uploaded == ["x.md"]`. `get_doc_as_markdown(doc_id={ID of x.md})`'s `markdown` contains the appended line.
 
 **Teardown**
 Trash `{FOLDER_ID}` and its contents. Remove `/tmp/qa-273/`.
@@ -3749,7 +3749,7 @@ Create a scratch Drive folder `{FOLDER_ID}` and `/tmp/qa-292/` containing `p.md`
 1. `sync_folder(folder_id={FOLDER_ID}, local_path="/tmp/qa-292/", direction="bidirectional", convert_markdown=True, dry_run=True)`
 2. `sync_folder(folder_id={FOLDER_ID}, local_path="/tmp/qa-292/", direction="bidirectional", convert_markdown=True, resolve={"p.md": "keep_drive", "q.md": "keep_local", "m.md": "keep_local"}, dry_run=True)`
 3. The same call without `dry_run`.
-4. `list_files(folder_id={FOLDER_ID})`, then `get_doc_content` and `list_revisions` on each Doc.
+4. `list_files(folder_id={FOLDER_ID})`, then `get_doc_as_markdown(doc_id=<id>)` and `list_revisions` on each Doc.
 5. About 10 seconds later: `sync_folder(folder_id={FOLDER_ID}, local_path="/tmp/qa-292/", direction="bidirectional", convert_markdown=True)`
 6. Append another line `local edit after resolve` to `/tmp/qa-292/p.md`, then repeat call 5.
 
@@ -3759,7 +3759,7 @@ Create a scratch Drive folder `{FOLDER_ID}` and `/tmp/qa-292/` containing `p.md`
 - Call 3: `resolved == ["m.md", "p.md", "q.md"]`, `uploaded == ["m.md", "q.md"]`, `conflicts == []`, and `failed == []`.
 - Call 4: `list_files` shows exactly the three Docs, with the file IDs noted in setup (no replacement Docs). `p.md`'s content contains "Drive edit P". `q.md`'s content no longer contains "Drive edit Q". `m.md`'s content contains both "Drive edit M" and "local edit M". `q.md` and `m.md` each show one more revision than before call 3. The scratch-script properties listing shows `p.md` with `geeSweetImportRevision` equal to its latest revision ID from `list_revisions`, and `geeSweetSourceMtime` equal to the local `p.md` mtime to the microsecond.
 - Call 5: `conflicts == []`, and all three names are in `skipped`.
-- Call 6: `uploaded == ["p.md"]` and `conflicts == []`. `get_doc_content` on `p.md` contains "local edit after resolve".
+- Call 6: `uploaded == ["p.md"]` and `conflicts == []`. `refresh_cache(doc_id={ID of p.md})` (call 4 read it into the doc cache, which `sync_folder` doesn't invalidate), then `get_doc_as_markdown(doc_id={ID of p.md})`'s `markdown` contains "local edit after resolve".
 
 **Teardown**
 Trash `{FOLDER_ID}` and its contents. Remove `/tmp/qa-292/`.

@@ -1,4 +1,4 @@
-"""Tests for docs layout tools — create_header, create_footer, insert_doc_text segment_id."""
+"""Tests for docs layout tools — create_header_or_footer, insert_doc_text segment_id."""
 
 from unittest.mock import MagicMock
 
@@ -34,207 +34,25 @@ docs_module.register(_docs_tool)
 
 
 # ---------------------------------------------------------------------------
-# create_header / create_footer (#147)
+# create_header_or_footer (#147, #1527)
 # ---------------------------------------------------------------------------
 
-
-class TestCreateHeader:
-    def _ctx(self, docs_svc=None):
-        return _make_ctx(docs_service=docs_svc or MagicMock(), doc_cache=MagicMock())
-
-    def _make_docs_svc(self, header_id="hdr1"):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.return_value = {
-            "replies": [{"createHeader": {"headerId": header_id}}]
-        }
-        return docs_svc
-
-    async def test_returns_header_id(self):
-        docs_svc = self._make_docs_svc("hdr-abc")
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["create_header"](doc_id="doc1", ctx=ctx)
-        assert result == {"docId": "doc1", "headerId": "hdr-abc"}
-
-    async def test_default_type_sent(self):
-        docs_svc = self._make_docs_svc()
-        ctx = self._ctx(docs_svc=docs_svc)
-        await _docs_tools["create_header"](doc_id="doc1", ctx=ctx)
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        assert body["requests"][0]["createHeader"]["type"] == "DEFAULT"
-        assert "sectionBreakLocation" not in body["requests"][0]["createHeader"]
-
-    async def test_first_page_header_type_is_refused_before_any_call(self):
-        # The Docs API's HeaderFooterType has only DEFAULT: FIRST_PAGE_HEADER was
-        # a 400 (checked live, #1527).
-        docs_svc = self._make_docs_svc()
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["create_header"](
-            doc_id="doc1", header_type="FIRST_PAGE_HEADER", ctx=ctx
-        )
-        assert "first-page header can't be created" in result["error"]
-        docs_svc.documents.return_value.batchUpdate.assert_not_called()
-
-    async def test_reply_header_id_is_used_without_a_document_read(self):
-        docs_svc = self._make_docs_svc("hdr-abc")
-        ctx = self._ctx(docs_svc=docs_svc)
-        await _docs_tools["create_header"](doc_id="doc1", ctx=ctx)
-        docs_svc.documents.return_value.get.assert_not_called()
-
-    async def test_invalid_type_returns_error(self):
-        ctx = self._ctx()
-        result = await _docs_tools["create_header"](doc_id="doc1", header_type="BOGUS", ctx=ctx)
-        assert "error" in result
-
-    async def test_content_inserted_when_provided(self):
-        docs_svc = self._make_docs_svc("hdr1")
-        ctx = self._ctx(docs_svc=docs_svc)
-        await _docs_tools["create_header"](doc_id="doc1", content="My Header", ctx=ctx)
-        # Two batchUpdate calls: one to create, one to insert text
-        assert docs_svc.documents.return_value.batchUpdate.call_count == 2
-        second_body = docs_svc.documents.return_value.batchUpdate.call_args_list[1].kwargs["body"]
-        insert_req = second_body["requests"][0]["insertText"]
-        assert insert_req["text"] == "My Header"
-        assert insert_req["location"]["segmentId"] == "hdr1"
-        assert insert_req["location"]["index"] == 0
-
-    async def test_no_content_single_api_call(self):
-        docs_svc = self._make_docs_svc()
-        ctx = self._ctx(docs_svc=docs_svc)
-        await _docs_tools["create_header"](doc_id="doc1", ctx=ctx)
-        assert docs_svc.documents.return_value.batchUpdate.call_count == 1
-
-    async def test_api_error_returns_error(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
-            "API error"
-        )
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["create_header"](doc_id="doc1", ctx=ctx)
-        assert "error" in result
-
-    async def test_empty_replies_falls_back_to_document_style(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.return_value = {
-            "replies": []
-        }
-        docs_svc.documents.return_value.get.return_value.execute.return_value = {
-            "documentStyle": {"defaultHeaderId": "hdr-fallback"}
-        }
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["create_header"](doc_id="doc1", ctx=ctx)
-        assert result == {"docId": "doc1", "headerId": "hdr-fallback"}
-
-    async def test_already_exists_error_falls_back_to_document_style(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = HttpError(
-            resp=MagicMock(status=400), content=b"Default header already exists."
-        )
-        docs_svc.documents.return_value.get.return_value.execute.return_value = {
-            "documentStyle": {"defaultHeaderId": "hdr-existing"}
-        }
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["create_header"](doc_id="doc1", ctx=ctx)
-        assert result == {"docId": "doc1", "headerId": "hdr-existing"}
+_KINDS = ["header", "footer"]
 
 
-class TestCreateFooter:
-    def _ctx(self, docs_svc=None):
-        return _make_ctx(docs_service=docs_svc or MagicMock(), doc_cache=MagicMock())
+def _request_name(kind):
+    return "createHeader" if kind == "header" else "createFooter"
 
-    def _make_docs_svc(self, footer_id="ftr1"):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.return_value = {
-            "replies": [{"createFooter": {"footerId": footer_id}}]
-        }
-        return docs_svc
 
-    async def test_returns_footer_id(self):
-        docs_svc = self._make_docs_svc("ftr-xyz")
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["create_footer"](doc_id="doc1", ctx=ctx)
-        assert result == {"docId": "doc1", "footerId": "ftr-xyz"}
-
-    async def test_default_type_sent(self):
-        docs_svc = self._make_docs_svc()
-        ctx = self._ctx(docs_svc=docs_svc)
-        await _docs_tools["create_footer"](doc_id="doc1", ctx=ctx)
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        assert body["requests"][0]["createFooter"]["type"] == "DEFAULT"
-        assert "sectionBreakLocation" not in body["requests"][0]["createFooter"]
-
-    async def test_first_page_footer_type_is_refused_before_any_call(self):
-        docs_svc = self._make_docs_svc()
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["create_footer"](
-            doc_id="doc1", footer_type="FIRST_PAGE_FOOTER", ctx=ctx
-        )
-        assert "first-page footer can't be created" in result["error"]
-        docs_svc.documents.return_value.batchUpdate.assert_not_called()
-
-    async def test_invalid_type_returns_error(self):
-        ctx = self._ctx()
-        result = await _docs_tools["create_footer"](doc_id="doc1", footer_type="BOGUS", ctx=ctx)
-        assert "error" in result
-
-    async def test_content_inserted_when_provided(self):
-        docs_svc = self._make_docs_svc("ftr1")
-        ctx = self._ctx(docs_svc=docs_svc)
-        await _docs_tools["create_footer"](doc_id="doc1", content="Page 1", ctx=ctx)
-        assert docs_svc.documents.return_value.batchUpdate.call_count == 2
-        second_body = docs_svc.documents.return_value.batchUpdate.call_args_list[1].kwargs["body"]
-        insert_req = second_body["requests"][0]["insertText"]
-        assert insert_req["text"] == "Page 1"
-        assert insert_req["location"]["segmentId"] == "ftr1"
-        assert insert_req["location"]["index"] == 0
-
-    async def test_no_content_single_api_call(self):
-        docs_svc = self._make_docs_svc()
-        ctx = self._ctx(docs_svc=docs_svc)
-        await _docs_tools["create_footer"](doc_id="doc1", ctx=ctx)
-        assert docs_svc.documents.return_value.batchUpdate.call_count == 1
-
-    async def test_api_error_returns_error(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
-            "API error"
-        )
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["create_footer"](doc_id="doc1", ctx=ctx)
-        assert "error" in result
-
-    async def test_empty_replies_falls_back_to_document_style(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.return_value = {
-            "replies": []
-        }
-        docs_svc.documents.return_value.get.return_value.execute.return_value = {
-            "documentStyle": {"defaultFooterId": "ftr-fallback"}
-        }
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["create_footer"](doc_id="doc1", ctx=ctx)
-        assert result == {"docId": "doc1", "footerId": "ftr-fallback"}
-
-    async def test_already_exists_error_falls_back_to_document_style(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = HttpError(
-            resp=MagicMock(status=400), content=b"Default footer already exists."
-        )
-        docs_svc.documents.return_value.get.return_value.execute.return_value = {
-            "documentStyle": {"defaultFooterId": "ftr-existing"}
-        }
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["create_footer"](doc_id="doc1", ctx=ctx)
-        assert result == {"docId": "doc1", "footerId": "ftr-existing"}
+def _default_id_field(kind):
+    return "defaultHeaderId" if kind == "header" else "defaultFooterId"
 
 
 class TestCreateHeaderOrFooter:
-    """create_header_or_footer (#1527) sends what create_header/create_footer send."""
-
-    def _docs_svc(self, kind):
+    def _docs_svc(self, kind, segment_id=None):
         docs_svc = MagicMock()
-        name = "createHeader" if kind == "header" else "createFooter"
         docs_svc.documents.return_value.batchUpdate.return_value.execute.return_value = {
-            "replies": [{name: {f"{kind}Id": f"{kind}-1"}}]
+            "replies": [{_request_name(kind): {f"{kind}Id": segment_id or f"{kind}-1"}}]
         }
         return docs_svc
 
@@ -243,41 +61,80 @@ class TestCreateHeaderOrFooter:
             c.kwargs["body"] for c in docs_svc.documents.return_value.batchUpdate.call_args_list
         ]
 
-    @pytest.mark.parametrize("kind", ["header", "footer"])
+    async def _create(self, docs_svc, kind, **kwargs):
+        ctx = _make_ctx(docs_service=docs_svc, doc_cache=MagicMock())
+        return await _docs_tools["create_header_or_footer"](
+            doc_id="doc1", kind=kind, ctx=ctx, **kwargs
+        )
+
+    @pytest.mark.parametrize("kind", _KINDS)
     async def test_returns_the_id_keyed_by_kind(self, kind):
-        ctx = _make_ctx(docs_service=self._docs_svc(kind), doc_cache=MagicMock())
-        result = await _docs_tools["create_header_or_footer"](doc_id="doc1", kind=kind, ctx=ctx)
+        result = await self._create(self._docs_svc(kind), kind)
         assert result == {"docId": "doc1", "kind": kind, f"{kind}Id": f"{kind}-1"}
 
-    @pytest.mark.parametrize("kind", ["header", "footer"])
-    async def test_sends_the_same_requests_as_the_deprecated_tool(self, kind):
-        merged_svc = self._docs_svc(kind)
-        await _docs_tools["create_header_or_footer"](
-            doc_id="doc1",
-            kind=kind,
-            content="Text",
-            ctx=_make_ctx(docs_service=merged_svc, doc_cache=MagicMock()),
-        )
-        old_svc = self._docs_svc(kind)
-        await _docs_tools[f"create_{kind}"](
-            doc_id="doc1",
-            content="Text",
-            ctx=_make_ctx(docs_service=old_svc, doc_cache=MagicMock()),
-        )
-        assert self._bodies(merged_svc) == self._bodies(old_svc)
-        assert len(self._bodies(merged_svc)) == 2
+    @pytest.mark.parametrize("kind", _KINDS)
+    async def test_default_type_sent(self, kind):
+        docs_svc = self._docs_svc(kind)
+        await self._create(docs_svc, kind)
+        (body,) = self._bodies(docs_svc)
+        request = body["requests"][0][_request_name(kind)]
+        assert request == {"type": "DEFAULT"}
 
-    async def test_existing_footer_falls_back_to_document_style(self):
+    @pytest.mark.parametrize("kind", _KINDS)
+    async def test_reply_id_is_used_without_a_document_read(self, kind):
+        docs_svc = self._docs_svc(kind)
+        await self._create(docs_svc, kind)
+        docs_svc.documents.return_value.get.assert_not_called()
+
+    @pytest.mark.parametrize("kind", _KINDS)
+    async def test_content_inserted_when_provided(self, kind):
+        docs_svc = self._docs_svc(kind, "seg1")
+        await self._create(docs_svc, kind, content="Some text")
+        # Two batchUpdate calls: one to create, one to insert text
+        bodies = self._bodies(docs_svc)
+        assert len(bodies) == 2
+        insert_req = bodies[1]["requests"][0]["insertText"]
+        assert insert_req["text"] == "Some text"
+        assert insert_req["location"] == {"index": 0, "segmentId": "seg1"}
+
+    @pytest.mark.parametrize("kind", _KINDS)
+    async def test_no_content_single_api_call(self, kind):
+        docs_svc = self._docs_svc(kind)
+        await self._create(docs_svc, kind)
+        assert docs_svc.documents.return_value.batchUpdate.call_count == 1
+
+    @pytest.mark.parametrize("kind", _KINDS)
+    async def test_api_error_returns_error(self, kind):
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
+            "API error"
+        )
+        result = await self._create(docs_svc, kind)
+        assert result == {"error": "API error"}
+
+    @pytest.mark.parametrize("kind", _KINDS)
+    async def test_empty_replies_falls_back_to_document_style(self, kind):
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.batchUpdate.return_value.execute.return_value = {
+            "replies": []
+        }
+        docs_svc.documents.return_value.get.return_value.execute.return_value = {
+            "documentStyle": {_default_id_field(kind): f"{kind}-fallback"}
+        }
+        result = await self._create(docs_svc, kind)
+        assert result == {"docId": "doc1", "kind": kind, f"{kind}Id": f"{kind}-fallback"}
+
+    @pytest.mark.parametrize("kind", _KINDS)
+    async def test_already_exists_error_falls_back_to_document_style(self, kind):
         docs_svc = MagicMock()
         docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = HttpError(
-            resp=MagicMock(status=400), content=b"Default footer already exists."
+            resp=MagicMock(status=400), content=f"Default {kind} already exists.".encode()
         )
         docs_svc.documents.return_value.get.return_value.execute.return_value = {
-            "documentStyle": {"defaultHeaderId": "hdr", "defaultFooterId": "ftr-existing"}
+            "documentStyle": {"defaultHeaderId": "hdr", "defaultFooterId": "ftr"}
         }
-        ctx = _make_ctx(docs_service=docs_svc, doc_cache=MagicMock())
-        result = await _docs_tools["create_header_or_footer"](doc_id="doc1", kind="footer", ctx=ctx)
-        assert result["footerId"] == "ftr-existing"
+        result = await self._create(docs_svc, kind)
+        assert result[f"{kind}Id"] == ("hdr" if kind == "header" else "ftr")
 
     async def test_content_insert_failure_is_a_warning(self):
         docs_svc = self._docs_svc("header")
@@ -285,10 +142,7 @@ class TestCreateHeaderOrFooter:
             {"replies": [{"createHeader": {"headerId": "header-1"}}]},
             RuntimeError("insert failed"),
         ]
-        ctx = _make_ctx(docs_service=docs_svc, doc_cache=MagicMock())
-        result = await _docs_tools["create_header_or_footer"](
-            doc_id="doc1", kind="header", content="Text", ctx=ctx
-        )
+        result = await self._create(docs_svc, "header", content="Text")
         assert result["headerId"] == "header-1"
         assert "insert failed" in result["warning"]
 
@@ -303,10 +157,7 @@ class TestCreateHeaderOrFooter:
         docs_svc.documents.return_value.get.return_value.execute.side_effect = RuntimeError(
             "lookup failed"
         )
-        ctx = _make_ctx(docs_service=docs_svc, doc_cache=MagicMock())
-        result = await _docs_tools["create_header_or_footer"](
-            doc_id="doc1", kind="header", content=content, ctx=ctx
-        )
+        result = await self._create(docs_svc, "header", content=content)
         assert result["headerId"] is None
         assert "lookup failed" in result["warning"]
         assert ("not inserted" in result["warning"]) is (content is not None)
@@ -320,17 +171,14 @@ class TestCreateHeaderOrFooter:
         docs_svc.documents.return_value.get.return_value.execute.return_value = {
             "documentStyle": {}
         }
-        ctx = _make_ctx(docs_service=docs_svc, doc_cache=MagicMock())
-        result = await _docs_tools["create_footer"](doc_id="doc1", content="x", ctx=ctx)
+        result = await self._create(docs_svc, "footer", content="x")
         assert result["footerId"] is None
         assert "no default footer" in result["warning"]
+        assert docs_svc.documents.return_value.batchUpdate.call_count == 1
 
     async def test_invalid_kind_returns_error_without_a_call(self):
         docs_svc = MagicMock()
-        ctx = _make_ctx(docs_service=docs_svc, doc_cache=MagicMock())
-        result = await _docs_tools["create_header_or_footer"](
-            doc_id="doc1", kind="sidebar", ctx=ctx
-        )
+        result = await self._create(docs_svc, "sidebar")
         assert "error" in result
         docs_svc.documents.return_value.batchUpdate.assert_not_called()
 

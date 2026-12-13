@@ -4,7 +4,6 @@ from typing import Any
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ...deprecation import deprecated_tool
 from .invalidation import doc_invalidating
 
 logger = logging.getLogger(__name__)
@@ -13,7 +12,7 @@ logger = logging.getLogger(__name__)
 async def _create_named_range(
     docs_service, doc_cache, doc_id: str, name: str, start_index: int, end_index: int
 ) -> dict[str, Any]:
-    """Shared implementation backing create_named_range and create_bookmark.
+    """The body of create_named_range.
 
     Returns {"error": ...} on any API failure or a success response with no
     usable reply — never raises, matching every sibling tool in this file.
@@ -114,65 +113,3 @@ def register(tool):
                 result["namedRangeId"],
             )
         return result
-
-    @tool(annotations=ToolAnnotations(title="Create Bookmark", destructive_hint=True))
-    @deprecated_tool(
-        use=(
-            "`create_named_range` with `start_index` set to `index` and `end_index` "
-            "omitted (its result gives `startIndex` and `endIndex` where this tool's "
-            "gave `index`)"
-        ),
-        removed_in="the next feature release",
-    )
-    async def create_bookmark(
-        doc_id: str,
-        name: str,
-        index: int,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Create a lightweight, named anchor point at a single position in a Google Doc.
-
-        The Docs API has no dedicated bookmark-creation endpoint (Docs UI bookmarks
-        can only be inserted by hand). This is a convenience wrapper around
-        create_named_range that spans the single character at `index`. No tool in
-        this server reads or uses named ranges; they're for other Docs API clients,
-        and the range's bounds shift automatically as the API tracks surrounding
-        edits.
-
-        Use get_doc_structure to find a suitable index.
-
-        Args:
-            doc_id: The Google Doc file ID.
-            name: Name for the bookmark. Not required to be unique; 1-256 UTF-16 code units.
-            index: Document position to anchor at (the character at this index is
-                included in the underlying named range).
-
-        Returns:
-            Confirmation with docId, namedRangeId, name, index.
-
-        Note:
-            This is not a Docs UI bookmark: it won't appear in Insert > Bookmark and
-            cannot be used as an internal hyperlink target (the Link object only
-            supports UI-created bookmarks and headings, not named ranges). Use
-            create_named_range directly for an anchor spanning more than one character.
-        """
-        lc = ctx.request_context.lifespan_context
-        result = await _create_named_range(
-            lc.docs_service, lc.doc_cache, doc_id, name, index, index + 1
-        )
-        if "error" in result:
-            return result
-        logger.debug(
-            "create_bookmark: %r at index %d in doc %s -> %s",
-            name,
-            index,
-            doc_id,
-            result["namedRangeId"],
-        )
-        return {
-            "docId": result["docId"],
-            "namedRangeId": result["namedRangeId"],
-            "name": result["name"],
-            "index": index,
-        }
