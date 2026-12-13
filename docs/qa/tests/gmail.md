@@ -1428,6 +1428,9 @@ A forward's subject is its original's behind `Fwd: ` (`Fwd: [mcp-qa:attachments]
 
 **Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness** (fresh stdio server from the kit worktree @ 40174a0a, `GMAIL_SEND=direct` in the child env only, legacy client; mode check `sent: true`). Subject `Fwd: [mcp-qa:attachments] PDF + CSV`; to/cc as sent; body_plain is the note, a blank line, the divider, From/Date/Subject/To matching the fixture, then the fixture's body (`…a PDF and a CSV.` plus the original's trailing CRLF); body_html null; attachments mcp-qa.pdf (application/pdf, 191) and mcp-qa.csv (text/csv, 27); new thread, in_reply_to/references null. Fixture unchanged (thread, labels with Label_1). Trashed.
 
+
+**Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — same as round 1: subject, note, divider block and body, body_html null, mcp-qa.pdf (191) and mcp-qa.csv (27), new thread; fixture keeps Label_1. Trashed.
+
 ---
 
 ### TC-GM72: `include_attachments: false` forwards without them (issue #1206) ⚠️ destructive
@@ -1443,6 +1446,9 @@ A forward's subject is its original's behind `Fwd: ` (`Fwd: [mcp-qa:attachments]
 **Cleanup:** `trash_message` `{GM72}`.
 
 **Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness** (as TC-GM71). attachments `[]`; subject and forwarded block as expected, body ends with the fixture's text. Trashed.
+
+
+**Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — attachments `[]`; subject and forwarded block as expected. Trashed.
 
 ---
 
@@ -1462,6 +1468,9 @@ A forward's subject is its original's behind `Fwd: ` (`Fwd: [mcp-qa:attachments]
 
 **Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness** (as TC-GM71). Subject `Fwd: [mcp-qa:inline] inline image, no filename`; body_html holds the divider, `<p>Inline image fixture.</p>` and `cid:mcp-qa-inline-png`; body_plain ends `Inline image fixture (plain part).`; one attachment, image/png, filename null, size 70. The case passes as written; the review found that a Content-ID part is kept under `include_attachments: false` even when no HTML body uses it (sent back in the round's comment), which this fixture doesn't reach. Trashed.
 
+
+**Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — body_html holds the divider, `<p>Inline image fixture.</p>` and `cid:mcp-qa-inline-png`; one image/png attachment, filename null, size 70 (kept: the HTML shows it by cid:). Trashed.
+
 ---
 
 ### TC-GM74: A `Fwd:` or `FW:` subject isn't prefixed again (issue #1206) ⚠️ destructive
@@ -1479,6 +1488,9 @@ A forward's subject is its original's behind `Fwd: ` (`Fwd: [mcp-qa:attachments]
 **Cleanup:** `trash_message` `{GM74_A}`, `{GM74_B}` and `{GM74_C}`.
 
 **Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness** (as TC-GM71). B and C both `FW: [mcp-qa:tc-gm74] outlook prefix`, no `Fwd: FW:`; C's body_plain holds two divider blocks, the second quoting `Subject: FW: [mcp-qa:tc-gm74] outlook prefix`. All three trashed.
+
+
+**Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a** — B and C both `FW: [mcp-qa:tc-gm74] outlook prefix`; C holds two divider blocks. All three trashed.
 
 ---
 
