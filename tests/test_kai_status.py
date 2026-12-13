@@ -798,7 +798,7 @@ class TestSectionDependabot:
 
         monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
         assert kai_status.section_dependabot([]) == [
-            "MALWARE: pip evil-pkg <= 1.2.3 GHSA-x1-07-y2 alert #7"
+            "MALWARE: pip evil-pkg <= 1.2.3 GHSA-x1-07-y2 alert #7, fix 1.2.3"
         ]
 
     def test_no_alerts_of_either_kind_still_prints_no_open_alerts(self, monkeypatch):
@@ -827,5 +827,67 @@ class TestSectionDependabot:
 
         monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
         lines = kai_status.section_dependabot([])
-        assert lines[0] == "MALWARE: pip evil-pkg <= 1.2.3 GHSA-x1-07-y2 alert #7"
+        assert lines[0] == "MALWARE: pip evil-pkg <= 1.2.3 GHSA-x1-07-y2 alert #7, fix 1.2.3"
         assert lines[1] == "github-actions action: alert #8 (critical), fix 1.2.3"
+
+    def test_a_malware_alert_without_a_patched_version_leaves_the_line_plain(self, monkeypatch):
+        def fake_gh_json(args):
+            if "classification=malware" in " ".join(args):
+                return [[self._alert(7, name="evil-pkg", first_patched=None)]]
+            return [[]]
+
+        monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
+        assert kai_status.section_dependabot([]) == [
+            "MALWARE: pip evil-pkg <= 1.2.3 GHSA-x1-07-y2 alert #7"
+        ]
+
+    def test_a_general_query_failure_keeps_the_malware_lines(self, monkeypatch):
+        """#1843: main()'s per-section ERROR contract used to drop the MALWARE:
+        lines when the general query failed after them."""
+
+        def fake_gh_json(args):
+            if "classification=malware" in " ".join(args):
+                return [[self._alert(7, name="evil-pkg")]]
+            raise kai_status.CommandError("gh: API timeout")
+
+        monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
+        lines = kai_status.section_dependabot([])
+        assert lines[0] == "MALWARE: pip evil-pkg <= 1.2.3 GHSA-x1-07-y2 alert #7, fix 1.2.3"
+        assert len(lines) == 2
+        assert lines[1].startswith("ERROR: CommandError: gh: API timeout")
+
+    def test_a_git_show_failure_keeps_the_malware_lines(self, monkeypatch):
+        def fake_gh_json(args):
+            if "classification=malware" in " ".join(args):
+                return [[self._alert(7, name="evil-pkg")]]
+            return [[self._alert(8)]]
+
+        def fake_run(cmd):
+            raise kai_status.CommandError("fatal: bad object")
+
+        monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
+        monkeypatch.setattr(kai_status, "run", fake_run)
+        lines = kai_status.section_dependabot([])
+        assert lines[0] == "MALWARE: pip evil-pkg <= 1.2.3 GHSA-x1-07-y2 alert #7, fix 1.2.3"
+        assert len(lines) == 2
+        assert lines[1].startswith("ERROR: CommandError: fatal: bad object")
+
+    def test_a_package_with_both_alert_types_marks_its_version_bump_row(self, monkeypatch):
+        def fake_gh_json(args):
+            if "classification=malware" in " ".join(args):
+                return [[self._alert(7, name="pkg")]]
+            return [[self._alert(8, name="pkg")]]
+
+        monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
+        monkeypatch.setattr(kai_status, "run", lambda cmd: "")
+        monkeypatch.setattr(kai_status, "package_status", lambda *a: "fixed on develop")
+        monkeypatch.setattr(kai_status, "user_reach", lambda tree: "ships")
+        lines = kai_status.section_dependabot([])
+        assert lines[0] == "MALWARE: pip pkg <= 1.2.3 GHSA-x1-07-y2 alert #7, fix 1.2.3"
+        assert lines[1] == "pkg: 1 alert(s) (1 critical)"
+        assert lines[2] == "      status: fixed on develop"
+        assert lines[3] == (
+            "      malware: this package also has an open malware alert — "
+            "a version bump alone is not the fix"
+        )
+        assert lines[4] == "      reach: ships"

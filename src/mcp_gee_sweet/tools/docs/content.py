@@ -2,12 +2,15 @@ import asyncio
 import codecs
 import logging
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
 import anyio
+import anyio.to_thread
 from googleapiclient.errors import HttpError
 from mcp.types import ToolAnnotations
 
@@ -67,6 +70,7 @@ from .images import (
 from .indices import _collect_doc_paragraphs, decode_code_run_text, element_spans, utf16_len
 from .markdown_export import _discard_temp_doc
 from .md_to_html import _md_to_html
+from .regex_search import RegexSearchError, find_spans, search_regex
 from .style import _add_or_clear_field, _own_paragraph_spacing_fields
 
 logger = logging.getLogger(__name__)
@@ -86,6 +90,8 @@ def _to_doc_requests(
     """
     if content_format == "markdown":
         content = _md_to_html(content, autolink_urls=autolink_urls)
+    else:
+        content = content.removeprefix("\ufeff")  # as _convert_doc_content
     nodes = html_to_ast(content)
     return ast_to_requests(nodes, start_index)
 
@@ -143,10 +149,11 @@ def _convert_doc_content(
         # rides along as a stray character in the Doc's first paragraph
         # otherwise. Markdown drops its own inside _md_to_html (which
         # upload_file's raw-Markdown path calls too), and the file readers
-        # drop one through utf-8-sig, so this strip is what makes every entry
-        # point agree on the same start (#1607, #1637). One only: authored
-        # ZWNBSPs inside the text are content, and a second mark is one of
-        # those.
+        # drop one through utf-8-sig, so with this strip, one mark never
+        # reaches a Doc whose content this server converts (#1607, #1637);
+        # upload_file sends a text or html source as given. This step drops
+        # one only, so a string keeps a second mark; a file, whose reader
+        # already dropped one, loses two (#1678).
         else content.removeprefix("\ufeff")
     )
     nodes = html_to_ast(html_content)
@@ -191,6 +198,16 @@ def _conversion_error_text(e: Exception, outcome: str) -> str:
     logger.error("Converting doc content failed (%s)", outcome, exc_info=e)
     detail = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
     return f"Couldn't convert the content, so {outcome}: {detail}"
+
+
+# Each regex search holds a thread and a child process, so a core, for up to its time limit.
+_MAX_REGEX_SEARCHES = 2
+
+
+@cache
+def _regex_limiter() -> anyio.CapacityLimiter:
+    # Built at first use: one needs a running event loop.
+    return anyio.CapacityLimiter(_MAX_REGEX_SEARCHES)
 
 
 _FAILED_INSERT_IMAGE_INDEX_RE = re.compile(r"requests\[(\d+)\]\.insertInlineImage")
@@ -482,10 +499,10 @@ def _read_doc_source_file(
         except OSError:
             head = b""
         if head[:4] in (codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE):
-            # A UTF-32 file's mark starts with the UTF-16 LE one (FF FE) or the
-            # UTF-16 BE one read backwards (FE FF at the end), so the 32-bit
-            # marks are tested first — head[:2] alone would name every UTF-32
-            # file UTF-16 (#1637).
+            # Tested before the UTF-16 marks: the UTF-32 LE mark (FF FE 00 00)
+            # starts with the UTF-16 LE one, so head[:2] alone would name the
+            # file UTF-16. The BE mark (00 00 FE FF) matches neither UTF-16
+            # mark; without this it gets the generic decode error (#1637).
             return {
                 "error": (
                     f"File is not valid UTF-8: {local_path} (its first bytes are a UTF-32 "
@@ -2399,8 +2416,9 @@ def register(tool):
             text in the document body, including table cells; headers,
             footers, and footnotes are not searched. A zero-length regex match
             (e.g. "x*" with no "x" present) is skipped. Returns {"error": ...}
-            if query is an invalid regex, or if the Docs API call itself fails
-            (e.g. doc_id doesn't exist). max_results bounds match count, not
+            if query is an invalid regex or one that takes over 5 seconds to
+            run, or if the Docs API call itself fails (e.g. doc_id doesn't
+            exist). max_results bounds match count, not
             response size — matched context can still be large. Raises
             ValueError if the response exceeds a safety cap (set by the server's
             MAX_TOOL_RESPONSE_CHARS) and local_path is not set — lower max_results, or pass
@@ -2414,12 +2432,6 @@ def register(tool):
         lc = ctx.request_context.lifespan_context
         docs_service = lc.docs_service
 
-        flags = 0 if case_sensitive else re.IGNORECASE
-        try:
-            pattern = re.compile(query, flags) if regex else re.compile(re.escape(query), flags)
-        except re.error as e:
-            return {"error": f"Invalid regex: {e}"}
-
         try:
             doc = await execute_in_thread(
                 docs_service.documents().get(documentId=doc_id).execute,
@@ -2428,27 +2440,42 @@ def register(tool):
         except Exception as e:
             return {"error": str(e)}
 
-        results: list[dict[str, Any]] = []
-        for para_text, para_indices in _collect_doc_paragraphs(
-            doc.get("body", {}).get("content", [])
-        ):
-            if len(results) >= max_results:
-                break
-            for m in pattern.finditer(para_text):
-                if len(results) >= max_results:
-                    break
-                start_char, end_char = m.start(), m.end()
-                if start_char == end_char:
-                    continue
-                results.append(
-                    {
-                        "start_index": para_indices[start_char],
-                        "end_index": para_indices[end_char - 1]
-                        + utf16_len(para_text[end_char - 1]),
-                        "matched_text": para_text[start_char:end_char],
-                        "context": para_text.rstrip("\n"),
-                    }
+        paragraphs: list[tuple[str, list[int]]] = []
+
+        def paragraph_texts() -> Iterator[str]:
+            for paragraph in _collect_doc_paragraphs(doc.get("body", {}).get("content", [])):
+                paragraphs.append(paragraph)
+                yield paragraph[0]
+
+        flags = 0 if case_sensitive else re.IGNORECASE
+        if regex:
+            # In a child process: a thread wouldn't do, since a match holds the GIL (#1847).
+            # Waited for in an anyio thread, never the executor API calls run in.
+            try:
+                spans = await anyio.to_thread.run_sync(
+                    search_regex,
+                    query,
+                    int(flags),
+                    list(paragraph_texts()),
+                    max_results,
+                    limiter=_regex_limiter(),
                 )
+            except RegexSearchError as e:
+                return {"error": str(e)}
+        else:
+            spans = find_spans(re.compile(re.escape(query), flags), paragraph_texts(), max_results)
+
+        results: list[dict[str, Any]] = []
+        for para, start_char, end_char in spans:
+            para_text, para_indices = paragraphs[para]
+            results.append(
+                {
+                    "start_index": para_indices[start_char],
+                    "end_index": para_indices[end_char - 1] + utf16_len(para_text[end_char - 1]),
+                    "matched_text": para_text[start_char:end_char],
+                    "context": para_text.rstrip("\n"),
+                }
+            )
 
         if local_path:
             return await write_capped_result_to_disk(

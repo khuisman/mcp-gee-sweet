@@ -31,7 +31,7 @@ from ...local_files import (
 from ..atomic_write import _check_destination, _is_partial_download, _write_atomically
 from ..front_matter import strip_front_matter
 from ..http_errors import is_rate_limit_403, is_storage_quota_error
-from ..mime_types import guess_mime_type
+from ..mime_types import guess_mime_type, is_known_extension
 from ..pagination import PageLimitExceeded, iter_pages
 from ..params import NullableRef, NullableText
 from ..response_limits import (
@@ -257,6 +257,37 @@ def _is_converted_md_entry(f: dict) -> bool:
     already caused a missed site once (#414 QA review round 3, finding #1) and
     was flagged again on round-3 review as still fragile (#424)."""
     return _converted_md_source_name(f) is not None
+
+
+def _collision_reason(local_name: str, entries: list[dict]) -> str:
+    """Why sync_folder can't pick between `entries`, the Drive files that all match
+    the local file `local_name`.
+
+    A convert_markdown Doc matches by its marker, so its own name can be a title and
+    renaming it doesn't end the collision (#1463): the message names each such Doc,
+    and advises renaming only a file that matches by name."""
+    docs = [f for f in entries if _is_converted_md_entry(f)]
+    names = ", ".join(f"'{f['name']}'" for f in docs)
+    cant_tell = "sync can't tell which one the local file matches"
+    if len(docs) == len(entries):
+        count = "two" if len(docs) == 2 else str(len(docs))
+        return (
+            f"{count} convert_markdown Docs in this Drive folder were converted from "
+            f"'{local_name}': {names} — {cant_tell}; remove all but one of them in Drive "
+            "(renaming one doesn't change which file it came from)"
+        )
+    if any(f["name"] != local_name for f in docs):
+        doc = "a convert_markdown Doc" if len(docs) == 1 else "convert_markdown Docs"
+        return (
+            f"a plain file named '{local_name}' and {doc} converted from a file of that "
+            f"name ({names}) are in this Drive folder — {cant_tell}; rename or remove the "
+            "plain file, or remove the Doc, in Drive"
+        )
+    detail = "a plain file and a convert_markdown Doc" if docs else "multiple files"
+    return (
+        f"{detail} are named '{local_name}' in this Drive folder — {cant_tell}; rename "
+        "or remove one of them in Drive"
+    )
 
 
 def _is_workspace_entry(f: dict) -> bool:
@@ -769,7 +800,8 @@ def _convert_source_marker(source_name: str) -> str:
 
 
 def _convert_properties(file_name: str) -> dict[str, str]:
-    """Drive `properties` to stamp on a conversion of `file_name`.
+    """Drive `properties` to stamp on a conversion of `file_name`, the source's
+    name, which isn't the Doc's own when name= gave it a title (#1463).
 
     Always _CONVERT_SOURCE_PROP (#769), via _convert_source_marker so it never
     exceeds the byte cap. For a .md source, also _CONVERT_MARKDOWN_SOURCE_PROP
@@ -860,6 +892,51 @@ def _unverified_skip_reason(matched_name: str) -> str:
     )
 
 
+@dataclass(frozen=True)
+class _Conversion:
+    """How upload_local_file(convert=True) converts one file."""
+
+    mime: tuple[str, str]  # its _CONVERT_MIME entry
+    suffix: str  # the extension that chose it
+    source_name: str  # the source filename its Drive marker records
+    titled: bool  # name= is a title: no extension of its own
+
+
+def _resolve_conversion(file_name: str, local_path: str) -> _Conversion | str:
+    """The conversion for a file uploaded as `file_name`, or an error message.
+
+    `file_name`'s extension decides, since a name= override changes what conversion
+    applies (PR #410 QA review): one that isn't convertible is an error, never a
+    silent conversion as `local_path`'s type. A `file_name` with no extension is a
+    title (#1307), and so is one whose last dot doesn't start a known extension
+    ("Q3 v1.2 report", #1412); `local_path`'s extension then decides. Two
+    convertible extensions are compared by their conversion, not their spelling:
+    report.htm over a .html source isn't a mismatch.
+
+    A title's Doc records `local_path`'s own name as its source, so sync_folder
+    still matches a titled .md Doc to its file (#1463). A `file_name` with an
+    extension is recorded as it is: it names a file, and sync_folder matches a
+    local file of that name."""
+    dest_suffix = Path(file_name).suffix.lower()
+    local_suffix = Path(local_path).suffix.lower()
+    titled = not is_known_extension(dest_suffix)
+    suffix = local_suffix if titled else dest_suffix
+    mime = _CONVERT_MIME.get(suffix)
+    local_mime = _CONVERT_MIME.get(local_suffix)
+    if mime is None:
+        return (
+            f"Conversion not supported for extension {(suffix or dest_suffix)!r}. "
+            f"Supported extensions: {', '.join(sorted(_CONVERT_MIME))}"
+        )
+    if local_mime is not None and local_mime != mime:
+        return (
+            f"Conversion mismatch: name extension {suffix!r} differs from local_path "
+            f"extension {local_suffix!r}. Pass a name without an extension to convert "
+            "as the local file, or make the extensions agree."
+        )
+    return _Conversion(mime, suffix, Path(local_path).name if titled else file_name, titled)
+
+
 async def _upload_local_file(
     drive_service,
     local_path: str,
@@ -895,55 +972,13 @@ async def _upload_local_file(
     # The caller's own name, not the resolved one: a symlink keeps its link name.
     file_name = name or Path(local_path).name
 
-    convert_mime: tuple[str, str] | None = None
-    convert_suffix = ""
+    conversion: _Conversion | None = None
     if convert:
-        # Derived from the effective destination name, not local_path's suffix —
-        # a name= override changes what conversion applies (#188 QA review, PR #410).
-        # A name= without an extension falls back to the local file's own (#1307)
-        # — titling a converted Doc must not mean renaming the file — while a
-        # name= that does carry an extension still owns the choice outright:
-        # unsupported there is an error, never a silent conversion as
-        # local_path's type (PR #410 QA review, kept). Convertible extensions on
-        # each side that differ are a real mismatch and also error. Mapping
-        # extensions compare by their conversion, not their spelling:
-        # report.htm over a .html source is the same conversion, not a mismatch.
-        dest_suffix = Path(file_name).suffix.lower()
-        local_suffix = Path(local_path).suffix.lower()
-        dest_mime = _CONVERT_MIME.get(dest_suffix)
-        local_mime = _CONVERT_MIME.get(local_suffix)
-        if dest_mime is not None and local_mime is not None and dest_mime != local_mime:
-            supported = ", ".join(sorted(_CONVERT_MIME))
-            return {
-                "error": (
-                    f"Conversion mismatch: name extension {dest_suffix!r} differs from "
-                    f"local_path extension {local_suffix!r}. Both are convertible "
-                    f"({supported}); pass a name without an extension to convert as "
-                    f"the local file, or make the extensions agree."
-                )
-            }
-        if dest_mime is None and dest_suffix:
-            # #1307's fallback is only for an extension-less title: a name= that
-            # carries an unsupported extension would otherwise silently convert
-            # as local_path's type instead of the one the caller named (the
-            # #410 QA review's rule this whole branch used to enforce).
-            supported = ", ".join(sorted(_CONVERT_MIME))
-            return {
-                "error": (
-                    f"Conversion not supported for extension {dest_suffix!r}. "
-                    f"Supported extensions: {supported}"
-                )
-            }
-        convert_mime = dest_mime or local_mime
-        if convert_mime is None:
-            supported = ", ".join(sorted(_CONVERT_MIME))
-            return {
-                "error": (
-                    f"Conversion not supported for extension {(dest_suffix or local_suffix)!r}. "
-                    f"Supported extensions: {supported}"
-                )
-            }
-        convert_suffix = dest_suffix or local_suffix
+        resolved = _resolve_conversion(file_name, local_path)
+        if isinstance(resolved, str):
+            return {"error": resolved}
+        conversion = resolved
+    convert_mime = conversion.mime if conversion is not None else None
 
     if skip_if_exists:
         # Under convert, also look up the extension-stripped stem — Drive's
@@ -951,7 +986,8 @@ async def _upload_local_file(
         # display name, and without this a converted duplicate this tool itself
         # created was invisible here while upload_local_folder's bulk check
         # already recognized it (PR #800 QA round 1). One query covers both.
-        stem = Path(file_name).stem if convert_mime is not None else None
+        # A title has no extension for Drive to strip.
+        stem = Path(file_name).stem if conversion is not None and not conversion.titled else None
         lookup_names = [file_name] if stem is None else [file_name, stem]
         name_clause = " or ".join(
             "name='{}'".format(n.replace("\\", "\\\\").replace("'", "\\'")) for n in lookup_names
@@ -1005,8 +1041,8 @@ async def _upload_local_file(
         "name": file_name,
         "parents": [parent_folder_id],
     }
-    if convert_mime is not None:
-        mime, target_mime = convert_mime
+    if conversion is not None:
+        mime, target_mime = conversion.mime
         metadata["mimeType"] = target_mime
         # Stamped on every conversion, so both skip_if_exists paths can
         # recognize this file as ours even after Drive strips the source
@@ -1014,7 +1050,7 @@ async def _upload_local_file(
         # sync_folder's convert_markdown matching recognizes it too (#414 QA
         # review round 3, finding #2). _convert_properties keeps every value
         # within Drive's per-property byte cap (PR #800 QA round 1).
-        metadata["properties"] = _convert_properties(file_name)
+        metadata["properties"] = _convert_properties(conversion.source_name)
     else:
         mime = guess_mime_type(local_path)
     try:
@@ -1024,11 +1060,11 @@ async def _upload_local_file(
         lmtime = _local_mtime_dt(path)
         lmtime_str = _drive_time_str(lmtime)
         metadata["modifiedTime"] = lmtime_str
-        # The resolved conversion suffix, not Path(file_name).suffix: with an
-        # extension-less name= over a .md source ("Q3 report" over report.md)
-        # the conversion is Markdown, so the front matter must be stripped
-        # before import and the #814 change-detection properties stamped.
-        convert_md = convert_mime is not None and convert_suffix == ".md"
+        # The resolved conversion suffix, not Path(file_name).suffix: with a title
+        # for name= over a .md source ("Q3 report" over report.md) the conversion
+        # is Markdown, so the front matter must be stripped before import and the
+        # #814 change-detection properties stamped.
+        convert_md = conversion is not None and conversion.suffix == ".md"
         if convert_md:
             # sync_folder's change-detection references for this Doc (#814).
             metadata["properties"] = {
@@ -1682,8 +1718,8 @@ async def _sync_level(
         drive_files, drive_folders = await _list_drive_children(drive_service, drive_folder_id)
 
     drive_map: dict[str, dict] = {}
-    collision_names: set[str] = set()
-    collision_reasons: dict[str, str] = {}
+    # Every Drive entry under a name that more than one of them claims.
+    collisions: dict[str, list[dict]] = {}
     # Names that can't be a single local path component (see
     # _unsafe_name_reason), mapped to why. They never enter drive_map or
     # local_map, so nothing below can join one onto dest_dir.
@@ -1719,7 +1755,8 @@ async def _sync_level(
             unsafe_names[local_name] = unsafe_reason
             unsafe_drive_counts[local_name] = unsafe_drive_counts.get(local_name, 0) + 1
             continue
-        if local_name in collision_names:
+        if local_name in collisions:
+            collisions[local_name].append(f)
             continue
         if local_name in drive_map:
             # Drive allows more than one entry to share the same display name —
@@ -1730,25 +1767,12 @@ async def _sync_level(
             # the two entries (a plain file vs. a convert_markdown Doc, #422's
             # own reported scenario) — leaving any same-type collision (two plain
             # files, or two convert_markdown Docs, sharing a name) silently
-            # overwritten just the same (#422 QA review, finding #2). The reason
-            # is recorded here but not written to `failed` yet — that only
+            # overwritten just the same (#422 QA review, finding #2). The entries
+            # are recorded here but not written to `failed` yet — that only
             # happens for a real run (see the plan loop below), so a dry_run
             # preview shows this as a `conflict` instead of a `failed` entry that
             # implies something was actually attempted (finding #4).
-            existing_is_converted = _is_converted_md_entry(drive_map[local_name])
-            if existing_is_converted != (md_source is not None):
-                detail = "a plain file and a convert_markdown Doc"
-            elif md_source is not None:
-                detail = "two convert_markdown Docs"
-            else:
-                detail = "multiple files"
-            collision_reasons[local_name] = (
-                f"{detail} are named '{local_name}' in this Drive folder — sync "
-                "can't tell which one the local file matches; rename or remove "
-                "one of them in Drive"
-            )
-            collision_names.add(local_name)
-            del drive_map[local_name]
+            collisions[local_name] = [drive_map.pop(local_name), f]
             continue
         # drive_map stays a plain passthrough of Drive's own file resource — no
         # synthetic "_is_converted_md" key spread in (#421 finding #6); every
@@ -1798,7 +1822,11 @@ async def _sync_level(
     # absorbed into the baseline.
     planned_local_mtime: dict[str, datetime] = {}
     for name in sorted(
-        drive_map.keys() | local_map.keys() | collision_names | unsafe_names.keys() | partial_names
+        drive_map.keys()
+        | local_map.keys()
+        | collisions.keys()
+        | unsafe_names.keys()
+        | partial_names
     ):
         if name in partial_names and name not in unsafe_names:
             plan.append(_SyncStep(name=name, action="skip", reason=_PARTIAL_SKIP_REASON))
@@ -1819,7 +1847,7 @@ async def _sync_level(
                 )
             )
             continue
-        if name in collision_names:
+        if name in collisions:
             # Route through the normal plan machinery (like every other action)
             # rather than a bare `continue` — the earlier version silently
             # dropped this name from every output list whenever a *local* file
@@ -1828,7 +1856,13 @@ async def _sync_level(
             # dry_run (a preview, not a failure) and as a real 'failed' entry
             # once execution is actually attempted — see the collision handling
             # in the dry_run branch and _run_one below.
-            plan.append(_SyncStep(name=name, action="collision", reason=collision_reasons[name]))
+            plan.append(
+                _SyncStep(
+                    name=name,
+                    action="collision",
+                    reason=_collision_reason(name, collisions[name]),
+                )
+            )
             continue
         in_drive = name in drive_map
         in_local = name in local_map
@@ -2513,7 +2547,7 @@ async def _sync_level(
 
         async def _run_one_with_progress(step: _SyncStep) -> dict[str, Any]:
             result = await _run_one(step)
-            # Report per-item, not after the whole gather resolves — the gather
+            # Report per-item, not after the whole task group resolves — the group
             # blocks until every concurrent transfer at this level finishes, so
             # reporting afterward would deliver a single silent burst instead of
             # live progress during the wait (the actual complaint in #316).
@@ -2540,7 +2574,7 @@ async def _sync_level(
                     # not overwrite that outcome with a spurious failure. PR #351
                     # review: this was previously unguarded and a report_progress
                     # exception here would propagate out, turning an already-
-                    # successful transfer into a "failed" item at the gather below.
+                    # successful transfer into a "failed" item in the results loop.
                     logger.debug(
                         "report_progress failed for %s%s", rel_prefix, result["name"], exc_info=True
                     )
@@ -2553,11 +2587,13 @@ async def _sync_level(
         # upload_local_folder could before PR #1800 moved its uploads into a
         # task group. Through a task group the request's anyio cancellation
         # reaches each transfer as the only kind, as it did when they ran in the
-        # host task, and the shield holds (#1801). Every failure path inside
-        # _run_one is already caught and converted into a *_fail result dict;
-        # an unexpected exception is stored per step so it fails only its own
-        # file (return_exceptions=True's per-item isolation, kept), letting
-        # every in-flight transfer finish instead of orphaning them.
+        # host task, and the shield holds (#1801). A failure path after
+        # _run_one's try is caught there and converted into a *_fail result
+        # dict; a raise before that try — guess_mime_type and the .md
+        # conversion lookup run outside it — escapes _run_one, so _run_store's
+        # catch stores it per step and it fails only its own file
+        # (return_exceptions=True's per-item isolation, kept), letting every
+        # in-flight transfer finish instead of orphaning them (#1840 item 2).
         raw: list[dict[str, Any] | BaseException | None] = [None] * len(plan)
 
         async def _run_store(i: int, step: _SyncStep) -> None:
@@ -2776,16 +2812,15 @@ async def _sync_level(
                     resolve,
                 )
 
-        # Sibling subfolders are independent — descend into all of them concurrently
-        # instead of awaiting one at a time, same rationale as the file-level task
-        # group above, and kept in the same form for consistency (#1801, #1827
-        # item 2). The transfers group is what keeps the restamp shield holding:
-        # an external cancel that reaches a descent
-        # is already delivered through the child level's own anyio task group
-        # (its transfers), which turns it into a scope cancellation the shield
-        # holds against — reverting only this group to a gather, the subfolder
-        # cancel test still passes — so this group mainly keeps a descended
-        # level's cancellation story the same as its transfers' (#1818 item 4).
+        # Sibling subfolders are independent — descend into all of them
+        # concurrently instead of one at a time, same as the file-level task group
+        # above (#1827 item 2). The transfers group is what keeps the restamp
+        # shield holding, not this one: an external cancel that reaches a descent
+        # is already delivered through the child level's own anyio task group (its
+        # transfers), which turns it into a scope cancellation the shield holds
+        # against — reverting this group to a gather, the subfolder cancel test
+        # still passes — so this group keeps a descended level's cancellation
+        # story the same as its transfers' (#1818 item 4).
         # Shared accumulator lists are safe to append into concurrently since
         # asyncio coroutines never actually run in parallel, only interleaved at
         # await points. Each outcome is stored per child, so one level's
@@ -3347,6 +3382,9 @@ def register(tool):
             local_path: Absolute path to the local file to upload.
             parent_folder_id: ID of the destination Drive folder.
             name: Name to give the file in Drive. Defaults to the local filename.
+                  With convert=True, pass a title without an extension (e.g.
+                  'Q3 report' for report.md) to get a Doc whose name doesn't end
+                  in '.md'.
             skip_if_exists: If True (default), skip the upload and return the
                             existing file's metadata if a file with the same name
                             already exists in the destination folder. With
@@ -3363,6 +3401,13 @@ def register(tool):
                      A .md conversion is recognized by sync_folder's convert_markdown
                      matching too (same underlying mechanism) — a later
                      sync_folder call on the same folder won't create a duplicate.
+                     That includes a Doc given a title through name: sync_folder
+                     matches it to the local file by the file's own name. A name
+                     that ends in '.md' is a filename, not a title: sync_folder
+                     matches the Doc to a local file of that name, so one that
+                     differs from local_path's own gets a second Doc. Convert one
+                     .md once per folder; sync_folder reports two Docs from the
+                     same file as a name collision.
                      A .md file is rendered by Drive's Markdown importer, not this
                      server's converter, so it looks different from create_doc's
                      output: '-' bullets at every level, fenced code in a gray
