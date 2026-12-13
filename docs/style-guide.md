@@ -41,7 +41,7 @@ A single-file domain (no subpackage in `src/`) gets a single flat test file — 
 
 **Current config** lives in `pyproject.toml`'s `[tool.ruff]` and `[tool.ruff.lint]` tables; `uv run ruff check --show-settings` prints the resolved rule set. It isn't copied here, since a copy drifts out of date.
 
-The Ruff version is the project's own locked dev dependency (`uv.lock`). CI and the pre-commit hooks both run it through `uv run --frozen ruff`, so pre-commit applies the same Ruff version and config as CI (#974). Pre-commit checks staged Python files; CI checks the whole tree. A commit that changes `pyproject.toml` or `uv.lock` also runs a whole-tree `ruff check .` and `ruff format --check .`, since a config or version change can fail files the commit doesn't touch.
+The Ruff version is the project's own locked dev dependency (`uv.lock`). CI and the pre-commit hooks both run it through `uv run --frozen ruff`, so pre-commit applies the same Ruff version and config as CI (#974). Pre-commit checks staged Python files and formats staged Markdown, whose Python code blocks Ruff formats too; CI checks the whole tree. A commit that changes `pyproject.toml` or `uv.lock` also runs a whole-tree `ruff check .` and `ruff format --check .`, since a config or version change can fail files the commit doesn't touch.
 
 Expanding the rule set further is tracked, not decided here:
 - #378 — `ASYNC` (needs a manual per-call-site look, not a blanket enable)

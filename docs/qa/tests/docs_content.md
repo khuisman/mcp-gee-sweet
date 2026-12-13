@@ -4836,7 +4836,7 @@ Run 2 (ash).
 **Checks**
 - `markdown` contains "outer text" in the corresponding cell
 - That same cell contains a placeholder phrase (e.g. "nested table omitted") rather than silently losing the inner table's content with no trace
-- The placeholder's opening `*` is separated from "outer text" by a space (or a `<br>`). Run together as `outer text*(nested table omitted…)*`, the `*` sits between a letter and `(`, so CommonMark doesn't treat it as opening emphasis and the note doesn't render in italics. Open as #1078; until it's fixed this check fails
+- A `<br>` separates the placeholder's opening `*` from "outer text": the cell starts `outer text<br>*(nested table omitted`. Run together as `outer text*(nested table omitted…)*`, the `*` sits between a letter and `(`, so CommonMark doesn't treat it as opening emphasis and the note doesn't render in italics (#1078, fixed with #1669)
 
 **Cleanup:** write fixture content back over `{DOC_ID}`
 
@@ -4855,6 +4855,10 @@ Run 2 (ash).
 **Result (2026-11-08) ❌ FAIL — ornithomimus release pass, shard C on `mcp-gee-sweet-jay`** — Export: `| outer text*(nested table omitted — …)*<br> |`. Text and placeholder present, but the `*` runs straight onto "outer text" (third check fails, as the case predicts) and a stray trailing `<br>` remains. #1078 is CLOSED as duplicate of the OPEN bundle #893, which tracks it.
 
 **Result (2026-12-05) ❌ FAIL — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — Export: `| outer text*(nested table omitted — Markdown tables can't contain a table; use get_doc_structure for full fidelity)*<br> |`. Text and placeholder are present, but the `*` runs straight onto "outer text" (third check fails, as the case predicts), and a stray trailing `<br>` remains. #1078 is CLOSED as a duplicate of the OPEN bundle #893, which tracks it. Same as the ornithomimus pass.
+
+**Result (2026-12-10) ✅ PASS — Kit, QA round 1 on PR #1855, `mcp-gee-sweet-kit` at `c6df047c`** — Run on a fresh doc from `create_doc` with the same HTML, not over `{DOC_ID}`. Export: `| outer text<br>*(nested table omitted — …)*<br> |`. The trailing `<br>` is the empty line Docs keeps after a nested table. Doc trashed.
+
+**Result (2026-12-10) ✅ PASS — Kit, QA round 2 on PR #1855, `mcp-gee-sweet-kit` at `4df1b0d4`** — A fresh doc with this cell plus the round 1 findings' cells. `outer text` and two nested tables: `outer text<br>NOTE<br>NOTE<br>`. A blank line above the table is kept: `P1<br><br>` then a table gives `P1<br><br><br>NOTE`, `L1<br>` gives `L1<br><br>NOTE`. `&nbsp;` alone before the table gives `NOTE`, with no leading `<br>`. A code span of two spaces gives `` `  `<br>NOTE ``. `<b>a</b>`, table, `b` is still `**a**<br>NOTE<br>b`. Doc trashed.
 
 ---
 
@@ -8326,7 +8330,7 @@ Steps 1–4, read with `get_doc_structure`. Steps 1 and 2: `HEADING_1` `Title` s
 - Table 2: `c` is italic. The nested table's empty cell and the empty line after the table have an empty `textStyle`
 - Table 3: `h` has the yellow `backgroundColor` and `w` is bold. `y` and ` tail` have an empty `textStyle`. `link` carries its link with Docs' link color and underline
 - Table 4: `cd` is Courier New and `s` is struck through. `deep`, `after` and the empty line after the outer nested table have an empty `textStyle`
-- Step 2: table 1's cell reads `**a**`, then the nested-table note, then a plain `b`, not `**b**`
+- Step 2: table 1's cell reads `**a**<br>`, then the nested-table note in its own `*…*`, then `<br>` and a plain `b`, not `**b**`. Table 2's cell starts `*c*<br>*(nested table omitted`. Neither note runs straight on from the text before it (`**a***(…`, `*c**(…`), which shows its asterisks as text (#1669)
 - Step 4: `{DOC2}` reads the same as table 1
 - 🔍 On screen: only `a`, `c`, `h`, `w`, `link`, `cd` and `s` are styled. `x`, `b`, `y`, `tail`, `deep` and `after` are plain
 
@@ -8345,6 +8349,8 @@ Step 1 re-run after the paragraph-lookup fix, since every nested table here is p
 - Table 4: `cd` Courier New, `s` struck; `deep`, `after` and the empty line after the nested table `{}`.
 
 Step 2: table 1 reads `**a***(nested table omitted…)*<br>b`, with `b` plain. Step 4: write_doc_content matches table 1. Playwright (URL-verified, tc-doc286.png): only a/c/h/w/link/cd/s are styled.
+
+**Result (2026-12-10) ⚠️ PARTIAL — Kit, QA round 1 on PR #1855, `mcp-gee-sweet-kit` at `c6df047c`** — Steps 1–4 ran. Step 2: table 1 is `**a**<br>`, the note, `<br>b`; table 2 starts `*c*<br>*(nested table omitted`; table 3 is `h<br>`, the note, `<br>[link](…) tail`; table 4 is `` `cd`<br> `` and the note. Step 4's doc exports the same as table 1. **Not run:** the raw `textStyle` checks and the on-screen check, since the PR changes only the Markdown export. Docs trashed.
 
 ### TC-DOC287: Text after a nested table lands after it when multi-line text comes before the table (PR #1664 QA round 1) ⚠️ destructive
 
@@ -8838,3 +8844,23 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Result (2026-12-06) ✅ PASS — Sky, PR #1802 round 5 (`ac291930`).** Re-verification of the `<select>` fix: step 4 (`{HTML}`) re-run live after `/mcp reconnect`. Its raw read and on-screen view (URL-verified, `.playwright-mcp/pr1802-r5-tc-doc301-html.png`) match round 4 exactly. A separate live probe, `<b>x</b><p>p</p><select><option>A</option></select><p>q</p>`, read `x` (bold), `p`, `q`, with no empty paragraph. Steps 1–3 were not re-run: the fix only touches the `<select>` branch, which they never reach. Docs trashed.
 
 **Result (2026-12-06) ✅ PASS — ankylosaurus release pass, #1795 re-check by Aziz @ b5ce8528 (merged PR #1802), a throwaway stdio server from that commit's source, service account, run folder; raw `documents().get()` from a fresh interpreter on the same source; Playwright through `qa_browser_drive.py` (title-verified tab)** — Steps 1–4 each returned a `docId`, no `error`. `{MAIN}`: `Note:`[bold] ` the rest`, `p1`, `link`[→https://example.com] ` after` (no link), `p2`, `styled`[italic], `p3`, `end`, then only the closing paragraph; no empty paragraph, no `hidden`. `{RULE}`: an empty paragraph with a bottom border, `after rule`, `Lead`[bold], `p`, a second bordered empty paragraph, `end`, nothing else. `{ITEM}`: bullet `a` L0, bullet `b` L1, `end`, no empty paragraph between. `{HTML}`: `Note: `[bold] `the rest` (one space, no break or indent), `a`, an empty paragraph, `b`, `\v\vx`, `c`, the inline image[bold] + ` caption`[bold] in one paragraph, `q\vr` (no rule), `pick  now`, then the closing paragraph; no `icon desc`, `A` or `B`. 🔍 `{HTML}` on screen: blank line between `a` and `b`, two blank lines above `x`, the logo with `caption` beside it, `q` and `r` on separate lines. 🔍 `{MAIN}` on screen: `Note:` bold, `link` a link, `styled` italic, no blank line between paragraphs. Docs trashed.
+
+---
+
+### TC-DOC303: `find_in_doc` stops a pathological regex and the server stays responsive (#1847)
+
+**Steps**
+1. `create_doc(title="TC-DOC303", folder_id={FOLDER_ID}, content="<p>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</p><p>Contact: test@example.com</p>")` (60 `a`s) → `{DOC_ID}`
+2. In one message, so they run concurrently: `find_in_doc(doc_id={DOC_ID}, query="(a+)+b", regex=True)` and `get_cache_ttl()`
+3. `find_in_doc(doc_id={DOC_ID}, query="[\w.]+@[\w.]+", regex=True)`
+
+**Checks**
+- Step 2: `find_in_doc` returns `{"error": "The regex search took longer than 5 seconds and was stopped. ..."}` after about 5 seconds, and `get_cache_ttl` returns normally. Where the server writes an access log, `get_cache_ttl`'s line comes before `find_in_doc`'s
+- Step 2, afterward: `pgrep -fl regex_search.py` lists no process
+- Step 3: exactly 1 match, `matched_text` `test@example.com`
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-12-10) ⚠️ PARTIAL — Kit, PR #1864 round 1 (`2a3a1912`).** Live on `mcp-gee-sweet-kit` after `/mcp reconnect`, Shared Drive default folder; the doc also had an emoji paragraph and a one-cell table. Step 2: `find_in_doc` returned the "took longer than 5 seconds" error, `get_cache_ttl` returned normally, and `pgrep` listed no process afterward. Not checked live: that the two calls overlapped, or how long the first took, since this server writes no access log. The unit test `test_pathological_regex_times_out_without_blocking_the_loop` covers the overlap and passed. Step 3: one match, `test@example.com`. Extra probes: regex offsets after an emoji and inside a table cell equal the literal search's, `case_sensitive=True` excluded `Hello`, and `(unclosed` returned `Invalid regex: missing )...`. Doc trashed.
+
+**Result (2026-12-10) ✅ PASS — Kit, PR #1864 round 2 (`5ed3fa36`).** Live on `mcp-gee-sweet-kit` after `/mcp reconnect`, Shared Drive default folder, same doc content as round 1. Step 2: `find_in_doc` returned the "regex search took longer than 5 seconds" error, `get_cache_ttl` returned normally, and `pgrep` listed no process afterward. This server writes no access log, so the order of the two calls was not observed; the unit test covers the loop staying free. Step 3: one match, `test@example.com`. Extra probes: regex offsets after an emoji and inside a table cell read as in round 1, a literal search with `max_results=1` returned only the first match, and `(unclosed` returned `Invalid regex: missing )...`. Doc trashed.
