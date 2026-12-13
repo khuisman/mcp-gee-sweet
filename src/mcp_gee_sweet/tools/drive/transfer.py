@@ -3723,18 +3723,12 @@ def register(tool):
             # local_path is the upload source, not an offramp for the response
             # (sync_folder's #512 distinction), so the error can't offer it. This
             # is the same non-recursive direct-children shape sync_folder caps
-            # below, so its hint rules apply (#1552/#1560): the only knob left
-            # to name is skip_if_exists=True, and only when the call didn't
-            # already set it — a narrower subdirectory can't shrink a
-            # non-recursive list whose overflow is this folder's own direct
-            # children (#1560).
-            if skip_if_exists:
-                hint = "A folder's direct children can still produce a very large result list. "
-            else:
-                hint = (
-                    "A folder's direct children can still produce a very large "
-                    "result list. Pass skip_if_exists=True. "
-                )
+            # below, so its hint rules apply (#1552/#1560): a narrower
+            # subdirectory can't shrink a non-recursive list whose overflow is
+            # this folder's own direct children (#1560), and skip_if_exists
+            # can't either, since a skipped file is listed by name in
+            # 'skipped' just as an uploaded one is in 'uploaded'.
+            hint = "A folder's direct children can still produce a very large result list. "
             enforce_response_size_cap(
                 result,
                 tool_name="upload_local_folder",
@@ -4190,22 +4184,13 @@ def register(tool):
             # response (sync_folder's #512 distinction), so the error can't
             # offer it. The hint names only the actions this call can still
             # take, sync_folder's own rule below (#1552): a mime_type_filter
-            # already set, or skip_if_exists=True, has nothing more to give, and
-            # a smaller folder is no remedy for a non-recursive list either
-            # (#1560) — its overflow is this folder's own direct children.
-            if mime_type_filter and not skip_if_exists:
-                hint = (
-                    "A folder's direct children can still produce a very large "
-                    "result list. Pass skip_if_exists=True. "
-                )
-            elif mime_type_filter:
+            # already set has nothing more to give, and a smaller folder is no
+            # remedy for a non-recursive list either (#1560) — its overflow is
+            # this folder's own direct children. skip_if_exists is never named:
+            # a skipped file is listed by name in 'skipped' just as a
+            # downloaded one is in 'downloaded', so it doesn't shrink the result.
+            if mime_type_filter:
                 hint = "A folder's direct children can still produce a very large result list. "
-            elif not skip_if_exists:
-                hint = (
-                    "A folder's direct children can still produce a very large "
-                    "result list. Filter by mime_type_filter or pass "
-                    "skip_if_exists=True. "
-                )
             else:
                 hint = (
                     "A folder's direct children can still produce a very large "
