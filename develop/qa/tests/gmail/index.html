@@ -1958,6 +1958,67 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#forward_message" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        forward_message
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="forward_message">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#tc-gm71-forward-a-message-with-two-attachments-a-note-and-a-cc-issue-1206-destructive" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-GM71: Forward a message with two attachments, a note and a Cc (issue #1206) ⚠️ destructive
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tc-gm72-include_attachments-false-forwards-without-them-issue-1206-destructive" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-GM72: include_attachments: false forwards without them (issue #1206) ⚠️ destructive
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tc-gm73-an-inline-image-stays-inline-even-without-attachments-issue-1206-destructive" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-GM73: An inline image stays inline, even without attachments (issue #1206) ⚠️ destructive
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tc-gm74-a-fwd-or-fw-subject-isnt-prefixed-again-issue-1206-destructive" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-GM74: A Fwd: or FW: subject isn't prefixed again (issue #1206) ⚠️ destructive
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#modify_labels" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2241,6 +2302,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#tc-gm75-a-forward-is-confirmed-like-send_message-with-its-attachments-in-the-form-issue-1206-destructive-requires-fresh-interpreter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-GM75: A forward is confirmed like send_message, with its attachments in the form (issue #1206) ⚠️ destructive ⚠️ requires-fresh-interpreter
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#tc-gm63-gmail_senddirect-sends-at-once" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2505,7 +2577,7 @@
 <ul>
 <li><strong>Fixtures.</strong> Read cases use the seeded fixture set, never real inbox contents. Seed it with <code>scripts/qa_gmail_fixtures.py</code> (setup.md §"Gmail fixture setup") and run its <code>status</code> command first. Placeholders in <code>{TEST_…}</code> form are the <code>.env</code> keys that script writes. Every fixture carries the user label <code>mcp-qa-fixture</code> (<code>{TEST_GMAIL_LABEL_ID}</code>) and a <code>[mcp-qa:&lt;key&gt;]</code> subject.</li>
 <li><strong>Addresses.</strong> <code>{QA}</code> is <code>TEST_GMAIL_ADDRESS</code>. <code>{QA+tag}</code> is its plus-address (<code>qa@example.com</code> → <code>qa+tag@example.com</code>). <code>{SENDER}</code> is <code>TEST_GMAIL_SENDER_ADDRESS</code>. Write cases send only to <code>{QA+tc-gmNN}</code> addresses, except TC-GM43 and the cross-mailbox cases (TC-GM44–45, TC-GM67), which also send to <code>{SENDER}</code>, and TC-GM25, which also sends to the bare <code>{QA}</code>. Nothing else is ever a recipient.</li>
-<li><strong>Subjects.</strong> Every message a case sends or drafts has a subject starting <code>[mcp-qa:tc-gmNN]</code>, so <code>qa_gmail_fixtures.py reset</code> sweeps anything a failed run leaves behind. (TC-GM42's empty-subject message is the one exception; its Cleanup trashes it by ID.)</li>
+<li><strong>Subjects.</strong> Every message a case sends or drafts has a subject starting <code>[mcp-qa:tc-gmNN]</code>, so <code>qa_gmail_fixtures.py reset</code> sweeps anything a failed run leaves behind. (TC-GM42's empty-subject message is the one exception; its Cleanup trashes it by ID. A forward, TC-GM71–75, takes its original's subject behind <code>Fwd:</code>, which <code>reset</code> still sweeps.)</li>
 <li><strong>Sending to yourself is one message.</strong> Mail to <code>{QA+tag}</code> comes back as one ID labeled <code>SENT</code>+<code>INBOX</code>, not a sent copy plus a delivered copy. Cleanup trashes that one ID.</li>
 <li><strong>Don't break fixtures.</strong> Never trash a fixture, and never remove <code>mcp-qa-fixture</code> from one. Cases that change a fixture's labels (TC-GM19) restore them in the same case.</li>
 <li><strong>Sender mailbox.</strong> TC-GM44–45 and TC-GM67 read the sender mailbox through the global <code>mcp-gee-sweet</code> server (<code>mcp__mcp-gee-sweet__*</code>). It's a personal inbox. Touch only <code>[mcp-qa</code>-subject messages there, and only the ones the case names. It may run different code than the release candidate, so it only observes; the QA-side call is the one under test.</li>
@@ -3437,6 +3509,67 @@ Direct mode: sky slot with <code>GMAIL_SEND=direct</code> in its <code>.env</cod
 Run 1 (oauth) and run 2 (oauth); fixtures 19/19 intact, all test mail trashed.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard K (direct harness; one send to {SENDER}, which the case requires)</strong> — reply to M2: <code>sent: true</code>, thread_id {TEST_THREAD_ID}; in_reply_to = M2's message_id; references = M2's references + space + M2's message_id (M1 then M2); subject <code>Re: [mcp-qa:thread] two-party thread</code>; to {SENDER}. QA copy trashed. <strong>Deferred to Aziz:</strong> sender-side cleanup (trash the delivered <code>Re: [mcp-qa:thread]</code> with body <code>mcp-gee-sweet TC-GM43 reply from the middle</code> in {SENDER}'s mailbox).</p>
 <hr />
+<h2 id="forward_message"><code>forward_message</code><a class="headerlink" href="#forward_message" title="Permanent link">&para;</a></h2>
+<p>A forward's subject is its original's behind <code>Fwd:</code> (<code>Fwd: [mcp-qa:attachments] PDF + CSV</code>), so it doesn't start with the case's own <code>[mcp-qa:tc-gmNN]</code> tag. It still holds <code>mcp-qa</code>, so <code>reset</code> sweeps a forward a failed run leaves behind. A forward doesn't carry its original's labels, so it never gets <code>mcp-qa-fixture</code>.</p>
+<h3 id="tc-gm71-forward-a-message-with-two-attachments-a-note-and-a-cc-issue-1206-destructive">TC-GM71: Forward a message with two attachments, a note and a Cc (issue #1206) ⚠️ destructive<a class="headerlink" href="#tc-gm71-forward-a-message-with-two-attachments-a-note-and-a-cc-issue-1206-destructive" title="Permanent link">&para;</a></h3>
+<p><strong>Action</strong>
+1. <code>get_message</code> with <code>message_id: "{TEST_GMAIL_ATTACH_ID}"</code>, <code>include_body: false</code>. Record its <code>thread_id</code> and <code>label_ids</code>.
+2. <code>forward_message</code> with <code>message_id: "{TEST_GMAIL_ATTACH_ID}"</code>, <code>to: "{QA+tc-gm71}"</code>, <code>cc: "{QA+tc-gm71-cc}"</code>, <code>note: "mcp-gee-sweet TC-GM71 note"</code>. Record the returned <code>id</code> as <code>{GM71}</code>.
+3. <code>get_message</code> with <code>message_id: "{GM71}"</code>
+4. <code>get_message</code> with <code>message_id: "{TEST_GMAIL_ATTACH_ID}"</code>, <code>include_body: false</code></p>
+<p><strong>Checks</strong>
+- Step 2: <code>sent: true</code>, <code>id</code>, <code>thread_id</code>, <code>label_ids</code> with <code>SENT</code>
+- Step 3: <code>headers.subject</code> is exactly <code>Fwd: [mcp-qa:attachments] PDF + CSV</code>; <code>headers.to</code> is <code>{QA+tc-gm71}</code> and <code>headers.cc</code> is <code>{QA+tc-gm71-cc}</code>
+- Step 3: <code>body_plain</code> starts with <code>mcp-gee-sweet TC-GM71 note</code>, followed by a blank line, <code>---------- Forwarded message ---------</code>, then <code>From:</code>, <code>Date:</code>, <code>Subject: [mcp-qa:attachments] PDF + CSV</code> and <code>To:</code> lines matching the fixture's own headers, and ends with <code>mcp-gee-sweet attachments fixture: a PDF and a CSV.</code>
+- Step 3: <code>body_html</code> is null (the fixture has no HTML part, so the forward has none)
+- Step 3: <code>attachments</code> has exactly 2 entries: <code>mcp-qa.pdf</code> (<code>application/pdf</code>) and <code>mcp-qa.csv</code> (<code>text/csv</code>), each the same <code>size</code> as the fixture's in TC-GM28 (191 and 27)
+- Step 3: <code>thread_id</code> differs from the fixture's (step 1): the forward is a new thread. <code>headers.in_reply_to</code> and <code>headers.references</code> are null.
+- Step 4: the fixture is unchanged: same <code>thread_id</code> and <code>label_ids</code> as step 1, <code>mcp-qa-fixture</code> (<code>{TEST_GMAIL_LABEL_ID}</code>) included</p>
+<p><strong>Cleanup:</strong> <code>trash_message</code> <code>{GM71}</code>. Never trash the fixture.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness</strong> (fresh stdio server from the kit worktree @ 40174a0a, <code>GMAIL_SEND=direct</code> in the child env only, legacy client; mode check <code>sent: true</code>). Subject <code>Fwd: [mcp-qa:attachments] PDF + CSV</code>; to/cc as sent; body_plain is the note, a blank line, the divider, From/Date/Subject/To matching the fixture, then the fixture's body (<code>…a PDF and a CSV.</code> plus the original's trailing CRLF); body_html null; attachments mcp-qa.pdf (application/pdf, 191) and mcp-qa.csv (text/csv, 27); new thread, in_reply_to/references null. Fixture unchanged (thread, labels with Label_1). Trashed.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a</strong> — same as round 1: subject, note, divider block and body, body_html null, mcp-qa.pdf (191) and mcp-qa.csv (27), new thread; fixture keeps Label_1. Trashed.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede</strong> — as round 1: subject, note, divider block and body, mcp-qa.pdf (191) and mcp-qa.csv (27), new thread; fixture keeps Label_1. Trashed.</p>
+<hr />
+<h3 id="tc-gm72-include_attachments-false-forwards-without-them-issue-1206-destructive">TC-GM72: <code>include_attachments: false</code> forwards without them (issue #1206) ⚠️ destructive<a class="headerlink" href="#tc-gm72-include_attachments-false-forwards-without-them-issue-1206-destructive" title="Permanent link">&para;</a></h3>
+<p><strong>Action</strong>
+1. <code>forward_message</code> with <code>message_id: "{TEST_GMAIL_ATTACH_ID}"</code>, <code>to: "{QA+tc-gm72}"</code>, <code>include_attachments: false</code>. Record the returned <code>id</code> as <code>{GM72}</code>.
+2. <code>get_message</code> with <code>message_id: "{GM72}"</code></p>
+<p><strong>Checks</strong>
+- Step 2: <code>attachments</code> is <code>[]</code>
+- Step 2: <code>headers.subject</code> is <code>Fwd: [mcp-qa:attachments] PDF + CSV</code>; <code>body_plain</code> holds the <code>---------- Forwarded message ---------</code> block and ends with <code>mcp-gee-sweet attachments fixture: a PDF and a CSV.</code></p>
+<p><strong>Cleanup:</strong> <code>trash_message</code> <code>{GM72}</code>.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness</strong> (as TC-GM71). attachments <code>[]</code>; subject and forwarded block as expected, body ends with the fixture's text. Trashed.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a</strong> — attachments <code>[]</code>; subject and forwarded block as expected. Trashed.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede</strong> — attachments <code>[]</code>; subject and forwarded block as expected. Trashed.</p>
+<hr />
+<h3 id="tc-gm73-an-inline-image-stays-inline-even-without-attachments-issue-1206-destructive">TC-GM73: An inline image stays inline, even without attachments (issue #1206) ⚠️ destructive<a class="headerlink" href="#tc-gm73-an-inline-image-stays-inline-even-without-attachments-issue-1206-destructive" title="Permanent link">&para;</a></h3>
+<p><strong>Action</strong>
+1. <code>forward_message</code> with <code>message_id: "{TEST_GMAIL_INLINE_ID}"</code>, <code>to: "{QA+tc-gm73}"</code>, <code>include_attachments: false</code>. Record the returned <code>id</code> as <code>{GM73}</code>.
+2. <code>get_message</code> with <code>message_id: "{GM73}"</code></p>
+<p><strong>Checks</strong>
+- Step 2: <code>headers.subject</code> is <code>Fwd: [mcp-qa:inline] inline image, no filename</code>
+- Step 2: <code>body_html</code> contains <code>---------- Forwarded message ---------</code>, <code>&lt;p&gt;Inline image fixture.&lt;/p&gt;</code> and <code>cid:mcp-qa-inline-png</code>
+- Step 2: <code>body_plain</code> ends with <code>Inline image fixture (plain part).</code>
+- Step 2: <code>attachments</code> has exactly one entry, <code>mime_type: "image/png"</code> with <code>filename: null</code>: the inline image, kept although <code>include_attachments</code> is false, because the forwarded HTML shows it by <code>cid:</code>. (A Content-ID part no HTML shows follows <code>include_attachments</code>; that and a body split around an image are covered by unit tests, since no fixture has either.)</p>
+<p><strong>Cleanup:</strong> <code>trash_message</code> <code>{GM73}</code>.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness</strong> (as TC-GM71). Subject <code>Fwd: [mcp-qa:inline] inline image, no filename</code>; body_html holds the divider, <code>&lt;p&gt;Inline image fixture.&lt;/p&gt;</code> and <code>cid:mcp-qa-inline-png</code>; body_plain ends <code>Inline image fixture (plain part).</code>; one attachment, image/png, filename null, size 70. The case passes as written; the review found that a Content-ID part is kept under <code>include_attachments: false</code> even when no HTML body uses it (sent back in the round's comment), which this fixture doesn't reach. Trashed.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a</strong> — body_html holds the divider, <code>&lt;p&gt;Inline image fixture.&lt;/p&gt;</code> and <code>cid:mcp-qa-inline-png</code>; one image/png attachment, filename null, size 70 (kept: the HTML shows it by cid:). Trashed.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede</strong> — body_html holds the divider and <code>cid:mcp-qa-inline-png</code>; one image/png attachment, filename null, size 70. Trashed.</p>
+<hr />
+<h3 id="tc-gm74-a-fwd-or-fw-subject-isnt-prefixed-again-issue-1206-destructive">TC-GM74: A <code>Fwd:</code> or <code>FW:</code> subject isn't prefixed again (issue #1206) ⚠️ destructive<a class="headerlink" href="#tc-gm74-a-fwd-or-fw-subject-isnt-prefixed-again-issue-1206-destructive" title="Permanent link">&para;</a></h3>
+<p><strong>Action</strong>
+1. <code>send_message</code> with <code>to: "{QA+tc-gm74}"</code>, <code>subject: "FW: [mcp-qa:tc-gm74] outlook prefix"</code>, <code>body: "mcp-gee-sweet TC-GM74"</code>. Record <code>id</code> as <code>{GM74_A}</code>.
+2. <code>forward_message</code> with <code>message_id: "{GM74_A}"</code>, <code>to: "{QA+tc-gm74}"</code>. Record <code>id</code> as <code>{GM74_B}</code>.
+3. <code>forward_message</code> with <code>message_id: "{GM74_B}"</code>, <code>to: "{QA+tc-gm74}"</code>. Record <code>id</code> as <code>{GM74_C}</code>.
+4. <code>get_message</code> on <code>{GM74_B}</code> and on <code>{GM74_C}</code></p>
+<p><strong>Checks</strong>
+- Step 4: <code>{GM74_B}</code>'s <code>headers.subject</code> is exactly <code>FW: [mcp-qa:tc-gm74] outlook prefix</code> (no <code>Fwd: FW:</code>)
+- Step 4: <code>{GM74_C}</code>'s <code>headers.subject</code> is the same, and its <code>body_plain</code> holds two <code>---------- Forwarded message ---------</code> blocks, the second quoting <code>Subject: FW: [mcp-qa:tc-gm74] outlook prefix</code></p>
+<p><strong>Cleanup:</strong> <code>trash_message</code> <code>{GM74_A}</code>, <code>{GM74_B}</code> and <code>{GM74_C}</code>.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, direct harness</strong> (as TC-GM71). B and C both <code>FW: [mcp-qa:tc-gm74] outlook prefix</code>, no <code>Fwd: FW:</code>; C's body_plain holds two divider blocks, the second quoting <code>Subject: FW: [mcp-qa:tc-gm74] outlook prefix</code>. All three trashed.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 2) ✅ PASS — kit, direct harness @ 50ede89a</strong> — B and C both <code>FW: [mcp-qa:tc-gm74] outlook prefix</code>; C holds two divider blocks. All three trashed.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 3) ✅ PASS — kit, direct harness @ ba4a3ede</strong> — B and C both <code>FW: [mcp-qa:tc-gm74] outlook prefix</code>; C holds two divider blocks. All three trashed.</p>
+<hr />
 <h2 id="modify_labels"><code>modify_labels</code><a class="headerlink" href="#modify_labels" title="Permanent link">&para;</a></h2>
 <h3 id="tc-gm19-toggle-unread-on-a-message-and-starred-on-a-thread-destructive">TC-GM19: Toggle UNREAD on a message and STARRED on a thread ⚠️ destructive<a class="headerlink" href="#tc-gm19-toggle-unread-on-a-message-and-starred-on-a-thread-destructive" title="Permanent link">&para;</a></h3>
 <p><strong>Action</strong>
@@ -3834,6 +3967,22 @@ Hand-driven <code>mode="2026-07-28"</code> harness, sky slot. Step 1 returned an
 <p><strong>Result (2026-11-29) ✅ PASS — PR #1691 QA round 2 (Sky, @ 02fc7970)</strong>
 Re-run in the case's corrected order, with step 4's drafts taken by their <code>create_draft</code> IDs. Step 1: one <code>confirm_send</code> request, its state without the draft ID. Step 2: <code>changed</code>. Steps 3, 4 and 6 each raised <code>Invalid or expired requestState</code> (server log: <code>seal</code>, <code>request binding</code>, <code>unknown key</code>). Step 5: <code>reason: error</code> with step 1's <code>draft_id</code>. The callback was never called and <code>in:sent</code> found nothing for <code>tc-gm69</code>. Extra probe: <code>send_draft</code> with an answer and no <code>request_state</code> now says "this call sent nothing and saved no draft." Every draft deleted.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard K (confirm harness, hand-driven rounds)</strong> — step 1: <code>InputRequiredResult</code> with one <code>confirm_send</code> request, request_state doesn't contain the draft ID, one <code>no retry</code> draft. Step 2: retry → <code>sent: false</code>, <code>reason: changed</code>, draft body <code>edited</code>. Steps 3 (forged), 4 (A's state on B) and 6 (after restart): each raised MCPError <code>Invalid or expired requestState</code>; A and B still found by their create_draft IDs; forged and restart drafts present. Step 5 (same client, before restart): <code>sent: false</code>, <code>reason: error</code>, step 1's draft_id. Callback never called. <code>in:sent tc-gm69</code> 0. All tc-gm69 drafts deleted.</p>
+<hr />
+<h3 id="tc-gm75-a-forward-is-confirmed-like-send_message-with-its-attachments-in-the-form-issue-1206-destructive-requires-fresh-interpreter">TC-GM75: A forward is confirmed like <code>send_message</code>, with its attachments in the form (issue #1206) ⚠️ destructive ⚠️ requires-fresh-interpreter<a class="headerlink" href="#tc-gm75-a-forward-is-confirmed-like-send_message-with-its-attachments-in-the-form-issue-1206-destructive-requires-fresh-interpreter" title="Permanent link">&para;</a></h3>
+<p><strong>Action</strong>
+1. <code>forward_message</code> with <code>message_id: "{TEST_GMAIL_ATTACH_ID}"</code>, <code>to: "{QA+tc-gm75}"</code>, <code>bcc: "{QA+tc-gm75-bcc}"</code>. The human <strong>declines</strong> the form.
+2. <code>list_drafts</code> with <code>query: "subject:(mcp-qa attachments)"</code>
+3. <code>forward_message</code> with the same arguments. The human <strong>accepts</strong> (box checked).
+4. <code>get_message</code> with the step-3 <code>id</code></p>
+<p><strong>Checks</strong>
+- The form (both steps) shows <code>⚠ 1 hidden (Bcc) recipient(s): {QA+tc-gm75-bcc}</code> first, then <code>To: {QA+tc-gm75}</code>, <code>Bcc: {QA+tc-gm75-bcc}</code>, <code>Subject: Fwd: [mcp-qa:attachments] PDF + CSV</code>, <code>Attachments: mcp-qa.pdf, mcp-qa.csv</code>, and the fenced body holding <code>│ ---------- Forwarded message ---------</code>
+- Step 1 returns <code>sent: false</code>, <code>reason: "declined"</code>, a <code>draft_id</code>, <code>recipient_flags</code> with one <code>hidden_recipients</code> entry, and the Drafts-folder note
+- Step 2 lists step 1's <code>draft_id</code>, and its <code>message.thread_id</code> isn't the fixture's
+- Step 3 returns <code>sent: true</code>, <code>id</code>, <code>thread_id</code>, <code>label_ids</code> with <code>SENT</code>, a <code>draft_id</code>, and the same <code>recipient_flags</code>
+- Step 4: <code>label_ids</code> doesn't include <code>DRAFT</code>; <code>attachments</code> lists <code>mcp-qa.pdf</code> and <code>mcp-qa.csv</code>
+- <code>list_messages</code> with <code>query: "in:sent subject:(Fwd mcp-qa attachments)"</code> finds only the step-3 message</p>
+<p><strong>Cleanup:</strong> <code>delete_draft</code> step 1's <code>draft_id</code>; <code>trash_message</code> the step-3 <code>id</code>.</p>
+<p><strong>Result (2026-12-13, PR #1873 round 1) ✅ PASS — kit, confirm harness</strong> (fresh stdio server from the kit worktree @ 40174a0a, <code>GMAIL_SEND</code> unset, legacy client, scripted callback; mode check <code>sent: false</code>, its draft deleted). Both forms: <code>⚠ 1 hidden (Bcc) recipient(s): {QA+tc-gm75-bcc}</code> first, then From, To, Bcc, <code>Subject: Fwd: [mcp-qa:attachments] PDF + CSV</code>, <code>Attachments: mcp-qa.pdf, mcp-qa.csv</code>, and the fenced body with <code>│ ---------- Forwarded message ---------</code>. Step 1: <code>sent: false</code>, <code>reason: "declined"</code>, draft_id, one <code>hidden_recipients</code> flag, the Drafts note. Step 2 lists that draft, on its own thread. Step 3: <code>sent: true</code>, id, thread_id, SENT, draft_id, same flags. Step 4: no DRAFT; both attachments. <code>in:sent</code> finds only the step-3 message. Draft deleted, message trashed.</p>
 <hr />
 <h3 id="tc-gm63-gmail_senddirect-sends-at-once">TC-GM63: <code>GMAIL_SEND=direct</code> sends at once<a class="headerlink" href="#tc-gm63-gmail_senddirect-sends-at-once" title="Permanent link">&para;</a></h3>
 <p>Run on the <code>GMAIL_SEND=direct</code> slot.</p>
