@@ -3,6 +3,8 @@
 **Date:** 2026-08-07
 **Snapshot commit:** branch `feat/joy/issue-519` — see `src/mcp_gee_sweet/tools/response_limits.py`
 
+**Update (2026-12-13, issue #555):** the cross-client guidance this doc scoped out is now in [decision-response-size-cap-client-guidance-555.md](decision-response-size-cap-client-guidance-555.md), checked against each client's documentation and source, not live. This doc is left as-is below as the record of the #519 decision.
+
 ## Background
 
 Both prior decision docs ([Grid Data Size Cap](decision-grid-data-size-cap.md), [Response-Size Cap Generalization](decision-response-size-cap-generalization.md)) named the same re-evaluation trigger in their own "When to Re-evaluate" sections: if the MCP client's behavior around an oversized tool response changes, the cap should be re-measured, not assumed still necessary.
