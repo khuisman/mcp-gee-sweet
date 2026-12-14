@@ -1,9 +1,12 @@
-"""Text search for find_in_doc, with a real time limit on a caller's regex (#1847).
+"""Text search for find_in_doc, with a real time limit on a caller's regex (#1847),
+or on the same search a long literal query runs (#1867).
 
 Python's `re` has no timeout, and a match holds the GIL until it ends, so a
 pathological pattern such as `(a+)+b` stops the whole server even from a worker
 thread. `search_regex` runs the pattern, compile included, in a child process it
-can kill.
+can kill. A literal query scans the same way a regex does — query length times
+text length on repetitive text — so `find_in_doc` sends the long ones here too,
+with `literal=True` reading the query as text to match rather than a pattern.
 
 The child runs this file by path, so it imports only the standard library, and
 isolated (`-I`), or this folder's `ast.py` would shadow the standard one.
@@ -46,10 +49,13 @@ def find_spans(pattern: re.Pattern[str], texts: Iterable[str], max_results: int)
     return spans
 
 
-def search_regex(query: str, flags: int, texts: list[str], max_results: int) -> list[Span]:
-    """find_spans for a caller's regex, within REGEX_TIMEOUT_SECONDS.
+def search_regex(
+    query: str, flags: int, texts: list[str], max_results: int, literal: bool = False
+) -> list[Span]:
+    """find_spans for a caller's pattern, within REGEX_TIMEOUT_SECONDS.
 
-    Blocks, so call it off the event loop. Raises RegexSearchError.
+    `literal` reads the query as text to match, not a pattern (#1867). Blocks, so
+    call it off the event loop. Raises RegexSearchError.
     """
     # Not ASCII-escaped: the child would read two escaped surrogate halves side by side
     # (an emoji split across text runs) as one character, and every later offset would
@@ -60,6 +66,7 @@ def search_regex(query: str, flags: int, texts: list[str], max_results: int) -> 
             "flags": flags,
             "texts": texts,
             "max_results": max_results,
+            "literal": literal,
         },
         ensure_ascii=False,
     )
@@ -73,6 +80,12 @@ def search_regex(query: str, flags: int, texts: list[str], max_results: int) -> 
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except subprocess.TimeoutExpired as e:
+        if literal:
+            raise RegexSearchError(
+                f"The text search took longer than {REGEX_TIMEOUT_SECONDS:g} seconds and was "
+                "stopped. A long query over a large document can take a long time: try a "
+                "shorter one. If it's already short, the server may be busy: try again."
+            ) from e
         raise RegexSearchError(
             f"The regex search took longer than {REGEX_TIMEOUT_SECONDS:g} seconds and was "
             "stopped. Nested or overlapping repeats, such as (a+)+, can take exponential "
@@ -80,7 +93,8 @@ def search_regex(query: str, flags: int, texts: list[str], max_results: int) -> 
             "try again."
         ) from e
     except (OSError, ValueError) as e:
-        raise RegexSearchError(f"The regex search could not start: {e}") from e
+        kind = "text" if literal else "regex"
+        raise RegexSearchError(f"The {kind} search could not start: {e}") from e
 
     try:
         reply: dict[str, Any] = json.loads(done.stdout)
@@ -103,7 +117,10 @@ def _child_main() -> None:
     request = json.loads(sys.stdin.buffer.read().decode("utf-8", "surrogatepass"))
     reply: dict[str, Any]
     try:
-        pattern = re.compile(request["query"], request["flags"])
+        pattern = re.compile(
+            re.escape(request["query"]) if request.get("literal") else request["query"],
+            request["flags"],
+        )
     except (re.error, OverflowError, RecursionError) as e:
         reply = {"error": f"Invalid regex: {e}"}
     else:

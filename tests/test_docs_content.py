@@ -7235,6 +7235,72 @@ class TestFindInDoc:
 
         assert read == [0, 1]
 
+    async def test_a_long_literal_search_runs_in_the_child_process(self, monkeypatch):
+        # #1867: past the work limit a literal search joins the regex search in
+        # the child process, with the query read as text to match, not a pattern.
+        import re
+
+        calls = []
+
+        def search(*args):
+            calls.append(args)
+            return [(0, 0, 3)]
+
+        monkeypatch.setattr(content_module, "_LITERAL_SEARCH_WORK_LIMIT", 0)
+        monkeypatch.setattr(content_module, "search_regex", search)
+        doc, _ = _build_doc_body([["needle\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+
+        results = await _docs_tools["find_in_doc"](doc_id="doc1", query="needle", ctx=ctx)
+
+        assert [r["matched_text"] for r in results] == ["nee"]
+        assert calls == [("needle", re.IGNORECASE, ["needle\n"], 50, True)]
+
+    async def test_a_short_literal_search_never_starts_a_child(self, monkeypatch):
+        monkeypatch.setattr(regex_search.sys, "executable", "/nonexistent/python")
+        doc, _ = _build_doc_body([["needle\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+
+        results = await _docs_tools["find_in_doc"](doc_id="doc1", query="needle", ctx=ctx)
+
+        assert [r["matched_text"] for r in results] == ["needle"]
+
+    async def test_a_long_literal_search_times_out_without_blocking_the_loop(self, monkeypatch):
+        # #1867: "a" * 5000 + "b" over 100,000 a's measured 1.6 s on the event loop.
+        monkeypatch.setattr(regex_search, "REGEX_TIMEOUT_SECONDS", 1.0)
+        monkeypatch.setattr(content_module, "_LITERAL_SEARCH_WORK_LIMIT", 0)
+        doc, _ = _build_doc_body([["a" * 100000 + "\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+
+        search = asyncio.create_task(
+            _docs_tools["find_in_doc"](doc_id="doc1", query="a" * 5000 + "b", ctx=ctx)
+        )
+        ticks = 0
+        while not search.done():
+            await asyncio.sleep(0.01)
+            ticks += 1
+
+        result = await search
+        assert "text search took longer than 1 seconds" in result["error"]
+        assert ticks > 20
+
+    async def test_the_child_literal_search_offsets_after_astral_and_unpaired_characters(
+        self, monkeypatch
+    ):
+        # The child reads the text through JSON with surrogatepass, so the emoji
+        # split across two runs comes back with the same offsets (#1867).
+        monkeypatch.setattr(content_module, "_LITERAL_SEARCH_WORK_LIMIT", 0)
+        doc, _ = _build_doc_body([["hi \U0001f600 \ud83d", "\ude00 \ud83d needle\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+        find = _docs_tools["find_in_doc"]
+
+        child = await find(doc_id="doc1", query="needle", ctx=ctx)
+        monkeypatch.setattr(content_module, "_LITERAL_SEARCH_WORK_LIMIT", 10_000_000)
+        in_process = await find(doc_id="doc1", query="needle", ctx=ctx)
+
+        assert child == in_process
+        assert len(child) == 1
+
     async def test_regex_search_that_dies_returns_error(self, monkeypatch, caplog):
         monkeypatch.setattr(regex_search, "__file__", "/nonexistent/regex_search.py")
         doc, _ = _build_doc_body([["text\n"]])
