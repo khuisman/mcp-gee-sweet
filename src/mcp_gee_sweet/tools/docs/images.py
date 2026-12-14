@@ -343,6 +343,7 @@ async def share_image_file(
     existing_permission_ids: list[str] | None,
     *,
     created_here: bool,
+    can_share: bool = True,
 ) -> dict[str, Any]:
     """Shares a Drive file anyone:reader so the Docs backend can fetch it — it fetches
     inline images as an anonymous HTTP request regardless of the caller's own access
@@ -365,6 +366,15 @@ async def share_image_file(
     for a freshly uploaded file too, which can inherit a folder's link sharing.
     permissionIds, unlike the permissions field, is populated on Shared Drive items
     (confirmed live, PR #842).
+
+    `can_share` is the file's capabilities.canShare from that same call, False for a
+    caller with only view or comment access, who also gets no permissionIds (both
+    checked live, PR #1889 QA round 1). Drive still accepts such a caller's create of
+    an anyone grant the file already has, as a no-op returning the grant's fixed ID,
+    and refuses one it doesn't have. So a create that succeeds without can_share
+    found a grant someone else made: the result is already_shared, never this call's
+    to revoke (#1680). Revoking it failed with a 403 at best, and the owner's link
+    is not this call's to remove either way.
 
     Returns {"uri", "file_id", "permission_id"} on success, else {"error": ...}. When
     created_here is True — the caller just uploaded this file — the error also carries
@@ -396,12 +406,20 @@ async def share_image_file(
         if not is_rejection(e):
             landed = await _landed_anyone_grant(drive_service, file_id, existing_permission_ids)
             if landed is not None:
+                if not can_share:
+                    # This caller can't have made it: it was there already.
+                    return _already_shared(uri, file_id)
                 return {"uri": uri, "file_id": file_id, "permission_id": landed}
         return {"error": f"sharing failed for Drive file {file_id!r}: {e}", **orphan}
     permission_id = perm.get("id")
-    if permission_id in (existing_permission_ids or []):
-        return {"uri": uri, "file_id": file_id, "permission_id": None, "already_shared": True}
+    if not can_share or permission_id in (existing_permission_ids or []):
+        return _already_shared(uri, file_id)
     return {"uri": uri, "file_id": file_id, "permission_id": permission_id}
+
+
+def _already_shared(uri: str, file_id: str) -> dict[str, Any]:
+    """share_image_file's result for an anyone grant that predates the call."""
+    return {"uri": uri, "file_id": file_id, "permission_id": None, "already_shared": True}
 
 
 async def revoke_image_shares(
@@ -648,6 +666,13 @@ class ImageShareLifecycle:
             raise
 
 
+def can_share_from_metadata(metadata: dict[str, Any]) -> bool:
+    """capabilities.canShare from a pre-existing file's metadata, for
+    share_image_file. A missing value reads as True, the behavior before #1680: only
+    an explicit False says the caller can't have made an anyone grant."""
+    return (metadata.get("capabilities") or {}).get("canShare") is not False
+
+
 def _with_created_in(result: dict[str, Any], folder_id: str | None) -> dict[str, Any]:
     """Tags a result whose file_id this call just created with "created_in", the Drive
     folder the file landed in, so ImageShareLifecycle can mark that folder's listing
@@ -887,7 +912,10 @@ async def _insert_inline_image(
                 lc.drive_service.files()
                 .get(
                     fileId=drive_file_id,
-                    fields="name,parents,webContentLink,imageMediaMetadata,size,permissionIds",
+                    fields=(
+                        "name,parents,webContentLink,imageMediaMetadata,size,"
+                        "permissionIds,capabilities/canShare"
+                    ),
                     supportsAllDrives=True,
                 )
                 .execute,
@@ -913,6 +941,7 @@ async def _insert_inline_image(
                 uri,
                 metadata.get("permissionIds"),
                 created_here=False,
+                can_share=can_share_from_metadata(metadata),
             )
         # Shielded, so a share granted (or a resized copy created) is always
         # recorded for the revoke, and the copy's folder is marked dirty (#666).

@@ -724,6 +724,89 @@ class TestShareImageFilePreexistingGrant:
         assert result["permission_id"] == "anyoneWithLink"
         assert "already_shared" not in result
 
+    async def test_viewer_create_that_succeeds_is_already_shared(self):
+        # #1680 (PR #1889 QA round 1, checked live): a caller without canShare gets
+        # no permissionIds, yet Drive accepts its create of an anyone grant the file
+        # already has, as a no-op. That grant is the owner's, never this call's.
+        drive_svc = MagicMock()
+        drive_svc.permissions.return_value.create.return_value.execute.return_value = {
+            "id": "anyoneWithLink"
+        }
+
+        result = await images.share_image_file(
+            drive_svc,
+            "f1",
+            "https://drive.google.com/uc?id=f1",
+            None,
+            created_here=False,
+            can_share=False,
+        )
+
+        assert result == {
+            "uri": "https://drive.google.com/uc?id=f1",
+            "file_id": "f1",
+            "permission_id": None,
+            "already_shared": True,
+        }
+
+    async def test_viewer_create_refused_is_an_error(self):
+        # A file with no anyone grant: Drive refuses the viewer, as before #1680.
+        drive_svc = MagicMock()
+        resp = MagicMock()
+        resp.status = 403
+        drive_svc.permissions.return_value.create.return_value.execute.side_effect = HttpError(
+            resp=resp, content=b'{"error": {"reason": "insufficientFilePermissions"}}'
+        )
+
+        result = await images.share_image_file(
+            drive_svc,
+            "f1",
+            "https://drive.google.com/uc?id=f1",
+            None,
+            created_here=False,
+            can_share=False,
+        )
+
+        assert result["error"].startswith("sharing failed for Drive file 'f1':")
+        drive_svc.permissions.return_value.list.assert_not_called()
+
+    async def test_viewer_create_timeout_with_grant_listed_is_already_shared(self):
+        # A create whose outcome is unknown (not a 4xx) reads the grants back. For a
+        # caller that can't share, a grant found there can't be this call's.
+        drive_svc = MagicMock()
+        drive_svc.permissions.return_value.create.return_value.execute.side_effect = TimeoutError(
+            "timed out"
+        )
+        drive_svc.permissions.return_value.list.return_value.execute.return_value = {
+            "permissions": [{"id": "anyoneWithLink", "type": "anyone"}]
+        }
+
+        result = await images.share_image_file(
+            drive_svc,
+            "f1",
+            "https://drive.google.com/uc?id=f1",
+            None,
+            created_here=False,
+            can_share=False,
+        )
+
+        assert result["already_shared"] is True
+        assert result["permission_id"] is None
+
+
+class TestCanShareFromMetadata:
+    @pytest.mark.parametrize(
+        ("metadata", "expected"),
+        [
+            ({"capabilities": {"canShare": False}}, False),
+            ({"capabilities": {"canShare": True}}, True),
+            ({"capabilities": {}}, True),
+            ({}, True),
+        ],
+    )
+    def test_only_an_explicit_false_is_false(self, metadata, expected):
+        assert images.can_share_from_metadata(metadata) is expected
+
 
 class TestUploadAndShareLocalImage:
     """#511: the one local-path size-gate → upload → share sequence both
@@ -1249,7 +1332,10 @@ class TestInsertInlineImage:
         assert "error" not in result
         drive_svc.files.return_value.get.assert_called_with(
             fileId="file1",
-            fields="name,parents,webContentLink,imageMediaMetadata,size,permissionIds",
+            fields=(
+                "name,parents,webContentLink,imageMediaMetadata,size,"
+                "permissionIds,capabilities/canShare"
+            ),
             supportsAllDrives=True,
         )
         body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
@@ -1318,6 +1404,27 @@ class TestInsertInlineImage:
         drive_svc = self._drive_svc(
             permission_ids=["owner-perm", "anyoneWithLink"], granted_id="anyoneWithLink"
         )
+        ctx = self._ctx(drive_svc=drive_svc)
+        result = await _docs_tools["insert_inline_image"](
+            doc_id="doc1", index=3, drive_file_id="file1", ctx=ctx
+        )
+        assert result == {"docId": "doc1", "index": 3, "shared": True, "already_shared": True}
+        drive_svc.permissions.return_value.delete.assert_not_called()
+
+    async def test_viewer_of_public_file_is_already_shared_and_never_revoked(self):
+        # #1680 (PR #1889 QA round 1, checked live): a viewer sees no permissionIds
+        # and canShare false; Drive accepts its create of the existing grant as a
+        # no-op. The call used to record the owner's grant as its own and try to
+        # revoke it, which failed with a 403 into revoke_error.
+        drive_svc = MagicMock()
+        drive_svc.files.return_value.get.return_value.execute.return_value = {
+            "name": "pic.png",
+            "webContentLink": "https://drive.google.com/uc?id=file1",
+            "capabilities": {"canShare": False},
+        }
+        drive_svc.permissions.return_value.create.return_value.execute.return_value = {
+            "id": "anyoneWithLink"
+        }
         ctx = self._ctx(drive_svc=drive_svc)
         result = await _docs_tools["insert_inline_image"](
             doc_id="doc1", index=3, drive_file_id="file1", ctx=ctx

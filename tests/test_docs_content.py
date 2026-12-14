@@ -3357,6 +3357,35 @@ class TestCreateDocImages:
         image_reqs = [r for r in self._batchupdate_requests(docs_svc) if "insertInlineImage" in r]
         assert image_reqs == []
 
+    async def test_drive_source_viewer_of_public_file_is_already_shared(self):
+        # #1680 (PR #1889 QA round 1, checked live): a viewer's files.get returns no
+        # permissionIds and canShare false, and Drive accepts its create of the
+        # file's existing anyone grant as a no-op returning "anyoneWithLink". The
+        # entry used to read shared with a revoke_error, from trying to revoke the
+        # owner's link; it's already_shared, and nothing is revoked.
+        drive_svc, docs_svc = self._make_services()
+        drive_svc.files.return_value.get.return_value.execute.return_value = {
+            "name": "file1",
+            "webContentLink": "https://drive.google.com/uc?id=file1",
+            "capabilities": {"canShare": False},
+        }
+        drive_svc.permissions.return_value.create.return_value.execute.return_value = {
+            "id": "anyoneWithLink"
+        }
+        ctx = self._ctx(drive_svc, docs_svc)
+        result = await _docs_tools["create_doc"](
+            title="Doc",
+            content="![Alt](drive:file1)",
+            content_format="markdown",
+            ctx=ctx,
+        )
+        assert result["images"] == [
+            {"src": "drive:file1", "fileId": "file1", "shared": True, "already_shared": True}
+        ]
+        drive_svc.permissions.return_value.delete.assert_not_called()
+        get_kwargs = drive_svc.files.return_value.get.call_args.kwargs
+        assert "capabilities/canShare" in get_kwargs["fields"]
+
     async def test_drive_source_sharing_failure_omits_file_id(self):
         # Counterpart to the local-upload case above: a "drive:" source's sharing
         # failure must NOT surface file_id in the image outcome — that file is

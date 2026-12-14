@@ -58,6 +58,7 @@ from .emitter import (
 from .html_parser import TableTooLargeError, html_to_ast
 from .images import (
     ImageShareLifecycle,
+    can_share_from_metadata,
     check_drive_image_metadata,
     downscale_drive_file,
     record_image_outcome,
@@ -405,7 +406,10 @@ async def _resolve_image_source(
                 drive_service.files()
                 .get(
                     fileId=file_id,
-                    fields="name,parents,imageMediaMetadata,size,webContentLink,permissionIds",
+                    fields=(
+                        "name,parents,imageMediaMetadata,size,webContentLink,"
+                        "permissionIds,capabilities/canShare"
+                    ),
                     supportsAllDrives=True,
                 )
                 .execute,
@@ -429,6 +433,7 @@ async def _resolve_image_source(
             drive_metadata.get("webContentLink"),
             drive_metadata.get("permissionIds"),
             created_here=False,
+            can_share=can_share_from_metadata(drive_metadata),
         )
     else:
         path, not_found = _find_local_image(src, source_dir)
