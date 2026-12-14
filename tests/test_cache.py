@@ -3,6 +3,7 @@ import sqlite3
 import time
 from types import SimpleNamespace
 
+import pytest
 from googleapiclient.errors import HttpError
 
 from mcp_gee_sweet import cache as cache_module
@@ -874,6 +875,74 @@ class TestOpenFallback:
             assert result[0].title == "S1"
         finally:
             os.chmod(str(ro_dir), 0o755)
+
+
+class TestOpenDeletesOnlyAnUnusableFile:
+    """#1882: the default DB is shared by every server process of the same user,
+    so _open deletes it only when a fresh connection reads the file as corrupt —
+    not when the open merely failed, which may be another process's doing."""
+
+    def test_a_garbage_header_file_is_deleted_and_recreated(self, tmp_path):
+        # "file is not a database" is a DatabaseError, not an OperationalError,
+        # so it once escaped _open's handlers and crashed the caller instead of
+        # reaching the delete-and-retry path written for it.
+        db = str(tmp_path / "corrupt.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+
+        conn = _open(db)
+        try:
+            assert conn.execute("PRAGMA database_list").fetchone()[2] == db
+            assert conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+        assert os.path.exists(db)  # recreated fresh, not fallen back
+
+    def test_the_corruption_gate_reads_quick_check(self, tmp_path):
+        healthy = str(tmp_path / "healthy.db")
+        conn = sqlite3.connect(healthy)
+        conn.execute("CREATE TABLE t (x)")
+        conn.commit()
+        conn.close()
+        garbage = str(tmp_path / "garbage.db")
+        with open(garbage, "wb") as f:
+            f.write(b"not a database at all" * 10)
+
+        assert cache_module._file_reads_corrupt(healthy) is False
+        assert cache_module._file_reads_corrupt(garbage) is True
+
+    @pytest.mark.parametrize("message", ["disk I/O error", "database is locked"])
+    def test_a_transient_open_failure_leaves_the_shared_file_alone(
+        self, tmp_path, monkeypatch, caplog, message
+    ):
+        # The QA incident: one transient "disk I/O error" under other live
+        # connections deleted the shared DB and cascaded. The open is retried
+        # briefly, then falls back to :memory: with the file untouched.
+        db = str(tmp_path / "shared.db")
+        other = sqlite3.connect(db)  # a live connection, as another process's
+        other.execute("CREATE TABLE t (x)")
+        other.commit()
+        real_connect = cache_module._connect
+
+        def flaky(path):
+            if path == ":memory:":
+                return real_connect(path)
+            raise sqlite3.OperationalError(message)
+
+        monkeypatch.setattr(cache_module, "_connect", flaky)
+        monkeypatch.setattr(cache_module, "_OPEN_RETRY_SECONDS", 0.05)
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            try:
+                fallback = _open(db)
+            finally:
+                other.close()
+        try:
+            assert fallback.execute("PRAGMA database_list").fetchone()[2] == ""
+            assert fallback.execute("SELECT 1").fetchone()
+        finally:
+            fallback.close()
+        assert os.path.exists(db), "the shared file was deleted"
+        assert not any("deleted and retrying" in r.message for r in caplog.records)
 
 
 class TestSizedCacheRaces:
