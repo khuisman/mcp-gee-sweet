@@ -400,8 +400,7 @@ differences listed under Google Drive below).
 
 ### A named range isn't a bookmark Docs lists
 
-**What:** `create_named_range` with no `end_index` (and the deprecated `create_bookmark`)
-creates a one-character named range. It doesn't appear under Insert > Link > "Headings,
+**What:** `create_named_range` with no `end_index` creates a one-character named range. It doesn't appear under Insert > Link > "Headings,
 bookmarks, and tabs", and no link can point to it.
 
 **Why:** The Docs API has no request that creates a bookmark; only the Docs UI can.
@@ -414,8 +413,7 @@ that a link can target. `create_named_range`'s description says so first (#1076)
 ### No first-page-only header or footer
 
 **What:** `create_header_or_footer` creates a doc's default header or footer, shown on every
-page. It can't create one shown only on the first page, and the deprecated `create_header`
-and `create_footer` return an error for `FIRST_PAGE_HEADER` and `FIRST_PAGE_FOOTER`.
+page. It can't create one shown only on the first page.
 
 **Why:** The Docs API's header type takes only `DEFAULT`. Setting the doc's
 `useFirstPageHeaderFooter` and then creating a header still makes only the default one

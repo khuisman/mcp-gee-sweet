@@ -111,8 +111,6 @@ SECTIONS = [
             and f.__name__
             in {
                 "create_spreadsheet",
-                "list_spreadsheets",
-                "search_spreadsheets",
                 "import_csv_to_sheet",
             }
         ),
@@ -128,8 +126,6 @@ SECTIONS = [
             and f.__name__
             not in {
                 "create_spreadsheet",
-                "list_spreadsheets",
-                "search_spreadsheets",
                 "import_csv_to_sheet",
             }
         ),
@@ -142,11 +138,7 @@ SECTIONS = [
         "`share_file`'s `permissions` is a list of `{type, role, ...}` objects — "
         "`type` is `user`, `group`, `domain`, or `anyone`; `user`/`group` also "
         "need `email_address`, `domain` needs `domain`. Valid roles: `reader`, "
-        "`commenter`, `writer`; a `role` left out means `reader`.\n\n"
-        "`share_spreadsheet` is deprecated: its `recipients` entry "
-        "`{email_address, role}` is `share_file`'s "
-        "`{type: 'user', email_address, role}`, except that a `role` left out "
-        "means `writer`. Valid roles: `reader`, `commenter`, `writer`.",
+        "`commenter`, `writer`; a `role` left out means `reader`.",
     ),
     (
         "Drive — activity",
@@ -251,18 +243,13 @@ GROUP_DESCRIPTIONS = {
 # tests/test_tool_groups.py checks this list against the tools.
 SPREADSHEET_FILE_TOOLS = (
     "create_spreadsheet",
-    "list_spreadsheets",
-    "search_spreadsheets",
     "import_csv_to_sheet",
-    "share_spreadsheet",
 )
 MEMBERSHIP_CLAIMS = (
     ("create_spreadsheet", tool_groups.DEFAULT, True),
-    # "searching ... spreadsheets" in the `sheets` description: search_files absorbs
-    # search_spreadsheets and list_spreadsheets (#1528).
+    # "searching ... spreadsheets" in the `sheets` description: search_files (#1528).
     ("search_files", "sheets", True),
-    # "sharing spreadsheets" in the `sheets` description: share_file replaces
-    # share_spreadsheet (#665).
+    # "sharing spreadsheets" in the `sheets` description: share_file (#665).
     ("share_file", "sheets", True),
     *((name, "sheets", True) for name in SPREADSHEET_FILE_TOOLS),
     *((name, "drive", True) for name in SPREADSHEET_FILE_TOOLS),

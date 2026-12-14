@@ -100,9 +100,9 @@ class TestPrincipalIsolation:
 
     def test_doc_content(self, db):
         a, b = _pair(DocContentCache, db)
-        a.store("doc", {"title": "A's doc"})
-        assert b.get("doc") is None
-        assert a.get("doc") == {"title": "A's doc"}
+        a.store_document("doc", {"title": "A's doc"})
+        assert b.get_document("doc") is None
+        assert a.get_document("doc") == {"title": "A's doc"}
 
     def test_calendar_and_calendar_list(self, db):
         a, b = _pair(CalendarCache, db)
@@ -241,11 +241,11 @@ class TestCrossPrincipalInvalidation:
         a_ctx = _context(principal="drive:A", db=db)
         b_ctx = _context(principal="drive:B", db=db)
         a_ctx.cache.store("sid", [SheetInfo("A", 0)])
-        a_ctx.doc_cache.store("doc", {"title": "A"})
+        a_ctx.doc_cache.store_document("doc", {"title": "A"})
         kwargs = {"spreadsheet_id": "sid", "doc_id": "doc"} if scoped else {}
         await registry["refresh_cache"](ctx=_ctx(b_ctx), **kwargs)
         assert a_ctx.cache.get_sheets("sid") is None
-        assert a_ctx.doc_cache.get("doc") is None
+        assert a_ctx.doc_cache.get_document("doc") is None
 
 
 class TestUnbound:
@@ -255,7 +255,7 @@ class TestUnbound:
         assert unbound.get_sheets("sid") is None
         assert unbound.get_stale_sheets("sid") is None
         for cls, write in [
-            (DocContentCache, lambda c: c.store("doc", {})),
+            (DocContentCache, lambda c: c.store_document("doc", {})),
             (CalendarCache, lambda c: c.store_list([])),
             (DriveFolderCache, lambda c: c.store("f", None, [], 10)),
         ]:

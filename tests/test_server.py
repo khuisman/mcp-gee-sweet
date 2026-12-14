@@ -1042,8 +1042,8 @@ class TestMainAuthAndTransport:
     @pytest.mark.parametrize(
         "argv",
         [
-            ["--include-tools", "list_spreadsheets", "auth", "--no-browser"],
-            ["auth", "--include-tools", "list_spreadsheets", "--no-browser"],
+            ["--include-tools", "search_files", "auth", "--no-browser"],
+            ["auth", "--include-tools", "search_files", "--no-browser"],
             ["--no-browser", "auth"],
         ],
     )
@@ -1473,7 +1473,6 @@ _OPTIONAL_LOCAL_PATH_TOOLS = {
     "find_in_doc",
     "find_in_spreadsheet",
     "get_doc_as_markdown",
-    "get_doc_content",
     "get_draft",
     "get_message",
     "get_multiple_sheet_data",

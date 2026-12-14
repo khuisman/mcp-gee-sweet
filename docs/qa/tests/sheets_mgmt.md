@@ -235,20 +235,15 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M: `copy_sheet(new_name="PostCopyCache")` logged `Marked cache dirty for <M>`; immediate `list_sheets` included PostCopyCache (fresh `Cached 7 sheets`).
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On the fixture, `copy_sheet(sheet="Sales", new_name="PostCopyCache")` → `{sheetId, title:"PostCopyCache", index:1, spreadsheetId}`; log `Marked cache dirty for <fixture>` after the copy, and the immediate `list_sheets` logged a fresh `Cached 4 sheets` and included PostCopyCache. Tab deleted.
+
 ---
 
-## `duplicate_sheet`
+## `duplicate_sheet` (removed by #1621)
 
-### TC-S51: Duplicate within the same spreadsheet, default name ⚠️ destructive
+### TC-S51: (retired)
 
-**Prompt**
-> "Duplicate the Sales sheet in {SPREADSHEET_ID}"
-
-**Checks**
-- New tab appears, named by Google's default (e.g. "Copy of Sales")
-- Data in the new tab matches Sales (6 rows, 4 columns)
-- Original Sales sheet unchanged
-- Response includes `sheetId`, `title`, `index`, `spreadsheetId`
+Retired by #1621: `duplicate_sheet` was removed. An in-place copy with Google's default name, placed right after the source, is TC-S141 step 1; the copy's data matching Sales is TC-S04 and TC-S141 step 4. Don't reuse this ID.
 
 **Result (2026-07-10) ✅ PASS**
 `duplicate_sheet(spreadsheet_id, sheet="Sales")` → `{"sheetId":1766233601,"title":"Copy of Sales","index":1,...}`. `get_sheet_data` on "Copy of Sales" returned matching headers/rows. Deleted after verification.
@@ -265,14 +260,9 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ---
 
-### TC-S52: Duplicate with a custom name ⚠️ destructive
+### TC-S52: (retired)
 
-**Prompt**
-> "Duplicate the Sales sheet in {SPREADSHEET_ID} and name the copy 'Sales Duplicate'"
-
-**Checks**
-- New tab is named 'Sales Duplicate', not Google's default
-- `newSheetName` was passed on the same `duplicateSheet` request (single API call, no follow-up rename)
+Retired by #1621: `duplicate_sheet` was removed. An in-place copy with a custom name is TC-S04 and TC-S141 step 2; that `newSheetName` goes on the one `duplicateSheet` request is `TestCopySheetInPlace::test_new_name_included_when_given` (`tests/sheets/test_structure.py`). Don't reuse this ID.
 
 **Result (2026-07-10) ✅ PASS**
 `duplicate_sheet(spreadsheet_id, sheet="Sales", new_name="Sales Duplicate")` → title `"Sales Duplicate"`, confirmed via code that `newSheetName` is set on the same request body as `sourceSheetId`. Deleted after verification.
@@ -289,14 +279,9 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ---
 
-### TC-S53: Default position lands immediately after the source tab ⚠️ destructive
+### TC-S53: (retired)
 
-**Prompt**
-> "Duplicate the Sales sheet in {SPREADSHEET_ID} without specifying a position, then list all sheets"
-
-**Checks**
-- The new tab appears immediately after 'Sales' in the `list_sheets` response order
-- 🔍 **Regression:** the Sheets API's own default for `duplicateSheet` places the copy at tab position 0 regardless of source position (confirmed via live QA on this tool) — the tool must compute and pass `insertSheetIndex` explicitly to land the copy after the source, matching Sheets UI's native "Duplicate" behavior
+Retired by #1621: `duplicate_sheet` was removed. The default position right after the source is TC-S141 (steps 1 and 3) and TC-S145 steps 5 and 6. Don't reuse this ID.
 
 **Result (2026-07-10) ✅ PASS**
 `duplicate_sheet(spreadsheet_id, sheet="Sales")` → index 1. `list_sheets` → `["Sales","Copy of Sales","Empty","Notes & Misc","BrandNew"]` — lands immediately after Sales, confirming the regression fix (`_get_sheet_index` + explicit `insertSheetIndex`). Deleted after verification.
@@ -316,14 +301,9 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ---
 
-### TC-S54: Explicit insert_index is honored ⚠️ destructive
+### TC-S54: (retired)
 
-**Prompt**
-> "Duplicate the Sales sheet in {SPREADSHEET_ID}, placing the copy at tab position 0"
-
-**Checks**
-- The new tab is the first tab in the `list_sheets` response order
-- Confirms an explicit `insert_index` overrides the "after source" default
+Retired by #1621: `duplicate_sheet` was removed. An explicit `insert_index` on an in-place copy is TC-S141 step 2. Don't reuse this ID.
 
 **Result (2026-07-10) ✅ PASS**
 `duplicate_sheet(spreadsheet_id, sheet="Sales", insert_index=0)` → index 0. `list_sheets` → `["Copy of Sales","Sales",...]` — explicit index correctly overrides the default. Deleted after verification.
@@ -340,14 +320,9 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ---
 
-### TC-S55: Source sheet not found
+### TC-S55: (retired)
 
-**Prompt**
-> "Duplicate a sheet called 'DoesNotExist' in {SPREADSHEET_ID}"
-
-**Checks**
-- Returns `{"error": ...}` before calling the duplicate API
-- Error references the missing sheet name
+Retired by #1621: `duplicate_sheet` was removed. A missing source sheet is TC-S08 (in place) and TC-S143 step 3 (into another spreadsheet). Don't reuse this ID.
 
 **Result (2026-07-10) ✅ PASS**
 `duplicate_sheet(spreadsheet_id, sheet="DoesNotExist")` → `{"error": "Sheet 'DoesNotExist' not found"}`. No mutation, non-destructive.
@@ -367,14 +342,9 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ---
 
-### TC-S56: Cache invalidated after duplicate ⚠️ destructive
+### TC-S56: (retired)
 
-**Prompt**
-> "Duplicate the Sales sheet in {SPREADSHEET_ID} as 'PostDuplicateCache', then immediately list all sheets"
-
-**Checks**
-- `list_sheets` includes 'PostDuplicateCache'
-- Confirms `cache.mark_dirty(spreadsheet_id)` fires after duplicate
+Retired by #1621: `duplicate_sheet` was removed. Cache invalidation after an in-place copy is TC-S10. Don't reuse this ID.
 
 **Result (2026-07-10) ✅ PASS**
 `duplicate_sheet(spreadsheet_id, sheet="Sales", new_name="PostDuplicateCache")` succeeded; immediate `list_sheets` (no explicit `refresh_cache`) included `"PostDuplicateCache"`, confirming `mark_dirty` fired. Deleted after verification; fixture restored to `["Sales","Empty","Notes & Misc","BrandNew"]`.
@@ -594,19 +564,23 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `create_sheet("CacheNewSheet")` then list_sheets → [..., "ShapeTest", "CacheNewSheet"] immediately.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `create_sheet("CacheNewSheet")` logged `Marked cache dirty for <fixture>`; the next `list_sheets` logged a fresh `Cached 4 sheets` and listed CacheNewSheet. Tab deleted.
+
 ---
 
-## `add_rows` / `add_columns`
+## `add_rows_or_columns`
 
-### TC-S104: Non-positive count returns error (unit test)
+### TC-S104: add_rows_or_columns — non-positive count returns error (unit test)
+
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed. (`add_columns` too.)
 
 **Checks (unit test)**
-- `add_rows(spreadsheet_id, sheet, count=0)` → `{"error": "count must be positive, got 0"}`, no `batchUpdate` call
-- `add_rows(spreadsheet_id, sheet, count=-2)` → `{"error": "count must be positive, got -2"}`, no `batchUpdate` call
-- `add_columns(spreadsheet_id, sheet, count=0)` → `{"error": "count must be positive, got 0"}`, no `batchUpdate` call
-- `add_columns(spreadsheet_id, sheet, count=-1)` → `{"error": "count must be positive, got -1"}`, no `batchUpdate` call
+- `add_rows_or_columns(spreadsheet_id, sheet, dimension="rows", count=0)` → `{"error": "count must be positive, got 0"}`, no `batchUpdate` call
+- `add_rows_or_columns(spreadsheet_id, sheet, dimension="rows", count=-2)` → `{"error": "count must be positive, got -2"}`, no `batchUpdate` call
+- `add_rows_or_columns(spreadsheet_id, sheet, dimension="columns", count=0)` → `{"error": "count must be positive, got 0"}`, no `batchUpdate` call
+- `add_rows_or_columns(spreadsheet_id, sheet, dimension="columns", count=-1)` → `{"error": "count must be positive, got -1"}`, no `batchUpdate` call
 - Previously a non-positive `count` passed straight to `insertDimension` (`startIndex == endIndex` or `startIndex > endIndex`), which the Sheets API rejected with an opaque 400 rather than a clear local error (issue #323)
-- Covered by `test_zero_count_returns_error_without_api_call` / `test_negative_count_returns_error_without_api_call` in `TestAddRows`/`TestAddColumns`
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"` (it sends `count=0` and `count=-2`; TC-S139 step 1 also sends `count=0`)
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -615,15 +589,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `TestAddRows`/`TestAddColumns` zero/negative-count tests pass (11 passed in those classes). Live on M: `add_rows(count=0)` → `count must be positive, got 0`; `add_columns(count=-1)` → `count must be positive, got -1`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` passes (it's parametrized over both dimensions, so the `columns` calls are unit-covered too). Live on Empty: rows `count=0` → `count must be positive, got 0`, rows `-2` → `... got -2`, columns `0` → `... got 0`, columns `-1` → `... got -1`.
+
 ---
 
-### TC-S112: add_rows / add_columns — negative start returns error (unit test)
+### TC-S112: add_rows_or_columns — negative start returns error (unit test)
+
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed. (`add_columns` too.)
 
 **Checks (unit test)**
-- `add_rows(spreadsheet_id, sheet, count=1, start_row=-1)` → `{"error": "start_row must be non-negative, got -1"}`, no `batchUpdate` call
-- `add_columns(spreadsheet_id, sheet, count=1, start_column=-1)` → `{"error": "start_column must be non-negative, got -1"}`, no `batchUpdate` call
-- Previously a negative `start_row`/`start_column` passed straight to `insertDimension` with a negative `startIndex`, which the Sheets API rejected with an opaque 400 rather than a clear local error (PR #734 QA round 1, issue #323)
-- Covered by `test_negative_start_row_returns_error_without_api_call` / `test_negative_start_column_returns_error_without_api_call` in `TestAddRows`/`TestAddColumns`
+- `add_rows_or_columns(spreadsheet_id, sheet, dimension="rows", count=1, start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
+- `add_rows_or_columns(spreadsheet_id, sheet, dimension="columns", count=1, start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
+- Previously a negative start passed straight to `insertDimension` with a negative `startIndex`, which the Sheets API rejected with an opaque 400 rather than a clear local error (PR #734 QA round 1, issue #323)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"` (`count=1, start=-1`)
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `add_rows(start_row=-1, count=1)` and `add_columns(start_column=-1, count=1)` both returned the exact documented error with no `batchUpdate` call.
 
@@ -633,6 +611,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Named unit tests pass. Live spot-check: `add_columns(start_column=-1, count=1)` → `{"error":"start_column must be non-negative, got -1"}`.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Named unit tests pass. Live: `add_rows(start_row=-1)` → `start_row must be non-negative, got -1`; `add_columns(start_column=-1)` → `start_column must be non-negative, got -1`.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Named unit test passes. Live on Empty: `add_rows_or_columns(dimension="rows"|"columns", count=1, start=-1)` → `start must be non-negative, got -1` for both.
 
 ---
 
@@ -667,12 +647,14 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ### TC-S21: Refresh by doc ID only
 
+**Setup:** `get_doc_as_markdown(doc_id={DOC_ID})`, so the doc's document is cached (log: `Cached doc document <DOC_ID>`).
+
 **Prompt**
 > "Refresh the cache for doc {DOC_ID}"
 
 **Checks**
 - Returns success
-- Next `get_doc_content` call re-fetches from API
+- Next `get_doc_as_markdown(doc_id={DOC_ID})` call re-fetches from API (log: `Marked doc cache dirty` after the refresh, then a fresh `Cached doc document <DOC_ID>`)
 
 **Result (2026-09-04) ⏭️ SKIP**
 Requires {DOC_ID} fixture — not provided to this Sheets shard (only SPREADSHEET_ID/FOLDER_ID/SHARED_DRIVE_ID given)
@@ -684,16 +666,20 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Deprecated `get_doc_content(TEST_DOC_ID)` (still listed; to local_path) cached the doc; `refresh_cache(doc_id=...)` → `{"invalidated":["doc:<id>"]}`, log `Marked doc cache dirty`; next get_doc_content logged a fresh `Cached doc` (re-fetch). Content "Test Document…" correct.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `get_doc_as_markdown(TEST_DOC_ID)` cached it (`Cached doc document <DOC_ID>`); `refresh_cache(doc_id=...)` → `{"invalidated":["doc:<DOC_ID>"]}`, log `Marked doc cache dirty`; the next `get_doc_as_markdown` logged a fresh `Cached doc document <DOC_ID>` (re-fetched). Markdown "# Test Document …" correct.
+
 ---
 
 ### TC-S22: Refresh both spreadsheet and doc
+
+**Setup:** `list_sheets(spreadsheet_id={SPREADSHEET_ID})` and `get_doc_as_markdown(doc_id={DOC_ID})`, so both are cached.
 
 **Prompt**
 > "Refresh the cache for both {SPREADSHEET_ID} and doc {DOC_ID}"
 
 **Checks**
 - Both caches marked dirty
-- Subsequent calls for both re-fetch from API
+- Subsequent calls for both (`list_sheets(spreadsheet_id={SPREADSHEET_ID})`, `get_doc_as_markdown(doc_id={DOC_ID})`) re-fetch from API
 
 **Result (2026-09-04) ⏭️ SKIP**
 Requires {DOC_ID} fixture — not provided to this Sheets shard
@@ -704,6 +690,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `invalidated: [spreadsheet:<copy>, doc:<DOC_ID>]`; both marked dirty in the log; next `list_sheets` and `get_doc_content` both re-fetched (`Cached 6 sheets`, `Cached doc`).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Result listed both; log marked sheet structure, sheet data and doc dirty; next list_sheets and get_doc_content both logged fresh `Cached` lines.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — After `list_sheets` and `get_doc_as_markdown` (log: `Cache hit: 3 sheets`, `Doc document cache hit`), `refresh_cache(spreadsheet_id, doc_id)` → `invalidated: [spreadsheet:<id>, doc:<id>]`; log `Marked cache dirty`, `Marked all sheet data dirty`, `Marked doc cache dirty`. Next `list_sheets` logged `Cached 3 sheets` and next `get_doc_as_markdown` `Cached doc document` (both re-fetched).
 
 ---
 
@@ -807,14 +795,18 @@ Note for request-shape checks below: request bodies aren't observable from the t
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'DoesNotExist' not found"}`; sheet lookup only, no batchUpdate.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `delete_sheet(sheet="DoesNotExist")` → `{"error":"Sheet 'DoesNotExist' not found"}`; tabs unchanged.
+
 ---
 
-## `delete_rows`
+## `delete_rows_or_columns` (rows)
 
 ### TC-S27: Delete a single row ⚠️ destructive
 
+Moved to `delete_rows_or_columns` by #1621: `delete_rows` was removed.
+
 **Prompt**
-> "Delete row 5 (0-based index 4) from the Sales sheet in {SPREADSHEET_ID}"
+> "Delete row 5 (0-based index 4) from the Sales sheet in {SPREADSHEET_ID}: call `delete_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", start=4)`"
 
 **Setup:** Confirm rows 4 and 5 (0-based) have known values before deleting.
 
@@ -834,16 +826,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On copy D's Sales (rows 0-based 4=Gizmo, 5=Totals), `delete_rows(start_row=4)` → Gizmo gone, row 4 is now Totals (formula total now 350/360/415); other rows unchanged.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On a fresh copy of Sales (`KitS27`), `delete_rows_or_columns(dimension="rows", start=4)` → Gizmo gone, Totals now row 5 with formulas `=SUM(B2:B4)` etc.; rows 1–4 unchanged. Tab deleted, so Sales itself was never touched.
+
 ---
 
-### TC-S28: Delete a range of rows ⚠️ destructive
+### TC-S28: (retired)
 
-**Prompt**
-> "Delete rows 3 through 5 (0-based indices 2–4) from the Sales sheet in {SPREADSHEET_ID}"
-
-**Checks**
-- Three rows removed; subsequent rows shift up correctly
-- `startIndex: 2`, `endIndex: 5` in the deleteDimension request
+Retired by #1621: `delete_rows` was removed. Deleting an inclusive range of rows is TC-S136 (`delete_rows_or_columns(dimension="rows", start=1, end=2)`). Don't reuse this ID.
 
 **Result (2026-06-21) ✅** Rows 2–4 (Gadget/Donut/Gizmo) removed. Widget and Totals remain; Totals recalculated to 100/120/140 (Widget only).
 
@@ -861,11 +850,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ### TC-S29: Delete rows — sheet not found returns error
 
+Moved to `delete_rows_or_columns` by #1621: `delete_rows` was removed.
+
 **Prompt**
-> "Delete row 0 from a sheet called 'NoSuchSheet' in {SPREADSHEET_ID}"
+> "Call `delete_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"rows\", start=0)` and report the raw result"
 
 **Checks**
-- Response contains `error` field
+- Response contains `error` field (`Sheet 'NoSuchSheet' not found`)
 
 **Result (2026-06-21) ✅** Response: `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
@@ -879,14 +870,18 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `delete_rows_or_columns(sheet="NoSuchSheet", dimension="rows", start=0)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
-### TC-S105: end_row before start_row returns error (unit test)
+### TC-S105: delete_rows_or_columns — end before start returns error, rows (unit test)
+
+Moved to `delete_rows_or_columns` by #1621: `delete_rows` was removed.
 
 **Checks (unit test)**
-- `delete_rows(spreadsheet_id, sheet, start_row=5, end_row=2)` → `{"error": "end_row (2) must be >= start_row (5)"}`, no `batchUpdate` call
+- `delete_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=5, end=2)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
 - Previously an inverted range passed straight through to `deleteDimension`'s computed (invalid) `startIndex`/`endIndex` pair, which the Sheets API rejected with an opaque 400 rather than a clear local error (issue #323)
-- Covered by `test_end_row_before_start_row_returns_error_without_api_call` in `TestDeleteRows`
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`)
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -895,14 +890,18 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live `delete_rows(start_row=5,end_row=2)` → `end_row (2) must be >= start_row (5)`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Named unit test passes. Live on Empty: `delete_rows_or_columns(dimension="rows", start=5, end=2)` → `end (2) must be >= start (5)`.
+
 ---
 
-### TC-S113: delete_rows — negative start_row returns error (unit test)
+### TC-S113: delete_rows_or_columns — negative start returns error, rows (unit test)
+
+Moved to `delete_rows_or_columns` by #1621: `delete_rows` was removed.
 
 **Checks (unit test)**
-- `delete_rows(spreadsheet_id, sheet, start_row=-1)` → `{"error": "start_row must be non-negative, got -1"}`, no `batchUpdate` call
-- Previously a negative `start_row` passed straight through to `deleteDimension` with a negative `startIndex` (PR #734 QA round 1, issue #323)
-- Covered by `test_negative_start_row_returns_error_without_api_call` in `TestDeleteRows`
+- `delete_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
+- Previously a negative start passed straight through to `deleteDimension` with a negative `startIndex` (PR #734 QA round 1, issue #323)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`)
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `delete_rows(start_row=-1)` returned the exact documented error with no `batchUpdate` call.
 
@@ -913,14 +912,18 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `start_row must be non-negative, got -1`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Named unit test passes. Live on Empty: `delete_rows_or_columns(dimension="rows", start=-1)` → `start must be non-negative, got -1`.
+
 ---
 
-## `delete_columns`
+## `delete_rows_or_columns` (columns)
 
 ### TC-S30: Delete a single column ⚠️ destructive
 
+Moved to `delete_rows_or_columns` by #1621: `delete_columns` was removed.
+
 **Prompt**
-> "Delete column B (0-based index 1) from the Sales sheet in {SPREADSHEET_ID}"
+> "Delete column B (0-based index 1) from the Sales sheet in {SPREADSHEET_ID}: call `delete_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", start=1)`"
 
 **Setup:** Confirm column B has known content before deleting.
 
@@ -940,12 +943,16 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On D tab S30, `delete_columns(start_column=1)` → headers Product / Q2 / Q3 (Q1 gone, C shifted to B). Request: COLUMNS, startIndex 1, endIndex 2 (code path).
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On a copy of Sales (`KitS30`, headers colE–colH added in E–H), `delete_rows_or_columns(dimension="columns", start=1)` → headers Product, Q2, Q3, colE…: Q1 gone, C shifted to B. (COLUMNS 1..2 per `_delete_dimension`; `test_delete_end_is_inclusive`.)
+
 ---
 
 ### TC-S31: Delete a range of columns ⚠️ destructive
 
+Moved to `delete_rows_or_columns` by #1621: `delete_columns` was removed.
+
 **Prompt**
-> "Delete columns C through E (0-based indices 2–4) from the Sales sheet in {SPREADSHEET_ID}"
+> "Delete columns C through E (0-based indices 2–4) from the Sales sheet in {SPREADSHEET_ID}: call `delete_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", start=2, end=4)`"
 
 **Checks**
 - Three columns removed; columns to the right shift left
@@ -963,15 +970,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On D tab S31, `delete_columns(2..4)` → Product / Q1 remain (Q2, Q3 and empty E removed). startIndex 2, endIndex 5.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Same tab after TC-S30 (Product, Q2, Q3, colE, colF, colG, colH): `delete_rows_or_columns(dimension="columns", start=2, end=4)` → Product, Q2, colG, colH: Q3, colE, colF removed and colG shifted from F to C, so endIndex 5. Tab deleted.
+
 ---
 
 ### TC-S32: Delete columns — sheet not found returns error
 
+Moved to `delete_rows_or_columns` by #1621: `delete_columns` was removed.
+
 **Prompt**
-> "Delete column 0 from a sheet called 'NoSuchSheet' in {SPREADSHEET_ID}"
+> "Call `delete_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"columns\", start=0)` and report the raw result"
 
 **Checks**
-- Response contains `error` field
+- Response contains `error` field (`Sheet 'NoSuchSheet' not found`)
 
 **Result (2026-06-21) ✅** Response: `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
@@ -985,14 +996,18 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `delete_rows_or_columns(sheet="NoSuchSheet", dimension="columns", start=0)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
-### TC-S106: end_column before start_column returns error (unit test)
+### TC-S106: delete_rows_or_columns — end before start returns error, columns (unit test)
+
+Moved to `delete_rows_or_columns` by #1621: `delete_columns` was removed.
 
 **Checks (unit test)**
-- `delete_columns(spreadsheet_id, sheet, start_column=5, end_column=2)` → `{"error": "end_column (2) must be >= start_column (5)"}`, no `batchUpdate` call
+- `delete_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=5, end=2)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
 - Same underlying gap as TC-S105, one dimension over (issue #323)
-- Covered by `test_end_column_before_start_column_returns_error_without_api_call` in `TestDeleteColumns`
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1001,14 +1016,18 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `end_column (2) must be >= start_column (5)`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Named unit test passes (parametrized over both dimensions). Live on Empty: `delete_rows_or_columns(dimension="columns", start=5, end=2)` → `end (2) must be >= start (5)`.
+
 ---
 
-### TC-S114: delete_columns — negative start_column returns error (unit test)
+### TC-S114: delete_rows_or_columns — negative start returns error, columns (unit test)
+
+Moved to `delete_rows_or_columns` by #1621: `delete_columns` was removed.
 
 **Checks (unit test)**
-- `delete_columns(spreadsheet_id, sheet, start_column=-1)` → `{"error": "start_column must be non-negative, got -1"}`, no `batchUpdate` call
+- `delete_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
 - Same underlying gap as TC-S113, one dimension over (PR #734 QA round 1, issue #323)
-- Covered by `test_negative_start_column_returns_error_without_api_call` in `TestDeleteColumns`
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`, and live by TC-S139 step 2
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `delete_columns(start_column=-1)` returned the exact documented error with no `batchUpdate` call.
 
@@ -1019,15 +1038,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit test passes; live → `start_column must be non-negative, got -1`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Named unit test passes. Live on Empty: `delete_rows_or_columns(dimension="columns", start=-1)` → `start must be non-negative, got -1`.
+
 ---
 
-## `hide_rows` / `unhide_rows`
+## `hide_rows_or_columns` (rows)
 
 ### TC-S63: Hide a single row ⚠️ destructive
 
+Moved to `hide_rows_or_columns` by #1621: `hide_rows` was removed.
+
 **Prompt**
 **Playwright: required**
-> "Hide row 5 (0-based index 4) on the Sales sheet in {SPREADSHEET_ID}"
+> "Hide row 5 (0-based index 4) on the Sales sheet in {SPREADSHEET_ID}: call `hide_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", start=4)`"
 
 **Checks**
 - `updateDimensionProperties` request sent with `dimension: ROWS`, `startIndex: 4`, `endIndex: 5`
@@ -1048,17 +1071,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — On M Sales, `hide_rows(start_row=4)` → `{replies:[{}]}`; probe: rowMetadata[4] `hiddenByUser: true`, others not; request sets `{"hiddenByUser": True}` with fields `hiddenByUser` (structure.py:791-792), ROWS 4..5. Playwright tc-s63.png (URL-verified): row headers 4 → 6 with show-row chevrons.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On Sales, `hide_rows_or_columns(dimension="rows", start=4)` → `replies:[{}]`; grid read: rowMetadata[4] `hiddenByUser: true`, every other row not. QA browser (account check passed in the shard's own tab; s63.png, URL-verified): row headers go 4 → 6 with the show-row chevrons.
+
 ---
 
-### TC-S64: Hide a range of rows ⚠️ destructive
+### TC-S64: (retired)
 
-**Prompt**
-**Playwright: required**
-> "Hide rows 3 through 5 (0-based indices 2–4) on the Sales sheet in {SPREADSHEET_ID}"
-
-**Checks**
-- `startIndex: 2`, `endIndex: 5` in the request (inclusive end_row=4 translated to exclusive 5)
-- All three rows collapse in the UI
+Retired by #1621: `hide_rows` was removed. Hiding an inclusive range of rows is TC-S137 (`hide_rows_or_columns(dimension="rows", start=1, end=2)`, checked by `rowMetadata` and a screenshot). Don't reuse this ID.
 
 **Result (2026-07-14) ✅ PASS**
 `hide_rows(spreadsheet_id, sheet="Sales", start_row=2, end_row=4)` → `{"replies":[{}]}`. Playwright screenshot confirmed row headers skip from 2 straight to 6 (rows 3-5 collapsed together).
@@ -1075,13 +1094,9 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ---
 
-### TC-S65: Hide rows — sheet not found returns error
+### TC-S65: (retired)
 
-**Prompt**
-> "Hide row 0 on a sheet called 'NoSuchSheet' in {SPREADSHEET_ID}"
-
-**Checks**
-- Response contains `error` field
+Retired by #1621: `hide_rows` was removed. Hiding rows on a missing sheet is TC-S139 step 5. Don't reuse this ID.
 
 **Result (2026-07-14) ✅ PASS**
 `hide_rows(spreadsheet_id, sheet="NoSuchSheet", start_row=0)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
@@ -1100,11 +1115,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ### TC-S66: Unhide a previously hidden row ⚠️ destructive
 
+Moved to `hide_rows_or_columns` by #1621: `unhide_rows` was removed.
+
 **Prompt**
 **Playwright: required**
-> "Unhide row 5 (0-based index 4) on the Sales sheet in {SPREADSHEET_ID}"
+> "Unhide row 5 (0-based index 4) on the Sales sheet in {SPREADSHEET_ID}: call `hide_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", start=4, hidden=False)`"
 
-**Setup:** Row 5 hidden by a prior `hide_rows` call (e.g. TC-S63).
+**Setup:** Row 5 hidden by a prior `hide_rows_or_columns` call (e.g. TC-S63).
 
 **Checks**
 - `updateDimensionProperties` request sent with `properties.hiddenByUser: false`
@@ -1123,15 +1140,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `unhide_rows(start_row=4)` → probe shows index 4 no longer hidden (2,3 still hidden); request sends `hiddenByUser: false`. tc-s66.png (URL-verified): row 5 (Gizmo) visible again, 3-4 still collapsed. All rows unhidden afterward.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — With row index 4 hidden by TC-S63, `hide_rows_or_columns(dimension="rows", start=4, hidden=False)` → rowMetadata[4] no longer hidden. s66.png (URL-verified): row 5 (Gizmo) back between Donut and Totals. Sales left with no hidden rows.
+
 ---
 
 ### TC-S67: Unhide rows — sheet not found returns error
 
+Moved to `hide_rows_or_columns` by #1621: `unhide_rows` was removed.
+
 **Prompt**
-> "Unhide row 0 on a sheet called 'NoSuchSheet' in {SPREADSHEET_ID}"
+> "Call `hide_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"rows\", start=0, hidden=False)` and report the raw result"
 
 **Checks**
-- Response contains `error` field
+- Response contains `error` field (`Sheet 'NoSuchSheet' not found`)
 
 **Result (2026-07-14) ✅ PASS**
 `unhide_rows(spreadsheet_id, sheet="NoSuchSheet", start_row=0)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
@@ -1146,15 +1167,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `hide_rows_or_columns(sheet="NoSuchSheet", dimension="rows", start=0, hidden=False)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
-### TC-S107: hide_rows / unhide_rows — end_row before start_row returns error (unit test)
+### TC-S107: hide_rows_or_columns — end before start returns error, rows (unit test)
+
+Moved to `hide_rows_or_columns` by #1621: `hide_rows` was removed. (`unhide_rows` too.)
 
 **Checks (unit test)**
-- `hide_rows(spreadsheet_id, sheet, start_row=5, end_row=2)` → `{"error": "end_row (2) must be >= start_row (5)"}`, no `batchUpdate` call
-- `unhide_rows(spreadsheet_id, sheet, start_row=5, end_row=2)` → same error shape, no `batchUpdate` call
-- Both tools share the same underlying `_range_order_error` check (issue #323)
-- Covered by `test_end_row_before_start_row_returns_error_without_api_call` in `TestHideRows`/`TestUnhideRows`
+- `hide_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=5, end=2)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
+- `hide_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=5, end=2, hidden=False)` → same error, no `batchUpdate` call
+- Hiding and unhiding share the same underlying `_range_order_error` check (issue #323)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`, with both `hidden=True` and `hidden=False`
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1163,15 +1188,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live both tools → `end_row (2) must be >= start_row (5)`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Named unit test passes. Live on Empty: `hide_rows_or_columns(dimension="rows", start=5, end=2)` with `hidden` True and False → `end (2) must be >= start (5)` both.
+
 ---
 
-### TC-S115: hide_rows / unhide_rows — negative start_row returns error (unit test)
+### TC-S115: hide_rows_or_columns — negative start returns error, rows (unit test)
+
+Moved to `hide_rows_or_columns` by #1621: `hide_rows` was removed. (`unhide_rows` too.)
 
 **Checks (unit test)**
-- `hide_rows(spreadsheet_id, sheet, start_row=-1)` → `{"error": "start_row must be non-negative, got -1"}`, no `batchUpdate` call
-- `unhide_rows(spreadsheet_id, sheet, start_row=-1)` → same error shape, no `batchUpdate` call
-- Both tools share the same underlying `_non_negative_value_error` check (PR #734 QA round 1, issue #323)
-- Covered by `test_negative_start_row_returns_error_without_api_call` in `TestHideRows`/`TestUnhideRows`
+- `hide_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
+- `hide_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=-1, hidden=False)` → same error, no `batchUpdate` call
+- Hiding and unhiding share the same underlying `_non_negative_value_error` check (PR #734 QA round 1, issue #323)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`, with both `hidden=True` and `hidden=False`
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `hide_rows(start_row=-1)` and `unhide_rows(start_row=-1)` both returned the exact documented error with no `batchUpdate` call.
 
@@ -1182,20 +1211,15 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live both → `start_row must be non-negative, got -1`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Named unit test passes. Live on Empty: `hide_rows_or_columns(dimension="rows", start=-1)` with `hidden` True and False → `start must be non-negative, got -1` both.
+
 ---
 
-## `hide_columns` / `unhide_columns`
+## `hide_rows_or_columns` (columns)
 
-### TC-S68: Hide a single column ⚠️ destructive
+### TC-S68: (retired)
 
-**Prompt**
-**Playwright: required**
-> "Hide column B (0-based index 1) on the Sales sheet in {SPREADSHEET_ID}"
-
-**Checks**
-- `updateDimensionProperties` request sent with `dimension: COLUMNS`, `startIndex: 1`, `endIndex: 2`
-- `properties.hiddenByUser: true`
-- Column B collapses in the Sheets UI
+Retired by #1621: `hide_columns` was removed. Hiding a single column is TC-S137 (`hide_rows_or_columns(dimension="columns", start=1)`, checked by `columnMetadata` and a screenshot). Don't reuse this ID.
 
 **Result (2026-07-14) ✅ PASS**
 `hide_columns(spreadsheet_id, sheet="Sales", start_column=1)` → `{"replies":[{}]}`. Playwright screenshot confirmed column headers skip from A straight to C; chart legend dropped its Q1 series (sourced from column B).
@@ -1214,9 +1238,11 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ### TC-S69: Hide a range of columns ⚠️ destructive
 
+Moved to `hide_rows_or_columns` by #1621: `hide_columns` was removed.
+
 **Prompt**
 **Playwright: required**
-> "Hide columns C through E (0-based indices 2–4) on the Sales sheet in {SPREADSHEET_ID}"
+> "Hide columns C through E (0-based indices 2–4) on the Sales sheet in {SPREADSHEET_ID}: call `hide_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", start=2, end=4)`"
 
 **Checks**
 - `startIndex: 2`, `endIndex: 5` in the request
@@ -1235,15 +1261,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `hide_columns(2..4)` → columns 2,3,4 hidden (with B still hidden from S68). tc-s69.png (URL-verified): headers A → F.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On Sales, `hide_rows_or_columns(dimension="columns", start=2, end=4)` → columnMetadata[2,3,4] `hiddenByUser: true`, [1] and [5] not. s69.png (URL-verified): headers A, B, then F. Unhidden afterward (columnMetadata back to the baseline widths, none hidden).
+
 ---
 
 ### TC-S70: Hide columns — sheet not found returns error
 
+Moved to `hide_rows_or_columns` by #1621: `hide_columns` was removed.
+
 **Prompt**
-> "Hide column 0 on a sheet called 'NoSuchSheet' in {SPREADSHEET_ID}"
+> "Call `hide_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"columns\", start=0)` and report the raw result"
 
 **Checks**
-- Response contains `error` field
+- Response contains `error` field (`Sheet 'NoSuchSheet' not found`)
 
 **Result (2026-07-14) ✅ PASS**
 `hide_columns(spreadsheet_id, sheet="NoSuchSheet", start_column=0)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
@@ -1258,19 +1288,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `hide_rows_or_columns(sheet="NoSuchSheet", dimension="columns", start=0)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
-### TC-S71: Unhide a previously hidden column ⚠️ destructive
+### TC-S71: (retired)
 
-**Prompt**
-**Playwright: required**
-> "Unhide column B (0-based index 1) on the Sales sheet in {SPREADSHEET_ID}"
-
-**Setup:** Column B hidden by a prior `hide_columns` call (e.g. TC-S68).
-
-**Checks**
-- `updateDimensionProperties` request sent with `properties.hiddenByUser: false`
-- Column B reappears in the Sheets UI
+Retired by #1621: `unhide_columns` was removed. Unhiding a hidden column is TC-S137 (`hide_rows_or_columns(dimension="columns", start=1, hidden=False)`). Don't reuse this ID.
 
 **Result (2026-07-14) ✅ PASS**
 `unhide_columns(spreadsheet_id, sheet="Sales", start_column=1)` → `{"replies":[{}]}`. Playwright screenshot confirmed column B reappeared (chart legend regained its Q1 series) while C-E remained collapsed.
@@ -1289,11 +1313,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ### TC-S72: Unhide columns — sheet not found returns error
 
+Moved to `hide_rows_or_columns` by #1621: `unhide_columns` was removed.
+
 **Prompt**
-> "Unhide column 0 on a sheet called 'NoSuchSheet' in {SPREADSHEET_ID}"
+> "Call `hide_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"columns\", start=0, hidden=False)` and report the raw result"
 
 **Checks**
-- Response contains `error` field
+- Response contains `error` field (`Sheet 'NoSuchSheet' not found`)
 
 **Result (2026-07-14) ✅ PASS**
 `unhide_columns(spreadsheet_id, sheet="NoSuchSheet", start_column=0)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
@@ -1308,15 +1334,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `hide_rows_or_columns(sheet="NoSuchSheet", dimension="columns", start=0, hidden=False)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
-### TC-S108: hide_columns / unhide_columns — end_column before start_column returns error (unit test)
+### TC-S108: hide_rows_or_columns — end before start returns error, columns (unit test)
+
+Moved to `hide_rows_or_columns` by #1621: `hide_columns` was removed. (`unhide_columns` too.)
 
 **Checks (unit test)**
-- `hide_columns(spreadsheet_id, sheet, start_column=5, end_column=2)` → `{"error": "end_column (2) must be >= start_column (5)"}`, no `batchUpdate` call
-- `unhide_columns(spreadsheet_id, sheet, start_column=5, end_column=2)` → same error shape, no `batchUpdate` call
-- Both tools share the same underlying `_range_order_error` check (issue #323)
-- Covered by `test_end_column_before_start_column_returns_error_without_api_call` in `TestHideColumns`/`TestUnhideColumns`
+- `hide_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=5, end=2)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
+- `hide_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=5, end=2, hidden=False)` → same error, no `batchUpdate` call
+- Hiding and unhiding share the same underlying `_range_order_error` check (issue #323)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"` (TC-S139 step 3 also sends the `rows` one)
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1325,15 +1355,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live both → `end_column (2) must be >= start_column (5)`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Named unit test passes (parametrized over both dimensions). Live on Empty: `hide_rows_or_columns(dimension="columns", start=5, end=2)` with `hidden` True and False → `end (2) must be >= start (5)` both.
+
 ---
 
-### TC-S116: hide_columns / unhide_columns — negative start_column returns error (unit test)
+### TC-S116: hide_rows_or_columns — negative start returns error, columns (unit test)
+
+Moved to `hide_rows_or_columns` by #1621: `hide_columns` was removed. (`unhide_columns` too.)
 
 **Checks (unit test)**
-- `hide_columns(spreadsheet_id, sheet, start_column=-1)` → `{"error": "start_column must be non-negative, got -1"}`, no `batchUpdate` call
-- `unhide_columns(spreadsheet_id, sheet, start_column=-1)` → same error shape, no `batchUpdate` call
-- Both tools share the same underlying `_non_negative_value_error` check (PR #734 QA round 1, issue #323)
-- Covered by `test_negative_start_column_returns_error_without_api_call` in `TestHideColumns`/`TestUnhideColumns`
+- `hide_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
+- `hide_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=-1, hidden=False)` → same error, no `batchUpdate` call
+- Hiding and unhiding share the same underlying `_non_negative_value_error` check (PR #734 QA round 1, issue #323)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `hide_columns(start_column=-1)` and `unhide_columns(start_column=-1)` both returned the exact documented error with no `batchUpdate` call.
 
@@ -1344,20 +1378,15 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live both → `start_column must be non-negative, got -1`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Named unit test passes. Live on Empty: `hide_rows_or_columns(dimension="columns", start=-1)` with `hidden` True and False → `start must be non-negative, got -1` both.
+
 ---
 
-## `resize_rows` / `resize_columns`
+## `resize_rows_or_columns`
 
-### TC-S73: Resize a single row to an explicit pixel height ⚠️ destructive
+### TC-S73: (retired)
 
-**Prompt**
-**Playwright: required**
-> "Set row 5 (0-based index 4) on the Sales sheet in {SPREADSHEET_ID} to 60 pixels tall"
-
-**Checks**
-- `updateDimensionProperties` request sent with `dimension: ROWS`, `startIndex: 4`, `endIndex: 5`
-- `properties.pixelSize: 60`, `fields: pixelSize`
-- Row 5 visibly taller in the Sheets UI
+Retired by #1621: `resize_rows` was removed. Setting a single row's pixel height is TC-S138 (`resize_rows_or_columns(dimension="rows", start=0, pixel_size=50)`, checked by `rowMetadata`). Don't reuse this ID.
 
 **Result (2026-07-15) ✅ PASS** `resize_rows(spreadsheet_id, sheet="Sales", start_row=4, pixel_size=60)` → `{"replies":[{}]}`, no error. Playwright was skipped for this run — the shared fixture's Sales sheet currently has ~12 overlapping chart objects left over from other QA passes, which visually cover rows 1–22 and make row-height differences unreadable in a screenshot. Verified precisely instead via `get_sheet_data(..., range="A1:E6", include_grid_data=True)`, which returns `rowMetadata[].pixelSize` — confirmed row index 4 read back 60 immediately after this call (before being overwritten by TC-S74/TC-S75 below).
 
@@ -1375,12 +1404,14 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ### TC-S74: Resize a range of rows ⚠️ destructive
 
+Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed.
+
 **Prompt**
 **Playwright: required**
-> "Set rows 3 through 5 (0-based indices 2–4) on the Sales sheet in {SPREADSHEET_ID} to 40 pixels tall"
+> "Set rows 3 through 5 (0-based indices 2–4) on the Sales sheet in {SPREADSHEET_ID} to 40 pixels tall: call `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", start=2, end=4, pixel_size=40)`"
 
 **Checks**
-- `startIndex: 2`, `endIndex: 5` in the request (inclusive end_row=4 translated to exclusive 5)
+- `startIndex: 2`, `endIndex: 5` in the request (inclusive `end=4` translated to exclusive 5)
 - All three rows resize in the UI
 
 **Result (2026-07-15) ✅ PASS** `resize_rows(spreadsheet_id, sheet="Sales", start_row=2, end_row=4, pixel_size=40)` → `{"replies":[{}]}`, no error. Confirmed via `get_sheet_data(..., range="A1:E6", include_grid_data=True)`: `rowMetadata` for row indices 2 and 3 both read back `pixelSize: 40` after the full test sequence (index 4 was subsequently auto-resized by TC-S75, as expected).
@@ -1395,15 +1426,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `resize_rows(2..4, 40)` → rows 2,3,4 at 40, row 5 at 21 (startIndex 2, endIndex 5). tc-s74.png (URL-verified): rows 3-5 taller.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On Sales, `resize_rows_or_columns(dimension="rows", start=2, end=4, pixel_size=40)` → rowMetadata[2,3,4] 40, [5] 21 (endIndex 5). s74.png (URL-verified): rows 3–5 taller.
+
 ---
 
 ### TC-S75: Auto-resize rows to fit content ⚠️ destructive
 
+Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed.
+
 **Prompt**
 **Playwright: required**
-> "Auto-fit the height of row 5 (0-based index 4) on the Sales sheet in {SPREADSHEET_ID} to its content"
+> "Auto-fit the height of row 5 (0-based index 4) on the Sales sheet in {SPREADSHEET_ID} to its content: call `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", start=4, auto_resize=True)`"
 
-**Setup:** Row 5 previously set to an oversized pixel height (e.g. TC-S73).
+**Setup:** Row 5 previously set to an oversized pixel height, e.g. `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet="Sales", dimension="rows", start=4, pixel_size=60)`.
 
 **Checks**
 - `autoResizeDimensions` request sent with `dimensions.dimension: ROWS`, `startIndex: 4`, `endIndex: 5`
@@ -1421,16 +1456,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — With row index 4 at 40 px, `resize_rows(start_row=4, auto_resize=True)` → pixelSize 21; `autoResizeDimensions` request built with dimension/startIndex/endIndex (structure.py:520-526). tc-s75.png (URL-verified): row 5 back to normal height, 3-4 still 40.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Row index 4 set to 60 px first, then `resize_rows_or_columns(dimension="rows", start=4, auto_resize=True)` → rowMetadata[4] 21, rows 2–3 still 40. s75.png (URL-verified): Gizmo row back to normal height, 3–4 still tall. Rows 2–3 reset to 21 afterward.
+
 ---
 
-### TC-S76: Resize rows — neither pixel_size nor auto_resize given returns error
+### TC-S76: (retired)
 
-**Prompt**
-> "Resize row 0 on the Sales sheet in {SPREADSHEET_ID} without specifying a size or auto-fit"
-
-**Checks**
-- Response contains `error` field
-- No `batchUpdate` call made
+Retired by #1621: `resize_rows` was removed. Resizing rows with neither `pixel_size` nor `auto_resize` is TC-S139 step 4. Don't reuse this ID.
 
 **Result (2026-07-15) ✅ PASS** `resize_rows(spreadsheet_id, sheet="Sales", start_row=0)` → `{"error":"Specify pixel_size or set auto_resize=True"}`. Returned before any batchUpdate call.
 
@@ -1448,11 +1480,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ### TC-S77: Resize rows — both pixel_size and auto_resize given returns error
 
+Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed.
+
 **Prompt**
-> "Resize row 0 on the Sales sheet in {SPREADSHEET_ID} to 50 pixels and also auto-fit it"
+> "Call `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", start=0, pixel_size=50, auto_resize=True)` and report the raw result"
 
 **Checks**
-- Response contains `error` field
+- Response contains `error` field (`Specify only one of pixel_size or auto_resize`)
 - No `batchUpdate` call made
 
 **Result (2026-07-15) ✅ PASS** `resize_rows(spreadsheet_id, sheet="Sales", start_row=0, pixel_size=50, auto_resize=True)` → `{"error":"Specify only one of pixel_size or auto_resize"}`. Returned before any batchUpdate call.
@@ -1467,15 +1501,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Specify only one of pixel_size or auto_resize"}`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `resize_rows_or_columns(sheet="Sales", dimension="rows", start=0, pixel_size=50, auto_resize=True)` → `{"error":"Specify only one of pixel_size or auto_resize"}`; row 0 still 21 px on the next grid read.
+
 ---
 
 ### TC-S78: Resize rows — sheet not found returns error
 
+Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed.
+
 **Prompt**
-> "Set row 0 to 50 pixels tall on a sheet called 'NoSuchSheet' in {SPREADSHEET_ID}"
+> "Call `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"rows\", start=0, pixel_size=50)` and report the raw result"
 
 **Checks**
-- Response contains `error` field
+- Response contains `error` field (`Sheet 'NoSuchSheet' not found`)
 
 **Result (2026-07-15) ✅ PASS** `resize_rows(spreadsheet_id, sheet="NoSuchSheet", start_row=0, pixel_size=50)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
@@ -1489,13 +1527,17 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `resize_rows_or_columns(sheet="NoSuchSheet", dimension="rows", start=0, pixel_size=50)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
 ### TC-S79: Resize a single column to an explicit pixel width ⚠️ destructive
 
+Moved to `resize_rows_or_columns` by #1621: `resize_columns` was removed.
+
 **Prompt**
 **Playwright: required**
-> "Set column B (0-based index 1) on the Sales sheet in {SPREADSHEET_ID} to 200 pixels wide"
+> "Set column B (0-based index 1) on the Sales sheet in {SPREADSHEET_ID} to 200 pixels wide: call `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", start=1, pixel_size=200)`"
 
 **Checks**
 - `updateDimensionProperties` request sent with `dimension: COLUMNS`, `startIndex: 1`, `endIndex: 2`
@@ -1514,17 +1556,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `resize_columns(start_column=1, pixel_size=200)` → columnMetadata[1] 200 (COLUMNS 1..2, fields pixelSize). tc-s79.png (URL-verified): column B wide.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On Sales, `resize_rows_or_columns(dimension="columns", start=1, pixel_size=200)` → columnMetadata[1] 200, the rest unchanged (52, 28, 28, 50, 100…). s79.png (URL-verified): column B visibly wide. Reset to its baseline 28 px afterward.
+
 ---
 
-### TC-S80: Resize a range of columns ⚠️ destructive
+### TC-S80: (retired)
 
-**Prompt**
-**Playwright: required**
-> "Set columns C through E (0-based indices 2–4) on the Sales sheet in {SPREADSHEET_ID} to 50 pixels wide"
-
-**Checks**
-- `startIndex: 2`, `endIndex: 5` in the request
-- All columns in range resize in the UI
+Retired by #1621: `resize_columns` was removed. Setting the pixel width of an inclusive range of columns is TC-S138 (`resize_rows_or_columns(dimension="columns", start=0, end=1, pixel_size=180)`). Don't reuse this ID.
 
 **Result (2026-07-15) ✅ PASS** `resize_columns(spreadsheet_id, sheet="Sales", start_column=2, end_column=4, pixel_size=50)` → `{"replies":[{}]}`, no error. Confirmed via `get_sheet_data(..., range="A1:E6", include_grid_data=True)`: column indices 2, 3, and 4 all read back `pixelSize: 50`.
 
@@ -1540,17 +1578,9 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ---
 
-### TC-S81: Auto-resize columns to fit content ⚠️ destructive
+### TC-S81: (retired)
 
-**Prompt**
-**Playwright: required**
-> "Auto-fit the width of column B (0-based index 1) on the Sales sheet in {SPREADSHEET_ID} to its content"
-
-**Setup:** Column B previously set to an oversized pixel width (e.g. TC-S79).
-
-**Checks**
-- `autoResizeDimensions` request sent with `dimensions.dimension: COLUMNS`, `startIndex: 1`, `endIndex: 2`
-- Column B shrinks back to content-fit width in the Sheets UI
+Retired by #1621: `resize_columns` was removed. Auto-fitting columns after an explicit width is TC-S138 (`resize_rows_or_columns(dimension="columns", start=0, end=1, auto_resize=True)`). Don't reuse this ID.
 
 **Result (2026-07-15) ✅ PASS** `resize_columns(spreadsheet_id, sheet="Sales", start_column=1, auto_resize=True)` → `{"replies":[{}]}`, no error. Confirmed via `get_sheet_data(..., range="A1:E6", include_grid_data=True)`: column index 1's `pixelSize` read back `28` (content-fit for the short numeric values in column B), down from the `200` set by TC-S79 — confirms `autoResizeDimensions` fired and took effect.
 
@@ -1568,11 +1598,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ### TC-S82: Resize columns — neither pixel_size nor auto_resize given returns error
 
+Moved to `resize_rows_or_columns` by #1621: `resize_columns` was removed.
+
 **Prompt**
-> "Resize column 0 on the Sales sheet in {SPREADSHEET_ID} without specifying a size or auto-fit"
+> "Call `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", start=0)` and report the raw result"
 
 **Checks**
-- Response contains `error` field
+- Response contains `error` field (`Specify pixel_size or set auto_resize=True`)
 - No `batchUpdate` call made
 
 **Result (2026-07-15) ✅ PASS** `resize_columns(spreadsheet_id, sheet="Sales", start_column=0)` → `{"error":"Specify pixel_size or set auto_resize=True"}`. Returned before any batchUpdate call.
@@ -1587,15 +1619,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Specify pixel_size or set auto_resize=True"}`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `resize_rows_or_columns(sheet="Sales", dimension="columns", start=0)` → `{"error":"Specify pixel_size or set auto_resize=True"}`; column A still 52 px.
+
 ---
 
 ### TC-S83: Resize columns — both pixel_size and auto_resize given returns error
 
+Moved to `resize_rows_or_columns` by #1621: `resize_columns` was removed.
+
 **Prompt**
-> "Resize column 0 on the Sales sheet in {SPREADSHEET_ID} to 100 pixels and also auto-fit it"
+> "Call `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", start=0, pixel_size=100, auto_resize=True)` and report the raw result"
 
 **Checks**
-- Response contains `error` field
+- Response contains `error` field (`Specify only one of pixel_size or auto_resize`)
 - No `batchUpdate` call made
 
 **Result (2026-07-15) ✅ PASS** `resize_columns(spreadsheet_id, sheet="Sales", start_column=0, pixel_size=100, auto_resize=True)` → `{"error":"Specify only one of pixel_size or auto_resize"}`. Returned before any batchUpdate call.
@@ -1610,15 +1646,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Specify only one of pixel_size or auto_resize"}`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `resize_rows_or_columns(sheet="Sales", dimension="columns", start=0, pixel_size=100, auto_resize=True)` → `{"error":"Specify only one of pixel_size or auto_resize"}`; column A still 52 px.
+
 ---
 
 ### TC-S84: Resize columns — sheet not found returns error
 
+Moved to `resize_rows_or_columns` by #1621: `resize_columns` was removed.
+
 **Prompt**
-> "Set column 0 to 100 pixels wide on a sheet called 'NoSuchSheet' in {SPREADSHEET_ID}"
+> "Call `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"columns\", start=0, pixel_size=100)` and report the raw result"
 
 **Checks**
-- Response contains `error` field
+- Response contains `error` field (`Sheet 'NoSuchSheet' not found`)
 
 **Result (2026-07-15) ✅ PASS** `resize_columns(spreadsheet_id, sheet="NoSuchSheet", start_column=0, pixel_size=100)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
@@ -1632,15 +1672,19 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'NoSuchSheet' not found"}`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `resize_rows_or_columns(sheet="NoSuchSheet", dimension="columns", start=0, pixel_size=100)` → `{"error":"Sheet 'NoSuchSheet' not found"}`.
+
 ---
 
-### TC-S109: resize_rows / resize_columns — non-positive pixel_size returns error (unit test)
+### TC-S109: resize_rows_or_columns — non-positive pixel_size returns error (unit test)
+
+Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed. (`resize_columns` too.)
 
 **Checks (unit test)**
-- `resize_rows(spreadsheet_id, sheet, start_row=0, pixel_size=0)` → `{"error": "pixel_size must be positive, got 0"}`, no `batchUpdate` call
-- `resize_columns(spreadsheet_id, sheet, start_column=0, pixel_size=-5)` → `{"error": "pixel_size must be positive, got -5"}`, no `batchUpdate` call
+- `resize_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=0, pixel_size=0)` → `{"error": "pixel_size must be positive, got 0"}`, no `batchUpdate` call
+- `resize_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=0, pixel_size=-5)` → `{"error": "pixel_size must be positive, got -5"}`, no `batchUpdate` call
 - Previously a non-positive `pixel_size` passed straight to `updateDimensionProperties`, which the Sheets API either silently clamped or rejected with an opaque 400 rather than a clear local error (issue #323)
-- Covered by `test_non_positive_pixel_size_returns_error_without_api_call` in `TestResizeRows`/`TestResizeColumns`
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"` (`pixel_size=0` and `pixel_size=-5`)
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1649,14 +1693,18 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live `pixel_size=0` → `pixel_size must be positive, got 0`; columns `-5` → `... got -5`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Named unit test passes (it covers 0 and -5 for both dimensions). Live on Sales: rows `pixel_size=0` → `pixel_size must be positive, got 0`; columns `-5` → `... got -5`.
+
 ---
 
-### TC-S110: resize_rows / resize_columns — end index before start index returns error (unit test)
+### TC-S110: resize_rows_or_columns — end before start returns error (unit test)
+
+Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed. (`resize_columns` too.)
 
 **Checks (unit test)**
-- `resize_rows(spreadsheet_id, sheet, start_row=5, end_row=2, pixel_size=50)` → `{"error": "end_row (2) must be >= start_row (5)"}`, no `batchUpdate` call
-- `resize_columns(spreadsheet_id, sheet, start_column=5, end_column=2, pixel_size=80)` → `{"error": "end_column (2) must be >= start_column (5)"}`, no `batchUpdate` call
-- Covered by `test_end_row_before_start_row_returns_error_without_api_call` / `test_end_column_before_start_column_returns_error_without_api_call` in `TestResizeRows`/`TestResizeColumns`
+- `resize_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=5, end=2, pixel_size=50)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
+- `resize_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=5, end=2, pixel_size=80)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1665,15 +1713,24 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live → `end_row (2) must be >= start_row (5)` / `end_column (2) must be >= start_column (5)`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Named unit test passes. Live on Sales: rows `start=5, end=2, pixel_size=50` and columns `start=5, end=2, pixel_size=80` → `end (2) must be >= start (5)` both.
+
 ---
 
-### TC-S111: resize_rows / resize_columns — sheet lookup now precedes pixel_size/auto_resize validation (unit test)
+### TC-S111: resize_rows_or_columns — sheet lookup precedes pixel_size/auto_resize validation
 
-**Checks (unit test)**
-- `resize_rows(spreadsheet_id, sheet="NoSuchSheet", start_row=0)` (no `pixel_size`/`auto_resize` given) → `{"error": "Sheet 'NoSuchSheet' not found"}`, **not** `{"error": "Specify pixel_size or set auto_resize=True"}`
-- `resize_columns(spreadsheet_id, sheet="NoSuchSheet", start_column=0)` → same shape
+Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed. (`resize_columns` too.)
+
+**Prompt**
+> "Call each and report the raw result:
+> 1. `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"rows\", start=0)`
+> 2. `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"columns\", start=0)`"
+
+**Checks**
+- 1 (no `pixel_size`/`auto_resize` given) → `{"error": "Sheet 'NoSuchSheet' not found"}`, **not** `{"error": "Specify pixel_size or set auto_resize=True"}`
+- 2 → same shape
 - Previously the mutual-exclusivity check ran before the sheet lookup, so a bad sheet name paired with missing/conflicting resize params returned the params error first, masking the more fundamental problem — now matches `format_cells`' sheet-first ordering (issue #323)
-- Covered by `test_bad_sheet_name_reported_before_missing_params` in `TestResizeRows`/`TestResizeColumns`
+- Unit test: `tests/sheets/test_structure.py::TestRowsOrColumnsTools::test_resize_reports_a_missing_sheet_before_missing_size` (rows only); the `columns` call is checked live
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1682,15 +1739,24 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live `resize_rows/resize_columns(sheet="NoSuchSheet")` with no size → `Sheet 'NoSuchSheet' not found`, not the params error.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `test_resize_reports_a_missing_sheet_before_missing_size` passes. Live: rows and columns `resize_rows_or_columns(sheet="NoSuchSheet", start=0)` with no size → `{"error":"Sheet 'NoSuchSheet' not found"}` both, not the params error. Test-text drift fixed: the case said no unit test isolates this ordering since #1621, but the named test does; that line was removed.
+
 ---
 
-### TC-S117: resize_rows / resize_columns — negative start returns error (unit test)
+### TC-S117: resize_rows_or_columns — negative start returns error
 
-**Checks (unit test)**
-- `resize_rows(spreadsheet_id, sheet, start_row=-1, pixel_size=50)` → `{"error": "start_row must be non-negative, got -1"}`, no `batchUpdate` call
-- `resize_columns(spreadsheet_id, sheet, start_column=-1, pixel_size=80)` → `{"error": "start_column must be non-negative, got -1"}`, no `batchUpdate` call
+Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed. (`resize_columns` too.)
+
+**Prompt**
+> "Call each and report the raw result:
+> 1. `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", start=-1, pixel_size=50)`
+> 2. `resize_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", start=-1, pixel_size=80)`"
+
+**Checks**
+- 1 → `{"error": "start must be non-negative, got -1"}`, and the sheet is unchanged
+- 2 → `{"error": "start must be non-negative, got -1"}`, and the sheet is unchanged
 - Same underlying gap as TC-S112/S113/S115, extended to resize (PR #734 QA round 1, issue #323)
-- Covered by `test_negative_start_row_returns_error_without_api_call` / `test_negative_start_column_returns_error_without_api_call` in `TestResizeRows`/`TestResizeColumns`
+- Unit test: `tests/sheets/test_structure.py::TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (its resize negative-start cases, both dimensions); "the sheet is unchanged" is checked live
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `resize_rows(start_row=-1, pixel_size=50)` and `resize_columns(start_column=-1, pixel_size=80)` both returned the exact documented error with no `batchUpdate` call.
 
@@ -1700,6 +1766,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — Cited tests in TestResizeRows/TestResizeColumns exist and pass. TC-S109 ✅, TC-S110 ✅, TC-S111 ✅, TC-S117 ✅.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Unit tests pass; live → `start_row must be non-negative, got -1` / `start_column must be non-negative, got -1`.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Live on Sales: rows `start=-1, pixel_size=50` and columns `start=-1, pixel_size=80` → `start must be non-negative, got -1` both; the next grid read showed Sales' rows and columns at their baseline sizes. Test-text drift fixed: the case said no unit test sends a negative `start` to resize since #1621, but `test_invalid_arguments_return_error_without_api_call` has a resize `start=-1` case (passes); that line was removed.
 
 ---
 
@@ -3212,11 +3280,13 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — BLANK, NOT_BLANK, TEXT_STARTS_WITH and TEXT_ENDS_WITH each returned `Invalid condition_type …`, and none of the four appears in the valid-type list. Control DATE_IS_VALID → HttpError 404 from the sheet lookup. The served tool description (loaded via ToolSearch this session) names none of the four. The unit test passes.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — BLANK, NOT_BLANK, TEXT_STARTS_WITH and TEXT_ENDS_WITH (`values=["ab"]` for the TEXT_ two) → `Invalid condition_type '<type>'. Must be one of: …` each, and the list names none of the four; no 404. Control DATE_IS_VALID → HttpError 404 from the sheet lookup on the fake ID. The served `add_data_validation` description (loaded via ToolSearch this session) names none of the four. The unit test passes.
+
 ---
 
 ## `add_rows_or_columns` / `delete_rows_or_columns` / `hide_rows_or_columns` / `resize_rows_or_columns` (#1525)
 
-These four tools replace the ten row-only and column-only tools above. Those ten stay registered for one release, deprecated. Each new tool sends the same request its old counterpart did (`TestRowsOrColumnsTools::test_sends_the_same_request_as_the_tool_it_replaces`), so these cases check the new parameters end to end rather than repeating every old case.
+These four tools replace the ten row-only and column-only tools (`add_rows`, `add_columns`, `delete_rows`, `delete_columns`, `hide_rows`, `unhide_rows`, `hide_columns`, `unhide_columns`, `resize_rows`, `resize_columns`), which #1621 removed. The older cases above were moved to these tools by #1621, or retired where a case here covers them.
 
 **Fixture for TC-S135–TC-S139:** a scratch tab, so the shared Sales sheet isn't touched. Before TC-S135, call `create_sheet(spreadsheet_id={SPREADSHEET_ID}, title="RowsCols1525")`, then `update_cells(spreadsheet_id={SPREADSHEET_ID}, sheet="RowsCols1525", range="A1:C4", data=[["a1","b1","c1"],["a2","b2","c2"],["a3","b3","c3"],["a4","b4","c4"]])`. Each case reads the layout back with `get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet="RowsCols1525", range="A1:F8")`, or with `include_grid_data=True` where it needs `rowMetadata`/`columnMetadata`. **Cleanup after TC-S139:** `delete_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet="RowsCols1525")`.
 
@@ -3320,18 +3390,9 @@ These four tools replace the ten row-only and column-only tools above. Those ten
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — Calls 1–5 returned the exact expected errors. Call 6 (`ROWS`) was rejected by input validation: `Input should be 'rows' or 'columns'`. A1:F8 read back unchanged, and the named unit tests pass.
 
-### TC-S140: the ten replaced tools are deprecated, and still work
+### TC-S140: (retired)
 
-**Prompt**
-> "Read the tool descriptions this server serves for `add_rows`, `add_columns`, `delete_rows`, `delete_columns`, `hide_rows`, `unhide_rows`, `hide_columns`, `unhide_columns`, `resize_rows` and `resize_columns`, and for the four `*_rows_or_columns` tools. Then call `create_sheet(spreadsheet_id={SPREADSHEET_ID}, title=\"Deprecated1525\")`, `add_rows(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Deprecated1525\", count=1, start_row=0)` and `unhide_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Deprecated1525\", start_column=0)`, and report each raw result."
-
-**Checks**
-- Each of the ten old descriptions begins `Deprecated: use \`<new tool>\` with \`dimension='rows'\`` (or `'columns'`; `unhide_*` add `hidden=False`) `instead. Removed in the next feature release.`
-- None of the four new descriptions begins with `Deprecated`
-- `add_rows` and `unhide_columns` each return a `batchUpdate` result, no `error`
-- `server://auth-status`'s `tool_selection.deprecated_tools` lists all ten old names
-
-**Cleanup:** `delete_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet="Deprecated1525")`.
+Retired by #1621: the ten row-only and column-only tools (`add_rows`, `add_columns`, `delete_rows`, `delete_columns`, `hide_rows`, `unhide_rows`, `hide_columns`, `unhide_columns`, `resize_rows`, `resize_columns`) were removed. Their behavior is covered through the four `*_rows_or_columns` tools by TC-S135 to TC-S139 and the cases moved to them above; nothing replaces the deprecation checks. Don't reuse this ID.
 
 **Result (2026-11-16) ✅ PASS — PR #1540 round 1, Sky on `mcp-gee-sweet-sky` @ 7620841b** — All ten served descriptions begin with the stated `Deprecated: use ...` line (`unhide_*` with `hidden=False`); none of the four new ones does. `add_rows` and `unhide_columns` each returned `replies: [{}]`, no `error`. `server://auth-status` `tool_selection.deprecated_tools` lists all ten. Both scratch tabs deleted.
 
@@ -3347,7 +3408,7 @@ On the temporary Deprecated1525 tab, `add_rows` and `unhide_columns` each return
 
 ## `copy_sheet` absorbs `duplicate_sheet` (#1526)
 
-`copy_sheet(spreadsheet_id, sheet, destination_spreadsheet_id=None, new_name=None, insert_index=None)` copies a tab in place (a `duplicateSheet`, the request `duplicate_sheet` sends) when there's no destination, and into another spreadsheet (`copyTo`, then one `updateSheetProperties` for `new_name` and `insert_index`) when there is. Both return `{sheetId, title, index, spreadsheetId}`. `duplicate_sheet` stays registered for one release, deprecated, and `copy_sheet`'s old parameter names (`src_spreadsheet`, `src_sheet`, `dst_spreadsheet`, `dst_sheet`) still work for one release. `TestCopySheetInPlace` (`tests/sheets/test_structure.py`) runs every in-place test against both tools, so these cases don't repeat the `duplicate_sheet` cases above.
+`copy_sheet(spreadsheet_id, sheet, destination_spreadsheet_id=None, new_name=None, insert_index=None)` copies a tab in place (a `duplicateSheet` request) when there's no destination, and into another spreadsheet (`copyTo`, then one `updateSheetProperties` for `new_name` and `insert_index`) when there is. Both return `{sheetId, title, index, spreadsheetId}`. #1621 removed `duplicate_sheet` and `copy_sheet`'s old parameter names (`src_spreadsheet`, `src_sheet`, `dst_spreadsheet`, `dst_sheet`); the retired `duplicate_sheet` cases above name the cases that cover them now.
 
 ### TC-S141: copy_sheet with no destination duplicates in place, right after the source ⚠️ destructive
 
@@ -3416,13 +3477,11 @@ DEST trashed after S143.
 > "Call each and report the raw result, then `list_sheets` on both spreadsheets:
 > 1. `copy_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", insert_index=-1)`
 > 2. `copy_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", destination_spreadsheet_id={DEST}, insert_index=-1)`
-> 3. `copy_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet=\"DoesNotExist\", destination_spreadsheet_id={DEST})`
-> 4. `copy_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", src_sheet=\"Sales\")`"
+> 3. `copy_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet=\"DoesNotExist\", destination_spreadsheet_id={DEST})`"
 
 **Checks**
 - 1 and 2 → `{"error": "insert_index must be non-negative, got -1"}`
 - 3 → `{"error": "Sheet 'DoesNotExist' not found"}`
-- 4 → a tool error: `Pass only \`sheet\`: \`src_sheet\` is its deprecated old name.`
 - Neither spreadsheet gained a tab
 
 **Cleanup:** `delete_file(file_id={DEST})` if created here.
@@ -3436,22 +3495,11 @@ DEST trashed after S143.
 
 list_sheets on both spreadsheets: no new tab.
 
-### TC-S144: duplicate_sheet and copy_sheet's old parameter names are deprecated, and still work ⚠️ destructive
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Made a fresh `{DEST}` in the fixture folder. 1 and 2 → `{"error":"insert_index must be non-negative, got -1"}`; 3 → `{"error":"Sheet 'DoesNotExist' not found"}`. `list_sheets`: DEST still `["Sheet1"]`, the fixture still Sales / Notes & Misc / Empty. DEST trashed with `delete_file`.
 
-**Prompt**
-> "Read the tool descriptions this server serves for `duplicate_sheet` and `copy_sheet`, and `copy_sheet`'s input schema. Then call these and report each raw result:
-> 1. `duplicate_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", new_name=\"Dup Old 1526\")`
-> 2. `copy_sheet(src_spreadsheet={SPREADSHEET_ID}, src_sheet=\"Sales\", dst_spreadsheet={SPREADSHEET_ID}, dst_sheet=\"Copy Old 1526\")`
-> 3. Read `server://auth-status`."
+### TC-S144: (retired)
 
-**Checks**
-- `duplicate_sheet`'s description begins ``Deprecated: use `copy_sheet` with no `destination_spreadsheet_id` instead. Removed in the next feature release.``; `copy_sheet`'s doesn't begin with `Deprecated`
-- `copy_sheet`'s schema has `src_spreadsheet`, `src_sheet`, `dst_spreadsheet` and `dst_sheet`, each optional and described ``Deprecated: use `<new name>`. Removed in the next feature release.``
-- 1 returns `{sheetId, title: "Dup Old 1526", index, spreadsheetId}`, the copy right after Sales
-- 2 returns `title` `Copy Old 1526` and a `deprecation_warnings` list with one entry for each of the four old names, e.g. ``"`src_sheet` is deprecated: use `sheet`. `src_sheet` is removed in the next feature release."``
-- 3: `tool_selection.deprecated_tools` includes `duplicate_sheet` and `get_sheet_formulas`
-
-**Cleanup:** `delete_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet="Dup Old 1526")` and `delete_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet="Copy Old 1526")`.
+Retired by #1621: `duplicate_sheet` and `copy_sheet`'s old parameter names (`src_spreadsheet`, `src_sheet`, `dst_spreadsheet`, `dst_sheet`) were removed. An in-place copy with a name is TC-S04 and TC-S141; nothing replaces the deprecation checks. Don't reuse this ID.
 
 **Result (2026-11-18) ✅ PASS — PR #1544 round 1, Sky on `mcp-gee-sweet-sky` @ a6bdcfaa** — Served descriptions and schema as stated: `duplicate_sheet` begins with the Deprecated line, `copy_sheet` doesn't, and its schema has the four old names optional with `Deprecated: use ...` descriptions. 1 → `{title: "Dup Old 1526", index: 2}` (right after Sales, which was at 1). 2 → `title` `Copy Old 1526`, `index` 8 (copyTo appends, as before #1526), and four `deprecation_warnings`. `deprecated_tools` includes `duplicate_sheet` and `get_sheet_formulas`. Tabs deleted.
 
