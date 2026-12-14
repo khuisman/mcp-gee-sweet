@@ -1847,7 +1847,8 @@ class TestInvalidPolicyOnlyStopsServing:
 
 class TestLogStream:
     """_log_stream refuses a symlinked or non-regular log path before the
-    handler is attached, instead of following it (#1850)."""
+    handler is attached, instead of following it, keeping the character
+    devices a user names (directly or through a symlink) (#1850)."""
 
     @staticmethod
     def _run(code: str, env: dict[str, str]):
@@ -1901,6 +1902,24 @@ class TestLogStream:
             {"DEBUG_LEVEL": "INFO", "LOG_FILE": str(link)},
         )
         assert proc.returncode == 1
-        assert f"refusing LOG_FILE {str(link)!r}: the path is a symlink" in proc.stderr
+        assert f'refusing LOG_FILE "{link}": the path is a symlink' in proc.stderr
         assert "Traceback" not in proc.stderr
         assert real.read_text() == "before\n"
+
+    @pytest.mark.skipif(not os.path.exists("/dev/null"), reason="no /dev/null on this platform")
+    def test_a_character_device_log_path_is_accepted(self):
+        stream = _log_stream("/dev/null", "LOG_FILE")
+        stream.write("discarded\n")
+        stream.flush()
+        stream.close()
+
+    @pytest.mark.skipif(not os.path.exists("/dev/null"), reason="no /dev/null on this platform")
+    def test_a_symlink_to_a_character_device_is_accepted(self, tmp_path):
+        # /dev/stderr is itself a symlink to a character device, so a link
+        # naming one keeps working the way the device named directly does.
+        link = tmp_path / "stderr.log"
+        link.symlink_to("/dev/null")
+        stream = _log_stream(str(link), "LOG_FILE")
+        stream.write("discarded\n")
+        stream.flush()
+        stream.close()

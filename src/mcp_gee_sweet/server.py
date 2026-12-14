@@ -42,7 +42,7 @@ _version_logger.addHandler(_version_handler)
 
 def _log_stream(path: str, name: str) -> TextIO:
     """Open a ``LOG_FILE``/``ACCESS_LOG_FILE`` path for appending, refusing
-    anything but a regular file.
+    anything but a regular file or a character device.
 
     The log directory is one of the few places the server writes on its own
     account, so a path that something else with write access there can swap
@@ -52,10 +52,17 @@ def _log_stream(path: str, name: str) -> TextIO:
     unreadable), wherever the link points. The rule mirrors
     scripts/kai_status.py's untrusted-file handling: the path is lstat-checked,
     the open itself refuses a symlink (O_NOFOLLOW) and never blocks on a FIFO
-    (O_NONBLOCK), and the opened file must be a regular file.
+    (O_NONBLOCK), and the opened file must be a regular file. A character
+    device carries the log nowhere unexpected, so it is kept too, including
+    through the symlink a device path can be (``/dev/stderr``): when the
+    refusing open fails on the symlink, the path is opened again following
+    the link and kept only as a character device. Windows has no ``O_NOFOLLOW``,
+    so there the lstat check alone refuses the link.
     """
-    if os.path.islink(path):
-        raise SystemExit(f"refusing {name} {path!r}: the path is a symlink")
+    if not hasattr(os, "O_NOFOLLOW") and os.path.islink(path):
+        from .local_files import shown_path
+
+        raise SystemExit(f"refusing {name} {shown_path(path)}: the path is a symlink")
     flags = (
         os.O_WRONLY
         | os.O_CREAT
@@ -65,13 +72,25 @@ def _log_stream(path: str, name: str) -> TextIO:
     )
     fd = None
     try:
-        fd = os.open(path, flags, 0o666)
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise OSError(errno.EINVAL, "not a regular file")
+        try:
+            fd = os.open(path, flags, 0o666)
+            if not (stat.S_ISREG(os.fstat(fd).st_mode) or stat.S_ISCHR(os.fstat(fd).st_mode)):
+                raise OSError(errno.EINVAL, "not a regular file or character device")
+        except OSError as e:
+            if e.errno != errno.ELOOP or not hasattr(os, "O_NOFOLLOW"):
+                raise
+            # The refusing open failed on a symlink. Follow it once and keep
+            # only a character device (`/dev/stderr`), which can carry the log
+            # nowhere unexpected; anything else through the link still refuses.
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NONBLOCK)
+            if not stat.S_ISCHR(os.fstat(fd).st_mode):
+                raise OSError(errno.ELOOP, "the path is a symlink") from None
     except OSError as e:
         if fd is not None:
             os.close(fd)
-        raise SystemExit(f"refusing {name} {path!r}: {e.strerror or e}") from None
+        from .local_files import shown_path
+
+        raise SystemExit(f"refusing {name} {shown_path(path)}: {e.strerror or e}") from None
     return os.fdopen(fd, "a", encoding="utf-8")
 
 
