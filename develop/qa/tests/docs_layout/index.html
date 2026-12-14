@@ -1409,16 +1409,17 @@
 <p>Source: <code>src/mcp_gee_sweet/tools/docs/layout.py</code></p>
 <p>Fixtures: see <a href="../../setup/"><code>docs/qa/setup.md</code></a>. Substitute <code>{DOC_ID}</code> from <code>fixtures.local.md</code>.</p>
 <hr />
-<h2 id="create_header-create_footer-147"><code>create_header</code> / <code>create_footer</code> (#147)<a class="headerlink" href="#create_header-create_footer-147" title="Permanent link">&para;</a></h2>
+<h2 id="create_header_or_footer-the-default-header-and-footer-147"><code>create_header_or_footer</code>: the default header and footer (#147)<a class="headerlink" href="#create_header_or_footer-the-default-header-and-footer-147" title="Permanent link">&para;</a></h2>
 <h3 id="tc-doc68-create-a-default-page-header-destructive">TC-DOC68: Create a default page header ⚠️ destructive<a class="headerlink" href="#tc-doc68-create-a-default-page-header-destructive" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>create_header_or_footer</code> by #1621: <code>create_header</code> was removed.</p>
 <p><strong>Prompt</strong>
 <strong>Playwright: required</strong></p>
 <blockquote>
-<p>"Add a page header to doc {DOC_ID}"</p>
+<p>"Call <code>create_header_or_footer(doc_id={DOC_ID}, kind="header")</code> with no content"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - Call succeeds with no API error
-- Response contains <code>docId</code> and <code>headerId</code> (non-empty string)
+- Response contains <code>docId</code>, <code>kind: "header"</code> and <code>headerId</code> (non-empty string)
 - 🔍 Visual check in Google Docs: document shows a header section</p>
 <p><strong>Cleanup:</strong> none needed (headers persist; restore fixture doc if desired)</p>
 <p><strong>Result (2026-06-22) ✅ PASS</strong> Called <code>create_header(doc_id=fixture)</code> (no content). Returned <code>{"docId": ..., "headerId": "kix.xxxxxxxxxx"}</code>. Header section visible in Google Docs. Note: on first call after a prior session created the header (due to index=1 bug), the "already exists" 400 error was caught and the ID was retrieved from <code>documentStyle.defaultHeaderId</code> — this is the expected fallback path.</p>
@@ -1429,18 +1430,10 @@ create_header (no content) -&gt; {docId, headerId:"kix.4yrlc2k9cy3n"} non-empty;
 Run 2 (sa) on a throwaway doc.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S3 on <code>ash</code></strong> — <code>create_header</code> (no content) → <code>{docId, headerId: "kix.q91epycxj9xf"}</code>, no error. An empty header draws nothing on the page, so the visual check was done two ways: double-clicking the top margin opened the "Header / Different first page / Options" bar (<code>2026-11-08-tc-doc68.png</code>), and DOC74's text inserted into that exact returned headerId renders in the page header (<code>2026-11-08-tc-doc74.png</code>), which shows the returned ID is the doc's rendered header.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on <code>oauth</code></strong> — <code>create_header</code> (deprecated alias, no content) → <code>{docId, headerId: "kix.cgup0rcvyjr7"}</code>, no error. An empty header draws nothing and the driver has no double-click, so the visual check is via DOC74: text inserted into this exact returned headerId renders in the page header (<code>tc-doc74.png</code>, URL-verified), showing the returned ID is the doc's rendered header section.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>create_header_or_footer(kind="header")</code> on a fixture copy returned <code>{docId, kind: "header", headerId}</code>, no error.</p>
 <hr />
-<h3 id="tc-doc69-create-a-header-with-content-destructive">TC-DOC69: Create a header with content ⚠️ destructive<a class="headerlink" href="#tc-doc69-create-a-header-with-content-destructive" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong>
-<strong>Playwright: required</strong></p>
-<blockquote>
-<p>"Add a page header to doc {DOC_ID} with content 'Confidential — Internal Only'"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Response contains <code>docId</code> and <code>headerId</code>
-- Two API calls were made (create + insert text) — verifiable via no error in response
-- 🔍 Visual check: header text "Confidential — Internal Only" appears in the document header</p>
-<p><strong>Cleanup:</strong> none needed</p>
+<h3 id="tc-doc69-retired">TC-DOC69: (retired)<a class="headerlink" href="#tc-doc69-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>create_header</code> was removed. A header created with content is covered by TC-DOC263 steps 2 and 6 (<code>create_header_or_footer</code> with <code>kind="header"</code>). Don't reuse this ID.</p>
 <p><strong>Result (2026-06-22) ✅ PASS</strong> Called <code>create_header(doc_id=temp_doc, content="Confidential — Internal Only")</code>. Returned <code>{"docId": ..., "headerId": "kix.xxxxxxxxxx"}</code> with no <code>warning</code> key — both header creation (via <code>documentStyle</code> fallback) and content insertion at <code>index=0</code> succeeded.</p>
 <p><strong>Result (2026-09-04) ⚠️ PARTIAL</strong>
 create_header content "Confidential — Internal Only" -&gt; {docId, headerId} (same id via documentStyle fallback since header already existed); no error/warning key. Visual 🔍 not verified.
@@ -1451,13 +1444,14 @@ Run 2 (sa) on a throwaway doc.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on <code>oauth</code></strong> — On the fresh content copy (no header), <code>create_header(content="Confidential — Internal Only")</code> → <code>{docId, headerId: "kix.hnb9ayik9byn"}</code>, no error/warning key. Screenshot <code>tc-doc69.png</code> (URL-verified) shows "Confidential — Internal Only" in the page header, em dash intact.</p>
 <hr />
 <h3 id="tc-doc70-create-a-default-page-footer-destructive">TC-DOC70: Create a default page footer ⚠️ destructive<a class="headerlink" href="#tc-doc70-create-a-default-page-footer-destructive" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>create_header_or_footer</code> by #1621: <code>create_footer</code> was removed.</p>
 <p><strong>Prompt</strong>
 <strong>Playwright: required</strong></p>
 <blockquote>
-<p>"Add a page footer to doc {DOC_ID}"</p>
+<p>"Call <code>create_header_or_footer(doc_id={DOC_ID}, kind="footer")</code> with no content"</p>
 </blockquote>
 <p><strong>Checks</strong>
-- Response contains <code>docId</code> and <code>footerId</code> (non-empty string)
+- Response contains <code>docId</code>, <code>kind: "footer"</code> and <code>footerId</code> (non-empty string)
 - 🔍 Visual check: document shows a footer section</p>
 <p><strong>Cleanup:</strong> none needed</p>
 <p><strong>Result (2026-06-22) ✅ PASS</strong> Called <code>create_footer(doc_id=fixture)</code>. Returned <code>{"docId": ..., "footerId": "kix.xxxxxxxxxx"}</code>. Footer section visible in Google Docs.</p>
@@ -1468,17 +1462,10 @@ create_footer (no content) -&gt; {docId, footerId:"kix.khcu7s4gsbju"} non-empty;
 Run 2 (sa) on a throwaway doc.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S3 on <code>ash</code></strong> — <code>create_footer</code> (no content) → <code>{docId, footerId: "kix.rfo0h8lxe0ct"}</code>. Empty footer isn't drawn; double-clicking the bottom margin opened the Footer edit bar (DOM shows "Footer"/"Different first page"; the screenshot <code>2026-11-08-tc-doc70.png</code> caught the page after Docs scrolled, so it doesn't show the bar). To check it, I inserted "S3 footer probe" into the returned footerId with <code>insert_doc_text</code>, and it renders at the page bottom (<code>2026-11-08-tc-doc70-probe.png</code>).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on <code>oauth</code></strong> — <code>create_footer</code> (deprecated alias, no content) → <code>{docId, footerId: "kix.bb7e3d970qkt"}</code>. Empty footer isn't drawn, so I inserted "L footer probe" into the returned footerId (<code>insert_doc_text</code> segment_id, <code>insertions: 1</code>); after scrolling the editor, it renders at the page bottom (<code>tc-doc70.png</code>, URL-verified).</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>kind="footer"</code> returned <code>{docId, kind: "footer", footerId}</code>; text inserted into it renders at the page's foot (layout-footer.png, URL-verified).</p>
 <hr />
-<h3 id="tc-doc71-create-a-footer-with-content-destructive">TC-DOC71: Create a footer with content ⚠️ destructive<a class="headerlink" href="#tc-doc71-create-a-footer-with-content-destructive" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong>
-<strong>Playwright: required</strong></p>
-<blockquote>
-<p>"Add a page footer to doc {DOC_ID} with content 'Page 1'"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Response contains <code>docId</code> and <code>footerId</code>
-- 🔍 Visual check: footer shows "Page 1"</p>
-<p><strong>Cleanup:</strong> none needed</p>
+<h3 id="tc-doc71-retired">TC-DOC71: (retired)<a class="headerlink" href="#tc-doc71-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>create_footer</code> was removed. A footer created with content is covered by TC-DOC263 steps 3 and 6 (<code>create_header_or_footer</code> with <code>kind="footer"</code>). Don't reuse this ID.</p>
 <p><strong>Result (2026-06-22) ✅ PASS</strong> Called <code>create_footer(doc_id=temp_doc, content="Page 1")</code>. Returned <code>{"docId": ..., "footerId": "kix.xxxxxxxxxx"}</code> with no <code>warning</code> key — footer created and content inserted at <code>index=0</code>.</p>
 <p><strong>Result (2026-09-04) ⚠️ PARTIAL</strong>
 create_footer content "Page 1" -&gt; {docId, footerId}; no error/warning. Visual 🔍 not verified.
@@ -1488,13 +1475,8 @@ Run 2 (sa) on a throwaway doc.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S3 on <code>ash</code></strong> — On the fresh copy, <code>create_footer(content="Page 1")</code> → <code>{docId, footerId: "kix.1e3axnnat04v"}</code>, no warning. Screenshot <code>2026-11-08-tc-doc71.png</code> shows "Page 1" in the footer at the bottom of page 1.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on <code>oauth</code></strong> — On the content copy, <code>create_footer(content="Page 1")</code> → <code>{docId, footerId: "kix.dnz54fs2lm6a"}</code>, no warning. Screenshot <code>tc-doc71.png</code> (URL-verified, editor scrolled) shows "Page 1" at the bottom of page 1.</p>
 <hr />
-<h3 id="tc-doc72-invalid-header_type-returns-error">TC-DOC72: Invalid header_type returns error<a class="headerlink" href="#tc-doc72-invalid-header_type-returns-error" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Call create_header on doc {DOC_ID} with header_type 'INVALID'"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Returns <code>{"error": "Invalid header_type 'INVALID'..."}</code></p>
+<h3 id="tc-doc72-retired">TC-DOC72: (retired)<a class="headerlink" href="#tc-doc72-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>create_header</code> was removed, and with it <code>header_type</code>. <code>create_header_or_footer</code> has no type parameter, and its <code>kind</code> is a <code>Literal</code> the MCP argument check validates, so nothing replaces it. Don't reuse this ID.</p>
 <p><strong>Result (2026-06-22) ✅ PASS</strong> Returned <code>{"error": "Invalid header_type 'INVALID'. Use DEFAULT or FIRST_PAGE_HEADER"}</code>. No API call made.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 create_header header_type='INVALID' -&gt; {"error":"Invalid header_type 'INVALID'. Use DEFAULT or FIRST_PAGE_HEADER"}; no API call.</p>
@@ -1503,13 +1485,8 @@ Run 2 (sa) on a throwaway doc.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S3 on <code>ash</code></strong> — <code>create_header(header_type="INVALID")</code> → <code>{"error": "Invalid header_type 'INVALID'. Use DEFAULT or FIRST_PAGE_HEADER"}</code>.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on <code>oauth</code></strong> — <code>create_header(header_type="INVALID")</code> → <code>{"error": "Invalid header_type 'INVALID'. Use DEFAULT"}</code>, matching the check's prefix. (The message now names only DEFAULT, since FIRST_PAGE_HEADER is refused this release; older results' "or FIRST_PAGE_HEADER" text is history, not a check.)</p>
 <hr />
-<h3 id="tc-doc73-invalid-footer_type-returns-error">TC-DOC73: Invalid footer_type returns error<a class="headerlink" href="#tc-doc73-invalid-footer_type-returns-error" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Call create_footer on doc {DOC_ID} with footer_type 'INVALID'"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Returns <code>{"error": "Invalid footer_type 'INVALID'..."}</code></p>
+<h3 id="tc-doc73-retired">TC-DOC73: (retired)<a class="headerlink" href="#tc-doc73-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>create_footer</code> was removed, and with it <code>footer_type</code>. <code>create_header_or_footer</code> has no type parameter, and its <code>kind</code> is a <code>Literal</code> the MCP argument check validates, so nothing replaces it. Don't reuse this ID.</p>
 <p><strong>Result (2026-06-22) ✅ PASS</strong> Returned <code>{"error": "Invalid footer_type 'BOGUS'. Use DEFAULT or FIRST_PAGE_FOOTER"}</code>. No API call made.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 create_footer footer_type='INVALID' -&gt; {"error":"Invalid footer_type 'INVALID'. Use DEFAULT or FIRST_PAGE_FOOTER"}; no API call.</p>
@@ -1519,7 +1496,7 @@ Run 2 (sa) on a throwaway doc.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on <code>oauth</code></strong> — <code>create_footer(footer_type="INVALID")</code> → <code>{"error": "Invalid footer_type 'INVALID'. Use DEFAULT"}</code>.</p>
 <hr />
 <h3 id="tc-doc74-insert_doc_text-with-segment_id-writes-into-header-destructive">TC-DOC74: insert_doc_text with segment_id writes into header ⚠️ destructive<a class="headerlink" href="#tc-doc74-insert_doc_text-with-segment_id-writes-into-header-destructive" title="Permanent link">&para;</a></h3>
-<p><strong>Setup:</strong> call <code>create_header</code> first to get a <code>headerId</code></p>
+<p><strong>Setup:</strong> call <code>create_header_or_footer(doc_id={DOC_ID}, kind="header")</code> first to get a <code>headerId</code></p>
 <p><strong>Prompt</strong>
 <strong>Playwright: required</strong></p>
 <blockquote>
@@ -1538,28 +1515,28 @@ insert_doc_text index 0, segment_id headerId -&gt; {docId, insertions:1}; no API
 Run 2 (sa) on a throwaway doc.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S3 on <code>ash</code></strong> — <code>insert_doc_text([{index: 0, text: "Header text via insert_doc_text", segment_id: "kix.q91epycxj9xf"}])</code> (the DOC68 headerId) → <code>{docId, insertions: 1}</code>, no error. Screenshot <code>2026-11-08-tc-doc74.png</code> shows the text in the page header.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on <code>oauth</code></strong> — <code>insert_doc_text([{index: 0, text: "Header text via insert_doc_text", segment_id: "kix.cgup0rcvyjr7"}])</code> (DOC68's headerId) → <code>{docId, insertions: 1}</code>, no error. Screenshot <code>tc-doc74.png</code> (URL-verified) shows the text in the page header above "Test Document".</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>insert_doc_text</code> at index 0 with <code>segment_id</code> = the header ID returned <code>{insertions: 1}</code>, and "Header text via insert_doc_text" shows in the page header on screen (layout-header.png, URL-verified). Copy trashed.</p>
 <hr />
 <h2 id="create_header_or_footer-1527"><code>create_header_or_footer</code> (#1527)<a class="headerlink" href="#create_header_or_footer-1527" title="Permanent link">&para;</a></h2>
 <h3 id="tc-doc263-add-a-header-and-a-footer-with-create_header_or_footer-destructive">TC-DOC263: Add a header and a footer with <code>create_header_or_footer</code> ⚠️ destructive<a class="headerlink" href="#tc-doc263-add-a-header-and-a-footer-with-create_header_or_footer-destructive" title="Permanent link">&para;</a></h3>
 <p><strong>Playwright: required</strong></p>
-<p><strong>Purpose:</strong> <code>create_header</code> and <code>create_footer</code> merge into <code>create_header_or_footer</code>, where <code>kind</code> picks which. It reads the new ID from the API's reply (the old tools looked under the wrong key and fetched it again).</p>
+<p><strong>Purpose:</strong> <code>create_header_or_footer</code> makes the default header or footer, where <code>kind</code> picks which (it replaced <code>create_header</code> and <code>create_footer</code>, which #1621 removed). It reads the new ID from the API's reply (the old tools looked under the wrong key and fetched it again).</p>
 <p><strong>Steps</strong>
 1. <code>create_doc(title="TC-DOC263", folder_id={FOLDER_ID}, content="Body")</code> → <code>{DOC}</code>
 2. <code>create_header_or_footer(doc_id={DOC}, kind="header", content="Top text")</code>
 3. <code>create_header_or_footer(doc_id={DOC}, kind="footer", content="Bottom text")</code>
 4. <code>create_header_or_footer(doc_id={DOC}, kind="header", content="More ")</code> (the doc already has a header)
-5. <code>create_header(doc_id={DOC}, header_type="FIRST_PAGE_HEADER")</code> and <code>create_footer(doc_id={DOC}, footer_type="FIRST_PAGE_FOOTER")</code>
-6. Open <code>{DOC}</code> in Playwright</p>
+5. Open <code>{DOC}</code> in Playwright</p>
 <p><strong>Checks</strong>
 - Step 2: <code>{docId, kind: "header", headerId}</code> with a non-empty <code>headerId</code> and no <code>warning</code>
 - Step 3: <code>{docId, kind: "footer", footerId}</code>, likewise
 - Step 4: the same <code>headerId</code> as step 2, no error
-- Step 5: each returns an <code>error</code> saying a first-page header (or footer) can't be created through the Docs API and pointing to the Docs UI, and neither makes a change (re-check in step 6)
-- Step 6: the page header reads <code>More Top text</code> and the footer <code>Bottom text</code></p>
+- Step 5: the page header reads <code>More Top text</code> and the footer <code>Bottom text</code></p>
 <p><strong>Cleanup:</strong> <code>delete_file</code> the doc</p>
 <p><strong>Result (2026-11-19) ✅ PASS — Kit, PR #1548 round 1 @ 1f5fd10b</strong>
 <code>mcp-gee-sweet-kit</code>, reconnected after the reset. Step 2: <code>{docId, kind: "header", headerId: "kix.…"}</code>, no <code>warning</code>. Step 3: <code>{docId, kind: "footer", footerId: "kix.…"}</code>. Step 4: the same <code>headerId</code> as step 2. Step 5: both return the first-page <code>error</code> pointing to Insert &gt; Headers &amp; footers. Step 6 (default <code>playwright</code>, sign-in check passed on the fixture doc's title; URL-verified both captures): header <code>More Top text</code>, footer <code>Bottom text</code> on the doc's one page, no first-page header or footer. Doc trashed.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on <code>oauth</code></strong> — Step 2: <code>{docId, kind: "header", headerId: "kix.tml95pd5vzzj"}</code>, no warning. Step 3: <code>{docId, kind: "footer", footerId: "kix.h6miehn04g5u"}</code>. Step 4: same headerId as step 2, no error. Step 5: <code>create_header(FIRST_PAGE_HEADER)</code> / <code>create_footer(FIRST_PAGE_FOOTER)</code> each return an <code>error</code> saying a first-page header/footer can't be created through the Docs API, pointing to Insert &gt; Headers &amp; footers, 'Different first page'. Step 6 (QA browser, account check passed; both captures URL-verified, <code>tc-doc263-header.png</code>, <code>tc-doc263-footer.png</code>): header reads "More Top text", footer "Bottom text", on the doc's one page, no first-page header/footer. Doc trashed.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — Step 2 returned <code>{docId, kind: "header", headerId}</code> with no warning, step 3 <code>{docId, kind: "footer", footerId}</code>, step 4 the same <code>headerId</code> with no error. On screen the header reads "More Top text" and the footer "Bottom text" (doc263-header/footer.png, URL-verified). Doc trashed.</p>
 <hr />
 
 

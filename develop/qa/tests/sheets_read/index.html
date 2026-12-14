@@ -1476,22 +1476,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#get_sheet_formulas" class="md-nav__link">
+  <a href="#get_sheet_data-with-value_renderformula" class="md-nav__link">
     <span class="md-ellipsis">
       
-        get_sheet_formulas
+        get_sheet_data with value_render="formula"
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="get_sheet_formulas">
+    <nav class="md-nav" aria-label="get_sheet_data with value_render=&#34;formula&#34;">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#tc-r08-sheet-with-formulas-returns-formula-strings" class="md-nav__link">
+  <a href="#tc-r08-retired" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TC-R08: Sheet with formulas — returns formula strings
+        TC-R08: (retired)
       
     </span>
   </a>
@@ -1510,10 +1510,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#tc-r10-mixed-cells-formulas-and-literals" class="md-nav__link">
+  <a href="#tc-r10-retired" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TC-R10: Mixed cells — formulas and literals
+        TC-R10: (retired)
       
     </span>
   </a>
@@ -1521,10 +1521,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#tc-r11-no-range-provided-fetches-entire-sheet" class="md-nav__link">
+  <a href="#tc-r11-retired" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TC-R11: No range provided — fetches entire sheet
+        TC-R11: (retired)
       
     </span>
   </a>
@@ -1941,10 +1941,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#tc-r46-value_render-is-validated-ignored-with-include_grid_data-and-get_sheet_formulas-is-deprecated-1526" class="md-nav__link">
+  <a href="#tc-r46-value_render-is-validated-and-ignored-with-include_grid_data-1526" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TC-R46: value_render is validated, ignored with include_grid_data, and get_sheet_formulas is deprecated (#1526)
+        TC-R46: value_render is validated, and ignored with include_grid_data (#1526)
       
     </span>
   </a>
@@ -2371,16 +2371,11 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on <code>kai-sa</code></strong> — <code>sheet="DoesNotExist", include_grid_data=True</code>, no range: returned <code>{"error": …}</code>. The failing URL is the values probe (<code>/values/DoesNotExist</code>), so the includeGridData call was never made.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>sheet="DoesNotExist", include_grid_data=True</code>, no range: <code>{"error": …}</code> whose URL is the values probe (<code>/values/DoesNotExist</code>), so the includeGridData call never ran.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>get_sheet_data(sheet="DoesNotExist", include_grid_data=True)</code> with no range → <code>{"error": …}</code> whose URL is the values probe (<code>/values/'DoesNotExist'</code>), so the includeGridData call never ran.</p>
 <hr />
-<h2 id="get_sheet_formulas"><code>get_sheet_formulas</code><a class="headerlink" href="#get_sheet_formulas" title="Permanent link">&para;</a></h2>
-<h3 id="tc-r08-sheet-with-formulas-returns-formula-strings">TC-R08: Sheet with formulas — returns formula strings<a class="headerlink" href="#tc-r08-sheet-with-formulas-returns-formula-strings" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Show me the formulas in the Sales sheet of {SPREADSHEET_ID}"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Row 6 B–D cells show formula strings: <code>=SUM(B2:B5)</code>, <code>=SUM(C2:C5)</code>, <code>=SUM(D2:D5)</code>
-- Data rows return literal values (100, 200, etc.), not formula strings</p>
+<h2 id="get_sheet_data-with-value_renderformula"><code>get_sheet_data</code> with <code>value_render="formula"</code><a class="headerlink" href="#get_sheet_data-with-value_renderformula" title="Permanent link">&para;</a></h2>
+<h3 id="tc-r08-retired">TC-R08: (retired)<a class="headerlink" href="#tc-r08-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>get_sheet_formulas</code> was removed. Formula strings in Sales row 6 beside literal data rows are TC-R45 step 4 (<code>get_sheet_data(value_render="formula")</code>). Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 Row 6 → =SUM(B2:B5)/=SUM(C2:C5)/=SUM(D2:D5); data rows literal ints</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -2393,28 +2388,23 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>get_sheet_formulas(Sales)</code> (deprecated alias, still listed) returned row 6 as <code>=SUM(B2:B5)</code>/<code>=SUM(C2:C5)</code>/<code>=SUM(D2:D5)</code>; data rows literal ints (100, 120, …).</p>
 <hr />
 <h3 id="tc-r09-sheet-with-no-formulas">TC-R09: Sheet with no formulas<a class="headerlink" href="#tc-r09-sheet-with-no-formulas" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>get_sheet_data</code> by #1621: <code>get_sheet_formulas</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Show me the formulas in the Empty sheet of {SPREADSHEET_ID}"</p>
+<p>"Call <code>get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Empty\", value_render=\"formula\")</code> and report the raw result"</p>
 </blockquote>
 <p><strong>Checks</strong>
-- Returns empty result or empty values — not an error</p>
+- Returns <code>{"spreadsheetId": ..., "valueRanges": [{"range": ..., "values": []}]}</code> — empty values, not an error</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 Empty sheet formulas → []</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on <code>kai-sa</code></strong> — <code>get_sheet_formulas(Empty)</code> returned <code>[]</code>, no error.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>get_sheet_formulas(Empty)</code> returned <code>[]</code>, no error.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>get_sheet_data(sheet="Empty", value_render="formula")</code> → <code>{"spreadsheetId":…, "valueRanges":[{"range":"Empty!A1:Z1000","values":[]}]}</code>, no error.</p>
 <hr />
-<h3 id="tc-r10-mixed-cells-formulas-and-literals">TC-R10: Mixed cells — formulas and literals<a class="headerlink" href="#tc-r10-mixed-cells-formulas-and-literals" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Get formulas from the Notes &amp; Misc sheet of {SPREADSHEET_ID}"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- A2 returns <code>=TODAY()</code> (formula string) — Notes &amp; Misc is laid out Date (col A) / Note (col B)
-- B2 ("Setup complete") returns a literal string, not a formula
-- No cell returns a computed value where a formula exists</p>
+<h3 id="tc-r10-retired">TC-R10: (retired)<a class="headerlink" href="#tc-r10-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>get_sheet_formulas</code> was removed. Notes &amp; Misc's <code>=TODAY()</code> in A2 beside the literal <code>Setup complete</code> in B2 is TC-R45 step 3. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 A2 → "=TODAY()"; B2 → "Setup complete" literal</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -2422,15 +2412,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on <code>kai-sa</code></strong> — A2 returned <code>=TODAY()</code>; B2 returned the literal "Setup complete".</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — A2 <code>=TODAY()</code>, B2 literal "Setup complete".</p>
 <hr />
-<h3 id="tc-r11-no-range-provided-fetches-entire-sheet">TC-R11: No range provided — fetches entire sheet<a class="headerlink" href="#tc-r11-no-range-provided-fetches-entire-sheet" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Get all formulas from the Sales sheet of {SPREADSHEET_ID} — no range filter"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- All 6 rows returned
-- Formula cells in row 6 show formula strings
-- Equivalent to TC-R08 — confirms default behavior with no range arg</p>
+<h3 id="tc-r11-retired">TC-R11: (retired)<a class="headerlink" href="#tc-r11-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>get_sheet_formulas</code> was removed. Formulas for the whole sheet with no <code>range</code> are TC-R45 step 4. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 No range → all 6 rows, row 6 formula strings; matches TC-R08</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -2439,10 +2422,11 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — No range: all 6 rows, row 6 formula strings; identical to TC-R08 (same call).</p>
 <hr />
 <h3 id="tc-r42-malformed-range-returns-a-clean-error-not-a-raw-exception-issue-757">TC-R42: Malformed range returns a clean error, not a raw exception (issue #757)<a class="headerlink" href="#tc-r42-malformed-range-returns-a-clean-error-not-a-raw-exception-issue-757" title="Permanent link">&para;</a></h3>
-<p><strong>Background:</strong> <code>get_sheet_formulas</code> had the same gap as TC-R04/TC-R41 — no local validation on the raw caller-supplied <code>range</code> string before handing it to <code>values().get(..., valueRenderOption="FORMULA")</code>.</p>
+<p>Moved to <code>get_sheet_data</code> by #1621: <code>get_sheet_formulas</code> was removed.</p>
+<p><strong>Background:</strong> <code>get_sheet_formulas</code> had the same gap as TC-R04/TC-R41 — no local validation on the raw caller-supplied <code>range</code> string before handing it to <code>values().get(..., valueRenderOption="FORMULA")</code>. <code>get_sheet_data(value_render="formula")</code> sends that request now.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Get formulas from the Sales sheet of {SPREADSHEET_ID}, range '!!!BadRange!!!'"</p>
+<p>"Call <code>get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", range=\"!!!BadRange!!!\", value_render=\"formula\")</code> and report the raw result"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - Returns <code>{"error": "&lt;HttpError text&gt;"}</code> — not a raw exception propagating to the client</p>
@@ -2452,6 +2436,7 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on <code>kai-sa</code></strong> — Returned <code>{"result": {"error": "&lt;HttpError 400 … Unable to parse range: Sales!!!!BadRange!!! …&gt;"}}</code>, not a raw exception. The error dict sits under <code>result</code> because the tool's return type is wrapped.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — Returned <code>{"result": {"error": "&lt;HttpError 400 … valueRenderOption=FORMULA … Unable to parse range: Sales!!!!BadRange!!!&gt;"}}</code>, not a raw exception.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>get_sheet_data(sheet="Sales", range="!!!BadRange!!!", value_render="formula")</code> → <code>{"error":"&lt;HttpError 400 … ?valueRenderOption=FORMULA … Unable to parse range: 'Sales'!!!!BadRange!!!&gt;"}</code>, not a raw exception.</p>
 <hr />
 <h2 id="get_multiple_sheet_data"><code>get_multiple_sheet_data</code><a class="headerlink" href="#get_multiple_sheet_data" title="Permanent link">&para;</a></h2>
 <h3 id="tc-r12-multiple-valid-queries">TC-R12: Multiple valid queries<a class="headerlink" href="#tc-r12-multiple-valid-queries" title="Permanent link">&para;</a></h3>
@@ -2976,26 +2961,26 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 - 1: A2 is today's date as displayed (a string such as <code>11/17/2026</code>), B2 is <code>Setup complete</code>
 - 2: A2 is a number, today's date as a serial number (above 46000), B2 is <code>Setup complete</code>
 - 3: A2 is <code>=TODAY()</code>, B2 is <code>Setup complete</code>
-- 4: row 6 B–D are <code>=SUM(B2:B5)</code>, <code>=SUM(C2:C5)</code>, <code>=SUM(D2:D5)</code>; the data rows are literal values (100, 200, …), the same values <code>get_sheet_formulas(sheet="Sales")</code> returns as a bare list</p>
+- 4: row 6 B–D are <code>=SUM(B2:B5)</code>, <code>=SUM(C2:C5)</code>, <code>=SUM(D2:D5)</code>; the data rows are literal values (100, 200, …)</p>
 <p><strong>Result (2026-11-18) ✅ PASS — PR #1544 round 1, Sky on <code>mcp-gee-sweet-sky</code> @ a6bdcfaa</strong> — Each returned <code>{spreadsheetId, valueRanges}</code>. 1: <code>["11/19/2026", "Setup complete"]</code> (the sheet's time zone is <code>Etc/GMT</code>, so its TODAY() can be a day ahead of local time). 2: <code>[46345, "Setup complete"]</code>. 3: <code>["=TODAY()", "Setup complete"]</code>. 4: row 6 <code>=SUM(B2:B5)</code>, <code>=SUM(C2:C5)</code>, <code>=SUM(D2:D5)</code>, data rows as numbers, identical to <code>get_sheet_formulas(sheet="Sales")</code>'s bare list.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — All four returned <code>{spreadsheetId, valueRanges}</code>. 1: <code>["12/5/2026","Setup complete"]</code>; 2: <code>[46361,"Setup complete"]</code>; 3: <code>["=TODAY()","Setup complete"]</code>; 4: row 6 <code>=SUM(B2:B5)</code>/<code>=SUM(C2:C5)</code>/<code>=SUM(D2:D5)</code>, data rows numeric, same as <code>get_sheet_formulas(Sales)</code>'s bare list (TC-R08).</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — All four returned <code>{spreadsheetId, valueRanges}</code>. 1: <code>["12/13/2026","Setup complete"]</code>; 2: <code>[46369,"Setup complete"]</code>; 3: <code>["=TODAY()","Setup complete"]</code>; 4: row 6 <code>=SUM(B2:B5)</code>/<code>=SUM(C2:C5)</code>/<code>=SUM(D2:D5)</code>, data rows numeric (100, 200, …).</p>
 <hr />
-<h3 id="tc-r46-value_render-is-validated-ignored-with-include_grid_data-and-get_sheet_formulas-is-deprecated-1526">TC-R46: value_render is validated, ignored with include_grid_data, and get_sheet_formulas is deprecated (#1526)<a class="headerlink" href="#tc-r46-value_render-is-validated-ignored-with-include_grid_data-and-get_sheet_formulas-is-deprecated-1526" title="Permanent link">&para;</a></h3>
+<h3 id="tc-r46-value_render-is-validated-and-ignored-with-include_grid_data-1526">TC-R46: value_render is validated, and ignored with include_grid_data (#1526)<a class="headerlink" href="#tc-r46-value_render-is-validated-and-ignored-with-include_grid_data-1526" title="Permanent link">&para;</a></h3>
+<p>The deprecation checks on <code>get_sheet_formulas</code> were dropped by #1621, which removed it.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Read the tool descriptions this server serves for <code>get_sheet_formulas</code> and <code>get_sheet_data</code>. Then call these and report each raw result:
+<p>"Read the tool description this server serves for <code>get_sheet_data</code>. Then call these and report each raw result:
 1. <code>get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", range=\"B6\", value_render=\"FORMULA\")</code>
-2. <code>get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", range=\"B6\", include_grid_data=True, value_render=\"formula\")</code>
-3. <code>get_sheet_formulas(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", range=\"B6\")</code>"</p>
+2. <code>get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", range=\"B6\", include_grid_data=True, value_render=\"formula\")</code>"</p>
 </blockquote>
 <p><strong>Checks</strong>
-- <code>get_sheet_formulas</code>' description begins <code>Deprecated: use `get_sheet_data` with `value_render='formula'` instead. Removed in the next feature release.</code>; <code>get_sheet_data</code>'s doesn't begin with <code>Deprecated</code>, and documents <code>value_render</code>
+- <code>get_sheet_data</code>'s description doesn't begin with <code>Deprecated</code>, and documents <code>value_render</code>
 - 1 is rejected by the tool's input schema (<code>value_render</code> must be <code>formatted</code>, <code>unformatted</code> or <code>formula</code>)
-- 2 returns grid data whose B6 cell carries <code>userEnteredValue.formulaValue</code> <code>=SUM(B2:B5)</code> and its computed <code>effectiveValue</code>, the same as without <code>value_render</code>
-- 3 still returns the bare list <code>[["=SUM(B2:B5)"]]</code>
-- <code>get_sheet_formulas</code> isn't in the <code>default</code> group: <code>docs/tools.md</code> lists it under <code>sheets</code> only</p>
+- 2 returns grid data whose B6 cell carries <code>userEnteredValue.formulaValue</code> <code>=SUM(B2:B5)</code> and its computed <code>effectiveValue</code>, the same as without <code>value_render</code></p>
 <p><strong>Result (2026-11-18) ✅ PASS — PR #1544 round 1, Sky on <code>mcp-gee-sweet-sky</code> @ a6bdcfaa</strong> — Descriptions as stated. 1 rejected: <code>Input should be 'formatted', 'unformatted' or 'formula'</code>. 2: B6 <code>userEnteredValue.formulaValue</code> <code>=SUM(B2:B5)</code>, <code>effectiveValue.numberValue</code> 650. 3: <code>[["=SUM(B2:B5)"]]</code>. <code>docs/tools.md</code> lists <code>get_sheet_formulas</code> with group <code>sheets</code> only.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>get_sheet_formulas</code> description begins "Deprecated: use <code>get_sheet_data</code> with <code>value_render='formula'</code> … Removed in the next feature release."; <code>get_sheet_data</code>'s doesn't, and documents value_render. 1 rejected by schema: "Input should be 'formatted', 'unformatted' or 'formula'". 2: B6 <code>userEnteredValue.formulaValue</code> <code>=SUM(B2:B5)</code>, <code>effectiveValue.numberValue</code> 650. 3: <code>[["=SUM(B2:B5)"]]</code>. <code>docs/tools.md</code> lists it with group <code>sheets</code> only. (Stale wording: the description now has a parenthetical "(it returns <code>{spreadsheetId, valueRanges…}</code> …)" between <code>'formula'</code> and "instead", so the check's exact-prefix string no longer matches verbatim; behavior is correct.)</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — The served <code>get_sheet_data</code> description (ToolSearch) begins "Get data from a specific sheet…", not <code>Deprecated</code>, and documents <code>value_render</code>. 1 rejected by the schema: <code>Input should be 'formatted', 'unformatted' or 'formula'</code>. 2: B6 <code>userEnteredValue.formulaValue</code> <code>=SUM(B2:B5)</code>, <code>effectiveValue.numberValue</code> 650, identical to the same call without <code>value_render</code>.</p>
 <hr />
 <h3 id="tc-r47-get_sheet_datas-local_path-names-and-records-value_render-1526-local-filesystem">TC-R47: get_sheet_data's local_path names and records value_render (#1526) ⚠️ local-filesystem<a class="headerlink" href="#tc-r47-get_sheet_datas-local_path-names-and-records-value_render-1526-local-filesystem" title="Permanent link">&para;</a></h3>
 <p>PR #1544 QA round 1 found a <code>formula</code> dump and a <code>formatted</code> dump of one sheet written to the same file, with nothing saying which it held.</p>

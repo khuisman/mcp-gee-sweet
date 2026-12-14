@@ -1598,15 +1598,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#add_rows" class="md-nav__link">
+  <a href="#add_rows_or_columns-rows" class="md-nav__link">
     <span class="md-ellipsis">
       
-        add_rows
+        add_rows_or_columns (rows)
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="add_rows">
+    <nav class="md-nav" aria-label="add_rows_or_columns (rows)">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -1632,10 +1632,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#tc-w12-start_row0-inheritfrombeforefalse" class="md-nav__link">
+  <a href="#tc-w12-start0-inheritfrombeforefalse" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TC-W12: start_row=0 — inheritFromBefore=False
+        TC-W12: start=0 — inheritFromBefore=False
       
     </span>
   </a>
@@ -1643,10 +1643,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#tc-w13-start_row1-inheritfrombeforetrue" class="md-nav__link">
+  <a href="#tc-w13-start1-inheritfrombeforetrue" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TC-W13: start_row=1 — inheritFromBefore=True
+        TC-W13: start=1 — inheritFromBefore=True
       
     </span>
   </a>
@@ -1692,15 +1692,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#add_columns" class="md-nav__link">
+  <a href="#add_rows_or_columns-columns" class="md-nav__link">
     <span class="md-ellipsis">
       
-        add_columns
+        add_rows_or_columns (columns)
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="add_columns">
+    <nav class="md-nav" aria-label="add_rows_or_columns (columns)">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -1715,10 +1715,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#tc-w18-start_column0-inheritfrombeforefalse" class="md-nav__link">
+  <a href="#tc-w18-start0-inheritfrombeforefalse" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TC-W18: start_column=0 — inheritFromBefore=False
+        TC-W18: start=0 — inheritFromBefore=False
       
     </span>
   </a>
@@ -1726,10 +1726,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#tc-w19-start_column1-inheritfrombeforetrue" class="md-nav__link">
+  <a href="#tc-w19-start1-inheritfrombeforetrue" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TC-W19: start_column=1 — inheritFromBefore=True
+        TC-W19: start=1 — inheritFromBefore=True
       
     </span>
   </a>
@@ -2478,24 +2478,28 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>{"!!!BadRange!!!": [["x"]]}</code> → <code>{"error": "&lt;HttpError 400 ... Unable to parse range: Sales!!!!BadRange!!!&gt;"}</code>; sheet data unchanged on re-read.</p>
 <p>(Between add_rows/add_columns cases the inserted rows/columns were removed with a raw deleteDimension so each case started from the canonical layout.)</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>{"!!!BadRange!!!": [["x"]]}</code> → <code>{"error": "&lt;HttpError 400 … Invalid data[0]: Unable to parse range: Sales!!!!BadRange!!!&gt;"}</code>; no write.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>batch_update_cells(sheet="Sales", ranges={"!!!BadRange!!!": [["x"]]})</code> → <code>{"error":"&lt;HttpError 400 … Invalid data[0]: Unable to parse range: 'Sales'!!!!BadRange!!!&gt;"}</code>, not a raw exception; Sales re-read unchanged.</p>
 <hr />
-<h2 id="add_rows"><code>add_rows</code><a class="headerlink" href="#add_rows" title="Permanent link">&para;</a></h2>
+<h2 id="add_rows_or_columns-rows"><code>add_rows_or_columns</code> (rows)<a class="headerlink" href="#add_rows_or_columns-rows" title="Permanent link">&para;</a></h2>
 <h3 id="tc-w10-add-row-at-beginning-no-position-specified">TC-W10: Add row at beginning (no position specified)<a class="headerlink" href="#tc-w10-add-row-at-beginning-no-position-specified" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>add_rows_or_columns</code> by #1621: <code>add_rows</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Add 1 row at the very beginning of the Sales sheet in {SPREADSHEET_ID}"</p>
+<p>"Add 1 row at the very beginning of the Sales sheet in {SPREADSHEET_ID}: call <code>add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1)</code>"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - New blank row appears above the current row 1 (headers pushed to row 2)
-- <code>inheritFromBefore=False</code> (inserting at index 0 — no row above to inherit from)</p>
+- <code>inheritFromBefore=False</code> (inserting at index 0 — no row above to inherit from; <code>TestRowsOrColumnsTools::test_add_defaults_to_the_beginning_without_inheriting</code>)</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>add_rows(Sales, 1)</code> (deprecated alias, still listed) → row 1 blank, "Product" header in row 2. inheritFromBefore=False is code-level (index 0 has no row above), not separately observable.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — On a copy of Sales (<code>KitW</code>), <code>add_rows_or_columns(dimension="rows", count=1)</code> → row 1 blank, Product header in row 2, data below it unchanged. <code>inheritFromBefore=False</code>: the new row's cells took the header's LEFT alignment (the row after it), and <code>test_add_defaults_to_the_beginning_without_inheriting</code> passes. Row removed after.</p>
 <hr />
 <h3 id="tc-w11-add-row-at-explicit-position-destructive">TC-W11: Add row at explicit position ⚠️ destructive<a class="headerlink" href="#tc-w11-add-row-at-explicit-position-destructive" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>add_rows_or_columns</code> by #1621: <code>add_rows</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Add 1 row after row 3 of the Sales sheet in {SPREADSHEET_ID}"</p>
+<p>"Add 1 row after row 3 of the Sales sheet in {SPREADSHEET_ID}: call <code>add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1, start=3)</code>"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - New blank row at position 4
@@ -2506,27 +2510,31 @@ add 1 row start_row=3 → inserted, data shifted, formulas auto-adjusted; rowCou
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>add_rows(count=1, start_row=3)</code> → row 4 blank, Donut/Gizmo/Totals shifted to rows 5–7.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — (layout restored first) <code>add_rows(count=1, start_row=3)</code> → row 4 blank; Donut/Gizmo/Totals shifted to rows 5–7; Totals formulas auto-adjusted to <code>=SUM(B2:B6)</code>.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — On <code>KitW</code> (layout restored), <code>start=3</code> → row 4 blank; Donut/Gizmo/Totals shifted to rows 5–7, Totals formulas auto-adjusted to <code>=SUM(B2:B6)</code>. Row removed after.</p>
 <hr />
-<h3 id="tc-w12-start_row0-inheritfrombeforefalse">TC-W12: start_row=0 — inheritFromBefore=False<a class="headerlink" href="#tc-w12-start_row0-inheritfrombeforefalse" title="Permanent link">&para;</a></h3>
+<h3 id="tc-w12-start0-inheritfrombeforefalse">TC-W12: start=0 — inheritFromBefore=False<a class="headerlink" href="#tc-w12-start0-inheritfrombeforefalse" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>add_rows_or_columns</code> by #1621: <code>add_rows</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Add 1 row at position 0 (the very first row) of the Sales sheet in {SPREADSHEET_ID}"</p>
+<p>"Add 1 row at position 0 (the very first row) of the Sales sheet in {SPREADSHEET_ID}: call <code>add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1, start=0)</code>"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - Row inserted at the top
 - <code>inheritFromBefore</code> is False (0 is not &gt; 0)
-- 🔍 <strong>Product decision:</strong> is <code>start_row=0</code> meaningfully different from <code>start_row=None</code>?</p>
+- 🔍 <strong>Product decision:</strong> is <code>start=0</code> meaningfully different from <code>start=None</code>?</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 add 1 row start_row=0 → inserted at top, same as no-position. inheritFromBefore request shape unit-level</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>start_row=0</code> → blank row 1, header to row 2: same result as no position. inheritFromBefore=False per code (structure.py:896). Product decision: start_row=0 and None behave identically.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>start_row=0</code> inserted another blank row at the top (header moved from row 2 to row 3): same as no position. 🔍 start_row=0 and None behave identically.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>start=0</code> → blank row 1, header to row 2: the same result as no position. Its cells took the header's LEFT alignment, from the row after (inheritFromBefore False). 🔍 <code>start=0</code> and <code>None</code> behave identically.</p>
 <hr />
-<h3 id="tc-w13-start_row1-inheritfrombeforetrue">TC-W13: start_row=1 — inheritFromBefore=True<a class="headerlink" href="#tc-w13-start_row1-inheritfrombeforetrue" title="Permanent link">&para;</a></h3>
+<h3 id="tc-w13-start1-inheritfrombeforetrue">TC-W13: start=1 — inheritFromBefore=True<a class="headerlink" href="#tc-w13-start1-inheritfrombeforetrue" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>add_rows_or_columns</code> by #1621: <code>add_rows</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Add 1 row at position 1 in the Sales sheet of {SPREADSHEET_ID}"</p>
+<p>"Add 1 row at position 1 in the Sales sheet of {SPREADSHEET_ID}: call <code>add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1, start=1)</code>"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - Row inserted at index 1 (after the first row)
@@ -2537,11 +2545,13 @@ add 1 row start_row=1 → inserted at index 1; inheritFromBefore=True request sh
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>start_row=1</code> → blank row 2. Live evidence of inheritance: new B2 has userEnteredFormat horizontalAlignment LEFT (from header B1), while the Widget row's B has RIGHT + number format, so the row inherited from the row above.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>start_row=1</code> → blank row 2. New row's cells have userEnteredFormat horizontalAlignment LEFT (from header row 1); the Widget row's B–D have RIGHT + NUMBER, so it inherited from the row above.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>start=1</code> → blank row 2 whose cells have LEFT alignment from the header row above, while Widget's B–D are RIGHT, so it inherited from the row before. Row removed after.</p>
 <hr />
 <h3 id="tc-w14-add-multiple-rows-at-once">TC-W14: Add multiple rows at once<a class="headerlink" href="#tc-w14-add-multiple-rows-at-once" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>add_rows_or_columns</code> by #1621: <code>add_rows</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Add 5 blank rows at the end of the Sales sheet in {SPREADSHEET_ID}"</p>
+<p>"Add 5 blank rows at the end of the Sales sheet in {SPREADSHEET_ID}: call <code>add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=5, start=&lt;the sheet's current row count&gt;)</code>"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - 5 new rows appear
@@ -2552,11 +2562,13 @@ add 5 rows start_row=1004 (end) → rowCount 1004→1009; existing data unshifte
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>add_rows(count=5, start_row=996)</code> (end) → rowCount 996→1001; data rows unchanged.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>add_rows(count=5, start_row=996)</code> (end) succeeded; with TC-W16 after it rowCount went 996→2001 (996+5+1000). Data rows 1–6 unchanged.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>count=5, start=996</code> (KitW's row count) → used range grew to A1:AB1001; data rows 1–6 unchanged.</p>
 <hr />
 <h3 id="tc-w15-invalid-sheet-name">TC-W15: Invalid sheet name<a class="headerlink" href="#tc-w15-invalid-sheet-name" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>add_rows_or_columns</code> by #1621: <code>add_rows</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Add 1 row to a sheet called 'NoSuchSheet' in {SPREADSHEET_ID}"</p>
+<p>"Call <code>add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"rows\", count=1)</code> and report the raw result"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - Returns <code>{"error": ...}</code> without calling the Sheets API
@@ -2567,11 +2579,13 @@ add row to "NoSuchSheet" → {"error":"Sheet 'NoSuchSheet' not found"}, no API c
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>{"error": "Sheet 'NoSuchSheet' not found"}</code>, no exception.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>{"error": "Sheet 'NoSuchSheet' not found"}</code>, no exception.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>add_rows_or_columns(sheet="NoSuchSheet", dimension="rows", count=1)</code> → <code>{"error":"Sheet 'NoSuchSheet' not found"}</code>, no exception.</p>
 <hr />
 <h3 id="tc-w16-large-count-value">TC-W16: Large count value<a class="headerlink" href="#tc-w16-large-count-value" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>add_rows_or_columns</code> by #1621: <code>add_rows</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Add 1000 rows to the Sales sheet in {SPREADSHEET_ID}"</p>
+<p>"Add 1000 rows to the Sales sheet in {SPREADSHEET_ID}, at the end so the copy stays usable: call <code>add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1000, start=&lt;the sheet's current row count&gt;)</code>"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - Succeeds or returns a clear API limit error
@@ -2582,12 +2596,14 @@ add 1000 rows → succeeds, no cap enforced, no API-limit error. Tool does not c
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>add_rows(count=1000, start_row=1001)</code> succeeded (rowCount → 2001), no cap, no API error. Inserted at the end rather than the default top to keep the copy usable. Product decision: tool doesn't cap count.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>add_rows(count=1000, start_row=1001)</code> succeeded (rowCount → 2001), no cap, no API error. Inserted at the end to keep the copy usable. 🔍 Tool doesn't cap count.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>count=1000, start=1001</code> on KitW → succeeded, grid now A1:AB2001, data rows unchanged; no cap and no API error. 🔍 The tool doesn't cap <code>count</code>. KitW deleted after.</p>
 <hr />
-<h2 id="add_columns"><code>add_columns</code><a class="headerlink" href="#add_columns" title="Permanent link">&para;</a></h2>
+<h2 id="add_rows_or_columns-columns"><code>add_rows_or_columns</code> (columns)<a class="headerlink" href="#add_rows_or_columns-columns" title="Permanent link">&para;</a></h2>
 <h3 id="tc-w17-add-column-at-beginning-no-position-specified">TC-W17: Add column at beginning (no position specified)<a class="headerlink" href="#tc-w17-add-column-at-beginning-no-position-specified" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>add_rows_or_columns</code> by #1621: <code>add_columns</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Add 1 column at the very beginning of the Sales sheet in {SPREADSHEET_ID}"</p>
+<p>"Add 1 column at the very beginning of the Sales sheet in {SPREADSHEET_ID}: call <code>add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=1)</code>"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - New blank column A; existing columns shift right (Product moves to B)
@@ -2598,11 +2614,13 @@ add 1 col, no position → blank col A; Product shifted to B</p>
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>add_columns(Sales, 1)</code> → A blank, Product in B.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>add_columns(Sales, 1)</code> (deprecated alias) → A blank, Product in B.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — On a fresh copy (<code>KitWC</code>), <code>add_rows_or_columns(dimension="columns", count=1)</code> → A blank, Product in B.</p>
 <hr />
-<h3 id="tc-w18-start_column0-inheritfrombeforefalse">TC-W18: start_column=0 — inheritFromBefore=False<a class="headerlink" href="#tc-w18-start_column0-inheritfrombeforefalse" title="Permanent link">&para;</a></h3>
+<h3 id="tc-w18-start0-inheritfrombeforefalse">TC-W18: start=0 — inheritFromBefore=False<a class="headerlink" href="#tc-w18-start0-inheritfrombeforefalse" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>add_rows_or_columns</code> by #1621: <code>add_columns</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Add 1 column at position 0 of the Sales sheet in {SPREADSHEET_ID}"</p>
+<p>"Add 1 column at position 0 of the Sales sheet in {SPREADSHEET_ID}: call <code>add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=1, start=0)</code>"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - Column inserted at the leftmost position
@@ -2613,11 +2631,13 @@ add 1 col start_column=0 → inserted leftmost</p>
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>start_column=0</code> → another blank leftmost column (Product moved to C). inheritFromBefore=False per code (structure.py:962).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>start_column=0</code> → another blank leftmost column (Product moved to C). inheritFromBefore=False is code-level.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>start=0</code> → another blank leftmost column, Product moved to C. inheritFromBefore False is in the request builder (<code>test_add_defaults_to_the_beginning_without_inheriting</code> covers the <code>start=None</code> form; 0 takes the same branch). Columns removed after.</p>
 <hr />
-<h3 id="tc-w19-start_column1-inheritfrombeforetrue">TC-W19: start_column=1 — inheritFromBefore=True<a class="headerlink" href="#tc-w19-start_column1-inheritfrombeforetrue" title="Permanent link">&para;</a></h3>
+<h3 id="tc-w19-start1-inheritfrombeforetrue">TC-W19: start=1 — inheritFromBefore=True<a class="headerlink" href="#tc-w19-start1-inheritfrombeforetrue" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>add_rows_or_columns</code> by #1621: <code>add_columns</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Add 1 column at position 1 in the Sales sheet of {SPREADSHEET_ID}"</p>
+<p>"Add 1 column at position 1 in the Sales sheet of {SPREADSHEET_ID}: call <code>add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=1, start=1)</code>"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - Column inserted after column A
@@ -2628,11 +2648,13 @@ add 1 col start_column=1 → inserted after A; inheritFromBefore request shape u
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — (after restoring) <code>start_column=1</code> → blank B, Q1 in C. Live evidence: new B2 has no number format/RIGHT alignment (C2 "100" has both) and B's width is 52 px like A's, so it inherited from the column before.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — (after restoring) <code>start_column=1</code> → blank B, Q1 in C. New B2 has no number format/alignment (like A2) while C2 "100" has RIGHT + NUMBER, and B's width is 52 px like A's: inherited from the column before.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>start=1</code> → blank B, Q1 in C. New B has width 52 px like A (C is 28), B2 has no number format or alignment like A2 while C2 has RIGHT + NUMBER: inherited from the column before. Column removed after.</p>
 <hr />
 <h3 id="tc-w20-add-multiple-columns">TC-W20: Add multiple columns<a class="headerlink" href="#tc-w20-add-multiple-columns" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>add_rows_or_columns</code> by #1621: <code>add_columns</code> was removed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
-<p>"Add 3 columns at position 2 in the Sales sheet of {SPREADSHEET_ID}"</p>
+<p>"Add 3 columns at position 2 in the Sales sheet of {SPREADSHEET_ID}: call <code>add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=3, start=2)</code>"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - 3 new blank columns inserted at the correct position
@@ -2643,6 +2665,7 @@ add 3 cols start_column=2 → 3 blank cols inserted, data shifted right (Product
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>add_columns(count=3, start_column=2)</code> → C, D, E blank; Q1/Q2/Q3 moved to F/G/H.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — (after restoring) <code>add_columns(count=3, start_column=2)</code> → C, D, E blank; Q2/Q3 moved to F/G (Product/Q1 stay A/B). Columns removed afterward.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>count=3, start=2</code> → Product, Q1, then C–E blank, Q2/Q3 moved to F/G. KitWC deleted after.</p>
 <hr />
 <h2 id="batch_update-raw-passthrough"><code>batch_update</code> (raw passthrough)<a class="headerlink" href="#batch_update-raw-passthrough" title="Permanent link">&para;</a></h2>
 <h3 id="tc-w21-add-a-sheet-via-raw-request">TC-W21: Add a sheet via raw request<a class="headerlink" href="#tc-w21-add-a-sheet-via-raw-request" title="Permanent link">&para;</a></h3>

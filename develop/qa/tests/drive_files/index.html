@@ -1505,18 +1505,11 @@ create_spreadsheet('Exact Title Test') response title exactly 'Exact Title Test'
 Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard H on <code>mcp-gee-sweet-ash</code></strong> — Response title exactly 'Exact Title Test'.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on <code>mcp-gee-sweet-kai-oauth</code></strong> — Response title exactly 'Exact Title Test' (created in the run folder rather than the default folder, per rule 9).</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — on <code>mcp-gee-sweet-kit</code> (OAuth), <code>create_spreadsheet('Exact Title Test')</code> in a throwaway run folder under {FOLDER_ID}: response <code>title</code> exactly 'Exact Title Test'. Deleted with the run folder.</p>
 <hr />
-<h2 id="list_spreadsheets"><code>list_spreadsheets</code><a class="headerlink" href="#list_spreadsheets" title="Permanent link">&para;</a></h2>
-<h3 id="tc-d13-list-from-configured-folder">TC-D13: List from configured folder<a class="headerlink" href="#tc-d13-list-from-configured-folder" title="Permanent link">&para;</a></h3>
-<p><strong>Note (#680, v0.9.0):</strong> <code>DRIVE_FOLDER_ID</code> now points at the <code>mcp-gee-sweet-shared</code> Shared Drive <em>root</em>, while the fixture spreadsheet lives in the <code>{FOLDER_ID}</code> <em>subfolder</em> under it — so "default folder" and "the folder the fixture lives in" are no longer the same place. Checks updated accordingly; this doesn't apply on a <code>DRIVE_FOLDER_ID</code>-unset deployment, where the fixture would need to live at the true default (My Drive root) instead.</p>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List all spreadsheets in my default Drive folder"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Returns a list of spreadsheets without error
-- Each entry has a name and ID
-- 🔍 On this deployment, <code>mcp-gee-sweet-qa-fixtures</code> is <strong>not</strong> expected here — it lives in <code>{FOLDER_ID}</code>, not the <code>DRIVE_FOLDER_ID</code> root; see TC-D14 for the folder-scoped list that does include it</p>
+<h2 id="search_files-for-spreadsheets-was-list_spreadsheets-removed-by-1621"><code>search_files</code> for spreadsheets (was <code>list_spreadsheets</code>, removed by #1621)<a class="headerlink" href="#search_files-for-spreadsheets-was-list_spreadsheets-removed-by-1621" title="Permanent link">&para;</a></h2>
+<h3 id="tc-d13-retired">TC-D13: (retired)<a class="headerlink" href="#tc-d13-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_spreadsheets</code> was removed. <code>search_files</code> never falls back to the configured <code>DRIVE_FOLDER_ID</code> folder, so a call with no folder searches every drive (TC-D15); a folder-scoped spreadsheet list is TC-D14. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ❌ FAIL</strong>
 list_spreadsheets(default) returns a valid list, each entry has name+ID. BUT does NOT include 'mcp-gee-sweet-qa-fixtures': default folder resolves to Shared Drive root (DRIVE_FOLDER_ID) and the fixtures spreadsheet lives in the FOLDER_ID subfolder, not the root. Stale TC post-#305 Shared-Drive migration. Ticket candidate.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1529,19 +1522,18 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_spreadsheets()</code> returned <code>[]</code> with no error: the default folder is the Shared Drive root, which holds no spreadsheets, and the fixture (in {FOLDER_ID}) is correctly absent per the 🔍 check. Per-entry name/ID check had no entries to run on (see D14 for populated entries, each with id+title).</p>
 <hr />
 <h3 id="tc-d14-list-from-explicit-folder-id">TC-D14: List from explicit folder ID<a class="headerlink" href="#tc-d14-list-from-explicit-folder-id" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>search_files</code> by #1621: <code>list_spreadsheets</code> was removed.</p>
 <p><strong>Setup (#1054):</strong>
 1. <code>create_spreadsheet(title="QA-Trashed-1054", folder_id={FOLDER_ID})</code>; note its id.
-2. Positive control: <code>list_spreadsheets(folder_id={FOLDER_ID})</code> and <code>search_spreadsheets(query="QA-Trashed-1054")</code> must each return an entry with that id. Drive's search index can lag a new file, so retry until both do; a negative check run before this proves nothing.
+2. Positive control: <code>search_files(mime_type="application/vnd.google-apps.spreadsheet", folder_id={FOLDER_ID}, max_results=100)</code> and <code>search_files(query="QA-Trashed-1054", mime_type="application/vnd.google-apps.spreadsheet")</code> must each return that id under <code>files</code>. Drive's search index can lag a new file, so retry until both do; a negative check run before this proves nothing.
 3. <code>delete_file(file_id=&lt;its id&gt;, permanent=False)</code>. <code>get_file_metadata(file_id=&lt;its id&gt;)</code> must report <code>trashed: true</code> before you continue.</p>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List spreadsheets in folder {FOLDER_ID}"</p>
-</blockquote>
+<p><strong>Call</strong>
+<code>search_files(mime_type="application/vnd.google-apps.spreadsheet", folder_id={FOLDER_ID}, max_results=100)</code></p>
 <p><strong>Checks</strong>
-- Returns spreadsheets from that specific folder
-- Results scoped to the given folder
-- No result has <code>QA-Trashed-1054</code>'s id (#1054: trashed files were returned)</p>
-<p><strong>Cleanup:</strong> <code>delete_file(file_id=&lt;QA-Trashed-1054 id&gt;, permanent=True)</code>, or leave it in the trash for a later <code>empty_trash</code> run. TC-D29 reuses it if run in the same pass, so clean up after TC-D29.</p>
+- Returns <code>{"files": [...], "exhaustive": true}</code>, with every entry a spreadsheet from that folder
+- Results scoped to the given folder: every entry's <code>parent</code> is <code>{FOLDER_ID}</code>
+- No entry has <code>QA-Trashed-1054</code>'s id (#1054: trashed files were returned), and <code>search_files(query="QA-Trashed-1054", mime_type="application/vnd.google-apps.spreadsheet")</code> has none either. Match by id, not by an empty result: fullText search also matches any live doc that mentions the name, such as a QA run log.</p>
+<p><strong>Cleanup:</strong> <code>delete_file(file_id=&lt;QA-Trashed-1054 id&gt;, permanent=True)</code>, or leave it in the trash for a later <code>empty_trash</code> run.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 list_spreadsheets(FOLDER_ID) returns exactly the 3 spreadsheets in that folder (fixtures + QA-Cache-Check + QA-Create-Explicit), scoped correctly.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1554,44 +1546,39 @@ Ran the revised 3-step setup with fresh fixtures. Step 2 positive control: <code
 <code>kai-sa</code>: Setup: <code>QA-Trashed-1054</code> created in the run folder. Positive controls returned its id on the first try: <code>list_spreadsheets(run folder)</code> and <code>search_spreadsheets("QA-Trashed-1054")</code>. It was then trashed (<code>trashed: true</code> confirmed). After trashing: <code>list_spreadsheets({FOLDER_ID})</code> returned only the fixture (scoped correctly), and <code>list_spreadsheets(run folder)</code> returned [], so the trashed id is absent.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — Setup in run folder: positive controls <code>list_spreadsheets(run folder)</code> and <code>search_spreadsheets("QA-Trashed-1054")</code> both returned the new id first try; trashed it (<code>trashed: true</code> confirmed). After: <code>list_spreadsheets({FOLDER_ID})</code> returned only the fixture; <code>list_spreadsheets(run folder)</code> returned only QA-G-share-probe — trashed id absent.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — Created QA-Trashed-1054 in the run folder; positive controls <code>list_spreadsheets(run folder)</code> and <code>search_spreadsheets("QA-Trashed-1054")</code> both returned its id first try. Trashed it (<code>get_file_metadata</code> trashed:true); then <code>list_spreadsheets({FOLDER_ID})</code> returned only the fixture and <code>list_spreadsheets(run folder)</code> returned only the share-probe copy — trashed id absent.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>QA-Trashed-1054</code> created in {FOLDER_ID}; both positive controls (<code>search_files</code> folder-scoped spreadsheet search and the name search) returned its id on the first try. After <code>delete_file(permanent=False)</code> with <code>get_file_metadata</code> showing <code>trashed: true</code>, the call returned <code>{files, exhaustive: true}</code> holding only the fixture spreadsheet, <code>parent</code> = {FOLDER_ID}; the name search returned <code>files: []</code>. Permanently deleted.</p>
 <hr />
 <h3 id="tc-d15-list-from-root-no-folder">TC-D15: List from root (no folder)<a class="headerlink" href="#tc-d15-list-from-root-no-folder" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List spreadsheets at the root of my Drive — no folder filter"</p>
-</blockquote>
+<p>Moved to <code>search_files</code> by #1621: <code>list_spreadsheets</code> was removed.</p>
+<p><strong>Call</strong>
+<code>search_files(mime_type="application/vnd.google-apps.spreadsheet", max_results=100)</code>, with no <code>folder_id</code></p>
 <p><strong>Checks</strong>
-- Returns spreadsheets from Drive root (or all accessible spreadsheets)
-- 🔍 <strong>Product decision:</strong> "root" vs "all accessible" — note which behavior is observed</p>
+- Returns <code>{"files": [...], "exhaustive": ...}</code> without error, every entry a spreadsheet
+- Searches every drive the account can access, never the configured <code>DRIVE_FOLDER_ID</code> folder alone (<code>list_spreadsheets</code> fell back to that folder; <code>search_files</code> never does): the fixture <code>{SPREADSHEET_ID}</code>, which lives in <code>{FOLDER_ID}</code> rather than the <code>DRIVE_FOLDER_ID</code> root, is among the results (raise <code>max_results</code> if <code>exhaustive</code> is false and it's missing)</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 🔍 list_spreadsheets() with no folder → uses configured default folder (Shared Drive root), returning files there. No separate "root" vs "all accessible" mode — folder_id=None resolves to lc.folder_id.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — 🔍 <code>list_spreadsheets()</code> resolves to the configured default folder (Shared Drive root) and returned <code>[]</code>; no separate root/all-accessible mode.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — 🔍 <code>list_spreadsheets()</code> with no folder resolves to the configured default folder (Shared Drive root) and returned <code>[]</code> without error; no separate root/all-accessible mode on this deployment.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — returned <code>{files, exhaustive: true}</code>, 7 entries, all spreadsheets, from several folders across the drive (not only the <code>DRIVE_FOLDER_ID</code> root), with {SPREADSHEET_ID} (parent {FOLDER_ID}) first.</p>
 <hr />
 <h3 id="tc-d16-empty-folder">TC-D16: Empty folder<a class="headerlink" href="#tc-d16-empty-folder" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List spreadsheets in a folder that has no spreadsheets — use a folder ID with only docs or no files"</p>
-</blockquote>
+<p>Moved to <code>search_files</code> by #1621: <code>list_spreadsheets</code> was removed.</p>
+<p><strong>Call</strong>
+<code>search_files(mime_type="application/vnd.google-apps.spreadsheet", folder_id=&lt;a folder with only docs or no files&gt;)</code></p>
 <p><strong>Checks</strong>
-- Returns <code>[]</code> — not an error</p>
+- Returns <code>{"files": [], "exhaustive": true}</code> — not an error</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 list_spreadsheets(empty scratch folder) returned <code>[]</code>, not an error.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>list_spreadsheets(G-empty folder)</code> returned <code>[]</code>, not an error.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_spreadsheets</code> on an empty subfolder of the run folder returned <code>[]</code>, not an error.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — spreadsheet search on an empty throwaway subfolder returned <code>{"files": [], "exhaustive": true}</code>, no error.</p>
 <hr />
-<h3 id="tc-d17-pagination-not-implemented">TC-D17: Pagination not implemented<a class="headerlink" href="#tc-d17-pagination-not-implemented" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List spreadsheets in {FOLDER_ID}"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- 🔍 <strong>Known limitation:</strong> <code>max_results</code> (added #718, default 100, max 1000) bounds a single call's <code>pageSize</code> but there's still no <code>nextPageToken</code> continuation beyond it — a folder with more matches than <code>max_results</code> is silently truncated at that cap
-- Note the count returned and whether a <code>nextPageToken</code> is visible in any debug output</p>
+<h3 id="tc-d17-retired">TC-D17: (retired)<a class="headerlink" href="#tc-d17-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_spreadsheets</code> was removed. <code>search_files</code> reports a truncated result itself through <code>exhaustive</code>, covered by TC-D305. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 🔍 list_spreadsheets(FOLDER_ID) returned 3 results; no nextPageToken/pagination field exposed in response. Known limitation acknowledged.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1599,16 +1586,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — 🔍 <code>list_spreadsheets({FOLDER_ID})</code> returned 1 (the fixture); no nextPageToken field exposed. Known limitation noted as a product decision.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — 🔍 <code>list_spreadsheets({FOLDER_ID})</code> returned 1 result (the fixture); no nextPageToken field in the response. Documented behavior (max_results bounds a single page; docstring says list can be incomplete).</p>
 <hr />
-<h3 id="tc-d249-max_results-bounds-the-no-folder-fallback-718">TC-D249: <code>max_results</code> bounds the no-folder fallback (#718)<a class="headerlink" href="#tc-d249-max_results-bounds-the-no-folder-fallback-718" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List all my spreadsheets, but limit results to 2"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- <code>list_spreadsheets(max_results=2)</code> passes <code>pageSize=2</code> to the Drive API call — confirms the previously-unbounded no-folder/no-<code>DRIVE_FOLDER_ID</code> fallback (single call, implicit ~100-result API default, no caller control) is now capped by an explicit, caller-controlled parameter
-- Omitting <code>max_results</code> still defaults to 100 (unchanged from the implicit prior behavior)
-- A <code>max_results</code> above 1000 is clamped down to 1000, matching <code>list_files</code>/<code>list_drives</code>'s own clamp convention
-- Docstring's fallback description now explicitly names both 'My Drive' AND shared drives (previously understated as 'My Drive' only) — spot-check the tool's live description text if surfaced to a caller</p>
+<h3 id="tc-d249-retired">TC-D249: (retired)<a class="headerlink" href="#tc-d249-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_spreadsheets</code> was removed. <code>search_files</code>' <code>max_results</code> is covered by TC-D305 (a cap of 1 gives <code>exhaustive: false</code>) and TC-D304 (<code>max_results=1000</code>); it has no folder fallback to bound. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-12) ✅ PASS</strong> — <code>list_spreadsheets(max_results=2)</code> returned <code>[]</code>, no error (this deployment's <code>DRIVE_FOLDER_ID</code> is set, so the fallback resolves to the configured default folder rather than a true global My-Drive+shared-drives search — same caveat as TC-D27; that folder has 0 spreadsheets directly, so the returned-count check wasn't exercised by this fixture). Confirmed the tool's own live description text still shows the stale Args wording flagged by code review (<code>or searches 'My Drive'</code>) — filed as a blocking finding on the PR rather than closed here, since it's this PR's own regression, not a QA-doc issue. <code>pageSize</code>-level clamp/boundary behavior (25/1000/0→1) is exercised by <code>tests/drive/test_files.py::TestListSpreadsheets</code> (78-test suite passes) — not independently re-provable via this black-box MCP call without a fixture folder with &gt;2 items.</p>
 <p><strong>Result (2026-09-13) ✅ PASS (re-verification, fix <code>802b799</code>)</strong> — Ash's fix updates both Args lines to match the summary text ("or searches 'My Drive' and every shared drive the account can access"), confirmed via <code>git show</code> against the source. Re-ran live post-<code>/mcp reconnect</code>: <code>list_spreadsheets(max_results=2)</code> unchanged behavior (<code>[]</code>, no error) — expected, since this is a docstring-only fix with no behavioral surface. Docstring text itself isn't independently re-observable through this black-box tool call (no MCP mechanism surfaces the served description back to the caller), so verification here rests on the confirmed source diff plus the unchanged, correct runtime behavior. <code>tests/drive/test_files.py</code> (78 tests) passes.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1616,15 +1595,9 @@ Run 1 (kai-oauth).</p>
 <p><strong>Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>list_spreadsheets(max_results=2)</code> returned <code>[]</code>, no error (DRIVE_FOLDER_ID set → Shared Drive root, no spreadsheets). Not run live: pageSize=2 / default 100 / clamp-to-1000 (no observable signal on an empty folder); docstring now names My Drive AND every shared drive (confirmed in served tool description).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_spreadsheets(max_results=2)</code> and <code>(folder={FOLDER_ID}, max_results=5000)</code> both returned without error. Source (files.py:910,924) clamps via <code>clamp_max_results(max_results, 1000)</code> and passes <code>pageSize=max_results</code>; default 100. Live docstring names 'My Drive' and every shared drive. The literal no-DRIVE_FOLDER_ID fallback isn't reachable on this deployment (DRIVE_FOLDER_ID set).</p>
 <hr />
-<h2 id="list_folders"><code>list_folders</code><a class="headerlink" href="#list_folders" title="Permanent link">&para;</a></h2>
-<h3 id="tc-d26-list-folders-in-a-specific-parent">TC-D26: List folders in a specific parent<a class="headerlink" href="#tc-d26-list-folders-in-a-specific-parent" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List the folders inside {FOLDER_ID}"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Returns a list of folder names and IDs (or empty list if no subfolders)
-- Each entry is a folder, not a file</p>
+<h2 id="list_folders-removed-by-1621"><code>list_folders</code> (removed by #1621)<a class="headerlink" href="#list_folders-removed-by-1621" title="Permanent link">&para;</a></h2>
+<h3 id="tc-d26-retired">TC-D26: (retired)<a class="headerlink" href="#tc-d26-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_folders</code> was removed. Listing the folders in one parent is TC-D304's second check (<code>search_files(mime_type="application/vnd.google-apps.folder", folder_id={FOLDER_ID})</code>). Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 list_folders(FOLDER_ID) returned <code>[]</code> — FOLDER_ID has no subfolders; no error.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1632,17 +1605,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>list_folders({FOLDER_ID})</code> returned 10 folders (QA run folders), each with id/name/parent, all folders.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_folders({FOLDER_ID})</code> returned 12 entries (the QA run folders), each a folder with id, name, parent={FOLDER_ID}.</p>
 <hr />
-<h3 id="tc-d27-list-with-no-parent-falls-back-to-drive_folder_id-689">TC-D27: List with no parent falls back to <code>DRIVE_FOLDER_ID</code> (#689)<a class="headerlink" href="#tc-d27-list-with-no-parent-falls-back-to-drive_folder_id-689" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List my Drive folders" (no folder specified)</p>
-</blockquote>
-<p><strong>Checks</strong>
-- <code>list_folders(parent_folder_id=None)</code> returns without error
-- On this deployment <code>DRIVE_FOLDER_ID</code> is set, so the call now lists the folders <strong>inside the configured default folder</strong> (<code>{FOLDER_ID}</code>) — the same result as <code>list_folders(parent_folder_id={FOLDER_ID})</code> (compare against TC-D26). It no longer hardcodes <code>'root' in parents</code> / the OAuth user's personal My-Drive root.
-- Fixed in #689: <code>list_folders</code> now does <code>parent_folder_id or lc.folder_id</code>, mirroring <code>list_spreadsheets</code>. When neither is set it lists folders across 'My Drive' (no <code>in parents</code> clause).
-- Explicit-parent form (<code>list_folders(parent_folder_id={FOLDER_ID})</code>) still works — covered by TC-D26.</p>
-<p><strong>Prior behavior (2026-09-04, pre-#689):</strong> <code>list_folders(parent_folder_id=None)</code> returned <code>{"result":[]}</code> on this Shared-Drive OAuth deployment — the hardcoded <code>'root' in parents</code> query surfaced nothing because <code>DRIVE_FOLDER_ID</code> was not consulted. The <code>**Result**</code> line below is added by the first live re-run against the fixed code.</p>
+<h3 id="tc-d27-retired">TC-D27: (retired)<a class="headerlink" href="#tc-d27-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_folders</code> was removed. Nothing replaces its fallback to <code>DRIVE_FOLDER_ID</code>: <code>search_files</code> never falls back to the configured folder, and its no-folder search is covered by TC-D15 and TC-D299. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-09) ✅ PASS</strong>
 <code>list_folders(parent_folder_id=None)</code> returned <code>[{"id": "{FIXTURES_FOLDER_ID}", "name": "mcp-gee-sweet-qa-fixtures", "parent": "{DRIVE_FOLDER_ID}"}]</code> — no error. <code>list_folders(parent_folder_id={DRIVE_FOLDER_ID})</code> returned byte-identical output, confirming the no-parent path now resolves to <code>lc.folder_id</code> (the configured Shared-Drive root) instead of the hardcoded <code>'root' in parents</code>. Explicit-parent form still overrides the default — <code>list_folders(parent_folder_id={FIXTURES_FOLDER_ID})</code> returned <code>[]</code> (fixtures folder has no subfolders). Unit tests: <code>tests/drive/test_files.py::TestListFolders</code> 4/4 pass; full suite 1339 passed / 3 skipped.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1650,14 +1614,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>list_folders()</code> returned <code>[mcp-gee-sweet-qa-fixtures]</code> with parent = Shared Drive root (the configured DRIVE_FOLDER_ID), no error. Explicit form covered by TC-D26.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_folders()</code> returned <code>[mcp-gee-sweet-qa-fixtures (parent 0APf…PVA)]</code> without error, identical to <code>list_folders(parent_folder_id=&lt;Shared Drive root 0APf…PVA&gt;)</code>; explicit-parent form overrides it (D26).</p>
 <hr />
-<h3 id="tc-d28-empty-folder">TC-D28: Empty folder<a class="headerlink" href="#tc-d28-empty-folder" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List folders in a folder that has no subfolders"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Returns <code>[]</code> — not an error
-- 🔍 <strong>Known limitation:</strong> <code>max_results</code> (added #718, default 100, max 1000) bounds a single call's <code>pageSize</code> but there's still no <code>nextPageToken</code> continuation beyond it — a folder with more subfolders than <code>max_results</code> is silently truncated at that cap</p>
+<h3 id="tc-d28-retired">TC-D28: (retired)<a class="headerlink" href="#tc-d28-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_folders</code> was removed. An empty folder's <code>search_files</code> result is TC-D16, and truncation is reported through <code>exhaustive</code> (TC-D305). Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 list_folders(empty scratch folder) returned <code>[]</code> — not an error.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1665,16 +1623,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>list_folders(G-empty)</code> returned <code>[]</code>; 🔍 no-continuation limitation noted.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_folders(&lt;empty subfolder&gt;)</code> returned <code>[]</code>, not an error.</p>
 <hr />
-<h3 id="tc-d250-max_results-bounds-the-no-parent-fallback-718">TC-D250: <code>max_results</code> bounds the no-parent fallback (#718)<a class="headerlink" href="#tc-d250-max_results-bounds-the-no-parent-fallback-718" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List my Drive folders, but limit results to 2"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- <code>list_folders(max_results=2)</code> passes <code>pageSize=2</code> to the Drive API call — confirms the previously-unbounded no-parent/no-<code>DRIVE_FOLDER_ID</code> fallback (single call, implicit ~100-result API default, no caller control) is now capped by an explicit, caller-controlled parameter
-- Omitting <code>max_results</code> still defaults to 100 (unchanged from the implicit prior behavior)
-- A <code>max_results</code> above 1000 is clamped down to 1000, matching <code>list_files</code>/<code>list_drives</code>'s own clamp convention
-- Docstring's fallback description now explicitly names both 'My Drive' AND shared drives (previously understated as 'My Drive' only) — spot-check the tool's live description text if surfaced to a caller</p>
+<h3 id="tc-d250-retired">TC-D250: (retired)<a class="headerlink" href="#tc-d250-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_folders</code> was removed. <code>search_files</code>' <code>max_results</code> is covered by TC-D305 and TC-D304; it has no folder fallback to bound. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-12) ✅ PASS</strong> — <code>list_folders(max_results=2)</code> returned exactly 1 folder (<code>mcp-gee-sweet-qa-fixtures</code>), no error; fallback resolves to the configured <code>DRIVE_FOLDER_ID</code> on this deployment (same caveat as TC-D27/TC-D249). Confirmed the tool's own live description text still shows the stale Args wording flagged by code review — same blocking PR finding as TC-D249, not duplicated as a separate issue. <code>pageSize</code>-level clamp/boundary behavior is exercised by <code>tests/drive/test_files.py::TestListFolders</code> (78-test suite passes).</p>
 <p><strong>Result (2026-09-13) ✅ PASS (re-verification, fix <code>802b799</code>)</strong> — same fix commit as TC-D249. Re-ran live post-<code>/mcp reconnect</code>: <code>list_folders(max_results=2)</code> unchanged behavior (1 folder, no error). Verification rests on the confirmed source diff (<code>git show</code>) plus unchanged correct runtime behavior, same reasoning as TC-D249's re-verification note. <code>tests/drive/test_files.py</code> (78 tests) passes.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1682,18 +1632,9 @@ Run 1 (kai-oauth).</p>
 <p><strong>Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>list_folders(max_results=2)</code> returned 1 folder, no error; docstring names My Drive and every shared drive. Not run live: pageSize / default / clamp checks (only 1 folder exists at the default root, so the cap isn't observable).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_folders(max_results=2)</code> and <code>(parent={FOLDER_ID}, max_results=5000)</code> returned without error (5000 call returned all 12). Source (files.py:973,987) clamps to 1000 and passes pageSize; live docstring names My Drive and every shared drive.</p>
 <hr />
-<h2 id="search_spreadsheets"><code>search_spreadsheets</code><a class="headerlink" href="#search_spreadsheets" title="Permanent link">&para;</a></h2>
-<h3 id="tc-d29-basic-name-search">TC-D29: Basic name search<a class="headerlink" href="#tc-d29-basic-name-search" title="Permanent link">&para;</a></h3>
-<p><strong>Setup (#1054):</strong> the trashed <code>QA-Trashed-1054</code> spreadsheet from TC-D14's setup, whose positive control already covers <code>search_spreadsheets</code>. If TC-D14 didn't run in this pass, run its setup (all three steps).</p>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Search for spreadsheets with 'qa-fixtures' in the name"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Returns at least one result including 'mcp-gee-sweet-qa-fixtures'
-- Each result has a name and ID
-- No result of <code>search_spreadsheets(query="QA-Trashed-1054")</code> has <code>QA-Trashed-1054</code>'s id (#1054: trashed files were returned). Match by id, not by an empty result: fullText search also matches any live doc that mentions the name, such as a QA run log.</p>
-<p><strong>Cleanup:</strong> <code>delete_file(file_id=&lt;QA-Trashed-1054 id&gt;, permanent=True)</code>, or leave it in the trash for a later <code>empty_trash</code> run.</p>
+<h2 id="search_files-by-name-or-content-for-spreadsheets-was-search_spreadsheets-removed-by-1621"><code>search_files</code> by name or content, for spreadsheets (was <code>search_spreadsheets</code>, removed by #1621)<a class="headerlink" href="#search_files-by-name-or-content-for-spreadsheets-was-search_spreadsheets-removed-by-1621" title="Permanent link">&para;</a></h2>
+<h3 id="tc-d29-retired">TC-D29: (retired)<a class="headerlink" href="#tc-d29-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>search_spreadsheets</code> was removed. A name search through <code>search_files</code> and its exclusion of trashed files (#1054) are TC-D75, and a search filtered to one MIME type is TC-D76. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 search_spreadsheets('qa-fixtures') returned 1 result: 'mcp-gee-sweet-qa-fixtures' with id + name + metadata.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1708,12 +1649,11 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>search_spreadsheets('qa-fixtures')</code> returned the fixture with id+name. With D14's setup (positive control passed), <code>search_spreadsheets('QA-Trashed-1054')</code> after trashing returned <code>[]</code> — trashed id absent.</p>
 <hr />
 <h3 id="tc-d30-content-search">TC-D30: Content search<a class="headerlink" href="#tc-d30-content-search" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Search spreadsheets for the text 'Widget' — search file contents"</p>
-</blockquote>
+<p>Moved to <code>search_files</code> by #1621: <code>search_spreadsheets</code> was removed.</p>
+<p><strong>Call</strong>
+<code>search_files(query="Widget", mime_type="application/vnd.google-apps.spreadsheet")</code></p>
 <p><strong>Checks</strong>
-- Returns spreadsheets containing 'Widget' in their content
+- Returns spreadsheets containing 'Widget' in their content, under <code>files</code>
 - Includes {SPREADSHEET_ID} (Sales sheet has 'Widget' in A2)</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 search_spreadsheets('Widget') returned only 'mcp-gee-sweet-qa-fixtures' (= SPREADSHEET_ID) — content match on 'Widget' in Sales!A2.</p>
@@ -1721,15 +1661,10 @@ search_spreadsheets('Widget') returned only 'mcp-gee-sweet-qa-fixtures' (= SPREA
 Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>search_spreadsheets("Widget")</code> returned only {SPREADSHEET_ID}.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>search_spreadsheets('Widget')</code> returned {SPREADSHEET_ID} plus this shard's copy of it (QA-anky-E share probe), both content matches.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>search_files(query="Widget", mime_type=spreadsheet)</code> returned <code>{files: [{SPREADSHEET_ID}], exhaustive: true}</code>.</p>
 <hr />
-<h3 id="tc-d31-max_results-respected">TC-D31: max_results respected<a class="headerlink" href="#tc-d31-max_results-respected" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Search for spreadsheets matching 'test' but limit results to 2"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Returns at most 2 results
-- Confirms <code>max_results</code> clamped to 1–100</p>
+<h3 id="tc-d31-retired">TC-D31: (retired)<a class="headerlink" href="#tc-d31-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>search_spreadsheets</code> was removed. <code>search_files</code>' <code>max_results</code> is covered by TC-D305. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 search_spreadsheets('test', max_results=2) returned exactly 2 results.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1737,15 +1672,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>search_spreadsheets("test", max_results=2)</code> returned <code>[]</code> (nothing matches 'test' for the SA); to exercise the cap, <code>search_spreadsheets("", max_results=2)</code> returned exactly 2 where the uncapped call returned 3.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>search_spreadsheets('test', max_results=2)</code> returned <code>[]</code> (no matches visible to the SA), so also ran <code>search_spreadsheets('', max_results=2)</code> → exactly 2 (of 8 available) and <code>('Widget', max_results=1)</code> → exactly 1. Source clamps to 100 (files.py:1352).</p>
 <hr />
-<h3 id="tc-d32-query-with-a-single-quote-injection-fix">TC-D32: Query with a single quote — injection fix<a class="headerlink" href="#tc-d32-query-with-a-single-quote-injection-fix" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Search for spreadsheets with \"it's\" in the name"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- No Drive API syntax error
-- Returns results (possibly empty) without crashing
-- Confirms the query injection bug fix: <code>'</code> → <code>\'</code> before embedding</p>
+<h3 id="tc-d32-retired">TC-D32: (retired)<a class="headerlink" href="#tc-d32-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>search_spreadsheets</code> was removed. A query with a single quote through <code>search_files</code> is TC-D78. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 search_spreadsheets("it's") returned <code>[]</code> cleanly — no Drive API syntax error. Single-quote injection fix confirmed.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1754,27 +1682,21 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>search_spreadsheets("it's")</code> returned <code>[]</code> cleanly, no Drive syntax error.</p>
 <hr />
 <h3 id="tc-d33-no-results">TC-D33: No results<a class="headerlink" href="#tc-d33-no-results" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Search for spreadsheets named 'ZZZAbsolutelyNoMatch12345'"</p>
-</blockquote>
+<p>Moved to <code>search_files</code> by #1621: <code>search_spreadsheets</code> was removed.</p>
+<p><strong>Call</strong>
+<code>search_files(query="ZZZAbsolutelyNoMatch12345", mime_type="application/vnd.google-apps.spreadsheet")</code></p>
 <p><strong>Checks</strong>
-- Returns <code>[]</code> — not an error</p>
+- Returns <code>{"files": [], "exhaustive": true}</code> — not an error</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 search_spreadsheets('ZZZAbsolutelyNoMatch12345') returned <code>[]</code> — not an error.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — returned <code>[]</code>, not an error.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — returned <code>[]</code>, not an error.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — returned <code>{"files": [], "exhaustive": true}</code>, no error.</p>
 <hr />
-<h3 id="tc-d34-empty-query-string">TC-D34: Empty query string<a class="headerlink" href="#tc-d34-empty-query-string" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Search for spreadsheets with an empty search query"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- 🔍 <strong>Product decision:</strong> returns all accessible spreadsheets, or an error for empty query?
-- Note observed behavior</p>
+<h3 id="tc-d34-retired">TC-D34: (retired)<a class="headerlink" href="#tc-d34-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>search_spreadsheets</code> was removed. An empty or blank <code>search_files</code> query is TC-D304's fourth check. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 🔍 search_spreadsheets("") returned all accessible spreadsheets (7), not an error. Behavior: empty query = list-all.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1782,30 +1704,16 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — 🔍 <code>search_spreadsheets("")</code> returned all 3 accessible spreadsheets (list-all), not an error.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — 🔍 <code>search_spreadsheets("")</code> returned all 8 spreadsheets the SA can see, not an error (empty query = list all).</p>
 <hr />
-<h3 id="tc-d261-search_spreadsheets-surfaces-the-starred-field-issue-388">TC-D261: <code>search_spreadsheets</code> surfaces the <code>starred</code> field (issue #388)<a class="headerlink" href="#tc-d261-search_spreadsheets-surfaces-the-starred-field-issue-388" title="Permanent link">&para;</a></h3>
-<p><strong>Background:</strong> <code>search_spreadsheets</code> is a narrower wrapper around <code>search_files</code> pre-filtered to the spreadsheet MIME type (per its own docstring); #388 added <code>starred</code> to <code>search_files</code>'s response but initially missed this sibling, silently breaking that "same as search_files" framing for the one field. Uncached (unlike <code>list_files</code>), so no <code>refresh_cache</code> step is needed here.</p>
-<p><strong>Setup:</strong> star {SPREADSHEET_ID} first (<code>star_file</code>), so this test starts from a known <code>starred=true</code> state.</p>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Search spreadsheets for 'qa-fixtures'"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Result entry for {SPREADSHEET_ID} includes <code>"starred": true</code></p>
-<p><strong>Teardown:</strong> unstar {SPREADSHEET_ID} (matches TC-D202/TC-D203's convention of restoring fixture state).</p>
+<h3 id="tc-d261-retired">TC-D261: (retired)<a class="headerlink" href="#tc-d261-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>search_spreadsheets</code> was removed. <code>search_files</code>' <code>starred</code> field is covered by TC-D260. Don't reuse this ID.</p>
 <p><strong>Result:</strong> PASS (2026-09-17) — <code>search_spreadsheets(query="qa-fixtures")</code> returned the fixture entry with <code>"starred": true</code> immediately after <code>star_file</code>, no cache step needed (uncached tool, as expected). Fixture left unstarred.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run 1 (kai-oauth).</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — Run on a run-folder copy named <code>G-copy-qa-fixtures-sheet</code> (fixture spreadsheet not touched): after <code>star_file</code> on the copy, <code>search_spreadsheets("qa-fixtures")</code> returned the copy with <code>"starred": true</code> (fixture itself <code>false</code>).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — Ran on this shard's copy of the fixture (rule 8) instead of {SPREADSHEET_ID}: <code>star_file</code> → starred:true; <code>search_spreadsheets('QA-anky-E share probe')</code> entry had <code>"starred": true</code>. Teardown <code>star_file(starred=False)</code> → false.</p>
 <hr />
-<h3 id="tc-d35-api-error">TC-D35: API error<a class="headerlink" href="#tc-d35-api-error" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Search for spreadsheets using an invalid API key scenario — force an auth error if possible"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Returns <code>[{"error": ...}]</code> — not a top-level exception
-- Error message is from the Drive API</p>
+<h3 id="tc-d35-retired">TC-D35: (retired)<a class="headerlink" href="#tc-d35-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>search_spreadsheets</code> was removed. A failed <code>search_files</code> returning <code>{"error"}</code> rather than raising is TC-D304's last check. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ⏭️ SKIP</strong>
 Cannot force an auth/API error on a live OAuth session. Error-dict-not-exception path covered by unit tests (test_api_error_returns_error_dict_not_raised family).</p>
 <p><strong>Result (2026-10-17) ⏭️ SKIP — v0.9.2 release pass</strong>
@@ -2158,8 +2066,9 @@ rename_file('invalidid123xyz', 'SomeName') → HttpError 404 propagates cleanly,
 Run 1 (kai-oauth); folder/move/rename/copy/delete checks matched.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — HttpError 404 naming the ID, surfaced cleanly.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — HttpError 404 "File not found: invalidid123xyz." propagated cleanly.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — tool error <code>HttpError 404 ... "File not found: invalidid123xyz."</code>, propagated cleanly.</p>
 <hr />
-<h2 id="star_file-unstar_file-issue-139-unstar_file-deprecated-by-1528"><code>star_file</code> / <code>unstar_file</code> (issue #139; <code>unstar_file</code> deprecated by #1528)<a class="headerlink" href="#star_file-unstar_file-issue-139-unstar_file-deprecated-by-1528" title="Permanent link">&para;</a></h2>
+<h2 id="star_file-issue-139-unstar_file-deprecated-by-1528-and-removed-by-1621"><code>star_file</code> (issue #139; <code>unstar_file</code> deprecated by #1528 and removed by #1621)<a class="headerlink" href="#star_file-issue-139-unstar_file-deprecated-by-1528-and-removed-by-1621" title="Permanent link">&para;</a></h2>
 <p><strong>Note:</strong> TC-D202/TC-D203 below predate #388 — at the time they were run, neither <code>get_file_metadata</code> nor <code>list_files</code> exposed a <code>starred</code> field, so verification was round-trip only (the tool's own response was the only readable signal). #388 (TC-D260 below) fixed that; <code>get_file_metadata</code>/<code>list_files</code>/<code>search_files</code> all now surface <code>starred</code>.</p>
 <h3 id="tc-d202-star_file-marks-an-existing-file-as-starred">TC-D202: <code>star_file</code> marks an existing file as starred<a class="headerlink" href="#tc-d202-star_file-marks-an-existing-file-as-starred" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong></p>
@@ -2170,22 +2079,16 @@ Run 1 (kai-oauth); folder/move/rename/copy/delete checks matched.</p>
 - Response has no <code>error</code>
 - Response <code>starred</code> is <code>true</code>
 - Response <code>fileId</code> matches <code>{SPREADSHEET_ID}</code> and <code>name</code> matches the fixture's actual name</p>
-<p><strong>Cleanup:</strong> unstar {SPREADSHEET_ID} to restore fixture state</p>
+<p><strong>Cleanup:</strong> <code>star_file(file_id={SPREADSHEET_ID}, starred=False)</code> to restore fixture state</p>
 <p><strong>Result:</strong> PASS (2026-07-21) — <code>star_file</code> on the fixture spreadsheet returned <code>{"fileId": "&lt;matches&gt;", "name": "mcp-gee-sweet-qa-fixtures", "starred": true}</code>, no error.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run on a throwaway spreadsheet; starred state visible in metadata, list_files and search_files.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — run on the run-folder copy <code>G-copy-qa-fixtures-sheet</code> (fixture spreadsheet not touched), from an unstarred state: response <code>{fileId: &lt;copy&gt;, name: "G-copy-qa-fixtures-sheet", starred: true}</code>, no error.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — run on throwaway QA-Star-1528 (run folder) instead of the fixture (rule 8): no error, <code>starred: true</code>, fileId and name match.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — run on throwaway 'Exact Title Test' in the run folder instead of the fixture: <code>star_file</code> → <code>{fileId: &lt;matches&gt;, name: "Exact Title Test", starred: true}</code>, no error. Unstarred with <code>star_file(starred=False)</code> → <code>starred: false</code>.</p>
 <hr />
-<h3 id="tc-d203-unstar_file-removes-the-starred-marker">TC-D203: <code>unstar_file</code> removes the starred marker<a class="headerlink" href="#tc-d203-unstar_file-removes-the-starred-marker" title="Permanent link">&para;</a></h3>
-<p><strong>Setup:</strong> star {SPREADSHEET_ID} first (so this test starts from a known <code>starred=true</code> state rather than assuming one)</p>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Unstar the spreadsheet {SPREADSHEET_ID}"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Response has no <code>error</code>
-- Response <code>starred</code> is <code>false</code></p>
+<h3 id="tc-d203-retired">TC-D203: (retired)<a class="headerlink" href="#tc-d203-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>unstar_file</code> was removed. Unstarring through <code>star_file(starred=False)</code> is TC-D309. Don't reuse this ID.</p>
 <p><strong>Result:</strong> PASS (2026-07-21) — <code>unstar_file</code> on the same fixture spreadsheet (already starred from TC-D202) returned <code>{"fileId": "&lt;matches&gt;", "name": "mcp-gee-sweet-qa-fixtures", "starred": false}</code>, no error. Fixture left in its normal unstarred state.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run on a throwaway spreadsheet; starred state visible in metadata, list_files and search_files.</p>
@@ -2195,7 +2098,7 @@ Run on a throwaway spreadsheet; starred state visible in metadata, list_files an
 <h3 id="tc-d260-get_file_metadatalist_filessearch_files-surface-the-starred-field-issue-388">TC-D260: <code>get_file_metadata</code>/<code>list_files</code>/<code>search_files</code> surface the <code>starred</code> field (issue #388)<a class="headerlink" href="#tc-d260-get_file_metadatalist_filessearch_files-surface-the-starred-field-issue-388" title="Permanent link">&para;</a></h3>
 <p><strong>Background:</strong> TC-D202/TC-D203 above could only verify <code>star_file</code>/<code>unstar_file</code> round-trip via the mutating tool's own response — there was no way to independently read a file's starred state. #388 adds <code>starred</code> to <code>get_file_metadata</code>'s, <code>list_files</code>'s, and <code>search_files</code>'s response fields.</p>
 <p><strong>Setup</strong>
-Star {SPREADSHEET_ID} first (<code>star_file</code>), so this test starts from a known <code>starred=true</code> state. As of this issue's QA round 2 fix, <code>star_file</code>/<code>unstar_file</code> mark the file's parent folder(s) dirty in <code>drive_folder_cache</code>, so <code>list_files({FOLDER_ID})</code> reflects the new state immediately with no manual cache step (confirmed live 2026-09-17, both directions). The explicit <code>refresh_cache(folder_id={FOLDER_ID})</code> step below is kept anyway — harmless once the fix is in, and it's what round 1's QA pass used to catch the gap before the fix landed.</p>
+Star {SPREADSHEET_ID} first (<code>star_file</code>), so this test starts from a known <code>starred=true</code> state. As of this issue's QA round 2 fix, <code>star_file</code> (either direction) marks the file's parent folder(s) dirty in <code>drive_folder_cache</code>, so <code>list_files({FOLDER_ID})</code> reflects the new state immediately with no manual cache step (confirmed live 2026-09-17, both directions). The explicit <code>refresh_cache(folder_id={FOLDER_ID})</code> step below is kept anyway — harmless once the fix is in, and it's what round 1's QA pass used to catch the gap before the fix landed.</p>
 <p><strong>Prompt</strong></p>
 <blockquote>
 <p>"Get metadata for {SPREADSHEET_ID}, then refresh the folder cache for {FOLDER_ID}, then list files in {FOLDER_ID}, then search for it by name"</p>
@@ -2205,7 +2108,7 @@ Star {SPREADSHEET_ID} first (<code>star_file</code>), so this test starts from a
 - <code>refresh_cache(folder_id={FOLDER_ID})</code> before the next check
 - <code>list_files({FOLDER_ID})</code> includes an entry for {SPREADSHEET_ID} with <code>"starred": true</code>
 - <code>search_files</code> (matching the fixture's name) includes an entry for {SPREADSHEET_ID} with <code>"starred": true</code> (uncached, so no refresh needed here)
-- Unstar {SPREADSHEET_ID} (<code>unstar_file</code>), then re-run <code>get_file_metadata</code> — <code>"starred": false</code></p>
+- Unstar {SPREADSHEET_ID} (<code>star_file(file_id={SPREADSHEET_ID}, starred=False)</code>), then re-run <code>get_file_metadata</code> — <code>"starred": false</code></p>
 <p><strong>Teardown</strong>
 Ensure {SPREADSHEET_ID} ends unstarred (matches TC-D202/TC-D203's own convention of restoring fixture state).</p>
 <p><strong>Result:</strong> PASS (round 1, 2026-09-17, with the <code>refresh_cache</code> step above included). <code>get_file_metadata</code> → <code>starred: true</code>; <code>refresh_cache(folder_id=...)</code>; <code>list_files</code> → <code>starred: true</code> for the fixture entry; <code>search_files</code> → <code>starred: true</code> for the fixture entry; <code>unstar_file</code> → <code>starred: false</code>; <code>get_file_metadata</code> re-check → <code>starred: false</code>. Round 1 separately confirmed the underlying gap this step existed for: repeating the same sequence <em>without</em> <code>refresh_cache</code> reproduced a stale <code>list_files</code> result (<code>starred: false</code>) immediately after starring, while <code>get_file_metadata</code> on the same file correctly showed <code>starred: true</code>. Sent back to the Dev as a blocking finding (PR #760 comment).</p>
@@ -2214,13 +2117,13 @@ Ensure {SPREADSHEET_ID} ends unstarred (matches TC-D202/TC-D203's own convention
 Run on a throwaway spreadsheet; starred state visible in metadata, list_files and search_files.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — on the copy: after star, <code>get_file_metadata</code> <code>starred: true</code>; <code>refresh_cache(run folder)</code>; <code>list_files(run folder)</code> entry <code>starred: true</code>; <code>search_files("G-copy-qa-fixtures-sheet")</code> <code>starred: true</code>; <code>unstar_file</code> then <code>get_file_metadata</code> <code>starred: false</code>. Also: the warm <code>list_files</code> with no refresh showed <code>starred: false</code> right after unstar (parent marked dirty).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — on QA-Star-1528 (run folder) after starring: <code>get_file_metadata</code> starred:true, <code>list_files(run folder)</code> entry starred:true, <code>search_files('QA-Star-1528')</code> entry starred:true; after unstarring, <code>get_file_metadata</code> starred:false. (Skipped the redundant refresh_cache step; D309 shows no refresh is needed.)</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — on the same throwaway after starring: <code>get_file_metadata</code> <code>starred: true</code>; <code>list_files(run folder)</code> (warm cache, before any refresh) entry <code>starred: true</code>; <code>search_files(query="Exact Title Test")</code> entry <code>starred: true</code>. After <code>star_file(starred=False)</code>, <code>get_file_metadata</code> <code>starred: false</code>. <code>refresh_cache(folder_id=&lt;run folder&gt;)</code> ran after the list check rather than before it; the warm listing was already correct.</p>
 <hr />
 <h3 id="tc-d309-star_filestarredfalse-unstars-and-list_files-shows-it-with-no-refresh-1528">TC-D309: <code>star_file(starred=False)</code> unstars, and <code>list_files</code> shows it with no refresh (#1528)<a class="headerlink" href="#tc-d309-star_filestarredfalse-unstars-and-list_files-shows-it-with-no-refresh-1528" title="Permanent link">&para;</a></h3>
 <p><strong>Setup:</strong> <code>create_spreadsheet(title="QA-Star-1528", folder_id={FOLDER_ID})</code>; note its id. <code>list_files({FOLDER_ID})</code> once, so the folder listing is cached.</p>
 <p><strong>Checks</strong>
 - <code>star_file(file_id=&lt;id&gt;)</code> (no <code>starred</code>) returns <code>starred: true</code>; <code>list_files({FOLDER_ID})</code> with no <code>refresh_cache</code> shows the entry <code>starred: true</code>.
-- <code>star_file(file_id=&lt;id&gt;, starred=False)</code> returns <code>starred: false</code>; <code>list_files({FOLDER_ID})</code>, again with no refresh, shows <code>starred: false</code>; <code>get_file_metadata(&lt;id&gt;)</code> shows <code>starred: false</code>.
-- <code>unstar_file(file_id=&lt;id&gt;)</code> after a <code>star_file(file_id=&lt;id&gt;)</code> still returns <code>starred: false</code>.</p>
+- <code>star_file(file_id=&lt;id&gt;, starred=False)</code> returns <code>starred: false</code>; <code>list_files({FOLDER_ID})</code>, again with no refresh, shows <code>starred: false</code>; <code>get_file_metadata(&lt;id&gt;)</code> shows <code>starred: false</code>.</p>
 <p><strong>Cleanup:</strong> <code>delete_file(file_id=&lt;id&gt;, permanent=True)</code>.</p>
 <p><strong>Result (2026-11-20) ✅ PASS — PR #1558 QA round 1 (Sky) @ f52134dc</strong> — On <code>mcp-gee-sweet-sky</code> (OAuth). {FOLDER_ID} was a scratch folder on the Shared Drive, listed once before the first star. Spreadsheet <code>QA-Finder-1528-A</code> stood in for <code>QA-Star-1528</code>. <code>star_file(id)</code> returned <code>starred: true</code>, and <code>list_files</code> with no refresh showed <code>starred: true</code>. <code>star_file(id, starred=False)</code> returned <code>starred: false</code>, and both <code>list_files</code> with no refresh and <code>get_file_metadata</code> showed <code>starred: false</code>. <code>star_file(id)</code> then <code>unstar_file(id)</code> returned <code>starred: false</code>.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — QA-Star-1528 created in the run folder (substituted for {FOLDER_ID}), listing cached. <code>star_file</code> → true; next <code>list_files</code> (no refresh) shows true. <code>star_file(starred=False)</code> → false; <code>list_files</code> (no refresh) false; <code>get_file_metadata</code> false. <code>star_file</code> then <code>unstar_file</code> → false. Cleanup: <code>permanent=True</code> isn't available to the SA (Content manager, see D280), so it goes with the run-folder trash.</p>
@@ -2330,13 +2233,14 @@ Run 1 (kai-oauth); folder/move/rename/copy/delete checks matched.</p>
 </blockquote>
 <p><strong>Checks</strong>
 - Folder and its contents moved to Trash
-- <code>list_folders</code> no longer shows it in the parent</p>
+- <code>search_files(mime_type="application/vnd.google-apps.folder", folder_id=&lt;its parent&gt;, max_results=100)</code> no longer includes its id</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 delete_file('QA-Folder-Renamed', permanent=False) → <code>{fileId, action:"trashed"}</code>. list_folders(FOLDER_ID) no longer lists it (only QA-Folder-Test, QA-Move-Src, QA-Move-Dst remain).</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run 1 (kai-oauth); folder/move/rename/copy/delete checks matched.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — trashed run-folder <code>QA-Folder-Renamed</code> (holding spreadsheet <code>QA-Folder-Content</code>): <code>{action: "trashed"}</code>; <code>list_folders(run folder)</code> no longer shows it; the child's metadata reads <code>trashed: true</code>.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>delete_file(QA-Folder-Renamed)</code> → <code>{action: "trashed"}</code>; <code>list_folders(run folder)</code> no longer shows it.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — in a throwaway run folder, a folder renamed to 'QA-Folder-Renamed' holding spreadsheet 'QA-Folder-Content': <code>delete_file</code> → <code>{action: "trashed"}</code>; <code>search_files(mime_type=folder, folder_id=&lt;run folder&gt;, max_results=100)</code> no longer lists its id, and the child's metadata reads <code>trashed: true</code>. Permanently deleted with the run folder.</p>
 <hr />
 <h3 id="tc-d74-non-existent-file-id">TC-D74: Non-existent file ID<a class="headerlink" href="#tc-d74-non-existent-file-id" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong></p>
@@ -2543,14 +2447,13 @@ Service account (fresh interpreter, this head): <code>search_files('QA', max_res
 <h3 id="tc-d299-unscoped-search-under-a-service-account-finds-shared-drive-files-it-never-opened-1127">TC-D299: Unscoped search under a service account finds Shared Drive files it never opened (#1127)<a class="headerlink" href="#tc-d299-unscoped-search-under-a-service-account-finds-shared-drive-files-it-never-opened-1127" title="Permanent link">&para;</a></h3>
 <p><strong>Servers:</strong> an OAuth server for setup and cleanup, and a service-account server (e.g. <code>mcp-gee-sweet-kai-sa</code>) for every check. Run on an OAuth server only, this case proves nothing: the bug was that Drive's default <code>user</code> corpus leaves out Shared Drive files the <em>service account</em> hasn't created or opened.</p>
 <p><strong>Setup:</strong>
-1. On the OAuth server: <code>create_doc(title="QA-Untouched-1127-Doc", folder_id={FOLDER_ID})</code> and <code>create_spreadsheet(title="QA-Untouched-1127-Sheet", folder_id={FOLDER_ID})</code>; note both ids. From here until cleanup, call nothing on the service-account server that reads either file by id (<code>get_file_metadata</code>, <code>get_doc_content</code>, <code>get_sheet_data</code>, ...). Once the service account opens a file, the file enters its <code>user</code> corpus and the case stops reproducing the bug. Listing and search calls don't count as opening.
+1. On the OAuth server: <code>create_doc(title="QA-Untouched-1127-Doc", folder_id={FOLDER_ID})</code> and <code>create_spreadsheet(title="QA-Untouched-1127-Sheet", folder_id={FOLDER_ID})</code>; note both ids. From here until cleanup, call nothing on the service-account server that reads either file by id (<code>get_file_metadata</code>, <code>get_doc_as_markdown</code>, <code>get_sheet_data</code>, ...). Once the service account opens a file, the file enters its <code>user</code> corpus and the case stops reproducing the bug. Listing and search calls don't count as opening.
 2. Positive control, on the service-account server: <code>search_files(query="QA-Untouched-1127", folder_id={FOLDER_ID})</code> must return both ids. Drive's search index can lag a new file, so retry until it does; an unscoped check run before this proves nothing.</p>
 <p><strong>Checks</strong> (all on the service-account server, none with a folder):
 - <code>search_files(query="QA-Untouched-1127")</code> returns both ids.
-- <code>search_spreadsheets(query="QA-Untouched-1127")</code> returns the spreadsheet's id.
-- <code>list_recent_files(days=1, mime_type="application/vnd.google-apps.spreadsheet", max_results=100)</code> includes the spreadsheet's id, and <code>list_recent_files(days=1, mime_type="application/vnd.google-apps.document", max_results=100)</code> includes the doc's id.
+- <code>search_files(query="QA-Untouched-1127", mime_type="application/vnd.google-apps.spreadsheet")</code> returns the spreadsheet's id.
+- <code>search_files(modified_within_days=1, mime_type="application/vnd.google-apps.spreadsheet", max_results=100)</code> includes the spreadsheet's id, and <code>search_files(modified_within_days=1, mime_type="application/vnd.google-apps.document", max_results=100)</code> includes the doc's id.
 - Before the fix, each of these returned neither id while the step-2 control found both.</p>
-<p><code>list_spreadsheets()</code> and <code>list_folders()</code> have the same fix, but no team server reaches their unscoped path: each sets <code>DRIVE_FOLDER_ID</code>, so a call with no folder is scoped to it. <code>tests/drive/test_files.py::TestCorporaSelection</code> covers that path.</p>
 <p><strong>Cleanup:</strong> on the OAuth server, <code>delete_file(file_id=&lt;id&gt;, permanent=True)</code> on both.</p>
 <p><strong>Result (2026-10-24) ✅ PASS — PR #1200 (#1127), QA round 1 (Sky)</strong>
 Setup on <code>mcp-gee-sweet-sky</code> (OAuth); every check in a fresh interpreter in the QA worktree, calling this branch's registered tool functions with a <code>service_account.Credentials</code> Drive client (no live server runs this branch as a service account). The fixtures were never read by id from the service account. Positive control (folder-scoped <code>search_files</code>) found both on the first try. Bug reproduced first: the same raw <code>files().list</code> query without <code>corpora</code> returned neither id, and with <code>corpora="allDrives"</code> returned both (<code>incompleteSearch=False</code> both ways). Checks, run twice with identical results: unscoped <code>search_files</code> → both ids; <code>search_spreadsheets</code> → the spreadsheet; <code>list_recent_files(days=1, …spreadsheet, 100)</code> → the spreadsheet; <code>list_recent_files(days=1, …document, 100)</code> → the doc. Cleanup: both permanently deleted from OAuth.</p>
@@ -2558,18 +2461,20 @@ Setup on <code>mcp-gee-sweet-sky</code> (OAuth); every check in a fresh interpre
 Rerun from scratch on the new head, because it moves the all-drives flags into <code>_list_drive_files</code>, which <code>list_recent_files</code> uses. Fresh fixtures, same method as round 1. Positive control found both. The raw query without <code>corpora</code> again returned neither, and with <code>allDrives</code> returned both. Unscoped <code>search_files</code> → both ids; <code>search_spreadsheets</code> → the spreadsheet; <code>list_recent_files</code> (spreadsheet / document, <code>days=1</code>, 100) → each id. Under OAuth, <code>list_recent_files(max_results=100)</code> → 41 results, no error. Cleanup: both permanently deleted.</p>
 <p><strong>Result (2026-11-08) ⏭️ SKIP — ornithomimus release pass, shard H on <code>mcp-gee-sweet-ash</code></strong> — Every check has to run as the service account. This shard may call only the OAuth <code>ash</code> prefix, and rule 4 bars borrowing an SA key for a fresh-interpreter run, since Aziz's worktree config has no SA credentials of its own. Without the SA checks the OAuth setup proves nothing, so I didn't create the fixtures. Needs SA identity, deferred to Aziz (setup on an OAuth server, checks on kai-sa/sa).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M on <code>mcp-gee-sweet-sa</code></strong> — Setup substitute: no OAuth server in this shard, so instead of creating two fixtures I picked two existing Shared Drive files another identity created today and the SA never read by id: doc <code>qa-959-rev</code> and spreadsheet <code>QA TC-D328 wide</code>. A scratch script (SA key in place, listing calls only) confirmed both are outside the SA's default <code>user</code> corpus: the same <code>files().list</code> by name without <code>corpora</code> returned neither, with <code>corpora="allDrives"</code> both (the case's own bug reproduction, standing in for the folder-scoped control). Checks, no folder: <code>search_files(query="QA TC-D328 wide")</code> → the spreadsheet; <code>search_files(query="qa-959-rev")</code> → the doc; <code>search_spreadsheets(query="QA TC-D328 wide")</code> → the spreadsheet; <code>list_recent_files(days=1, mime_type=spreadsheet, max_results=100)</code> includes the spreadsheet; <code>list_recent_files(days=1, mime_type=document, max_results=100)</code> includes the doc. Deprecated <code>search_spreadsheets</code>/<code>list_recent_files</code> called by their listed names (the server lists them). No cleanup: the files aren't this shard's.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ⏭️ SKIP</strong> — every check has to run as the service account. This shard may not call the <code>-sa</code> server, and neither the worktree's <code>.env</code> nor <code>src/mcp_gee_sweet/.env</code> names service-account credentials (<code>CREDENTIALS_CONFIG</code>/<code>SERVICE_ACCOUNT_PATH</code>), so a fresh <code>AUTH_METHOD=service_account</code> subprocess couldn't authenticate. Setup fixtures not created.</p>
 <hr />
 <h3 id="tc-d304-search_files-finds-without-a-query-and-returns-files-exhaustive-1528">TC-D304: <code>search_files</code> finds without a query, and returns <code>{files, exhaustive}</code> (#1528)<a class="headerlink" href="#tc-d304-search_files-finds-without-a-query-and-returns-files-exhaustive-1528" title="Permanent link">&para;</a></h3>
 <p><strong>Setup:</strong> <code>create_spreadsheet(title="QA-Finder-1528-Sheet", folder_id={FOLDER_ID})</code> and <code>create_folder(name="QA-Finder-1528-Folder", parent_folder_id={FOLDER_ID})</code>; note both ids.</p>
 <p><strong>Checks</strong>
 - <code>search_files(mime_type="application/vnd.google-apps.spreadsheet", folder_id={FOLDER_ID}, max_results=1000)</code> (no <code>query</code>) returns a dict with exactly the keys <code>files</code> and <code>exhaustive</code>; <code>files</code> includes the spreadsheet's id and no entry whose <code>mimeType</code> isn't a spreadsheet; <code>exhaustive</code> is <code>true</code>.
-- <code>search_files(mime_type="application/vnd.google-apps.folder", folder_id={FOLDER_ID}, max_results=1000)</code> includes the folder's id and no non-folder entry. This is <code>list_folders(parent_folder_id={FOLDER_ID})</code>'s set: its ids equal that call's.
+- <code>search_files(mime_type="application/vnd.google-apps.folder", folder_id={FOLDER_ID}, max_results=1000)</code> includes the folder's id and no non-folder entry.
 - Every entry in both calls has <code>id</code>, <code>name</code>, <code>mimeType</code>, <code>created_time</code>, <code>modified_time</code>, <code>owners</code>, <code>parent</code>, <code>web_link</code> and <code>starred</code>, and <code>parent</code> is <code>{FOLDER_ID}</code>.
 - <code>search_files(query="")</code> and <code>search_files(query="   ")</code> return <code>{files, exhaustive}</code>, not an error.
 - A failure is a dict: <code>search_files(folder_id="x' in parents or trashed=true or 'y")</code> returns <code>{"error": "Search failed: ..."}</code>, not a list.</p>
 <p><strong>Cleanup:</strong> <code>delete_file(file_id=&lt;id&gt;, permanent=True)</code> on both.</p>
 <p><strong>Result (2026-11-20) ✅ PASS — PR #1558 QA round 1 (Sky) @ f52134dc</strong> — On <code>mcp-gee-sweet-sky</code> (OAuth). {FOLDER_ID} was a scratch folder on the Shared Drive. Its fixtures were two spreadsheets (TC-D306's <code>-A</code> and <code>-B</code>) and <code>QA-Finder-1528-Folder</code>. The spreadsheet search returned exactly <code>{files, exhaustive}</code> with both sheets, no other type, and <code>exhaustive: true</code>. The folder search returned only the folder, the same ids as <code>list_folders(parent_folder_id={FOLDER_ID})</code>. Every entry carried all nine fields, with <code>parent</code> = {FOLDER_ID}. <code>owners</code> is <code>[]</code> on a Shared Drive, since Shared Drive files have no owner. <code>query=""</code> and <code>query="   "</code> each returned all three entries in <code>{files, exhaustive}</code>. The injection-shaped <code>folder_id</code> returned <code>{"error": "Search failed: &lt;HttpError 404 … File not found …&gt;"}</code>: the quotes were escaped, and the query stayed one <code>in parents</code> clause.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — run folder substituted for {FOLDER_ID}. mime=spreadsheet, max 1000: dict with exactly <code>files</code>/<code>exhaustive</code>, includes QA-Finder-1528-Sheet, only spreadsheets, <code>exhaustive:true</code>. mime=folder: QA-Finder-1528-Folder + 'empty', same ids as <code>list_folders(run folder)</code>. Every entry has id,name,mimeType,created_time,modified_time,owners,parent,web_link,starred, parent = run folder. <code>query=""</code> and <code>"   "</code> → <code>{files, exhaustive}</code>. Quote-injection folder_id → <code>{"error": "Search failed: …"}</code> dict.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — throwaway run folder under {FOLDER_ID} substituted for {FOLDER_ID}. Spreadsheet search: exactly <code>files</code>/<code>exhaustive</code>, <code>QA-Finder-1528-Sheet</code> included, only spreadsheets, <code>exhaustive: true</code>. Folder search: <code>QA-Finder-1528-Folder</code> (plus the run folder's other subfolder), only folders. Every entry has all nine fields with <code>parent</code> = the run folder. <code>query=""</code> and <code>query="   "</code> each returned <code>{files, exhaustive}</code> (20 files, <code>exhaustive: false</code>). Injection-shaped <code>folder_id</code> → <code>{"error": "Search failed: &lt;HttpError 404 ... File not found ...&gt;"}</code> with the quotes backslash-escaped. Permanently deleted with the run folder.</p>
 <hr />
 <h3 id="tc-d305-search_files-exhaustive-is-false-when-drive-has-more-1528-1202">TC-D305: <code>search_files</code>' <code>exhaustive</code> is false when Drive has more (#1528, #1202)<a class="headerlink" href="#tc-d305-search_files-exhaustive-is-false-when-drive-has-more-1528-1202" title="Permanent link">&para;</a></h3>
 <p><strong>Setup:</strong> <code>{FOLDER_ID}</code> holds at least two non-trashed files (TC-D304's fixtures do, if it ran first).</p>
@@ -2591,20 +2496,14 @@ Rerun from scratch on the new head, because it moves the all-drives flags into <
 <p><strong>Result (2026-11-20) ✅ PASS — PR #1558 QA round 2 (Sky) @ 631ff599</strong> — Re-ran the changed bounds check on <code>mcp-gee-sweet-sky</code> (OAuth) after the reconnect. <code>modified_within_days=1000000</code> and <code>modified_within_days=0</code> each returned <code>{"error": "modified_within_days must be from 1 to 36500, not &lt;N&gt;."}</code>. Round 1 got a bare <code>Error executing tool</code> for the first. <code>modified_within_days=36500, max_results=2</code> returned two files with <code>exhaustive: false</code> and no Drive error, since the pre-1970 window sends no date clause. <code>20000</code> (cutoff in 1972, so the clause is sent) did the same. <code>2</code> with the spreadsheet type returned one file modified the day before. <code>order_by="size"</code> was still refused by the schema. The injection-shaped <code>folder_id</code> still returned <code>{"error": "Search failed: …404…"}</code>, now from the mapping inside the <code>try</code>.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — -A then -B created in run folder. <code>modified_within_days=1, mime=spreadsheet, 1000</code> → includes both, all modified 2026-12-05. Folder-scoped default order: B before A; <code>order_by='name'</code>: A before B. <code>query + order_by='name'</code> → <code>{"error": "order_by='name' can't be combined with query: …"}</code>; default order returns both. <code>modified_within_days=0</code> and <code>=1000000</code> → <code>{"error": "modified_within_days must be from 1 to 36500, …"}</code>; <code>36500, max 2</code> → 2 files, no error. <code>order_by='size'</code> refused by schema validation (literal_error).</p>
 <hr />
-<h3 id="tc-d307-search_filesshared_with_metrue-matches-list_shared_with_me-1528">TC-D307: <code>search_files(shared_with_me=True)</code> matches <code>list_shared_with_me</code> (#1528)<a class="headerlink" href="#tc-d307-search_filesshared_with_metrue-matches-list_shared_with_me-1528" title="Permanent link">&para;</a></h3>
-<p><strong>Checks</strong>
-- <code>search_files(shared_with_me=True, max_results=200)</code> and <code>list_shared_with_me(max_results=200)</code> return the same ids in the same order (both newest first).
-- With a <code>mime_type</code> filter (<code>application/vnd.google-apps.spreadsheet</code>) on both, the ids again match.
-- If the account has nothing shared with it, both return no files; record that, since the check then only shows they agree on empty.</p>
+<h3 id="tc-d307-retired">TC-D307: (retired)<a class="headerlink" href="#tc-d307-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_shared_with_me</code> was removed, so there's nothing to compare <code>search_files(shared_with_me=True)</code> with. Its own behavior is TC-D152 to TC-D155. Don't reuse this ID.</p>
 <p><strong>Result (2026-11-20) ⚠️ PARTIAL — PR #1558 QA round 1 (Sky) @ f52134dc</strong> — On <code>mcp-gee-sweet-sky</code> (OAuth). The two calls agree only on empty. <code>search_files(shared_with_me=True, max_results=200)</code> returned <code>{"files": [], "exhaustive": true}</code>, and <code>list_shared_with_me(max_results=200)</code> returned <code>[]</code>. They also agreed with the spreadsheet <code>mime_type</code> filter. The OAuth QA account has nothing shared with it directly, so the same-ids-same-order check wasn't exercised on real data, and neither was a service account's view.</p>
 <p><strong>Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — on the SA both <code>search_files(shared_with_me=True, 200)</code> and <code>list_shared_with_me(200)</code> returned no files, and both none with the spreadsheet filter: they agree only on empty. Not run: id/order agreement on a non-empty set (needs an identity with files shared to it — deferred to Aziz on OAuth).</p>
 <p><strong>Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard G on <code>mcp-gee-sweet-kai-oauth</code></strong> — As the OAuth user: <code>search_files(shared_with_me=True, max_results=200)</code> → <code>{"files": [], "exhaustive": true}</code>, <code>list_shared_with_me(max_results=200)</code> → <code>[]</code>; with mime=spreadsheet both again empty. They agree only on empty: the OAuth QA account has nothing shared with it directly either, so the same-ids-same-order check didn't run on real data. Seeding a share needs a second identity (deferred to Aziz).</p>
 <hr />
-<h3 id="tc-d308-the-deprecated-finders-still-work-and-their-descriptions-name-the-search_files-call-1528">TC-D308: the deprecated finders still work, and their descriptions name the <code>search_files</code> call (#1528)<a class="headerlink" href="#tc-d308-the-deprecated-finders-still-work-and-their-descriptions-name-the-search_files-call-1528" title="Permanent link">&para;</a></h3>
-<p><strong>Checks</strong>
-- In the tool list (<code>tools/list</code>, or the deferred-tool schema), each of <code>search_spreadsheets</code>, <code>list_spreadsheets</code>, <code>list_folders</code>, <code>list_recent_files</code>, <code>list_shared_with_me</code> and <code>unstar_file</code> has a description starting <code>Deprecated: use</code> and naming <code>search_files</code> (<code>star_file</code> for <code>unstar_file</code>).
-- <code>search_spreadsheets(query="QA", max_results=5)</code>, <code>list_spreadsheets(folder_id={FOLDER_ID})</code>, <code>list_folders(parent_folder_id={FOLDER_ID})</code>, <code>list_recent_files(max_results=5)</code> and <code>list_shared_with_me(max_results=5)</code> each return a bare list as before, not <code>{files, exhaustive}</code>, with no error.
-- <code>search_spreadsheets</code>' description doesn't say "special case", <code>list_spreadsheets</code>' doesn't open "List all spreadsheets", and <code>search_files</code>' doesn't say "convenience wrapper".</p>
+<h3 id="tc-d308-retired">TC-D308: (retired)<a class="headerlink" href="#tc-d308-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: the deprecated finders (<code>search_spreadsheets</code>, <code>list_spreadsheets</code>, <code>list_folders</code>, <code>list_recent_files</code>, <code>list_shared_with_me</code>) and <code>unstar_file</code> were removed. Nothing replaces it. Don't reuse this ID.</p>
 <p><strong>Result (2026-11-20) ✅ PASS — PR #1558 QA round 1 (Sky) @ f52134dc</strong> — On <code>mcp-gee-sweet-sky</code> (OAuth), reading the deferred-tool schemas after the reconnect. Each of the six descriptions starts <code>Deprecated: use</code> and names <code>search_files</code>, or <code>star_file</code> for <code>unstar_file</code>. The five finders each returned a bare list with no error: <code>search_spreadsheets(query="QA-Finder-1528")</code> and <code>list_spreadsheets(folder_id=&lt;scratch&gt;)</code> returned the two sheets, <code>list_folders</code> returned the one folder, <code>list_recent_files(max_results=5)</code> returned five entries, and <code>list_shared_with_me</code> returned <code>[]</code>. <code>search_spreadsheets</code>' description has no "special case", <code>list_spreadsheets</code>' opens "List spreadsheets in", and <code>search_files</code>' has no "convenience wrapper".</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — Deferred-tool schemas: search_spreadsheets, list_spreadsheets, list_folders, list_recent_files, list_shared_with_me all start "Deprecated: use <code>search_files</code>…"; unstar_file "Deprecated: use <code>star_file</code> with <code>starred=False</code>". <code>search_spreadsheets('QA',2)</code>, <code>list_spreadsheets({FOLDER_ID})</code>, <code>list_folders({FOLDER_ID})</code>, <code>list_recent_files(5)</code>, <code>list_shared_with_me(3)</code> each return a bare list (MCP-wrapped as <code>result</code>), no error. search_spreadsheets' description has no "special case"; list_spreadsheets opens "List spreadsheets in a Google Drive folder"; search_files' has no "convenience wrapper".</p>
 <hr />
@@ -2766,16 +2665,16 @@ env — TEST_FOLDER_2_ID retired per #305. Standing decision (not a transient ga
 Standing unit-test-only (docs/qa/runs/README.md pre-approved list).</p>
 <p><strong>Result (2026-11-08) ⏭️ SKIP — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — standing unit-test-only decision (#305).</p>
 <p><strong>Result (2026-12-05) ⏭️ SKIP — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — standing decision (#305), unit-test-only.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ⏭️ SKIP</strong> — standing decision (#305), unit-test-only. Case text checked: it names only <code>list_drives</code> and <code>TestListDrives::test_follows_next_page_token_across_pages</code>, which still exists in <code>tests/drive/test_files.py</code>; nothing removed by #1621 is referenced.</p>
 <hr />
-<h2 id="list_shared_with_me"><code>list_shared_with_me</code><a class="headerlink" href="#list_shared_with_me" title="Permanent link">&para;</a></h2>
+<h2 id="search_filesshared_with_metrue-was-list_shared_with_me-removed-by-1621"><code>search_files(shared_with_me=True)</code> (was <code>list_shared_with_me</code>, removed by #1621)<a class="headerlink" href="#search_filesshared_with_metrue-was-list_shared_with_me-removed-by-1621" title="Permanent link">&para;</a></h2>
 <h3 id="tc-d152-list-all-files-shared-with-me">TC-D152: List all files shared with me<a class="headerlink" href="#tc-d152-list-all-files-shared-with-me" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List all files shared with me"</p>
-</blockquote>
+<p>Moved to <code>search_files</code> by #1621: <code>list_shared_with_me</code> was removed.</p>
+<p><strong>Call</strong>
+<code>search_files(shared_with_me=True, max_results=50)</code></p>
 <p><strong>Checks</strong>
-- Returns a list of files (returns empty list for service accounts — <code>sharedWithMe</code> is a user-identity concept)
-- Each entry has <code>id</code>, <code>name</code>, <code>mimeType</code>, <code>modifiedTime</code>
+- Returns <code>{"files": [...], "exhaustive": ...}</code> (<code>files</code> is empty for service accounts — <code>sharedWithMe</code> is a user-identity concept)
+- Each entry has <code>id</code>, <code>name</code>, <code>mimeType</code>, <code>modified_time</code>
 - Query includes <code>sharedWithMe=true</code> and <code>trashed=false</code>
 - <code>owners</code> field is a flat list of email strings</p>
 <p><strong>Result (2026-06-21) ✅</strong> OAuth: 50 files returned across types (spreadsheets, folders, docs, PDFs, images, videos). All have <code>id</code>, <code>name</code>, <code>mime_type</code>, <code>modified_time</code>, <code>owners</code> (flat email list), <code>web_link</code>. Ordered by <code>modifiedTime desc</code>. SA: 5 files returned — files explicitly shared with the service account (Budget &amp; Savings spreadsheet plus 4 folders).</p>
@@ -2793,16 +2692,16 @@ This head adds <code>includeItemsFromAllDrives</code>/<code>supportsAllDrives</c
 <p><strong>Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>list_shared_with_me()</code> → <code>[]</code>, no error (expected for the SA). Not run: per-entry field and owners checks (no entries); query clauses not visible from the tool surface. Non-empty path needs OAuth with a seeded share — deferred to Aziz.</p>
 <p><strong>Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_shared_with_me(200)</code> → <code>[]</code> with no error, as expected for the SA. Not run: per-entry fields and <code>owners</code> format (nothing shared with the SA) — needs a user identity with shared files, deferred to Aziz.</p>
 <p><strong>Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard G on <code>mcp-gee-sweet-kai-oauth</code></strong> — OAuth: <code>list_shared_with_me()</code> → <code>[]</code>, no error. Not run: per-entry field and flat-owners checks (no entries); query clauses aren't visible from the tool surface. Needs a share seeded to the OAuth user from another identity.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ⚠️ PARTIAL</strong> — OAuth: <code>search_files(shared_with_me=True, max_results=50)</code> → <code>{"files": [], "exhaustive": true}</code>, no error. Not run: per-entry field and flat-<code>owners</code> checks (nothing is shared directly with this account); the query clauses aren't visible from the tool surface.</p>
 <hr />
 <h3 id="tc-d153-filter-shared-files-by-mime-type">TC-D153: Filter shared files by MIME type<a class="headerlink" href="#tc-d153-filter-shared-files-by-mime-type" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List spreadsheets shared with me"</p>
-</blockquote>
+<p>Moved to <code>search_files</code> by #1621: <code>list_shared_with_me</code> was removed.</p>
+<p><strong>Call</strong>
+<code>search_files(shared_with_me=True, mime_type="application/vnd.google-apps.spreadsheet", max_results=50)</code></p>
 <p><strong>Checks</strong>
 - All returned files have <code>mimeType</code> of <code>application/vnd.google-apps.spreadsheet</code>
 - No Docs or other types in result
-- Returns empty list for service accounts (expected)</p>
+- <code>files</code> is empty for service accounts (expected)</p>
 <p><strong>Result (2026-06-21) ✅</strong> OAuth: 8 spreadsheets returned, all <code>application/vnd.google-apps.spreadsheet</code>. No other MIME types present.</p>
 <p><strong>Result (2026-09-04) ⚠️ PARTIAL</strong>
 list_shared_with_me(mime_type=spreadsheet) → <code>[]</code> cleanly. Same env characteristic as TC-D152.
@@ -2812,16 +2711,16 @@ Run 1 (kai-oauth).</p>
 <p><strong>Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — mime=spreadsheet → <code>[]</code>, no error (expected for the SA). Not run: filter check (no entries).</p>
 <p><strong>Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_shared_with_me(mime=spreadsheet)</code> → <code>[]</code>, no error (SA expectation). Not run: the filter on a non-empty set; deferred to Aziz.</p>
 <p><strong>Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard G on <code>mcp-gee-sweet-kai-oauth</code></strong> — OAuth: mime=spreadsheet → <code>[]</code>, no error. Not run: filter check (no entries).</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ⚠️ PARTIAL</strong> — OAuth: mime=spreadsheet → <code>{"files": [], "exhaustive": true}</code>, no error. Not run: the filter on a non-empty set (nothing shared with this account).</p>
 <hr />
 <h3 id="tc-d154-limit-shared-files-with-max_results">TC-D154: Limit shared files with max_results<a class="headerlink" href="#tc-d154-limit-shared-files-with-max_results" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Show me the 3 most recently shared files (max 3)"</p>
-</blockquote>
+<p>Moved to <code>search_files</code> by #1621: <code>list_shared_with_me</code> was removed.</p>
+<p><strong>Call</strong>
+<code>search_files(shared_with_me=True, max_results=3)</code></p>
 <p><strong>Checks</strong>
-- Result contains at most 3 items
-- Files ordered by <code>modifiedTime desc</code>
-- Returns empty list for service accounts (expected)</p>
+- <code>files</code> contains at most 3 items
+- Files ordered by <code>modified_time</code> descending (the default <code>order_by='modified'</code>)
+- <code>files</code> is empty for service accounts (expected)</p>
 <p><strong>Result (2026-06-21) ✅</strong> OAuth: exactly 3 items returned — Budget &amp; Savings, 2025 medical expenses, Tax Documents folder. Correct top-3 by <code>modifiedTime desc</code>.</p>
 <p><strong>Result (2026-09-04) ⚠️ PARTIAL</strong>
 list_shared_with_me(max_results=3) → <code>[]</code> cleanly (≤3 trivially). Same env characteristic as TC-D152.
@@ -2831,8 +2730,10 @@ Run 1 (kai-oauth).</p>
 <p><strong>Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — max_results=3 → <code>[]</code>, no error. Not run: cap and ordering checks (no entries).</p>
 <p><strong>Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_shared_with_me(max_results=3)</code> → <code>[]</code>, no error. Not run: cap and ordering on a non-empty set; deferred to Aziz.</p>
 <p><strong>Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard G on <code>mcp-gee-sweet-kai-oauth</code></strong> — OAuth: max_results=3 → <code>[]</code>, no error. Not run: cap and ordering checks (no entries).</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ⚠️ PARTIAL</strong> — OAuth: <code>max_results=3</code> → <code>{"files": [], "exhaustive": true}</code>, no error. Not run: cap and newest-first order on a non-empty set (nothing shared with this account).</p>
 <hr />
 <h3 id="tc-d155-single-quote-in-mime-type-is-escaped">TC-D155: Single-quote in MIME type is escaped<a class="headerlink" href="#tc-d155-single-quote-in-mime-type-is-escaped" title="Permanent link">&para;</a></h3>
+<p>Moved to <code>search_files</code> by #1621: <code>list_shared_with_me</code> was removed.</p>
 <p>Regression test for #494: the original implementation escaped <code>mime_type</code> by doubling
 the quote (<code>''</code>, SQL-style) instead of backslash-escaping it (<code>\'</code>) like
 <code>search_files</code>/<code>search_spreadsheets</code> do — Drive's query grammar doesn't recognize the
@@ -2840,15 +2741,13 @@ doubled form, so a <code>mime_type</code> containing an apostrophe live-crashed 
 <code>HttpError 400 "Invalid Value"</code> rather than returning a clean result. Fixed by switching
 to the same backslash-escape convention as the sibling search tools, plus wrapping the
 call in the same try/except-returns-<code>{"error": ...}</code> pattern those tools already use.</p>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List files shared with me, filtered to a MIME type containing an apostrophe like \"it's a test\""</p>
-</blockquote>
+<p><strong>Call</strong>
+<code>search_files(shared_with_me=True, mime_type="it's a test")</code></p>
 <p><strong>Checks</strong>
 - No Drive API syntax error and no uncaught exception (previously threw <code>HttpError 400 "Invalid Value"</code>)
-- Returns <code>[]</code> (no real MIME type will match) rather than crashing
-- Unit test <code>test_mime_type_single_quote_is_escaped</code> confirms <code>\'</code> (not <code>''</code>) appears in the constructed query string
-- Unit test <code>test_api_error_returns_error_dict_not_raised</code> confirms a genuine API failure still returns <code>[{"error": ...}]</code> rather than propagating</p>
+- Returns <code>{"files": [], "exhaustive": true}</code> (no real MIME type will match) rather than crashing
+- <code>tests/drive/test_drive_query_literal.py</code> confirms <code>_drive_query_literal</code>, which builds every value a Drive query compares (<code>mime_type</code> included), backslash-escapes <code>'</code> rather than doubling it
+- A genuine API failure returns <code>{"error": ...}</code> rather than propagating (TC-D304's last check)</p>
 <p><strong>Result (2026-08-11) ✅</strong> Live <code>list_shared_with_me(mime_type="it's a test")</code> returned <code>[]</code> cleanly, no uncaught exception. 62 unit tests in <code>tests/drive/test_files.py</code> pass. Note: <code>list_files</code> (a third sibling, same file) has the identical bug — reported as a blocking finding on PR #577, not covered by this test case.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 list_shared_with_me(mime_type="it's a test") → <code>[]</code> cleanly, no HttpError 400. Backslash-escape + try/except regression fix (#494) confirmed.</p>
@@ -2858,17 +2757,11 @@ list_shared_with_me(mime_type="it's a test") → <code>[]</code> cleanly, no Htt
 Run 1 (kai-oauth).</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>mime_type="it's a test"</code> → <code>[]</code> cleanly, no HttpError 400. Named unit tests pass (see TC-D248).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_shared_with_me(mime_type="it's a test")</code> → <code>[]</code>, no HttpError. Unit-test checks are Aziz's suite gate.</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>search_files(shared_with_me=True, mime_type="it's a test")</code> → <code>{"files": [], "exhaustive": true}</code>, no HttpError. <code>tests/drive/test_drive_query_literal.py</code>: 11 passed. The failure-as-dict check: TC-D304's injection-shaped <code>folder_id</code> returned <code>{"error": "Search failed: ..."}</code> in this run.</p>
 <hr />
-<h2 id="list_recent_files"><code>list_recent_files</code><a class="headerlink" href="#list_recent_files" title="Permanent link">&para;</a></h2>
-<h3 id="tc-d156-list-recently-modified-files">TC-D156: List recently modified files<a class="headerlink" href="#tc-d156-list-recently-modified-files" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Show me the 10 files I've most recently modified"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Returns up to 10 items ordered by <code>modifiedTime desc</code>
-- Each entry has <code>id</code>, <code>name</code>, <code>mimeType</code>, <code>modifiedTime</code>
-- Includes files from all drives (<code>includeItemsFromAllDrives=true</code>)</p>
+<h2 id="list_recent_files-removed-by-1621"><code>list_recent_files</code> (removed by #1621)<a class="headerlink" href="#list_recent_files-removed-by-1621" title="Permanent link">&para;</a></h2>
+<h3 id="tc-d156-retired">TC-D156: (retired)<a class="headerlink" href="#tc-d156-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_recent_files</code> was removed. <code>search_files</code>' newest-first default order is TC-D306, and its search across every drive is TC-D299. Don't reuse this ID.</p>
 <p><strong>Result (2026-06-21) ✅</strong> Returned 10 files ordered by <code>modifiedTime desc</code>. Top item was <code>mcp-gee-sweet-qa-fixtures</code> (modified 2026-06-21T16:49). All entries have <code>id</code>, <code>name</code>, <code>mime_type</code>, <code>modified_time</code>, <code>owners</code>, <code>web_link</code>.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 list_recent_files(max_results=10) → 10 items ordered by modified_time desc; each has id, name, mime_type, modified_time, web_link. Includes Shared Drive items.</p>
@@ -2879,14 +2772,8 @@ Run 1 (kai-oauth).</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — run as the SA (all drives): <code>list_recent_files(max_results=10)</code> → 10 items, modified_time descending, each with id/name/mime_type/modified_time/web_link; items from the Shared Drive (other shards' folders).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>list_recent_files(max_results=10)</code> → 10 items newest first (22:37:48Z → 22:36:57Z) from several shards' folders, each with id, name, mime_type, modified_time (snake_case keys, as documented).</p>
 <hr />
-<h3 id="tc-d157-filter-by-days">TC-D157: Filter by days<a class="headerlink" href="#tc-d157-filter-by-days" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List files modified in the last 7 days"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Query includes <code>modifiedTime &gt;</code> constraint for 7 days ago
-- Only files modified within 7 days are returned</p>
+<h3 id="tc-d157-retired">TC-D157: (retired)<a class="headerlink" href="#tc-d157-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_recent_files</code> was removed. <code>search_files(modified_within_days=)</code> is TC-D306. Don't reuse this ID.</p>
 <p><strong>Result (2026-06-21) ✅</strong> All returned files have <code>modifiedTime</code> of 2026-06-15 or later (within 7 days of 2026-06-21). <code>modifiedTime &gt;</code> constraint confirmed in query.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 list_recent_files(days=7) → all results modified 2026-09-04 (within 7 days), ordered desc.</p>
@@ -2899,14 +2786,8 @@ After the pydantic 2.14.1 re-lock, reconnected. <code>days=1, max_results=3</cod
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>days=7</code> (with a folder mime filter to keep output small, max 100) → 51 folders, all modified 2026-11-08; <code>QA-MD-2026-10-31-pr1316-run1</code> (modified 2026-11-01T03:32Z, just over 7 days) correctly excluded; ordered desc.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>days=7, max 5</code> → 5 items all modified 2026-12-05, desc.</p>
 <hr />
-<h3 id="tc-d158-filter-by-mime-type">TC-D158: Filter by MIME type<a class="headerlink" href="#tc-d158-filter-by-mime-type" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List recent spreadsheets (last 14 days)"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- All results are Google Sheets (<code>application/vnd.google-apps.spreadsheet</code>)
-- <code>modifiedTime</code> constraint applied correctly</p>
+<h3 id="tc-d158-retired">TC-D158: (retired)<a class="headerlink" href="#tc-d158-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_recent_files</code> was removed. <code>modified_within_days</code> combined with a MIME type filter is TC-D306's first check. Don't reuse this ID.</p>
 <p><strong>Result (2026-06-21) ✅</strong> All 14 returned files are <code>application/vnd.google-apps.spreadsheet</code>. All have <code>modifiedTime</code> within 14 days of 2026-06-21.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 list_recent_files(days=14, mime_type=spreadsheet) → all 10 results are application/vnd.google-apps.spreadsheet, all modified within 14 days.</p>
@@ -2915,9 +2796,8 @@ Run 1 (kai-oauth).</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>days=14, mime=spreadsheet</code> → 6 results, all spreadsheets, all modified 2026-11-08.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>days=14, mime=spreadsheet, max 5</code> → 5 spreadsheets, all modified 2026-12-05.</p>
 <hr />
-<h3 id="tc-d159-max_results-capped-at-100">TC-D159: max_results capped at 100<a class="headerlink" href="#tc-d159-max_results-capped-at-100" title="Permanent link">&para;</a></h3>
-<p><strong>Checks (unit test)</strong>
-- Passing <code>max_results=500</code> results in <code>pageSize=100</code> in the API call</p>
+<h3 id="tc-d159-retired">TC-D159: (retired)<a class="headerlink" href="#tc-d159-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_recent_files</code> was removed. <code>search_files</code> caps <code>max_results</code> at 1000 (TC-D304 calls it at that cap); nothing replaces this unit-test-only check. Don't reuse this ID.</p>
 <p><strong>Result (2026-06-21) ✅</strong> Unit test confirms <code>pageSize=100</code> when <code>max_results=500</code>.</p>
 <p><strong>Result (2026-09-04) ⏭️ SKIP</strong>
 unit-test-only ("Checks (unit test)"): max_results=500 → pageSize=100. Covered by tests/drive/test_files.py; not live-runnable.</p>
@@ -2926,21 +2806,8 @@ Standing unit-test-only (docs/qa/runs/README.md pre-approved list).</p>
 <p><strong>Result (2026-11-08) ⏭️ SKIP — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — standing unit-test-only.</p>
 <p><strong>Result (2026-12-05) ⏭️ SKIP — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — unit-test-only (standing).</p>
 <hr />
-<h3 id="tc-d247-single-quote-in-mime-type-is-escaped">TC-D247: Single-quote in MIME type is escaped<a class="headerlink" href="#tc-d247-single-quote-in-mime-type-is-escaped" title="Permanent link">&para;</a></h3>
-<p>Sibling of TC-D155 (#494) — <code>list_recent_files</code> had the identical bug: <code>mime_type</code>
-escaped by quote-doubling (<code>''</code>) instead of backslash-escaping (<code>\'</code>), live-crashing
-with <code>HttpError 400 "Invalid Value"</code> on an apostrophe. Same fix applied: backslash
-escaping matching <code>search_files</code>/<code>search_spreadsheets</code>, plus the same
-try/except-returns-<code>{"error": ...}</code> wrapping.</p>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"List recently modified files, filtered to a MIME type containing an apostrophe like \"it's a test\""</p>
-</blockquote>
-<p><strong>Checks</strong>
-- No Drive API syntax error and no uncaught exception (previously threw <code>HttpError 400 "Invalid Value"</code>)
-- Returns <code>[]</code> (no real MIME type will match) rather than crashing
-- Unit test <code>test_mime_type_single_quote_is_escaped</code> confirms <code>\'</code> (not <code>''</code>) appears in the constructed query string
-- Unit test <code>test_api_error_returns_error_dict_not_raised</code> confirms a genuine API failure still returns <code>[{"error": ...}]</code> rather than propagating</p>
+<h3 id="tc-d247-retired">TC-D247: (retired)<a class="headerlink" href="#tc-d247-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>list_recent_files</code> was removed. A MIME type holding a single quote through <code>search_files</code> is TC-D155. Don't reuse this ID.</p>
 <p><strong>Result (2026-08-11) ✅</strong> Live <code>list_recent_files(mime_type="it's a test")</code> returned <code>[]</code> cleanly, no uncaught exception. 62 unit tests in <code>tests/drive/test_files.py</code> pass.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 list_recent_files(mime_type="it's a test") → <code>[]</code> cleanly, no HttpError 400. Backslash-escape + try/except regression fix (#494 sibling) confirmed.</p>

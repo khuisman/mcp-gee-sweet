@@ -1684,12 +1684,12 @@
 </tr>
 <tr>
 <td><code>CACHE_VALIDATE_MODIFIED_TIME</code></td>
-<td>Validate sheet/doc cache hits against the source file before serving them, catching edits from other sessions without waiting out the TTL. Costs one extra API call per cache lookup. Sheet structure and data are checked against the spreadsheet's head Drive revision, and <code>get_doc_as_markdown</code> against the Docs API's <code>revisionId</code>, since Drive's <code>modifiedTime</code> lags an edit by minutes; <code>get_doc_content</code> still checks <code>modifiedTime</code>. An identity that can't read a spreadsheet's revisions (a viewer or commenter) is checked against <code>modifiedTime</code>, so it still sees an outside edit minutes late. See <a href="#caching">Caching</a></td>
+<td>Validate sheet/doc cache hits against the source file before serving them, catching edits from other sessions without waiting out the TTL. Costs one extra API call per cache lookup. Sheet structure and data are checked against the spreadsheet's head Drive revision, and <code>get_doc_as_markdown</code> against the Docs API's <code>revisionId</code>, since Drive's <code>modifiedTime</code> lags an edit by minutes. An identity that can't read a spreadsheet's revisions (a viewer or commenter) is checked against <code>modifiedTime</code>, so it still sees an outside edit minutes late. See <a href="#caching">Caching</a></td>
 <td><code>true</code></td>
 </tr>
 <tr>
 <td><code>MAX_TOOL_RESPONSE_CHARS</code></td>
-<td>Safety cap on response size, in characters, for tools that can return large inline payloads (<code>get_sheet_data</code> with <code>include_grid_data=True</code>, <code>get_multiple_sheet_data</code>, <code>get_multiple_spreadsheet_summary</code>, <code>find_in_spreadsheet</code>, <code>get_doc_content</code>, <code>get_doc_as_markdown</code>, <code>find_in_doc</code>, <code>list_file_comments</code>, <code>get_file_comment</code>, <code>list_file_activity</code>, <code>export_file</code>, <code>export_revision</code>, <code>upload_local_folder</code>, <code>download_folder</code>, <code>sync_folder</code>, <code>list_events</code>, <code>list_all_events</code>, <code>list_calendar_acl</code>, <code>list_messages</code>, <code>get_message</code>, <code>list_threads</code>, <code>get_thread</code>, <code>list_drafts</code>, <code>get_draft</code>). Defense-in-depth against MCP clients that don't degrade gracefully on an oversized tool response — see <a href="../decisions/decision-response-size-cap-reevaluation-519/">decision-response-size-cap-reevaluation-519.md</a> for why the default was raised and what it does and doesn't protect against, and <a href="#response-size-cap-per-client">Response-size cap per client</a> for the value to use behind a client that truncates or has no limit</td>
+<td>Safety cap on response size, in characters, for tools that can return large inline payloads (<code>get_sheet_data</code> with <code>include_grid_data=True</code>, <code>get_multiple_sheet_data</code>, <code>get_multiple_spreadsheet_summary</code>, <code>find_in_spreadsheet</code>, <code>get_doc_as_markdown</code>, <code>find_in_doc</code>, <code>list_file_comments</code>, <code>get_file_comment</code>, <code>list_file_activity</code>, <code>export_file</code>, <code>export_revision</code>, <code>upload_local_folder</code>, <code>download_folder</code>, <code>sync_folder</code>, <code>list_events</code>, <code>list_all_events</code>, <code>list_calendar_acl</code>, <code>list_messages</code>, <code>get_message</code>, <code>list_threads</code>, <code>get_thread</code>, <code>list_drafts</code>, <code>get_draft</code>). Defense-in-depth against MCP clients that don't degrade gracefully on an oversized tool response — see <a href="../decisions/decision-response-size-cap-reevaluation-519/">decision-response-size-cap-reevaluation-519.md</a> for why the default was raised and what it does and doesn't protect against, and <a href="#response-size-cap-per-client">Response-size cap per client</a> for the value to use behind a client that truncates or has no limit</td>
 <td><code>1000000</code></td>
 </tr>
 <tr>
@@ -1759,7 +1759,7 @@
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="na">DEBUG_LEVEL</span><span class="o">=</span><span class="s">DEBUG</span><span class="w">   </span><span class="c1"># DEBUG | INFO | WARNING | ERROR</span>
 </code></pre></div>
 <p>Every tool call emits a single access log line at <code>INFO</code> level to the <code>mcp_gee_sweet.access</code> logger:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>2026-06-23 22:45:19 INFO mcp_gee_sweet.access &quot;127.0.0.1&quot; &quot;claude-code/1.x&quot; &quot;TOOL list_recent_files&quot; 200 0.475s
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>2026-06-23 22:45:19 INFO mcp_gee_sweet.access &quot;127.0.0.1&quot; &quot;claude-code/1.x&quot; &quot;TOOL search_files&quot; 200 0.475s
 </code></pre></div>
 <p>IP and user agent are populated from the HTTP request in SSE mode; they fall back to <code>-</code> in stdio mode.</p>
 <p><strong>Docker</strong> (<code>make logs</code>): <code>DEBUG_LEVEL=DEBUG</code> is the default in <code>docker-compose.yml</code>. Server logs, tool access lines, and uvicorn HTTP access logs all write to stderr; Docker captures everything in <code>make logs</code>.</p>
@@ -1776,7 +1776,7 @@
 <h2 id="tool-filtering">Tool filtering<a class="headerlink" href="#tool-filtering" title="Permanent link">&para;</a></h2>
 <!-- Auto-generated by `scripts/gen_tool_docs.py` — do not edit by hand, your changes will be overwritten on the next commit. -->
 
-<p>By default the server chooses the tool set per client: a client that usually loads tools lazily, such as Claude Code, lists every tool, and any other client lists the <code>default</code> tool group, 37 of the 155 tools (see <a href="#default-tool-set-per-client">Default tool set per client</a>). Use <code>ENABLED_TOOLS</code> (or <code>--include-tools</code> on the CLI) to choose the tools you need for every client: it takes tool names and group names, and the server registers their union. Fewer tools reduce the AI's context window cost for a client that loads every tool up front — each registered tool is a name the model must reason about on every call.</p>
+<p>By default the server chooses the tool set per client: a client that usually loads tools lazily, such as Claude Code, lists every tool, and any other client lists the <code>default</code> tool group, 37 of the 126 tools (see <a href="#default-tool-set-per-client">Default tool set per client</a>). Use <code>ENABLED_TOOLS</code> (or <code>--include-tools</code> on the CLI) to choose the tools you need for every client: it takes tool names and group names, and the server registers their union. Fewer tools reduce the AI's context window cost for a client that loads every tool up front — each registered tool is a name the model must reason about on every call.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="c1"># Environment variable: the default set, plus the local-file tools</span>
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nv">ENABLED_TOOLS</span><span class="o">=</span>default,local-files
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
@@ -1802,22 +1802,22 @@
 </tr>
 <tr>
 <td><code>all</code></td>
-<td>157</td>
+<td>126</td>
 <td>Every tool, plus the deprecated alias of each recently renamed tool</td>
 </tr>
 <tr>
 <td><code>sheets</code></td>
-<td>47</td>
+<td>32</td>
 <td>Every spreadsheet tool: data, sheets, formatting, charts, and creating, listing, searching, importing and sharing spreadsheets (which are in <code>drive</code> too)</td>
 </tr>
 <tr>
 <td><code>drive</code></td>
-<td>45</td>
+<td>37</td>
 <td>Every Drive tool: files, sharing, comments, activity, upload, download, local sync, and creating, listing, searching, importing and sharing spreadsheets (also in <code>sheets</code>)</td>
 </tr>
 <tr>
 <td><code>docs</code></td>
-<td>34</td>
+<td>25</td>
 <td>Every Docs tool</td>
 </tr>
 <tr>
@@ -1842,8 +1842,8 @@
 </tr>
 <tr>
 <td><code>comments</code></td>
-<td>7</td>
-<td>Comments on any Drive file (Docs, Sheets, Slides, ...): <code>list_file_comments</code>, <code>add_file_comment</code>, <code>reply_to_comment</code>, <code>get_file_comment</code>, <code>update_comment</code>, <code>delete_comment</code>, <code>resolve_doc_comment</code></td>
+<td>6</td>
+<td>Comments on any Drive file (Docs, Sheets, Slides, ...): <code>list_file_comments</code>, <code>add_file_comment</code>, <code>reply_to_comment</code>, <code>get_file_comment</code>, <code>update_comment</code>, <code>delete_comment</code></td>
 </tr>
 </tbody>
 </table>
@@ -2000,7 +2000,7 @@
 <ul>
 <li>TTL-based expiry: controlled by <code>CACHE_TTL</code> (default 30 minutes); change it at runtime with the <code>set_cache_ttl</code> tool instead of restarting the server</li>
 <li>Dirty invalidation: write operations mark the relevant cache entries stale immediately</li>
-<li>Change-based invalidation: for sheet structure/data and doc content (the namespaces keyed by a single Drive file), a cache hit is checked against the live file before being served — an edit from another session or tab invalidates the entry immediately instead of waiting out the TTL. Sheet structure and data are checked against the spreadsheet's head Drive revision, which moves as soon as the spreadsheet is edited; Drive's <code>modifiedTime</code> and <code>version</code> lag a Sheets edit by one to three minutes. <code>get_doc_as_markdown</code>'s entry is checked against the Doc's live <code>revisionId</code> from the Docs API, for the same reason. The deprecated <code>get_doc_content</code> still checks <code>modifiedTime</code>. Only an editor can read a spreadsheet's revisions: a viewer or commenter is checked against <code>modifiedTime</code> instead, two Drive calls per lookup, so it sees an outside edit only once Drive's <code>modifiedTime</code> catches up. When Google doesn't answer the check (a 5xx, a 429 or a rate limit), a cached entry is served by TTL alone and nothing new is stored; when it refuses both reads (no access, or the file is gone), nothing cached is served. Controlled by <code>CACHE_VALIDATE_MODIFIED_TIME</code> (default <code>true</code>); disable it if the extra API call per lookup isn't worth the freshness guarantee for your usage pattern. Not applied to Drive folder listings (a folder's own <code>modifiedTime</code> doesn't change when its children do) or calendar metadata (no comparable field via the Calendar API)</li>
+<li>Change-based invalidation: for sheet structure/data and doc content (the namespaces keyed by a single Drive file), a cache hit is checked against the live file before being served — an edit from another session or tab invalidates the entry immediately instead of waiting out the TTL. Sheet structure and data are checked against the spreadsheet's head Drive revision, which moves as soon as the spreadsheet is edited; Drive's <code>modifiedTime</code> and <code>version</code> lag a Sheets edit by one to three minutes. <code>get_doc_as_markdown</code>'s entry is checked against the Doc's live <code>revisionId</code> from the Docs API, for the same reason. Only an editor can read a spreadsheet's revisions: a viewer or commenter is checked against <code>modifiedTime</code> instead, two Drive calls per lookup, so it sees an outside edit only once Drive's <code>modifiedTime</code> catches up. When Google doesn't answer the check (a 5xx, a 429 or a rate limit), a cached entry is served by TTL alone and nothing new is stored; when it refuses both reads (no access, or the file is gone), nothing cached is served. Controlled by <code>CACHE_VALIDATE_MODIFIED_TIME</code> (default <code>true</code>); disable it if the extra API call per lookup isn't worth the freshness guarantee for your usage pattern. Not applied to Drive folder listings (a folder's own <code>modifiedTime</code> doesn't change when its children do) or calendar metadata (no comparable field via the Calendar API)</li>
 <li>Scoped flush: <code>refresh_cache</code> accepts a <code>spreadsheet_id</code>, <code>doc_id</code>, <code>folder_id</code>, or <code>calendar_id</code> to invalidate only that resource; omit all params to flush everything</li>
 </ul>
 <p>The DB lives in the user's own cache directory by default: <code>~/.cache/mcp-gee-sweet/cache.db</code> on Linux (or under an absolute <code>$XDG_CACHE_HOME</code>), <code>~/Library/Caches/mcp-gee-sweet/cache.db</code> on macOS, and <code>%LOCALAPPDATA%\mcp-gee-sweet\cache.db</code> on Windows. In the Docker image that's <code>/root/.cache/mcp-gee-sweet/cache.db</code>. Set <code>CACHE_DB_PATH</code> to use another file (an empty value counts as unset), for example one on a volume so the cache survives container restarts, or <code>:memory:</code> for no file at all.</p>

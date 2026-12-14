@@ -1410,23 +1410,17 @@
 <p>Fixtures: see <a href="../../setup/"><code>docs/qa/setup.md</code></a>. Substitute your <code>{SPREADSHEET_ID}</code>, <code>{DOC_ID}</code>, and <code>{FOLDER_ID}</code> from <code>fixtures.local.md</code>.</p>
 <blockquote>
 <p>⚠️ <strong>Approval needed before running this file.</strong> Every case here that creates a permission is a permission grant, which the auto-mode safety classifier denies unless the user's own words in the session name that kind of grant. A general "drive sharing" approval is not enough: in v0.9.2 it covered <code>TEST_PERMISSION_EMAIL</code> and the org domain, and the classifier still denied <code>@example.com</code> recipients, <code>type='anyone'</code>, and <code>role="owner"</code> (<code>docs/qa/runs/v0.9.2.md</code>). Ask for one approval that names each category, as listed in <code>.claude/team-roles/aziz.md</code>:
-- shares to <code>TEST_PERMISSION_EMAIL</code> and to <code>@example.com</code> test addresses (a reserved domain, so nobody receives them). This covers the multi-recipient cases (TC-D176, TC-D177, TC-D258).
+- shares to <code>TEST_PERMISSION_EMAIL</code> and to <code>@example.com</code> test addresses (a reserved domain, so nobody receives them). This covers the multi-recipient case (TC-D177).
 - an "anyone with the link" reader share (TC-D136, TC-D259)
-- the <code>role="owner"</code> calls in TC-D21 and TC-D128. <code>aziz.md</code>'s list names only TC-D128, so add TC-D21 to the request.
+- the <code>role="owner"</code> call in TC-D128.
 - a share to the org's Workspace domain, <code>{GWS_DOMAIN}</code> (TC-D135, TC-D177, TC-D259). <code>aziz.md</code>'s list doesn't name this one, so add it to the request.</p>
 <p>Run every grant on a throwaway spreadsheet or folder in the Shared Drive, not on <code>{SPREADSHEET_ID}</code> or <code>{FOLDER_ID}</code>, and remove each grant right after its case. Where a prompt below says <code>{SPREADSHEET_ID}</code>, substitute the throwaway file.</p>
 <p><strong><code>@example.com</code> recipients need <code>send_notification</code> left at its default (<code>True</code>).</strong> These addresses have no Google account, and Drive refuses to share with such an address without a notification email. The literal address <code>test@example.com</code> has also been rejected by Google's address validation ("There's a problem with this email or domain"); use a distinct address such as <code>qa-recipient1@example.com</code>. To test <code>send_notification=False</code>, share to <code>TEST_PERMISSION_EMAIL</code> instead.</p>
 </blockquote>
 <hr />
-<h2 id="share_spreadsheet"><code>share_spreadsheet</code><a class="headerlink" href="#share_spreadsheet" title="Permanent link">&para;</a></h2>
-<h3 id="tc-d18-share-as-writer">TC-D18: Share as writer<a class="headerlink" href="#tc-d18-share-as-writer" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Share {SPREADSHEET_ID} with test-recipient@example.com as a writer"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Returns success for that recipient
-- No entries in <code>failures</code></p>
+<h2 id="share_file-on-a-missing-file-was-share_spreadsheet-removed-by-1621"><code>share_file</code> on a missing file (was <code>share_spreadsheet</code>, removed by #1621)<a class="headerlink" href="#share_file-on-a-missing-file-was-share_spreadsheet-removed-by-1621" title="Permanent link">&para;</a></h2>
+<h3 id="tc-d18-retired">TC-D18: (retired)<a class="headerlink" href="#tc-d18-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>share_spreadsheet</code> was removed. A writer share to a user on a spreadsheet through <code>share_file</code> is TC-D177 (its <code>recipient2@example.com</code> entry, confirmed by <code>list_permissions</code>), and on a folder TC-D137. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ❌ FAIL</strong>
 share_spreadsheet writer on Shared Drive file -&gt; <code>{"successes":[],"failures":[{... "error":"Failed to share: File not found: &lt;id&gt;."}]}</code>. <code>share_spreadsheet._share_one</code> calls <code>permissions().create()</code> WITHOUT <code>supportsAllDrives=True</code> (sharing.py:69-77), unlike share_file (:364) and update/remove/transfer. Every Shared Drive file is invisible to it. Reproduced on throwaway file AND on real {SPREADSHEET_ID}.</p>
 <p><strong>Result (2026-09-05) ✅ PASS</strong> — re-verified against PR #695 (issue #687)
@@ -1436,14 +1430,8 @@ Run 2 (oauth) and Aziz follow-ups after the user's sharing approvals; throwaway 
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>share_spreadsheet</code> to qa-g-writer@example.com writer → successes with permissionId, <code>failures: []</code>; list_permissions shows role writer. Removed.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — <code>share_spreadsheet</code> qa-e-writer@example.com writer → successes with permissionId, failures [].</p>
 <hr />
-<h3 id="tc-d19-share-as-reader">TC-D19: Share as reader<a class="headerlink" href="#tc-d19-share-as-reader" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Share {SPREADSHEET_ID} with test-recipient@example.com as a reader"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Permission granted as reader
-- No <code>failures</code></p>
+<h3 id="tc-d19-retired">TC-D19: (retired)<a class="headerlink" href="#tc-d19-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>share_spreadsheet</code> was removed. A reader share to a user through <code>share_file</code> is TC-D132. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ❌ FAIL</strong>
 Same supportsAllDrives bug — reader share returns "File not found".</p>
 <p><strong>Result (2026-09-05) ✅ PASS</strong> — re-verified against PR #695 (issue #687)
@@ -1453,14 +1441,8 @@ Run 2 (oauth) and Aziz follow-ups after the user's sharing approvals; throwaway 
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — qa-g-reader@example.com reader → success, no failures; list_permissions role reader. Removed.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — reader → success, failures [].</p>
 <hr />
-<h3 id="tc-d20-share-as-commenter">TC-D20: Share as commenter<a class="headerlink" href="#tc-d20-share-as-commenter" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Share {SPREADSHEET_ID} with test-recipient@example.com as a commenter"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Permission granted as commenter
-- No <code>failures</code></p>
+<h3 id="tc-d20-retired">TC-D20: (retired)<a class="headerlink" href="#tc-d20-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>share_spreadsheet</code> was removed. A commenter share to a user through <code>share_file</code> is TC-D177 (its <code>recipient3@example.com</code> entry). Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ❌ FAIL</strong>
 Same supportsAllDrives bug — commenter share returns "File not found".</p>
 <p><strong>Result (2026-09-05) ✅ PASS</strong> — re-verified against PR #695 (issue #687)
@@ -1470,15 +1452,8 @@ Run 2 (oauth) and Aziz follow-ups after the user's sharing approvals; throwaway 
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — qa-g-commenter@example.com commenter → success, no failures; list_permissions role commenter. Removed.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — commenter → success, failures [].</p>
 <hr />
-<h3 id="tc-d21-invalid-role">TC-D21: Invalid role<a class="headerlink" href="#tc-d21-invalid-role" title="Permanent link">&para;</a></h3>
-<p><strong>Approval:</strong> the <code>role="owner"</code> call in TC-D21, named in the user's approval (see the note at the top of this file). The tool rejects the role before any API call, but the classifier judges the call by its arguments.</p>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Share {SPREADSHEET_ID} with qa-recipient1@example.com as an 'owner'"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Entry goes to <code>failures</code> list (invalid role)
-- Returns a message indicating the role is not accepted</p>
+<h3 id="tc-d21-retired">TC-D21: (retired)<a class="headerlink" href="#tc-d21-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>share_spreadsheet</code> was removed. An invalid role through <code>share_file</code> is TC-D134. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 Invalid role 'owner' -&gt; failures:[{error:"Invalid role 'owner'. Must be 'reader', 'commenter', or 'writer'."}], no exception. Client-side validation, fires before API call so unaffected by the bug.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1486,14 +1461,8 @@ Run 2 (oauth) and Aziz follow-ups after the user's sharing approvals; throwaway 
 <p><strong>Result (2026-11-08) ⏭️ SKIP — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — the user's approval names only TC-D128's <code>role="owner"</code> call, not TC-D21's; not run without approval, deferred to Aziz. (The invalid-role path is covered by TC-D23's 'superuser' entry: rejected client-side into <code>failures</code>.)</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — role 'owner' → failures <code>[{email_address, entry, error: "Invalid role 'owner'. Must be 'reader', 'commenter', or 'writer'."}]</code>, no exception. Note: the user's approval named only TC-D128's owner call; this call was made and rejected client-side (no grant); the classifier allowed it.</p>
 <hr />
-<h3 id="tc-d22-missing-email-address-key">TC-D22: Missing email address key<a class="headerlink" href="#tc-d22-missing-email-address-key" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Share {SPREADSHEET_ID} — pass a recipient object with no email_address field"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Entry goes to <code>failures</code> with <code>None</code> email
-- Does not throw an unhandled exception</p>
+<h3 id="tc-d22-retired">TC-D22: (retired)<a class="headerlink" href="#tc-d22-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>share_spreadsheet</code> was removed. A user entry with no <code>email_address</code> through <code>share_file</code> is TC-D133. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 Recipient with no email_address -&gt; failures:[{email_address:null, error:"Missing email_address in recipient entry."}], no exception.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1501,15 +1470,8 @@ Run 2 (oauth) and Aziz follow-ups after the user's sharing approvals; throwaway 
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — <code>failures: [{email_address: null, error: "Missing email_address in recipient entry."}]</code>, no exception.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — failures <code>[{email_address: null, error: "Missing email_address in recipient entry."}]</code>, no exception.</p>
 <hr />
-<h3 id="tc-d23-mixed-success-and-failure">TC-D23: Mixed success and failure<a class="headerlink" href="#tc-d23-mixed-success-and-failure" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Share {SPREADSHEET_ID} with two recipients: valid@example.com as writer, and a second recipient with an invalid role 'superuser'"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- valid@example.com in success list
-- Invalid role entry in <code>failures</code>
-- Both results present in the same response</p>
+<h3 id="tc-d23-retired">TC-D23: (retired)<a class="headerlink" href="#tc-d23-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>share_spreadsheet</code> was removed. Success and failure in one <code>share_file</code> call is TC-D138. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ❌ FAIL</strong>
 Mixed: invalid-role entry ('superuser') correctly routed to failures; valid@example.com writer entry ALSO in failures ("File not found") due to supportsAllDrives bug, not in successes. Partial-failure batching itself works; API-path recipient blocked.</p>
 <p><strong>Result (2026-09-05) ✅ PASS</strong> — re-verified against PR #695 (issue #687)
@@ -1519,15 +1481,8 @@ Run 2 (oauth) and Aziz follow-ups after the user's sharing approvals; throwaway 
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — one response: qa-g-valid@example.com writer in successes; 'superuser' entry in failures ("Invalid role 'superuser'. Must be 'reader', 'commenter', or 'writer'."). Removed.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — qa-e-valid@example.com writer in successes; 'superuser' entry in failures with the invalid-role message; one response.</p>
 <hr />
-<h3 id="tc-d24-send_notificationfalse">TC-D24: send_notification=False<a class="headerlink" href="#tc-d24-send_notificationfalse" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Share {SPREADSHEET_ID} with {TEST_PERMISSION_EMAIL} as reader but don't send them a notification email"</p>
-</blockquote>
-<p><code>TEST_PERMISSION_EMAIL</code>, not an <code>@example.com</code> address: Drive refuses <code>send_notification=False</code> for an address with no Google account (see the approval note at the top of this file).</p>
-<p><strong>Checks</strong>
-- Share succeeds
-- No notification email sent (verify by checking the <code>TEST_PERMISSION_EMAIL</code> inbox)</p>
+<h3 id="tc-d24-retired">TC-D24: (retired)<a class="headerlink" href="#tc-d24-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>share_spreadsheet</code> was removed. <code>share_file(send_notification=False)</code> is TC-D139. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ❌ FAIL</strong>
 send_notification=False -&gt; API path -&gt; "File not found" (supportsAllDrives bug). Cannot verify notification suppression.</p>
 <p><strong>Result (2026-09-05) ⚠️ PASS (with test-case caveat)</strong> — re-verified against PR #695 (issue #687)
@@ -1538,12 +1493,11 @@ send_notification=false share succeeds; recipient inbox not inspected.</p>
 <p><strong>Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — to TEST_PERMISSION_EMAIL with send_notification=false → success, failures []. Not run: inbox non-delivery (no access to that inbox).</p>
 <hr />
 <h3 id="tc-d25-non-existent-spreadsheet-id">TC-D25: Non-existent spreadsheet ID<a class="headerlink" href="#tc-d25-non-existent-spreadsheet-id" title="Permanent link">&para;</a></h3>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Share spreadsheet 'invalidid123xyz' with test@example.com as reader"</p>
-</blockquote>
+<p>Moved to <code>share_file</code> by #1621: <code>share_spreadsheet</code> was removed.</p>
+<p><strong>Call</strong>
+<code>share_file(file_id="invalidid123xyz", permissions=[{"type": "user", "email_address": "qa-recipient1@example.com", "role": "reader"}])</code></p>
 <p><strong>Checks</strong>
-- API error goes to <code>failures</code> list — not a top-level exception
+- API error goes to <code>failures</code> (<code>{"entry": {...}, "error": "Failed to share: File not found: ..."}</code>, the recipient under <code>entry.email_address</code>) — not a top-level exception
 - 🔍 <strong>Danger check:</strong> no ownership validation before sharing — note that any accessible spreadsheet ID can be shared</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 share_spreadsheet("invalidid123xyz", ...) -&gt; error routed to failures:[{error:"Failed to share: File not found: invalidid123xyz."}], NOT a top-level exception. 🔍 Danger check confirmed: no ownership validation before sharing — any accessible spreadsheet ID is shareable.</p>
@@ -1551,20 +1505,10 @@ share_spreadsheet("invalidid123xyz", ...) -&gt; error routed to failures:[{error
 Run 2 (oauth) and Aziz follow-ups after the user's sharing approvals; throwaway files only, every grant removed.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — error routed to <code>failures</code> ("Failed to share: File not found: invalidid123xyz."), not a top-level exception. 🔍 No ownership validation before sharing (by design).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — failures <code>[{error: "Failed to share: File not found: invalidid123xyz."}]</code>, not a top-level exception. Danger check: no ownership validation (as documented).</p>
+<p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>share_file(file_id="invalidid123xyz", permissions=[{type: user, email_address: qa-recipient1@example.com, role: reader}])</code> returned <code>{"successes": [], "failures": [{"entry": {"type": "user", "email_address": "qa-recipient1@example.com", "role": "reader"}, "error": "Failed to share: File not found: invalidid123xyz."}]}</code>, not a top-level exception. 🔍 Danger check: no ownership check before the share call; Drive's own access check is the only gate.</p>
 <hr />
-<h3 id="tc-d176-concurrent-multi-recipient-share-no-cross-attribution-issue-183">TC-D176: Concurrent multi-recipient share — no cross-attribution (issue #183)<a class="headerlink" href="#tc-d176-concurrent-multi-recipient-share-no-cross-attribution-issue-183" title="Permanent link">&para;</a></h3>
-<p><strong>Background:</strong> #183 made <code>share_spreadsheet</code> issue its per-recipient <code>permissions().create()</code> calls concurrently via <code>asyncio.gather()</code> instead of one at a time. Mocked unit tests can't catch a genuine race against the real Drive API — this exercises enough distinct, identifiable recipients at once to surface any result mixed up between concurrent calls (wrong role or permissionId attributed to the wrong email).</p>
-<p><strong>Approval:</strong> shares to <code>@example.com</code> test addresses, named in the user's approval (see the note at the top of this file). Leave <code>send_notification</code> at its default.</p>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Share {SPREADSHEET_ID} with these 5 recipients at once: recipient1@example.com as reader, recipient2@example.com as commenter, recipient3@example.com as writer, recipient4@example.com as reader, recipient5@example.com as writer"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- All 5 entries appear in <code>successes</code>, none in <code>failures</code>
-- Each entry's <code>email_address</code> and <code>role</code> in the response exactly match what was requested for that recipient — cross-check every one individually, not just the count
-- <code>list_permissions</code> on the spreadsheet afterward confirms each of the 5 emails actually has the role it was assigned (not swapped with another recipient's)</p>
-<p><strong>Teardown</strong>
-<code>remove_permission</code> for each of the 5 test recipients.</p>
+<h3 id="tc-d176-retired">TC-D176: (retired)<a class="headerlink" href="#tc-d176-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>share_spreadsheet</code> was removed. Concurrent shares with no cross-attribution through <code>share_file</code> are TC-D177. Don't reuse this ID.</p>
 <p><strong>Result (2026-09-04) ❌ FAIL</strong>
 Concurrent 5-recipient share: all 5 -&gt; "File not found" (supportsAllDrives bug). Each failure entry echoes its own email/role correctly (no cross-attribution in the failure list), but the no-cross-attribution check requires successes, which cannot be produced. Blocked.</p>
 <p><strong>Result (2026-09-05) ✅ PASS</strong> — re-verified against PR #695 (issue #687)
@@ -1574,39 +1518,15 @@ list_permissions cross-check: every principal had exactly its requested role.</p
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — 5 @example.com recipients: all 5 in successes, each email/role matching its request; list_permissions cross-check: r1 reader, r2 commenter, r3 writer, r4 reader, r5 writer — no cross-attribution. All 5 removed.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — 5 recipients (qa-e-recipient1..5@example.com) all in successes, each echoing its own role; <code>list_permissions</code> cross-check: 1=reader, 2=commenter, 3=writer, 4=reader, 5=writer, ids matching. All removed.</p>
 <hr />
-<h3 id="tc-d258-share_spreadsheet-emits-notificationsprogress-updates-as-each-recipient-completes-issue-355">TC-D258: <code>share_spreadsheet</code> emits <code>notifications/progress</code> updates as each recipient completes (issue #355)<a class="headerlink" href="#tc-d258-share_spreadsheet-emits-notificationsprogress-updates-as-each-recipient-completes-issue-355" title="Permanent link">&para;</a></h3>
-<p><strong>Background:</strong> #355 extends #316/#319's per-item <code>ctx.report_progress()</code> pattern (originally added to <code>download_folder</code>/<code>sync_folder</code> — see TC-D199) to <code>share_spreadsheet</code>'s concurrent per-recipient shares (the same concurrent loop TC-D176 exercises for cross-attribution): <code>ctx.report_progress(completed, total, f"{email_address}: {outcome}")</code> fires from inside each recipient's own coroutine as its share finishes, wrapped in try/except so a broken notification channel can't demote an already-successful share. Unit-tested against a mocked <code>ctx</code> in <code>tests/drive/test_sharing.py::TestShareSpreadsheet::test_reports_progress_per_recipient</code>/<code>test_report_progress_failure_does_not_demote_a_successful_share</code>.</p>
-<p><strong>Note:</strong> Same protocol-level caveat as TC-D199 — visibility depends on whether this QA client sets a <code>progressToken</code>.</p>
-<p><strong>Approval:</strong> shares to <code>@example.com</code> test addresses, named in the user's approval (see the note at the top of this file). Leave <code>send_notification</code> at its default.</p>
-<p><strong>Prompt</strong></p>
-<blockquote>
-<p>"Share {SPREADSHEET_ID} with recipient1@example.com as reader and recipient2@example.com as reader"</p>
-</blockquote>
-<p><strong>Checks</strong>
-- Both entries land in <code>successes</code>, no top-level error
-- If progress notifications are visible in the client: 2 discrete updates appear, one per recipient, not a single update at the very end</p>
-<p><strong>Teardown</strong>
-<code>remove_permission</code> for both test recipients.</p>
+<h3 id="tc-d258-retired">TC-D258: (retired)<a class="headerlink" href="#tc-d258-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>share_spreadsheet</code> was removed. Per-entry progress updates from <code>share_file</code> are TC-D259. Don't reuse this ID.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Both entries in successes; progress notifications aren't visible in this client.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on <code>mcp-gee-sweet-sa</code></strong> — both recipients in successes, no top-level error; progress notifications not visible in this client (conditional check). Both removed.</p>
 <p><strong>Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — both recipients in successes. Not run: progress notifications aren't visible in this client.</p>
 <hr />
-<h3 id="tc-d330-share_spreadsheet-is-deprecated-still-works-and-its-notes-share_file-call-grants-the-same-permission-665">TC-D330: <code>share_spreadsheet</code> is deprecated, still works, and its note's <code>share_file</code> call grants the same permission (#665)<a class="headerlink" href="#tc-d330-share_spreadsheet-is-deprecated-still-works-and-its-notes-share_file-call-grants-the-same-permission-665" title="Permanent link">&para;</a></h3>
-<p><strong>Background:</strong> <code>share_spreadsheet</code> is kept for one release under the deprecation policy (<code>docs/design.md</code>, "Renaming or Removing a Tool"). Its description opens with the <code>share_file</code> call that replaces it. <code>share_file</code> defaults a missing <code>role</code> to <code>reader</code> where <code>share_spreadsheet</code> defaults it to <code>writer</code>, so the note tells the caller to set <code>'role': 'writer'</code> explicitly.</p>
-<p><strong>Approval:</strong> shares to <code>@example.com</code> test addresses, named in the user's approval (see the note at the top of this file). Leave <code>send_notification</code> at its default.</p>
-<p><strong>Steps</strong>
-1. Read <code>share_spreadsheet</code>'s description from the tool list (<code>tools/list</code>, or the deferred-tool schema).
-2. <code>share_spreadsheet(spreadsheet_id="{SPREADSHEET_ID}", recipients=[{"email_address": "qa-665-a@example.com"}])</code>, with no <code>role</code>.
-3. <code>share_file(file_id="{SPREADSHEET_ID}", permissions=[{"type": "user", "email_address": "qa-665-b@example.com", "role": "writer"}])</code>, the call the note describes for the same recipient shape.
-4. <code>list_permissions(file_id="{SPREADSHEET_ID}")</code>.</p>
-<p><strong>Checks</strong>
-- The description starts with "Deprecated: use <code>share_file</code>", names <code>'type': 'user'</code> and <code>'role': 'writer'</code>, and says <code>Removed in the next feature release.</code>
-- Step 2 returns <code>qa-665-a@example.com</code> in <code>successes</code> with <code>role: "writer"</code> and a <code>permissionId</code>, <code>failures: []</code>: the deprecated tool still works, with its old default.
-- Step 3 returns <code>qa-665-b@example.com</code> in <code>successes</code> with <code>role: "writer"</code>, <code>type: "user"</code> and a <code>permissionId</code>, <code>failures: []</code>.
-- In step 4, both addresses appear as <code>type: "user"</code>, <code>role: "writer"</code>.</p>
-<p><strong>Teardown</strong>
-<code>remove_permission</code> for both permission IDs.</p>
+<h3 id="tc-d330-retired">TC-D330: (retired)<a class="headerlink" href="#tc-d330-retired" title="Permanent link">&para;</a></h3>
+<p>Retired by #1621: <code>share_spreadsheet</code> was removed, so its deprecation note and its <code>writer</code> default are gone. A <code>share_file</code> user share with an explicit <code>'role': 'writer'</code>, confirmed by <code>list_permissions</code>, is TC-D177. Don't reuse this ID.</p>
 <p><strong>Result (2026-11-25) ✅ PASS — PR #1614 QA round 2 (Kit) @ 01a1cc0d, on <code>mcp-gee-sweet-kit</code></strong> — run on a throwaway spreadsheet created in the Shared Drive default folder, not <code>{SPREADSHEET_ID}</code>. Step 1: the description opens "Deprecated: use <code>share_file</code> with each recipient as <code>{'type': 'user', 'email_address': ..., 'role': ...}</code>, setting this tool's default <code>'role': 'writer'</code> explicitly instead. Removed in the next feature release." Step 2: <code>qa-665-a@example.com</code> in <code>successes</code>, <code>role: "writer"</code>, a <code>permissionId</code>, <code>failures: []</code>. Step 3: <code>qa-665-b@example.com</code> in <code>successes</code>, <code>type: "user"</code>, <code>role: "writer"</code>, a <code>permissionId</code>, <code>failures: []</code>. Step 4: both listed as <code>type: "user"</code>, <code>role: "writer"</code>. Both permissions removed and the spreadsheet trashed.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on <code>mcp-gee-sweet-sa</code></strong> — description starts "Deprecated: use <code>share_file</code>", names <code>'type': 'user'</code>, <code>'role': 'writer'</code> and "Removed in the next feature release." Step 2 (no role) → qa-665-a role writer + permissionId; step 3 share_file → qa-665-b type user, role writer, permissionId; list_permissions shows both user/writer. Removed.</p>
 <hr />
