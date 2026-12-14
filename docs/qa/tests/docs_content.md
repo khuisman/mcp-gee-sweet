@@ -8958,3 +8958,29 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Cleanup:** `delete_file` the doc
 
 **Result (2026-12-13) ✅ PASS — Sky, PR #1876 round 2 (`0451599c`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 2: the 49 KB, 50-table payload went through `update_doc_from_file` from a local `.html` file (too large to pass inline), and the same check inline through `write_doc_content` used 2 of the tables (97,902 slots together); both returned the exact expected error with `docId`, at once. Step 3 read `keep me`. Step 4 returned the same error, and the doc still read `keep me`. Extra: ordinary tables (a short row, and a rowspan that widens a later row) still wrote to the same doc afterwards, as TC-DOC305 expects. Doc trashed.
+
+### TC-DOC309: A `drive:` image a viewer can't share is still embedded by its own link when it's public, and written as alt text with both errors when it isn't (#1680) ⚠️ requires-oauth ⚠️ destructive
+
+**Background:** a Markdown/HTML `drive:<fileId>` image is shared `anyone`/`reader` for the Docs fetch. A caller with only view access can't add a permission, so the share fails. Before #1680 the image was then always written as its alt text, even when the file was already public and Docs could have fetched it by its own link. Now the embed is tried with the file's `webContentLink`, as `insert_inline_image(drive_file_id=)` does (TC-DOC290), and the image's `images` entry carries `share_error`; if Docs can't fetch it either, the entry's `error` says the share couldn't be made. The entry never carries the file's ID, since the file isn't one this call created.
+
+**Setup**
+- Two servers: an *owner* server (this slot's OAuth server) and a *viewer* server (this slot's service-account server, or, as TC-I79 did, a throwaway stdio server from this worktree with `AUTH_METHOD=service_account`).
+- On the owner server: `upload_local_file(local_path="<repo-root>/docs/qa/fixtures/qa-fixture-pixel.png", parent_folder_id="root", name="qa-tc-doc309.png", skip_if_exists=False)`. Record `fileId` as `{FILE}`. It goes in the OAuth user's My Drive, not a Shared Drive folder: the service account is a Content manager on the team's Shared Drive, so it could share a file there, and it wouldn't be a viewer.
+- On the owner server: `share_file(file_id={FILE}, permissions=[{"type": "user", "email_address": <the viewer server's service-account address>, "role": "reader"}, {"type": "anyone", "role": "reader"}], send_notification=False)`.
+
+**Playwright: required**
+
+**Steps**
+1. Viewer server: `create_doc(title="QA-TC-DOC309-public", content="Before\n\n![Pixel](drive:{FILE})\n\nAfter", content_format="markdown", folder_id={FOLDER_ID})`. Record `docId` as `{DOC_1}`. Then `get_doc_structure(doc_id={DOC_1})`.
+2. Owner server: `list_permissions(file_id={FILE})`, then `remove_permission` the `anyone` permission it lists.
+3. Viewer server: `create_doc(title="QA-TC-DOC309-private", content="Before\n\n![Pixel](drive:{FILE})\n\nAfter", content_format="markdown", folder_id={FOLDER_ID})`. Record `docId` as `{DOC_2}`. Then `get_doc_as_markdown(doc_id={DOC_2})`.
+4. Owner server: `list_permissions(file_id={FILE})`.
+
+**Checks**
+- Step 1's `images` is one entry with exactly `src` (`drive:{FILE}`) and `share_error` (naming the failed share of `{FILE}`): no `error`, `fileId`, `shared` or `fallback_text`. Its structure shows one inline-image element between `Before` and `After`.
+- Step 2's listing still shows the `anyone`/`reader` permission the setup gave it: the viewer's call changed no permission.
+- Step 3's `images` is one entry with `src`, `share_error`, `fallback_text: "Pixel"`, and an `error` starting `doc edit failed:` and ending `see share_error)`; no `fileId`. The call has no top-level `error`, and its Markdown shows `Pixel` as text between `Before` and `After`.
+- Step 4 lists no `anyone` permission.
+- 🔍 Visual check in Google Docs: `{DOC_1}` shows the (tiny) image between `Before` and `After`; `{DOC_2}` shows the text `Pixel` there.
+
+**Cleanup:** viewer server: `delete_file` `{DOC_1}` and `{DOC_2}`. Owner server: `delete_file` `{FILE}`.

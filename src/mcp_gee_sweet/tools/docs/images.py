@@ -855,7 +855,19 @@ def record_image_outcome(entry: dict[str, Any], result: dict[str, Any]) -> bool:
     for flag in ("downscaled", "already_shared"):
         if result.get(flag):
             entry[flag] = True
+    if share_error := result.get("share_error"):
+        # A drive: source embedded by its own link after its share failed (#1680).
+        entry["share_error"] = share_error
     return True
+
+
+# Appended to an embed error when the image's share had failed (share_error), since
+# that failure is the likely cause: the Docs fetch is anonymous. Shared by
+# insert_inline_image (#1183) and content.py's embed step (#1680).
+SHARE_FAILED_EMBED_NOTE = (
+    " (the file couldn't be shared anyone-with-link first, "
+    "which the Docs fetch needs; see share_error)"
+)
 
 
 async def _insert_inline_image(
@@ -989,10 +1001,7 @@ async def _insert_inline_image(
         fields["resized_file_id"] = resized_file_id
     if edit_error is not None:
         if share_error is not None:
-            edit_error = (
-                f"{edit_error} (the file couldn't be shared anyone-with-link first, "
-                "which the Docs fetch needs; see share_error)"
-            )
+            edit_error += SHARE_FAILED_EMBED_NOTE
         return {"error": edit_error, **fields}
 
     logger.debug("insert_inline_image: at index %d in doc %s", index, doc_id)

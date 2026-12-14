@@ -2528,7 +2528,9 @@ class TestResolveImageSource:
         # #511: two Drive calls (create, share), no follow-up files().get().
         drive_svc.files.return_value.get.assert_not_called()
 
-    async def test_sharing_failure_is_error(self, tmp_path):
+    async def test_sharing_failure_falls_back_to_own_link(self, tmp_path):
+        # #1680: the file may already be public to a caller who can only view it,
+        # so its own link goes to the embed step with the share's error beside it.
         drive_svc = MagicMock()
         drive_svc.files.return_value.get.return_value.execute.return_value = {
             "name": "file1",
@@ -2538,13 +2540,15 @@ class TestResolveImageSource:
             "boom"
         )
         result = await _resolve_image_source(drive_svc, "drive:file1", "folder1")
-        assert "error" in result
-        assert "boom" in result["error"]
         # A "drive:" source is the caller's own pre-existing file — this call
-        # created no orphan, so file_id must NOT be surfaced in a failed-image
-        # outcome (a caller with orphan-reclaim logic could delete it) — PR #652
-        # QA round 1, finding 2. Contrast test_local_upload_sharing_failure_*.
-        assert "file_id" not in result
+        # created no orphan, so file_id must NOT be surfaced, since the outcome
+        # fails if Docs can't fetch it either (a caller with orphan-reclaim logic
+        # could delete it) — PR #652 QA round 1, finding 2. Contrast
+        # test_local_upload_sharing_failure_*.
+        assert result == {
+            "uri": "https://drive.google.com/uc?id=file1",
+            "share_error": "sharing failed for Drive file 'file1': boom",
+        }
 
     async def test_local_upload_sharing_failure_returns_orphan_file_id(self, tmp_path):
         # Distinct from the drive:-reference case above: here the file was freshly
@@ -2684,6 +2688,44 @@ class TestResolveImageSource:
         create_kwargs = drive_svc.files.return_value.create.call_args.kwargs
         assert create_kwargs["body"]["name"] == "big.png (resized)"
         assert create_kwargs["body"]["parents"] == ["folder1"]
+
+    async def test_resized_drive_copy_share_failure_still_fails(self):
+        # #1680's fallback is only for the caller's own file, which may already be
+        # public: the resized copy is new, so only its share makes it fetchable.
+        drive_svc = MagicMock()
+        drive_svc.files.return_value.get.return_value.execute.return_value = {
+            "name": "big.png",
+            "parents": ["folder1"],
+            "imageMediaMetadata": {"width": 6000, "height": 6000},
+            "webContentLink": "https://drive.google.com/uc?id=file1",
+        }
+        drive_svc.files.return_value.create.return_value.execute.return_value = {
+            "id": "resized1",
+            "webContentLink": "https://drive.google.com/uc?id=resized1",
+        }
+        drive_svc.permissions.return_value.create.return_value.execute.side_effect = (
+            _other_403_error()
+        )
+        png_bytes = _make_png_bytes(6000, 6000)
+
+        class _FakeDownloader:
+            def __init__(self, fh, request):
+                fh.write(png_bytes)
+
+            def next_chunk(self):
+                return None, True
+
+        with (
+            patch("mcp_gee_sweet.tools.docs.images.MediaIoBaseDownload", _FakeDownloader),
+            patch("mcp_gee_sweet.tools.docs.images.thread_http"),
+        ):
+            result = await _resolve_image_source(
+                drive_svc, "drive:file1", "folder1", auto_downscale=True
+            )
+
+        assert "uri" not in result
+        assert result["error"].startswith("sharing failed for Drive file 'resized1':")
+        assert result["file_id"] == "resized1"
 
     async def test_oversized_local_image_fails_fast_without_upload(self, tmp_path):
         img = tmp_path / "big.png"
@@ -3357,20 +3399,78 @@ class TestCreateDocImages:
         image_reqs = [r for r in self._batchupdate_requests(docs_svc) if "insertInlineImage" in r]
         assert image_reqs == []
 
-    async def test_drive_source_sharing_failure_omits_file_id(self):
-        # Counterpart to the local-upload case above: a "drive:" source's sharing
-        # failure must NOT surface file_id in the image outcome — that file is
-        # the caller's own pre-existing artifact, and a caller with orphan-reclaim
-        # logic keyed on "fileId in a failed outcome" could delete it (PR #652 QA
-        # round 1, finding 2).
-        drive_svc, docs_svc = self._make_services()
-        drive_svc.files.return_value.get.return_value.execute.return_value = {
+    _FILE1_LINK = "https://drive.google.com/uc?id=file1"
+
+    def _drive_share_refused(self, drive_svc, metadata=None):
+        drive_svc.files.return_value.get.return_value.execute.return_value = metadata or {
             "name": "file1",
-            "webContentLink": "https://drive.google.com/uc?id=file1",
+            "webContentLink": self._FILE1_LINK,
         }
-        drive_svc.permissions.return_value.create.return_value.execute.side_effect = RuntimeError(
-            "boom"
+        drive_svc.permissions.return_value.create.return_value.execute.side_effect = (
+            _other_403_error()
         )
+
+    async def test_drive_source_sharing_failure_embeds_by_own_link(self):
+        # #1680: a viewer can't share a file that's already public, yet Docs can
+        # fetch it by its own link, so the embed is still tried, as
+        # insert_inline_image does (#1183). The outcome names the failed share and
+        # never the pre-existing file's ID, which isn't an orphan (PR #652 QA round 1).
+        drive_svc, docs_svc = self._make_services()
+        self._drive_share_refused(drive_svc)
+        ctx = self._ctx(drive_svc, docs_svc)
+        result = await _docs_tools["create_doc"](
+            title="Doc",
+            content="![Alt](drive:file1)",
+            content_format="markdown",
+            ctx=ctx,
+        )
+        (outcome,) = result["images"]
+        assert set(outcome) == {"src", "share_error"}
+        assert outcome["src"] == "drive:file1"
+        assert outcome["share_error"].startswith("sharing failed for Drive file 'file1':")
+        image_reqs = [r for r in self._batchupdate_requests(docs_svc) if "insertInlineImage" in r]
+        assert [r["insertInlineImage"]["uri"] for r in image_reqs] == [self._FILE1_LINK]
+        # Nothing was granted, so nothing is revoked.
+        drive_svc.permissions.return_value.delete.assert_not_called()
+
+    async def test_drive_source_sharing_and_fetch_failure_reports_both(self):
+        # #1680: when Docs can't fetch it either, the existing retry writes the alt
+        # text, and the outcome carries the fetch error, naming the failed share,
+        # and share_error. Still no fileId on this failed outcome (PR #652).
+        drive_svc, docs_svc = self._make_services()
+        self._drive_share_refused(drive_svc)
+
+        def batchupdate_side_effect(documentId, body):
+            m = MagicMock()
+            uris = [r.get("insertInlineImage", {}).get("uri") for r in body["requests"]]
+            if self._FILE1_LINK in uris:
+                m.execute.side_effect = self._insert_image_http_error(uris.index(self._FILE1_LINK))
+            else:
+                m.execute.return_value = {}
+            return m
+
+        docs_svc.documents.return_value.batchUpdate.side_effect = batchupdate_side_effect
+        ctx = self._ctx(drive_svc, docs_svc)
+        result = await _docs_tools["create_doc"](
+            title="Doc",
+            content="![Alt](drive:file1)",
+            content_format="markdown",
+            ctx=ctx,
+        )
+        (outcome,) = result["images"]
+        assert set(outcome) == {"src", "share_error", "error", "fallback_text"}
+        assert outcome["error"].startswith("doc edit failed:")
+        assert "There was a problem retrieving the image" in outcome["error"]
+        assert outcome["error"].endswith("see share_error)")
+        assert outcome["share_error"].startswith("sharing failed for Drive file 'file1':")
+        assert outcome["fallback_text"] == "Alt"
+        assert "error" not in result
+
+    async def test_drive_source_with_no_link_still_fails_on_share(self):
+        # With no webContentLink there's nothing to embed by, so the share's own
+        # error stands, as before #1680.
+        drive_svc, docs_svc = self._make_services()
+        self._drive_share_refused(drive_svc, {"name": "file1"})
         ctx = self._ctx(drive_svc, docs_svc)
         result = await _docs_tools["create_doc"](
             title="Doc",
@@ -3381,7 +3481,7 @@ class TestCreateDocImages:
         assert result["images"] == [
             {
                 "src": "drive:file1",
-                "error": "sharing failed for Drive file 'file1': boom",
+                "error": "Drive returned no webContentLink for file 'file1'",
                 "fallback_text": "Alt",
             }
         ]

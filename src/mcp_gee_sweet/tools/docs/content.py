@@ -59,6 +59,7 @@ from .emitter import (
 )
 from .html_parser import TableTooLargeError, html_to_ast
 from .images import (
+    SHARE_FAILED_EMBED_NOTE,
     ImageShareLifecycle,
     check_drive_image_metadata,
     downscale_drive_file,
@@ -256,8 +257,10 @@ def _record_embed_failure(entry: dict[str, Any], e: HttpError) -> None:
     caller, and it still goes through the normal revoke_sharing-respecting cleanup rather
     than being silently orphaned. An https:// source never had either field set, and is
     the one source kind #400's pre-validation doesn't cover, so this is its only chance
-    to learn the size-limit cause at all."""
-    entry["error"] = f"doc edit failed: {_failed_insert_image_message(e)}"
+    to learn the size-limit cause at all. A drive: source embedded by its own link
+    after its share failed (#1680) keeps its share_error, and the error says so."""
+    note = SHARE_FAILED_EMBED_NOTE if "share_error" in entry else ""
+    entry["error"] = f"doc edit failed: {_failed_insert_image_message(e)}{note}"
 
 
 def _positional_insert_tail_start(
@@ -379,8 +382,12 @@ async def _resolve_image_source(
     that embeds this image is over, whether it succeeded or not (revoking any earlier
     would break the embed, since Docs fetches the image at insertion time, not upload
     time; #789). Returns
-    {"error": ...} on failure. If this call *uploaded* a local file and only the
-    sharing step afterward failed, the error also carries {"file_id": ...} so the
+    {"error": ...} on failure. A drive: source whose share fails still returns its
+    webContentLink as {"uri": ..., "share_error": ...} (#1680): the file may already be
+    public to a caller who can only view it, so the embed step decides. A resized
+    copy (auto_downscale) is new, so only its share makes it fetchable, and a failed
+    share still fails it. If this call *uploaded* a local file and only the sharing
+    step afterward failed, the error also carries {"file_id": ...} so the
     caller isn't left with an untracked orphan (#649, mirrors #420's fix in
     drive/transfer.py). A "drive:" source's sharing failure deliberately does NOT
     carry file_id — that file is the caller's own pre-existing artifact, not an
@@ -425,13 +432,21 @@ async def _resolve_image_source(
             )
         # A "drive:" file pre-existed this call, so a sharing failure never reports
         # it as an orphan (created_here=False) — see the docstring.
-        return await share_image_file(
+        uri = drive_metadata.get("webContentLink")
+        shared = await share_image_file(
             drive_service,
             file_id,
-            drive_metadata.get("webContentLink"),
+            uri,
             drive_metadata.get("permissionIds"),
             created_here=False,
         )
+        if "error" in shared and uri:
+            # The file may already be public (a viewer can't share it), so the
+            # embed is still worth trying with its own link (#1680), as
+            # insert_inline_image does (#1183). If Docs can't fetch it, the embed
+            # retry writes its alt text and the entry carries both errors.
+            return {"uri": uri, "share_error": shared["error"]}
+        return shared
     else:
         path, not_found = _find_local_image(src, source_dir)
         if path is None:
@@ -1242,7 +1257,8 @@ async def _apply_doc_content(
     outcome list (None if the content had no images at all) — each entry has src, plus either
     fileId + shared (+ revoke_error if a revoke attempt failed, + downscaled if
     auto_downscale resized it, + already_shared if the file was link-shared before
-    this call, so its link was left in place) on success, or error
+    this call, so its link was left in place) on success, or share_error alone for a
+    drive: source embedded by its own link after its share failed (#1680), or error
     on failure (also carrying fileId if the underlying Drive file was already
     created/found before a subsequent sharing failure — #649). Mirrors
     insert_local_images's own outcome shape for consistency.
@@ -1896,9 +1912,9 @@ def register(tool):
         table cells included. `src` may be a local filesystem path (uploaded to Drive:
         to folder_id, else the server's default folder, else the new doc's own folder),
         a "drive:<file_id>" reference to an already-uploaded file, or a public http(s)
-        URL. A local-path or drive: image is temporarily shared anyone-with-link/reader,
-        since Docs fetches inline images anonymously, and that share is revoked once
-        the image is embedded (see revoke_sharing).
+        URL. A local-path or drive: image is shared anyone-with-link/reader while it's
+        embedded, since Docs fetches images anonymously (see revoke_sharing). A drive:
+        image that can't be shared is tried by its own link; share_error says why.
 
         An image that can't be embedded (an SVG badge, an unreachable URL, a data:
         URI, a source that couldn't be resolved) is written as its alt text, keeping
