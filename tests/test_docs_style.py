@@ -2932,7 +2932,7 @@ class TestStyleDocTableCellsTool:
 
 
 class TestGetDocThemeSource:
-    """get_doc_theme(source=) replaces get_doc_named_styles (#1527)."""
+    """get_doc_theme(source=) reads the body, the named styles, or both (#1527)."""
 
     _DOC: ClassVar[dict] = {
         "body": {
@@ -2986,9 +2986,9 @@ class TestGetDocThemeSource:
     async def test_body_is_the_default(self):
         assert await self._theme("get_doc_theme") == _read_body_styles(self._DOC)
 
-    async def test_named_styles_matches_the_deprecated_tool(self):
+    async def test_named_styles_reads_the_named_styles(self):
         result = await self._theme("get_doc_theme", source="named_styles")
-        assert result == await self._theme("get_doc_named_styles")
+        assert result == _read_named_styles(self._DOC)
         assert result == {"HEADING_1": {"font_family": "Lora"}}
 
     async def test_both_returns_the_two_side_by_side(self):
@@ -3003,10 +3003,9 @@ class TestGetDocThemeSource:
         result = await self._theme("get_doc_theme", source="theme")
         assert "source must be" in result["error"]
 
-    def test_both_are_read_only(self):
+    def test_is_read_only(self):
         _, annotations = self._tools()
         assert annotations["get_doc_theme"].read_only_hint is True
-        assert annotations["get_doc_named_styles"].read_only_hint is True
 
 
 class TestApplyThemeTool:
@@ -3802,7 +3801,7 @@ class TestApplyThemeTool:
         assert "HEADING_1" in result
         assert result["HEADING_1"]["font_family"] == "Arial"
 
-    async def test_get_doc_named_styles_returns_named_style_dict(self):
+    async def test_get_doc_theme_named_styles_returns_named_style_dict(self):
         tools = self._setup()
         mock_docs = MagicMock()
         mock_docs.documents().get().execute.return_value = {
@@ -3820,7 +3819,7 @@ class TestApplyThemeTool:
             }
         }
         ctx = _make_ctx(docs_service=mock_docs)
-        result = await tools["get_doc_named_styles"](doc_id="doc123", ctx=ctx)
+        result = await tools["get_doc_theme"](doc_id="doc123", source="named_styles", ctx=ctx)
         assert "HEADING_1" in result
         assert result["HEADING_1"]["font_family"] == "Georgia"
         assert result["HEADING_1"]["font_size"] == 20.0

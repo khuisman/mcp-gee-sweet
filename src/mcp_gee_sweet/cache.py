@@ -756,8 +756,7 @@ class _BaseCache:
         wasn't, and the entry has been marked dirty.
 
         An entry stored with no version (while validation was off, or before
-        #1790 under `modified_time`) never matches one, unlike
-        `_check_modified_time`, which serves such an entry: nothing shows it's
+        #1790 under `modified_time`) never matches one: nothing shows it's
         current. Its miss logs its own line, not `Source modified since cache`,
         which QA reads as an edit detected (PR #1820 QA round 1).
         """
@@ -772,22 +771,6 @@ class _BaseCache:
             logger.debug("Source modified since cache for %s, marking dirty", key)
         self._mark_dirty_key(key)
         return False
-
-    def _check_modified_time(
-        self, value: dict, current_modified_time: str | None, key: str
-    ) -> bool:
-        """True if the cached value is still valid re: modifiedTime (or n/a).
-
-        False means it was stale and has already been marked dirty.
-        """
-        if current_modified_time is None:
-            return True
-        cached_mtime = value.get("modified_time")
-        if cached_mtime is not None and cached_mtime != current_modified_time:
-            logger.debug("Source modified since cache for %s, marking dirty", key)
-            self._mark_dirty_key(key)
-            return False
-        return True
 
     def _check_ttl(self, fetched_at: float, key: str) -> bool:
         """True if fetched_at is still within TTL; False means expired+marked dirty."""
@@ -980,37 +963,12 @@ MAX_DOCUMENT_BYTES = 1_000_000
 
 
 class DocContentCache(_BaseCache):
-    """Caches Google Doc content keyed by file_id: get_doc_content's plain-text
-    result under the bare file_id, and get_doc_as_markdown's Docs API document
-    resource under `<file_id>:document` (`get_document`/`store_document`, #1527).
-    `mark_dirty(file_id)` marks both."""
+    """Caches get_doc_as_markdown's Docs API document resource, under
+    `<file_id>:document` (`get_document`/`store_document`, #1527).
+    `mark_dirty(file_id)` marks every entry under `<file_id>:`, and the bare
+    `<file_id>` key too (below)."""
 
     _NS = "doc_content"
-
-    def _get_valid(self, file_id: str, current_modified_time: str | None = None) -> dict | None:
-        row = self._fetch_row("value, fetched_at, dirty", file_id)
-        if row is None or row["dirty"]:
-            return None
-        # get_doc_content already stores the source's modifiedTime as part of
-        # the cached doc dict — no separate column needed.
-        value = json.loads(row["value"])
-        if not self._check_modified_time(value, current_modified_time, file_id):
-            return None
-        if not self._check_ttl(row["fetched_at"], file_id):
-            return None
-        return value
-
-    def get(self, file_id: str, current_modified_time: str | None = None) -> dict | None:
-        """Returns cached doc response dict, or None on miss/dirty/expired/stale-vs-source."""
-        value = self._get_valid(file_id, current_modified_time)
-        if value is None:
-            return None
-        logger.debug("Doc cache hit: %s", file_id)
-        return value
-
-    def store(self, file_id: str, doc: dict, epoch: int | None = None):
-        if self._replace(file_id, doc, epoch):
-            logger.debug("Cached doc %s", file_id)
 
     def get_document(self, file_id: str, current_revision_id: str | None = None) -> dict | None:
         """The cached Docs API document resource for `file_id`, or None on
@@ -1066,8 +1024,11 @@ class DocContentCache(_BaseCache):
             logger.debug("Cached doc document %s", file_id)
 
     def mark_dirty(self, file_id: str):
+        # The bare key is where get_doc_content (removed in #1621) cached the doc.
+        # An older server sharing this DB still reads it, so an edit made here must
+        # reach it too. Drop this one feature release after #1621.
         self._mark_dirty_key(file_id)
-        # Every derived entry (`<file_id>:document`), and any in-flight store of one.
+        # Every entry for the doc (`<file_id>:document`), and any in-flight store of one.
         self._mark_dirty_prefix(f"{file_id}:")
         logger.debug("Marked doc cache dirty for %s", file_id)
 

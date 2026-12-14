@@ -369,75 +369,7 @@ class TestDocContentCache:
         self.doc = {"title": "My Doc", "body": {"content": []}}
 
     def test_miss_returns_none(self):
-        assert self.cache.get("file_id") is None
-
-    def test_store_and_hit(self):
-        self.cache.store("fid", self.doc)
-        assert self.cache.get("fid") == self.doc
-
-    def test_dirty_flag_causes_miss(self):
-        self.cache.store("fid", self.doc)
-        self.cache.mark_dirty("fid")
-        assert self.cache.get("fid") is None
-
-    def test_mark_all_dirty(self):
-        self.cache.store("a", self.doc)
-        self.cache.store("b", self.doc)
-        self.cache.mark_all_dirty()
-        assert self.cache.get("a") is None
-        assert self.cache.get("b") is None
-
-    def test_ttl_expiry(self):
-        cache = DocContentCache(db_path=DB, ttl=0, principal="test")
-        cache.store("fid", self.doc)
-        time.sleep(0.01)
-        assert cache.get("fid") is None
-
-    def test_restore_overwrites_stale(self):
-        self.cache.store("fid", self.doc)
-        self.cache.mark_dirty("fid")
-        new_doc = {"title": "Updated"}
-        self.cache.store("fid", new_doc)
-        assert self.cache.get("fid") == new_doc
-
-    def test_store_with_stale_epoch_is_skipped(self):
-        """#1032: an edit's mark_dirty landing while a fetch is in flight must not be
-        overwritten by that fetch's pre-edit result."""
-        epoch = self.cache.snapshot_epoch()
-        self.cache.mark_dirty("fid")
-        self.cache.store("fid", self.doc, epoch=epoch)
-        assert self.cache.get("fid") is None
-
-    def test_store_with_current_epoch_succeeds(self):
-        epoch = self.cache.snapshot_epoch()
-        self.cache.store("fid", self.doc, epoch=epoch)
-        assert self.cache.get("fid") == self.doc
-
-    def test_invalidating_another_doc_does_not_skip_the_store(self):
-        epoch = self.cache.snapshot_epoch()
-        self.cache.mark_dirty("other")
-        self.cache.store("fid", self.doc, epoch=epoch)
-        assert self.cache.get("fid") == self.doc
-
-    def test_set_ttl_shortens_window_for_existing_entry(self):
-        self.cache.store("fid", self.doc)
-        self.cache.set_ttl(0)
-        time.sleep(0.01)
-        assert self.cache.get("fid") is None
-
-    def test_modified_time_mismatch_causes_miss(self):
-        # get_doc_content stores modified_time as part of the cached doc dict
-        # itself — no separate column needed.
-        doc = {"title": "My Doc", "modified_time": "v1"}
-        self.cache.store("fid", doc)
-        assert self.cache.get("fid", current_modified_time="v2") is None
-
-    def test_modified_time_match_hits(self):
-        doc = {"title": "My Doc", "modified_time": "v1"}
-        self.cache.store("fid", doc)
-        assert self.cache.get("fid", current_modified_time="v1") == doc
-
-    # get_doc_as_markdown's document entry (#1527)
+        assert self.cache.get_document("file_id") is None
 
     def test_document_round_trip(self):
         self.cache.store_document("fid", {"title": "T", "revisionId": "r1"})
@@ -445,11 +377,23 @@ class TestDocContentCache:
         assert self.cache.get_document("fid", current_revision_id="r1") == expected
         assert self.cache.get_document("fid") == expected
 
-    def test_document_and_content_entries_are_separate(self):
-        self.cache.store("fid", self.doc)
-        assert self.cache.get_document("fid") is None
-        self.cache.store_document("fid", {"title": "T"})
-        assert self.cache.get("fid") == self.doc
+    def test_restore_overwrites_stale(self):
+        self.cache.store_document("fid", self.doc)
+        self.cache.mark_dirty("fid")
+        new_doc = {"title": "Updated"}
+        self.cache.store_document("fid", new_doc)
+        assert self.cache.get_document("fid") == new_doc
+
+    def test_store_with_current_epoch_succeeds(self):
+        epoch = self.cache.snapshot_epoch()
+        self.cache.store_document("fid", self.doc, epoch=epoch)
+        assert self.cache.get_document("fid") == self.doc
+
+    def test_invalidating_another_doc_does_not_skip_the_store(self):
+        epoch = self.cache.snapshot_epoch()
+        self.cache.mark_dirty("other")
+        self.cache.store_document("fid", self.doc, epoch=epoch)
+        assert self.cache.get_document("fid") == self.doc
 
     def test_document_revision_mismatch_causes_miss(self):
         self.cache.store_document("fid", {"title": "T", "revisionId": "r1"})
@@ -460,11 +404,17 @@ class TestDocContentCache:
         assert self.cache.get_document("fid", current_revision_id="r1") is None
 
     def test_mark_dirty_covers_the_document_entry(self):
-        self.cache.store("fid", self.doc)
         self.cache.store_document("fid", {"title": "T"})
         self.cache.mark_dirty("fid")
-        assert self.cache.get("fid") is None
         assert self.cache.get_document("fid") is None
+
+    def test_mark_dirty_covers_an_older_servers_bare_key_entry(self):
+        # get_doc_content (removed in #1621) cached under the bare file_id; an older
+        # server sharing the DB still reads that row, so an edit here must mark it.
+        self.cache._replace("fid", {"content": "old"})
+        self.cache.mark_dirty("fid")
+        row = self.cache._fetch_row("dirty", "fid")
+        assert row is not None and row["dirty"]
 
     def test_mark_dirty_mid_fetch_skips_the_document_store(self):
         epoch = self.cache.snapshot_epoch()
@@ -756,7 +706,7 @@ class TestFetchSheetsSourceValidation:
 
 class TestGetSheetIdModifiedTimePropagation:
     """Regression test (issue #99 review): _get_sheet_id is the sheet-name-to-ID
-    resolver used by ~11 write-path tools (add_rows, format_cells, rename_sheet,
+    resolver used by ~11 write-path tools (add_rows_or_columns, format_cells, rename_sheet,
     etc.), all sharing the same SheetStructureCache row per spreadsheet_id as the
     read-path tools (list_sheets, find_in_spreadsheet). It originally called
     fetch_sheets() without drive_service, so any write-path lookup that missed
@@ -814,10 +764,10 @@ class TestSharedDb:
         struct = SheetStructureCache(db_path=db, ttl=60, principal="test")
         doc = DocContentCache(db_path=db, ttl=60, principal="test")
         struct.store("sid", [SheetInfo(title="T", sheet_id=0)])
-        doc.store("fid", {"title": "Doc"})
+        doc.store_document("fid", {"title": "Doc"})
         struct.mark_all_dirty()
         assert struct.get_sheets("sid") is None
-        assert doc.get("fid") is not None  # different namespace, unaffected
+        assert doc.get_document("fid") is not None  # different namespace, unaffected
 
 
 class TestBusyTimeout:
@@ -872,9 +822,9 @@ class TestFailOpenOnSqliteError:
 
     def test_doc_cache_get_survives_closed_connection(self):
         cache = DocContentCache(db_path=":memory:", ttl=60, principal="test")
-        cache.store("fid", {"title": "Doc"})
+        cache.store_document("fid", {"title": "Doc"})
         cache._conn.close()
-        assert cache.get("fid") is None
+        assert cache.get_document("fid") is None
 
 
 class TestOpenFallback:

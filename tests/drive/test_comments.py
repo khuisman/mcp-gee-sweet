@@ -1,6 +1,6 @@
 """Tests for tools/drive/comments.py: list_file_comments, add_file_comment,
-reply_to_comment, get_file_comment, update_comment, delete_comment, and the
-deprecated resolve_doc_comment (#151, #663, #664)."""
+reply_to_comment, get_file_comment, update_comment and delete_comment (#151,
+#663, #664)."""
 
 import inspect
 import json
@@ -13,8 +13,7 @@ from googleapiclient.errors import HttpError
 from mcp.server.mcpserver import Context
 from pydantic import ValidationError
 
-from mcp_gee_sweet import server, tool_groups
-from mcp_gee_sweet.deprecation import DEPRECATION_WARNINGS_KEY, tool_deprecation
+from mcp_gee_sweet import server
 from mcp_gee_sweet.tools.drive import comments as comments_module
 
 
@@ -56,9 +55,6 @@ class TestToolAnnotations:
 
     def test_add_file_comment_has_destructive_hint(self):
         assert _annotations["add_file_comment"].destructive_hint is True
-
-    def test_resolve_doc_comment_has_destructive_hint(self):
-        assert _annotations["resolve_doc_comment"].destructive_hint is True
 
     def test_list_file_comments_is_read_only_not_destructive(self):
         assert _annotations["list_file_comments"].read_only_hint is True
@@ -287,58 +283,6 @@ class TestAddFileComment:
         assert result["author"] == {"display_name": "Alice", "email_address": "alice@example.com"}
 
 
-class TestResolveDocComment:
-    def _ctx(self, drive_svc=None):
-        return _make_ctx(drive_service=drive_svc or MagicMock())
-
-    def _drive_svc(self, reply_id="r-new"):
-        drive = MagicMock()
-        drive.replies.return_value.create.return_value.execute.return_value = {
-            "id": reply_id,
-            "action": "resolve",
-        }
-        return drive
-
-    async def test_resolves_without_reply_content(self):
-        drive = self._drive_svc()
-        ctx = self._ctx(drive)
-        result = await _tools["resolve_doc_comment"](doc_id="doc1", comment_id="c1", ctx=ctx)
-        create_body = drive.replies.return_value.create.call_args.kwargs["body"]
-        assert create_body == {"action": "resolve"}
-        assert result == {
-            "doc_id": "doc1",
-            "comment_id": "c1",
-            "reply_id": "r-new",
-            "action": "resolve",
-        }
-
-    async def test_resolves_with_reply_content(self):
-        drive = self._drive_svc()
-        ctx = self._ctx(drive)
-        await _tools["resolve_doc_comment"](
-            doc_id="doc1", comment_id="c1", reply_content="Fixed, thanks!", ctx=ctx
-        )
-        create_body = drive.replies.return_value.create.call_args.kwargs["body"]
-        assert create_body == {"action": "resolve", "content": "Fixed, thanks!"}
-
-    async def test_whitespace_reply_content_isnt_sent(self):
-        drive = self._drive_svc()
-        ctx = self._ctx(drive)
-        await _tools["resolve_doc_comment"](
-            doc_id="doc1", comment_id="c1", reply_content="  ", ctx=ctx
-        )
-        create_body = drive.replies.return_value.create.call_args.kwargs["body"]
-        assert create_body == {"action": "resolve"}
-
-    async def test_ids_passed_through_to_api(self):
-        drive = self._drive_svc()
-        ctx = self._ctx(drive)
-        await _tools["resolve_doc_comment"](doc_id="doc-A", comment_id="comment-B", ctx=ctx)
-        call_kwargs = drive.replies.return_value.create.call_args.kwargs
-        assert call_kwargs["fileId"] == "doc-A"
-        assert call_kwargs["commentId"] == "comment-B"
-
-
 def _http_error(status: int, message: str) -> HttpError:
     resp = MagicMock()
     resp.status = status
@@ -479,68 +423,6 @@ class TestApiErrorsPropagate:
                 action="resolve",
                 ctx=_make_ctx(drive_service=drive),
             )
-
-    async def test_resolve_doc_comment_on_a_missing_comment(self):
-        drive = MagicMock()
-        drive.replies.return_value.create.return_value.execute.side_effect = _http_error(
-            404, "Comment not found: nope."
-        )
-        with pytest.raises(HttpError, match="Comment not found"):
-            await _tools["resolve_doc_comment"](
-                doc_id="f1", comment_id="nope", ctx=_make_ctx(drive_service=drive)
-            )
-
-
-class TestDeprecatedNames:
-    """#663: the old tool names, `doc_id`, and resolve_doc_comment last one release."""
-
-    @pytest.mark.parametrize(
-        ("old", "new"),
-        [("list_doc_comments", "list_file_comments"), ("add_doc_comment", "add_file_comment")],
-    )
-    def test_old_tool_names_are_renamed_entries(self, old, new):
-        assert tool_groups.RENAMED_TOOLS[old].new == new
-        assert tool_groups.RENAMED_TOOLS[old].removed_in == comments_module.COMMENTS_RENAMED_IN
-
-    async def test_list_accepts_doc_id_with_a_warning(self):
-        drive = MagicMock()
-        drive.comments.return_value.list.return_value.execute.return_value = {"comments": []}
-        result = await _tools["list_file_comments"](
-            doc_id="doc1", ctx=_make_ctx(drive_service=drive)
-        )
-        assert drive.comments.return_value.list.call_args.kwargs["fileId"] == "doc1"
-        assert result["file_id"] == "doc1"
-        assert result[DEPRECATION_WARNINGS_KEY] == [
-            "`doc_id` is deprecated: use `file_id`. `doc_id` is removed in the next "
-            "feature release."
-        ]
-
-    async def test_add_accepts_doc_id_with_a_warning(self):
-        drive = MagicMock()
-        drive.comments.return_value.create.return_value.execute.return_value = {"id": "c1"}
-        result = await _tools["add_file_comment"](
-            doc_id="doc1", content="hi", ctx=_make_ctx(drive_service=drive)
-        )
-        assert drive.comments.return_value.create.call_args.kwargs["fileId"] == "doc1"
-        assert result["id"] == "c1"
-        assert DEPRECATION_WARNINGS_KEY in result
-
-    async def test_file_id_alone_has_no_warning(self):
-        drive = MagicMock()
-        drive.comments.return_value.list.return_value.execute.return_value = {"comments": []}
-        result = await _tools["list_file_comments"](
-            file_id="doc1", ctx=_make_ctx(drive_service=drive)
-        )
-        assert DEPRECATION_WARNINGS_KEY not in result
-
-    def test_resolve_doc_comment_is_deprecated_toward_reply_to_comment(self):
-        func = _tools["resolve_doc_comment"]
-        use = tool_deprecation(func).use
-        assert use.startswith("`reply_to_comment` with `action='resolve'`")
-        # PR #1773 QA round 1: the note names the renames reply_to_comment won't accept.
-        assert "`doc_id` becomes `file_id`" in use
-        assert "`reply_content` becomes `content`" in use
-        assert func.__doc__.startswith("Deprecated: use `reply_to_comment` with `action='resolve'`")
 
 
 def _api_reply(i, **extra):
@@ -919,32 +801,9 @@ def _server_ctx(drive):
     )
 
 
-class TestRegisteredAliases:
-    """Through the server's own registry (the test process runs with ENABLED_TOOLS=all,
-    which registers every alias) and mcp's argument validation, so a call made the way
-    an old client makes it is what's tested."""
-
-    def test_aliases_are_registered(self):
-        assert {"list_doc_comments", "add_doc_comment"} <= set(server._registered_aliases)
-
-    async def test_old_name_with_old_parameter(self):
-        drive = MagicMock()
-        drive.comments.return_value.list.return_value.execute.return_value = {"comments": []}
-        result = await server.mcp.call_tool(
-            "list_doc_comments", {"doc_id": "doc1"}, _server_ctx(drive)
-        )
-        content = result.structured_content
-        assert content["file_id"] == "doc1"
-        assert content[DEPRECATION_WARNINGS_KEY]
-
-    async def test_old_name_with_new_parameter(self):
-        drive = MagicMock()
-        drive.comments.return_value.create.return_value.execute.return_value = {"id": "c1"}
-        result = await server.mcp.call_tool(
-            "add_doc_comment", {"file_id": "doc1", "content": "hi"}, _server_ctx(drive)
-        )
-        assert result.structured_content["id"] == "c1"
-        assert DEPRECATION_WARNINGS_KEY not in result.structured_content
+class TestServerArgumentValidation:
+    """Through the server's own registry and mcp's argument validation, so a call
+    made the way a client makes it is what's tested."""
 
     async def test_reply_to_comment_refuses_an_unknown_action(self):
         drive = MagicMock()
@@ -967,7 +826,6 @@ _TEXT_PARAMS = {
     "list_file_comments": ("page_token",),
     "add_file_comment": ("content", "quoted_text", "anchor"),
     "reply_to_comment": ("content",),
-    "resolve_doc_comment": ("reply_content",),
     "update_comment": ("content", "reply_id"),
     "delete_comment": ("reply_id",),
 }
@@ -1034,17 +892,6 @@ class TestJsonLookingTextReachesDriveVerbatim:
         assert "error" not in result.structured_content
         assert drive.replies.return_value.create.call_args.kwargs["body"] == {"content": content}
 
-    async def test_resolve_doc_comment_reply_content_that_parses_as_json(self):
-        drive = MagicMock()
-        drive.replies.return_value.create.return_value.execute.return_value = {"id": "r1"}
-        await server.mcp.call_tool(
-            "resolve_doc_comment",
-            {"doc_id": "d1", "comment_id": "c1", "reply_content": "[1, 2]"},
-            _server_ctx(drive),
-        )
-        body = drive.replies.return_value.create.call_args.kwargs["body"]
-        assert body == {"action": "resolve", "content": "[1, 2]"}
-
     async def test_no_page_token_sends_none(self):
         drive = MagicMock()
         drive.comments.return_value.list.return_value.execute.return_value = {"comments": []}
@@ -1054,8 +901,8 @@ class TestJsonLookingTextReachesDriveVerbatim:
 
 class TestExplicitNullStillMeansNotGiven:
     """A bare `str` refused an explicit null that `str | None` accepted (PR #1563
-    round 3): a pager sending page_token=null on its first call, or an old client of
-    the deprecated names. OptionalText reads null as "", through the server's own
+    round 3): a pager sending page_token=null on its first call, or a client sending
+    null for any optional text. OptionalText reads null as "", through the server's own
     argument parsing."""
 
     @pytest.mark.parametrize(("tool_name", "param"), _OPTIONAL_TEXT_PARAMS)
@@ -1067,11 +914,11 @@ class TestExplicitNullStillMeansNotGiven:
         parsed = tool.fn_metadata.pre_parse_json(args)
         assert getattr(tool.fn_metadata.arg_model.model_validate(parsed), param) == ""
 
-    async def test_null_page_token_through_the_old_name(self):
+    async def test_null_page_token(self):
         drive = MagicMock()
         drive.comments.return_value.list.return_value.execute.return_value = {"comments": []}
         result = await server.mcp.call_tool(
-            "list_doc_comments", {"doc_id": "d1", "page_token": None}, _server_ctx(drive)
+            "list_file_comments", {"file_id": "d1", "page_token": None}, _server_ctx(drive)
         )
         assert result.structured_content["file_id"] == "d1"
         assert drive.comments.return_value.list.call_args.kwargs["pageToken"] is None
@@ -1105,16 +952,6 @@ class TestExplicitNullStillMeansNotGiven:
         )
         assert "error" in result.structured_content
         drive.replies.assert_not_called()
-
-    async def test_null_reply_content_on_resolve_doc_comment(self):
-        drive = MagicMock()
-        drive.replies.return_value.create.return_value.execute.return_value = {"id": "r1"}
-        await server.mcp.call_tool(
-            "resolve_doc_comment",
-            {"doc_id": "d1", "comment_id": "c1", "reply_content": None},
-            _server_ctx(drive),
-        )
-        assert drive.replies.return_value.create.call_args.kwargs["body"] == {"action": "resolve"}
 
     @pytest.mark.parametrize(("tool_name", "param"), _OPTIONAL_TEXT_PARAMS)
     def test_schema_is_an_optional_string(self, tool_name, param):

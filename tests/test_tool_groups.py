@@ -130,7 +130,6 @@ class TestGroupGuards:
             "list_file_comments",
             "add_file_comment",
             "reply_to_comment",
-            "resolve_doc_comment",
             "get_file_comment",
             "update_comment",
             "delete_comment",
@@ -552,13 +551,10 @@ class TestLaunch:
     def test_off_with_all_doesnt_claim_every_tool(self):
         names, _, instructions, _ = _launch({"LOCAL_FILE_ACCESS": "off", "ENABLED_TOOLS": "all"})
         total = len(_registrations())
-        tools = [name for name in names if name not in tool_groups.RENAMED_TOOLS]
-        aliases = len(names) - len(tools)
         assert instructions.startswith(
-            f"Tools: this server loads {len(tools)} of {total} tools, plus {aliases} "
-            "deprecated aliases."
+            f"Tools: this server loads {len(names)} of {total} tools. ENABLED_TOOLS includes all"
         )
-        assert len(tools) < total
+        assert len(names) < total
 
     @pytest.mark.parametrize("value", ["ALL", "get_sheet_dta"])
     def test_an_unknown_entry_warns_and_the_server_still_starts(self, value):
@@ -609,40 +605,8 @@ class TestAuthStatusToolSelection:
             "entries": ["default"],
             "configured": False,
             "registered_tools": len(server._registered_tools),
-            # The suite registers every tool, deprecated ones and aliases included
-            # (#663, #665, #1525, #1526, #1527, #1528).
-            "deprecated_aliases": sorted(tool_groups.RENAMED_TOOLS),
-            "deprecated_tools": [
-                "add_columns",
-                "add_rows",
-                "create_bookmark",
-                "create_footer",
-                "create_header",
-                "delete_columns",
-                "delete_rows",
-                "delete_table_column",
-                "delete_table_row",
-                "duplicate_sheet",
-                "get_doc_content",
-                "get_doc_named_styles",
-                "get_sheet_formulas",
-                "hide_columns",
-                "hide_rows",
-                "insert_table_column",
-                "insert_table_row",
-                "list_folders",
-                "list_recent_files",
-                "list_shared_with_me",
-                "list_spreadsheets",
-                "resize_columns",
-                "resize_rows",
-                "resolve_doc_comment",
-                "search_spreadsheets",
-                "share_spreadsheet",
-                "unhide_columns",
-                "unhide_rows",
-                "unstar_file",
-            ],
+            "deprecated_aliases": [],
+            "deprecated_tools": [],
             # The suite runs under `all`, which hides nothing (#1750).
             "tool_search": "auto",
             "tool_search_registered": False,

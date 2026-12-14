@@ -4,14 +4,9 @@ from typing import Any, Literal
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ...deprecation import deprecated_tool
 from .invalidation import doc_invalidating
 
 logger = logging.getLogger(__name__)
-
-# Every table tool removed in favor of a *_table_row_or_column tool (#1527) goes in
-# the next feature release, per docs/design.md "Renaming or Removing a Tool".
-_ROW_OR_COLUMN_REMOVED_IN = "the next feature release"
 
 _DIMENSIONS = ("row", "column")
 
@@ -51,9 +46,8 @@ async def _send_table_request(lc, doc_id: str, request: dict[str, Any]) -> dict[
 async def _insert_table_dimension(
     lc, doc_id: str, dimension: str, table_start_index: int, index: int, after: bool
 ) -> dict[str, Any] | None:
-    """Shared implementation behind insert_table_row_or_column and
-    insert_table_row/insert_table_column, so both send the same request. Returns an
-    {"error": ...} dict, or None once the row or column is inserted."""
+    """The body of insert_table_row_or_column. Returns an {"error": ...} dict, or
+    None once the row or column is inserted."""
     error = _dimension_error(dimension)
     if error:
         return error
@@ -79,9 +73,8 @@ async def _insert_table_dimension(
 async def _delete_table_dimension(
     lc, doc_id: str, dimension: str, table_start_index: int, index: int
 ) -> dict[str, Any] | None:
-    """Shared implementation behind delete_table_row_or_column and
-    delete_table_row/delete_table_column, so both send the same request. Returns an
-    {"error": ...} dict, or None once the row or column is deleted."""
+    """The body of delete_table_row_or_column. Returns an {"error": ...} dict, or
+    None once the row or column is deleted."""
     error = _dimension_error(dimension)
     if error:
         return error
@@ -255,48 +248,6 @@ def register(tool):
             "index": index,
         }
 
-    @tool(annotations=ToolAnnotations(title="Insert Table Row", destructive_hint=True))
-    @deprecated_tool(
-        use="`insert_table_row_or_column` with `dimension='row'` (`row_index` becomes "
-        "`index`, `insert_below` becomes `after`; in the result, `row_index` becomes "
-        "`index`, beside `dimension`)",
-        removed_in=_ROW_OR_COLUMN_REMOVED_IN,
-    )
-    async def insert_table_row(
-        doc_id: str,
-        table_start_index: int,
-        row_index: int,
-        insert_below: bool = True,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Insert a row into an existing table in a Google Doc.
-
-        Use get_doc_structure to find the table's startIndex and the row_index to
-        insert relative to.
-
-        Args:
-            doc_id: The Google Doc file ID.
-            table_start_index: The startIndex of the table (from get_doc_structure).
-            row_index: The row to insert relative to.
-            insert_below: If True (default), insert below the specified row.
-                If False, insert above it.
-
-        Returns:
-            Confirmation with docId, table_start_index, and the row_index used.
-        """
-        error = await _insert_table_dimension(
-            ctx.request_context.lifespan_context,
-            doc_id,
-            "row",
-            table_start_index,
-            row_index,
-            insert_below,
-        )
-        if error:
-            return error
-        return {"docId": doc_id, "table_start_index": table_start_index, "row_index": row_index}
-
     @tool(annotations=ToolAnnotations(title="Delete Table Row or Column", destructive_hint=True))
     async def delete_table_row_or_column(
         doc_id: str,
@@ -330,84 +281,6 @@ def register(tool):
             "table_start_index": table_start_index,
             "dimension": dimension,
             "index": index,
-        }
-
-    @tool(annotations=ToolAnnotations(title="Delete Table Row", destructive_hint=True))
-    @deprecated_tool(
-        use="`delete_table_row_or_column` with `dimension='row'` (`row_index` becomes "
-        "`index`, in the call and in the result, which also gives `dimension`)",
-        removed_in=_ROW_OR_COLUMN_REMOVED_IN,
-    )
-    async def delete_table_row(
-        doc_id: str,
-        table_start_index: int,
-        row_index: int,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Delete a row from an existing table in a Google Doc.
-
-        Use get_doc_structure to find the table's startIndex and the row_index to delete.
-
-        Args:
-            doc_id: The Google Doc file ID.
-            table_start_index: The startIndex of the table (from get_doc_structure).
-            row_index: Zero-based index of the row to delete.
-
-        Returns:
-            Confirmation with docId, table_start_index, and deleted row_index.
-        """
-        error = await _delete_table_dimension(
-            ctx.request_context.lifespan_context, doc_id, "row", table_start_index, row_index
-        )
-        if error:
-            return error
-        return {"docId": doc_id, "table_start_index": table_start_index, "row_index": row_index}
-
-    @tool(annotations=ToolAnnotations(title="Insert Table Column", destructive_hint=True))
-    @deprecated_tool(
-        use="`insert_table_row_or_column` with `dimension='column'` (`column_index` becomes "
-        "`index`, `insert_right` becomes `after`; in the result, `column_index` "
-        "becomes `index`, beside `dimension`)",
-        removed_in=_ROW_OR_COLUMN_REMOVED_IN,
-    )
-    async def insert_table_column(
-        doc_id: str,
-        table_start_index: int,
-        column_index: int,
-        insert_right: bool = True,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Insert a column into an existing table in a Google Doc.
-
-        Use get_doc_structure to find the table's startIndex and the column_index to
-        insert relative to.
-
-        Args:
-            doc_id: The Google Doc file ID.
-            table_start_index: The startIndex of the table (from get_doc_structure).
-            column_index: The column to insert relative to.
-            insert_right: If True (default), insert to the right of the specified column.
-                If False, insert to the left.
-
-        Returns:
-            Confirmation with docId, table_start_index, and the column_index used.
-        """
-        error = await _insert_table_dimension(
-            ctx.request_context.lifespan_context,
-            doc_id,
-            "column",
-            table_start_index,
-            column_index,
-            insert_right,
-        )
-        if error:
-            return error
-        return {
-            "docId": doc_id,
-            "table_start_index": table_start_index,
-            "column_index": column_index,
         }
 
     @tool(annotations=ToolAnnotations(title="Merge Table Cells", destructive_hint=True))
@@ -488,44 +361,4 @@ def register(tool):
             "column_index": column_index,
             "row_span": row_span,
             "column_span": column_span,
-        }
-
-    @tool(annotations=ToolAnnotations(title="Delete Table Column", destructive_hint=True))
-    @deprecated_tool(
-        use="`delete_table_row_or_column` with `dimension='column'` (`column_index` becomes "
-        "`index`, in the call and in the result, which also gives `dimension`)",
-        removed_in=_ROW_OR_COLUMN_REMOVED_IN,
-    )
-    async def delete_table_column(
-        doc_id: str,
-        table_start_index: int,
-        column_index: int,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Delete a column from an existing table in a Google Doc.
-
-        Use get_doc_structure to find the table's startIndex and the column_index to delete.
-
-        Args:
-            doc_id: The Google Doc file ID.
-            table_start_index: The startIndex of the table (from get_doc_structure).
-            column_index: Zero-based index of the column to delete.
-
-        Returns:
-            Confirmation with docId, table_start_index, and deleted column_index.
-        """
-        error = await _delete_table_dimension(
-            ctx.request_context.lifespan_context,
-            doc_id,
-            "column",
-            table_start_index,
-            column_index,
-        )
-        if error:
-            return error
-        return {
-            "docId": doc_id,
-            "table_start_index": table_start_index,
-            "column_index": column_index,
         }

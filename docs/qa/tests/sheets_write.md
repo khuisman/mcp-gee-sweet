@@ -529,30 +529,38 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"!!!BadRange!!!": [["x"]]}` → `{"error": "<HttpError 400 … Invalid data[0]: Unable to parse range: Sales!!!!BadRange!!!>"}`; no write.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `batch_update_cells(sheet="Sales", ranges={"!!!BadRange!!!": [["x"]]})` → `{"error":"<HttpError 400 … Invalid data[0]: Unable to parse range: 'Sales'!!!!BadRange!!!>"}`, not a raw exception; Sales re-read unchanged.
+
 ---
 
-## `add_rows`
+## `add_rows_or_columns` (rows)
 
 ### TC-W10: Add row at beginning (no position specified)
 
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
+
 **Prompt**
-> "Add 1 row at the very beginning of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1 row at the very beginning of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1)`"
 
 **Checks**
 - New blank row appears above the current row 1 (headers pushed to row 2)
-- `inheritFromBefore=False` (inserting at index 0 — no row above to inherit from)
+- `inheritFromBefore=False` (inserting at index 0 — no row above to inherit from; `TestRowsOrColumnsTools::test_add_defaults_to_the_beginning_without_inheriting`)
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_rows(Sales, 1)` (deprecated alias, still listed) → row 1 blank, "Product" header in row 2. inheritFromBefore=False is code-level (index 0 has no row above), not separately observable.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On a copy of Sales (`KitW`), `add_rows_or_columns(dimension="rows", count=1)` → row 1 blank, Product header in row 2, data below it unchanged. `inheritFromBefore=False`: the new row's cells took the header's LEFT alignment (the row after it), and `test_add_defaults_to_the_beginning_without_inheriting` passes. Row removed after.
+
 ---
 
 ### TC-W11: Add row at explicit position ⚠️ destructive
 
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
+
 **Prompt**
-> "Add 1 row after row 3 of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1 row after row 3 of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1, start=3)`"
 
 **Checks**
 - New blank row at position 4
@@ -568,17 +576,21 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — (layout restored first) `add_rows(count=1, start_row=3)` → row 4 blank; Donut/Gizmo/Totals shifted to rows 5–7; Totals formulas auto-adjusted to `=SUM(B2:B6)`.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On `KitW` (layout restored), `start=3` → row 4 blank; Donut/Gizmo/Totals shifted to rows 5–7, Totals formulas auto-adjusted to `=SUM(B2:B6)`. Row removed after.
+
 ---
 
-### TC-W12: start_row=0 — inheritFromBefore=False
+### TC-W12: start=0 — inheritFromBefore=False
+
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
 
 **Prompt**
-> "Add 1 row at position 0 (the very first row) of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1 row at position 0 (the very first row) of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1, start=0)`"
 
 **Checks**
 - Row inserted at the top
 - `inheritFromBefore` is False (0 is not > 0)
-- 🔍 **Product decision:** is `start_row=0` meaningfully different from `start_row=None`?
+- 🔍 **Product decision:** is `start=0` meaningfully different from `start=None`?
 
 **Result (2026-09-04) ✅ PASS**
 add 1 row start_row=0 → inserted at top, same as no-position. inheritFromBefore request shape unit-level
@@ -590,12 +602,16 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `start_row=0` inserted another blank row at the top (header moved from row 2 to row 3): same as no position. 🔍 start_row=0 and None behave identically.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `start=0` → blank row 1, header to row 2: the same result as no position. Its cells took the header's LEFT alignment, from the row after (inheritFromBefore False). 🔍 `start=0` and `None` behave identically.
+
 ---
 
-### TC-W13: start_row=1 — inheritFromBefore=True
+### TC-W13: start=1 — inheritFromBefore=True
+
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
 
 **Prompt**
-> "Add 1 row at position 1 in the Sales sheet of {SPREADSHEET_ID}"
+> "Add 1 row at position 1 in the Sales sheet of {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1, start=1)`"
 
 **Checks**
 - Row inserted at index 1 (after the first row)
@@ -611,12 +627,16 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `start_row=1` → blank row 2. New row's cells have userEnteredFormat horizontalAlignment LEFT (from header row 1); the Widget row's B–D have RIGHT + NUMBER, so it inherited from the row above.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `start=1` → blank row 2 whose cells have LEFT alignment from the header row above, while Widget's B–D are RIGHT, so it inherited from the row before. Row removed after.
+
 ---
 
 ### TC-W14: Add multiple rows at once
 
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
+
 **Prompt**
-> "Add 5 blank rows at the end of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 5 blank rows at the end of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=5, start=<the sheet's current row count>)`"
 
 **Checks**
 - 5 new rows appear
@@ -632,12 +652,16 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_rows(count=5, start_row=996)` (end) succeeded; with TC-W16 after it rowCount went 996→2001 (996+5+1000). Data rows 1–6 unchanged.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `count=5, start=996` (KitW's row count) → used range grew to A1:AB1001; data rows 1–6 unchanged.
+
 ---
 
 ### TC-W15: Invalid sheet name
 
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
+
 **Prompt**
-> "Add 1 row to a sheet called 'NoSuchSheet' in {SPREADSHEET_ID}"
+> "Call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"NoSuchSheet\", dimension=\"rows\", count=1)` and report the raw result"
 
 **Checks**
 - Returns `{"error": ...}` without calling the Sheets API
@@ -653,12 +677,16 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"error": "Sheet 'NoSuchSheet' not found"}`, no exception.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `add_rows_or_columns(sheet="NoSuchSheet", dimension="rows", count=1)` → `{"error":"Sheet 'NoSuchSheet' not found"}`, no exception.
+
 ---
 
 ### TC-W16: Large count value
 
+Moved to `add_rows_or_columns` by #1621: `add_rows` was removed.
+
 **Prompt**
-> "Add 1000 rows to the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1000 rows to the Sales sheet in {SPREADSHEET_ID}, at the end so the copy stays usable: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"rows\", count=1000, start=<the sheet's current row count>)`"
 
 **Checks**
 - Succeeds or returns a clear API limit error
@@ -674,14 +702,18 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_rows(count=1000, start_row=1001)` succeeded (rowCount → 2001), no cap, no API error. Inserted at the end to keep the copy usable. 🔍 Tool doesn't cap count.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `count=1000, start=1001` on KitW → succeeded, grid now A1:AB2001, data rows unchanged; no cap and no API error. 🔍 The tool doesn't cap `count`. KitW deleted after.
+
 ---
 
-## `add_columns`
+## `add_rows_or_columns` (columns)
 
 ### TC-W17: Add column at beginning (no position specified)
 
+Moved to `add_rows_or_columns` by #1621: `add_columns` was removed.
+
 **Prompt**
-> "Add 1 column at the very beginning of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1 column at the very beginning of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=1)`"
 
 **Checks**
 - New blank column A; existing columns shift right (Product moves to B)
@@ -697,12 +729,16 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `add_columns(Sales, 1)` (deprecated alias) → A blank, Product in B.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On a fresh copy (`KitWC`), `add_rows_or_columns(dimension="columns", count=1)` → A blank, Product in B.
+
 ---
 
-### TC-W18: start_column=0 — inheritFromBefore=False
+### TC-W18: start=0 — inheritFromBefore=False
+
+Moved to `add_rows_or_columns` by #1621: `add_columns` was removed.
 
 **Prompt**
-> "Add 1 column at position 0 of the Sales sheet in {SPREADSHEET_ID}"
+> "Add 1 column at position 0 of the Sales sheet in {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=1, start=0)`"
 
 **Checks**
 - Column inserted at the leftmost position
@@ -718,12 +754,16 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `start_column=0` → another blank leftmost column (Product moved to C). inheritFromBefore=False is code-level.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `start=0` → another blank leftmost column, Product moved to C. inheritFromBefore False is in the request builder (`test_add_defaults_to_the_beginning_without_inheriting` covers the `start=None` form; 0 takes the same branch). Columns removed after.
+
 ---
 
-### TC-W19: start_column=1 — inheritFromBefore=True
+### TC-W19: start=1 — inheritFromBefore=True
+
+Moved to `add_rows_or_columns` by #1621: `add_columns` was removed.
 
 **Prompt**
-> "Add 1 column at position 1 in the Sales sheet of {SPREADSHEET_ID}"
+> "Add 1 column at position 1 in the Sales sheet of {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=1, start=1)`"
 
 **Checks**
 - Column inserted after column A
@@ -739,12 +779,16 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — (after restoring) `start_column=1` → blank B, Q1 in C. New B2 has no number format/alignment (like A2) while C2 "100" has RIGHT + NUMBER, and B's width is 52 px like A's: inherited from the column before.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `start=1` → blank B, Q1 in C. New B has width 52 px like A (C is 28), B2 has no number format or alignment like A2 while C2 has RIGHT + NUMBER: inherited from the column before. Column removed after.
+
 ---
 
 ### TC-W20: Add multiple columns
 
+Moved to `add_rows_or_columns` by #1621: `add_columns` was removed.
+
 **Prompt**
-> "Add 3 columns at position 2 in the Sales sheet of {SPREADSHEET_ID}"
+> "Add 3 columns at position 2 in the Sales sheet of {SPREADSHEET_ID}: call `add_rows_or_columns(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", dimension=\"columns\", count=3, start=2)`"
 
 **Checks**
 - 3 new blank columns inserted at the correct position
@@ -759,6 +803,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_columns(count=3, start_column=2)` → C, D, E blank; Q1/Q2/Q3 moved to F/G/H.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — (after restoring) `add_columns(count=3, start_column=2)` → C, D, E blank; Q2/Q3 moved to F/G (Product/Q1 stay A/B). Columns removed afterward.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `count=3, start=2` → Product, Q1, then C–E blank, Q2/Q3 moved to F/G. KitWC deleted after.
 
 ---
 
