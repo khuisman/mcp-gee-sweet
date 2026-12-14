@@ -7266,10 +7266,14 @@ class TestFindInDoc:
         assert [r["matched_text"] for r in results] == ["needle"]
 
     async def test_a_long_literal_search_times_out_without_blocking_the_loop(self, monkeypatch):
-        # #1867: "a" * 5000 + "b" over 100,000 a's measured 1.6 s on the event loop.
+        # #1867: "a" * 5000 + "b" over 10,000,000 a's. The 100,000-character
+        # version completed inside the 1-second timeout on fast CI runners, so
+        # the search never reached the error path; 10 million characters times
+        # the 5,001-character literal is ~50 billion byte comparisons, which
+        # cannot finish within a second on any machine.
         monkeypatch.setattr(regex_search, "REGEX_TIMEOUT_SECONDS", 1.0)
         monkeypatch.setattr(content_module, "_LITERAL_SEARCH_WORK_LIMIT", 0)
-        doc, _ = _build_doc_body([["a" * 100000 + "\n"]])
+        doc, _ = _build_doc_body([["a" * 10000000 + "\n"]])
         ctx = self._ctx(self._docs_svc(doc))
 
         search = asyncio.create_task(
