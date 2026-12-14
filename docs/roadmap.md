@@ -773,6 +773,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 
 - [x] Anchor docs: five wording nits from the review of community PR #1737. A review follow-up; a community PR closed it, so it ships in velociraptor (Kai, 2026-12-07) ([#1744](https://github.com/khuisman/mcp-gee-sweet/issues/1744)) (PR #1749)
 - [x] Windows: the degraded-start message and other path messages show a configured path with doubled backslashes; paths now print as written. A review follow-up; a community PR closed it, so it ships in velociraptor (Kai, 2026-12-07) ([#1747](https://github.com/khuisman/mcp-gee-sweet/issues/1747)) (PR #1748)
+- [x] `cache._open` deletes the shared cache DB on any connect error, under other live processes. `wrong/narrow, observed` (in PR #1881's QA); placed in troodon, but a community PR closed it, so it ships in velociraptor (Kai, 2026-12-14) ([#1882](https://github.com/khuisman/mcp-gee-sweet/issues/1882)) (PR #1887)
 
 ### troodon — HTML and Markdown fidelity _(queued, label [`troodon`](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3Atroodon); gets its number at the cut)_
 
@@ -802,7 +803,6 @@ Queued after _velociraptor_ (maintainer, 2026-12-07): the HTML-input cluster hea
 - [ ] `insert_doc_table` inside a table cell can return a different table's indices. `wrong/narrow, observed`; from community PR #1851's review ([#1862](https://github.com/khuisman/mcp-gee-sweet/issues/1862))
 - [ ] A blocked download destination's path shows as `repr` (doubled backslashes on Windows). `loud/narrow, observed`; from PR #1838's review ([#1842](https://github.com/khuisman/mcp-gee-sweet/issues/1842))
 - [ ] Drive-import uploads keep a `.md` file's front matter when the file starts with two byte-order marks. `wrong/rare, observed`; from PR #1865's review ([#1868](https://github.com/khuisman/mcp-gee-sweet/issues/1868))
-- [ ] `cache._open` deletes the shared cache DB on any connect error, under other live processes. `wrong/narrow, observed` (in PR #1881's QA); velociraptor's fill is locked, so the next open fill. Community PR #1887 claims it ([#1882](https://github.com/khuisman/mcp-gee-sweet/issues/1882))
 
 **Converter routing for Markdown uploads** _(from #1113's design, `docs/design/md-upload-converter-routing.md`; placed in troodon by the maintainer 2026-12-09)_
 
