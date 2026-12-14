@@ -2236,3 +2236,112 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-12-08) ✅ PASS — PR #1819 QA round 2 (Sky) @ 10d14280, `mcp-gee-sweet-sky` (OAuth)** — every step as written. Steps 2–4: the same busy periods and free slots as round 1. Step 5: `{"error": "time_min: not an RFC 3339 date-time: '2030-04-01T09:00:00'. Use RFC 3339 with an offset, ..."}`. Step 6: exactly `{"error": "time_max: day is out of range for month: '2030-02-30T17:00:00-07:00'"}`, with no format hint. Also run outside the steps: `time_min="2030-04-01T25:00:00-07:00"` returned `time_min: hour must be in 0..23: '…'`, and `time_max="…T17:00:00+24:00"` returned `time_max: offset must be a timedelta strictly between …: '…'`. Both name the bound and the value. Event deleted.
 
 ---
+
+## `respond_to_event`
+
+Every case here runs on the OAuth server: a service account can't be invited (`forbiddenForServiceAccounts`) and has no primary calendar. `{QA}` is `TEST_GMAIL_ADDRESS`, the OAuth account itself, and `{SENDER}` is `TEST_GMAIL_SENDER_ADDRESS` (see `gmail.md`). The `@example.com` guests are never emailed: `create_event` sends no invitations, and every `respond_to_event` call below passes `send_updates="none"`.
+
+### TC-CAL89: Accept, decline and tentative change only the account's own entry; the comment is saved, kept and cleared (#1207) ⚠️ destructive ⚠️ requires-oauth
+
+**Prompt**
+> (none: the steps below are tool calls)
+
+**Steps**
+1. `create_event(calendar_id="primary", summary="TC-CAL89 invite", start="2030-05-01T10:00:00Z", end="2030-05-01T10:30:00Z", attendees=[{QA}, "tc-cal89-a@example.com", "tc-cal89-b@example.com"])`. Record its `id` as `{EVENT_A}`
+2. `get_event(calendar_id="primary", event_id={EVENT_A})`. Record every attendee's `response`
+3. `respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="accepted", send_updates="none")`
+4. `respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="declined", comment="TC-CAL89 note", send_updates="none")`
+5. `respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="tentative", send_updates="none")`
+6. `respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="tentative", comment="", send_updates="none")`
+7. `get_event(calendar_id="primary", event_id={EVENT_A})`
+
+**Checks**
+- Step 3: `response: "accepted"`, `attendee_email` is `{QA}`, `event_id` is `{EVENT_A}`
+- Step 4: `response: "declined"`, `comment: "TC-CAL89 note"`
+- Step 5: `response: "tentative"`, and `comment` is still `"TC-CAL89 note"` (omitting `comment` keeps it)
+- Step 6: `comment` is `null` (`""` clears it)
+- Step 7: `{QA}`'s `response` is `tentative`; both `@example.com` guests are still listed, with the same `response` as in step 2; no attendee was added or dropped
+
+**Cleanup:** `delete_event` for `{EVENT_A}`.
+
+---
+
+### TC-CAL90: One occurrence of a recurring event is answered alone; the series ID answers the series (#1207) ⚠️ destructive ⚠️ requires-oauth
+
+**Prompt**
+> (none: the steps below are tool calls)
+
+**Steps**
+1. `create_event(calendar_id="primary", summary="TC-CAL90 series", start="2030-05-06T10:00:00Z", end="2030-05-06T10:30:00Z", timezone="UTC", recurrence=["RRULE:FREQ=DAILY;COUNT=3"], attendees=[{QA}, "tc-cal90-a@example.com", "tc-cal90-b@example.com"])`. Record its `id` as `{SERIES}`
+2. `list_events(calendar_id="primary", time_min="2030-05-06T00:00:00Z", time_max="2030-05-09T00:00:00Z", query="TC-CAL90")`. Record the second occurrence's `id` (ending `_20300507T100000Z`) as `{INSTANCE}`
+3. `respond_to_event(calendar_id="primary", event_id={INSTANCE}, response="declined", comment="only the 7th", send_updates="none")`
+4. Repeat step 2's `list_events`
+5. `respond_to_event(calendar_id="primary", event_id={SERIES}, response="accepted", send_updates="none")`
+6. Repeat step 2's `list_events`
+
+**Checks**
+- Step 3: `response: "declined"`, `event_id` is `{INSTANCE}`
+- Step 4: on the 7th, `{QA}` is `declined`; on the 6th and 8th, `{QA}` is still `needsAction`; the `@example.com` guests are `needsAction` on all three
+- Step 5: `response: "accepted"`, `event_id` is `{SERIES}`
+- Step 6: `{QA}` is `accepted` on all three occurrences, the 7th included (answering the series replaces an answer given to one occurrence, as the docstring says); the other guests are unchanged
+
+**Cleanup:** `delete_event` for `{SERIES}`.
+
+---
+
+### TC-CAL91: An event the account isn't a guest of, or invalid arguments, return an error and change nothing (#1207) ⚠️ destructive ⚠️ requires-oauth
+
+**Prompt**
+> (none: the steps below are tool calls)
+
+**Steps**
+1. `create_event(calendar_id="primary", summary="TC-CAL91 not a guest", start="2030-05-12T10:00:00Z", end="2030-05-12T10:30:00Z", attendees=["tc-cal91-a@example.com", "tc-cal91-b@example.com"])`. Record its `id` as `{EVENT_A}`
+2. `respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="accepted", send_updates="none")`
+3. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL91 no guests", start="2030-05-12T11:00:00Z", end="2030-05-12T11:30:00Z")`. Record its `id` as `{EVENT_B}`
+4. `respond_to_event(calendar_id={CALENDAR_ID}, event_id={EVENT_B}, response="accepted", send_updates="none")`
+5. `respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="maybe")`
+6. `respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="accepted", send_updates="true")`
+7. `get_event(calendar_id="primary", event_id={EVENT_A})`
+
+**Checks**
+- Step 2: `{"error"}` saying the account organizes the event but isn't on its guest list, ending "Nothing was changed."
+- Step 4: `{"error"}` (either the organizer message or "You aren't a guest of this event"), ending "Nothing was changed."
+- Step 5: `{"error": "Invalid response 'maybe'. Must be one of: accepted, declined, tentative"}`
+- Step 6: `{"error": "Invalid send_updates 'true'. Must be one of: all, externalOnly, none"}`
+- Step 7: exactly the two `@example.com` guests, both `needsAction`; `{QA}` wasn't added
+
+**Cleanup:** `delete_event` for `{EVENT_A}` and `{EVENT_B}`.
+
+---
+
+### TC-CAL92: Answering a real invitation from another account keeps the organizer's and the other guests' responses (#1207) ⚠️ destructive ⚠️ requires-oauth ⚠️ cross-mailbox
+
+**Setup (by hand, as `{SENDER}`):** in Google Calendar signed in as `{SENDER}`, create "TC-CAL92 invite" on 2030-05-20, 10:00–10:30 UTC, with guests `{QA}`, `tc-cal92-a@example.com` and `tc-cal92-b@example.com`, and send the invitation. `{SENDER}`, the organizer, is `accepted`. No tool can make this event: the QA account would be its organizer, not a guest.
+
+**Prompt**
+> (none: the steps below are tool calls)
+
+**Steps**
+1. `list_events(calendar_id="primary", time_min="2030-05-20T00:00:00Z", time_max="2030-05-21T00:00:00Z", query="TC-CAL92")`. Record the event's `id` as `{EVENT_A}` and every attendee's `response`
+2. `respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="accepted", comment="TC-CAL92 yes", send_updates="none")`
+3. Repeat step 1's `list_events`
+4. `respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="declined", send_updates="none")`
+5. Repeat step 1's `list_events`
+
+**Checks**
+- Step 2: `response: "accepted"`, `comment: "TC-CAL92 yes"`, `attendee_email` is `{QA}`
+- Step 3: `{QA}` is `accepted`; `{SENDER}` is still `accepted` and both `@example.com` guests keep their step-1 responses; no attendee was added or dropped
+- Step 4: `response: "declined"`, `comment` still `"TC-CAL92 yes"`
+- Step 5: `{QA}` is `declined`; every other attendee as in step 1
+- By hand as `{SENDER}`: the organizer's copy of the event shows `{QA}` as declined, with the note `TC-CAL92 yes` (the answer reached the organizer, not only the guest's own copy)
+
+**Cleanup:** as `{SENDER}`, delete the event (without notifying guests).
+
+---
+
+### TC-CAL93: `respond_to_event`'s request handling (#1207) (unit test)
+
+**Run:** `uv run python -m pytest tests/test_calendar.py -k "TestRespondToEvent or TestGetCalendar" -q`
+
+**Checks**
+- All pass. They cover: only the account's own entry is sent, whole, with `attendeesOmitted: true`; the write carries the read's etag as `If-Match`, and a 412 re-reads and retries, giving up with an error after `_RESPOND_ATTEMPTS`; `send_updates` is passed through as `sendUpdates` and omitted when not given; an entry addressed to anyone but the signed-in account (a calendar shared with it) is refused; a write Google didn't keep is reported as an error
