@@ -206,11 +206,17 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
 _WAL_RETRY_SECONDS = 5.0
 
 
+# _open's own retry: its failure may belong to another process's live
+# connection, so "briefly" is the word — _enable_wal's longer deadline covers
+# the lock waits inside the open (#1882).
+_OPEN_RETRY_SECONDS = 1.0
+
+
 def _enable_wal(conn: sqlite3.Connection) -> None:
     """Switch to WAL, retrying while another opener holds the file. Switching a new
     DB's journal mode needs a lock SQLite won't wait for (the busy handler isn't
     called), so two processes opening it at once can get "database is locked",
-    which _open would answer by deleting the file. A no-op once the file is WAL."""
+    which _open would once have answered by deleting the file."""
     deadline = time.monotonic() + _WAL_RETRY_SECONDS
     while True:
         try:
@@ -241,6 +247,46 @@ def _connect(path: str) -> sqlite3.Connection:
     return conn
 
 
+def _connect_retrying(db_path: str) -> sqlite3.Connection:
+    """_connect, retrying briefly while the failure reads transient — a disk I/O
+    error or a lock, the signature of another process maintaining the shared DB
+    under this open (#1882). Raises the last error past the deadline."""
+    deadline = time.monotonic() + _OPEN_RETRY_SECONDS
+    while True:
+        try:
+            return _connect(db_path)
+        except sqlite3.OperationalError as e:
+            message = str(e)
+            if "disk I/O error" not in message and "locked" not in message:
+                raise
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
+def _file_reads_corrupt(db_path: str) -> bool:
+    """Whether a fresh connection opens the file and reads it as corrupt — the
+    only condition under which _open deletes the shared file (#1882). A check
+    that fails with a lock or an I/O error doesn't count: that failure may
+    belong to another process's live connection, not to the file."""
+    try:
+        conn = sqlite3.connect(db_path)
+    except sqlite3.OperationalError:
+        return False
+    except sqlite3.Error:
+        return True
+    try:
+        try:
+            (verdict,) = conn.execute("PRAGMA quick_check").fetchone()
+        except sqlite3.OperationalError:
+            return False
+        except sqlite3.Error:
+            return True
+    finally:
+        conn.close()
+    return verdict != "ok"
+
+
 def _open(db_path: str) -> sqlite3.Connection:
     # Each cache class holds its own connection to the same DB file. WAL mode lets
     # them read concurrently without blocking each other. All cache I/O is synchronous
@@ -256,21 +302,38 @@ def _open(db_path: str) -> sqlite3.Connection:
         # Another user's file or directory, a symlink, or a directory that can't be
         # created (e.g. a container user with no home). Never deleted.
         logger.warning("Cache file not usable (%s), falling back to :memory:", exc)
-    except sqlite3.OperationalError as exc:
-        # Stale/read-only/corrupted files (e.g. left by Docker with wrong perms).
-        # Try deleting and recreating; if that also fails, fall back to :memory:.
-        if db_path != ":memory:":
-            for suffix in ("", "-shm", "-wal"):
-                path = db_path + suffix
-                with contextlib.suppress(OSError):
-                    os.remove(path)
-            logger.warning("Cache file unusable (%s), deleted and retrying: %s", exc, db_path)
-            try:
-                return _connect(db_path)
-            except (OSError, sqlite3.OperationalError) as exc2:
-                logger.warning("Cache file still unusable (%s), falling back to :memory:", exc2)
-        else:
+    except sqlite3.Error as exc:
+        # Any sqlite failure from the open itself: a corrupt file ("file is not a
+        # database", a failed quick_check) or an operational one. The default DB
+        # is shared by every server process of the same user, so deleting it
+        # happens under other live connections and needs the file to be unusable,
+        # not the open (#1882): a transient error (a disk I/O error, a lock) is
+        # retried briefly, the file is deleted only when a fresh connection reads
+        # it as corrupt, and anything else falls back to :memory: with the shared
+        # file left alone.
+        if db_path == ":memory:":
             logger.warning("In-memory cache failed to initialise (%s)", exc)
+        else:
+            try:
+                return _connect_retrying(db_path)
+            except (OSError, sqlite3.Error) as retry_exc:
+                exc = retry_exc
+            if _file_reads_corrupt(db_path):
+                for suffix in ("", "-shm", "-wal"):
+                    path = db_path + suffix
+                    with contextlib.suppress(OSError):
+                        os.remove(path)
+                logger.warning("Cache file corrupt (%s), deleted and retrying: %s", exc, db_path)
+                try:
+                    return _connect(db_path)
+                except (OSError, sqlite3.Error) as exc2:
+                    logger.warning("Cache file still unusable (%s), falling back to :memory:", exc2)
+            else:
+                logger.warning(
+                    "Cache open failed (%s), the file passes quick_check, not deleting it, "
+                    "falling back to :memory:",
+                    exc,
+                )
     return _connect(":memory:")
 
 
