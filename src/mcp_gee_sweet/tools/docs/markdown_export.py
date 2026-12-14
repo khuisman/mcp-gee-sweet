@@ -8,6 +8,29 @@ the Docs API structure into this project's own AST (doc_to_ast.py) and serialize
 that AST to Markdown (ast_to_markdown.py) — symmetric with the write direction and
 reuses the exact node types/mapping the write pipeline already trusts. See
 docs/design/doc-to-markdown.md for the full decision writeup.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+The read side is `get_doc_as_markdown`, with opt-in `include_comments` for non-resolved
+comments via the Drive `comments` resource. `get_doc_as_markdown` reads the document
+through the doc cache (`markdown_export._read_document`, #1527), which holds the raw
+`documents().get()` resource, so conversion and comments run on every call. Under
+`CACHE_VALIDATE_MODIFIED_TIME` an entry is served only while the Docs API's `revisionId`
+matches the one it was stored at, never against Drive's `modifiedTime`, which lags a
+Docs edit by minutes and missed edits made outside this server (PR #1548 QA round 1). An
+entry lasts at most `_REVISION_ID_MAX_AGE` (a revisionId is guaranteed for 24 hours),
+one with `inlineObjects` at most `_IMAGE_DOCUMENT_MAX_AGE`, since its image URLs expire,
+and a document over `cache.MAX_DOCUMENT_BYTES` isn't stored, since cache I/O runs on the
+event loop. It walks `documents().get()` into the same AST the write side uses and
+serializes that to Markdown, instead of cleaning up Google's styled HTML export
+(`docs/design/doc-to-markdown.md`).
+
+The read side is three modules, doc_to_ast.py, ast_to_markdown.py and
+markdown_export.py, and each one's docstring holds the rules for its own part.
+
+History: docs/design/module-history.md#toolsdocsdoc_to_astpy--docsast_to_markdownpy--docsmarkdown_exportpy
 """
 
 import asyncio

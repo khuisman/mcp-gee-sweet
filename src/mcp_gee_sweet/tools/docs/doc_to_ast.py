@@ -1,4 +1,4 @@
-"""Docs API `documents().get()` response -> this project's own AST (docs/ast.py).
+r"""Docs API `documents().get()` response -> this project's own AST (docs/ast.py).
 
 The read-side inverse of emitter.py's AST -> Docs API requests: walks the live
 document structure into the same node types the write pipeline (html_parser.py
@@ -8,6 +8,44 @@ direction, just run backwards.
 
 Only the document's default tab is read (matches get_doc_structure's existing
 scope) — multi-tab documents (includeTabsContent) are out of scope here too.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Links come from `_link_url`, shared by text runs and images, which rebuilds a heading or
+bookmark link (reported by ID, with no `url`) as a same-document URL.
+
+`_text_run_to_run` turns every `"\v"` (soft break) into `"\n"`, and a plain run's `"\n"`
+renders as `<br>` with edge breaks outside its link (#1057);
+`get_doc_structure`/`find_in_doc` still decode only Courier New runs
+(`decode_code_run_text`). A nested table renders a placeholder note, except the
+emitter's quote-bar wrapper (#1122), recognized by its whole signature
+(`_quote_bar_wrapped`), which reads as the quoted table it holds, placed by the indent
+its cell's first paragraph records; the newline `insertTable` put before it is dropped
+before the table is placed (`_ListItemContext.discard`), or it would end the quote,
+except an unquoted one after a quoted table, which keeps two quotes apart
+(`_ends_a_quoted_table`).
+
+An ordered item renders its ordinal from `BulletItem.number`, which `document_to_ast`
+counts per `listId` and nesting level over body paragraphs, never per contiguous run,
+since a table or paragraph between two items doesn't restart a Docs list (#1208).
+`startNumber` 0 means 1 only for lettered and Roman levels.
+
+A block inside a list item (#1302, the inverse of #1094) is found by indent in
+`doc_to_ast._ListItemContext`: a non-bullet paragraph after an item with `indentStart ==
+indentFirstLine` at that item's level's text indent (or a shallower level's), plus 36pt
+per quote level, gets that level as `list_depth`, with its quote depth counted from the
+text indent, not the margin. It tracks the `listId` open at each depth, since a sublist
+of the other type has its own (#1072). A table (no indent in the API) and a quote whose
+indent also reads as a deeper margin quote wait: they're inside an item only when the
+list goes on after them (an item of a list open at that depth, a sublist nested under
+the last item, or a plainly in-item block), else outside as read.
+
+The read side is three modules, doc_to_ast.py, ast_to_markdown.py and
+markdown_export.py, and each one's docstring holds the rules for its own part.
+
+History: docs/design/module-history.md#toolsdocsdoc_to_astpy--docsast_to_markdownpy--docsmarkdown_exportpy
 """
 
 from __future__ import annotations

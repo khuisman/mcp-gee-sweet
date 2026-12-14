@@ -28,6 +28,50 @@ http(s):// URI is deliberately out of scope — fetching arbitrary external cont
 to validate it, or re-hosting a downscaled copy somewhere Google can fetch it from, is a
 bigger behavior change than this fix warrants; see rewrite_too_large_error for the
 fallback that still applies there.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Tools (`insert_inline_image`, `insert_local_images`) plus the size validation,
+downscaling, and error rewriting shared by every `insertInlineImage` call site. The Docs
+backend fetches an image anonymously, so `insert_inline_image` shares a `drive_file_id`
+`anyone`/`reader` itself for the insert, through the same lifecycle as the Markdown
+path, and revokes it after unless `revoke_sharing=False` (#1183). A failed share there
+doesn't fail the call: the insert is still tried, since a viewer of an already-public
+file can't share it, and `share_error` says why. A share that failed without a 4xx may
+have landed, so `share_image_file` reads the permissions back and returns a new anyone
+grant as the call's own, to revoke. Drive gives every anyone grant the same ID, so a
+pre-existing file an edit shares (a `drive_file_id` or `drive:` source) is held
+process-wide through `ImageShareLifecycle.hold()` from before its permissions are read
+until its revoke has landed; anything between `hold()` and `edit()` must either be
+synchronous or call `release()` on every exit (PR #1679 QA round 1,
+`docs/design/image-share-lifecycle.md`). Google's limits are 25 megapixels, 50MB,
+PNG/JPEG/GIF, and its own error names neither. `check_image_file` checks both limits
+before any upload, share, or embed call, reading only `stat()` and the header (it builds
+Pillow's format plugin directly, since `Image.open`'s decompression-bomb guard would
+skip huge headers); `check_drive_image_metadata` does the same for Drive sources from
+metadata. `auto_downscale` (default `False`) is opt-in: `downscale_drive_file` makes a
+`" (resized)"` copy and never mutates the original, and `prepare_local_image` uploads
+resized bytes for a local path. `downscale_image_bytes` runs via `asyncio.to_thread`,
+declines animated GIFs (returns `None`), and iterates when bytes, not pixels, are over.
+A bare `http(s)://` source is deliberately never fetched to pre-check; it gets
+`rewrite_too_large_error`, which names both limits because it can't tell which one was
+hit. `ImageShareLifecycle` is the one temporary-share lifecycle for an image-embedding
+doc edit, used by `_apply_doc_content`, `insert_local_images` (#908) and
+`insert_inline_image` (#1183); route any new one through it rather than hand-rolling the
+steps (`docs/design/image-share-lifecycle.md`). `resolve()` runs the uploads/shares as a
+shielded gather and marks dirty every folder a result names in `created_in` (a resized
+`drive:` copy lands next to its original, not in the target folder; #666). `async with
+edit():` checkpoints before the first edit request (#904), marks the doc dirty on every
+exit and again when an abandoned request lands (#907), then revokes, shielded, and
+checkpoints again so a cancellation held off by the revoke's shield is still raised and
+logged. So a cancellation can surface after the edit fully landed: `edit_completed`
+tells a caller which, and `_replace_doc_content` passes its own lifecycle
+(`_apply_doc_content(lifecycle=...)`) so that case discards its backup copy instead of
+keeping it.
+
+History: docs/design/module-history.md#toolsdocsimagespy
 """
 
 from __future__ import annotations

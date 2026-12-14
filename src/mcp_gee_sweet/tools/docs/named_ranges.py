@@ -1,3 +1,15 @@
+"""Docs named-range tool.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Helper (`_create_named_range`) and tools (`create_named_range`, whose omitted
+`end_index` spans one character, #1527), extracted out of `content.py` (#371) since
+they're fully self-contained. Its output isn't a link target (only UI-created
+bookmarks/headings are).
+"""
+
 import logging
 from typing import Any
 
