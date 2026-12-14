@@ -15,6 +15,7 @@ import anyio
 import openpyxl
 import pytest
 from googleapiclient.errors import HttpError
+from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_gee_sweet.local_files import shown_path
 from mcp_gee_sweet.tools import atomic_write, response_limits
@@ -90,16 +91,18 @@ class TestUploadFile:
             "webViewLink": "https://example.com",
         }
 
-    async def test_quota_exceeded_returns_friendly_error_dict(self):
-        """upload_file must return {"error": ...} on storageQuotaExceeded, not raise."""
+    async def test_quota_exceeded_is_a_tool_error_with_the_friendly_text(self):
+        """upload_file raises storageQuotaExceeded like any Drive error, and the server
+        gives the client the identity's advice in place of the raw 403 (#1340)."""
+        from mcp_gee_sweet.server import _timed
+
         mock = as_service_account(MagicMock())
         mock.files.return_value.create.return_value.execute.side_effect = self._quota_err()
         ctx = _make_ctx(drive_service=mock, drive_folder_cache=MagicMock(), folder_id=None)
-        result = await _transfer_tools["upload_file"](name="test.txt", content="hello", ctx=ctx)
-        assert "error" in result
-        assert "storageQuotaExceeded" not in result["error"]  # raw message replaced
-        assert "This service account has no My Drive storage" in result["error"]
-        assert "server://auth-status" in result["error"]
+        ctx.request_context.lifespan_context.unauthorized_message = None
+        with pytest.raises(ToolError) as raised:
+            await _timed(_transfer_tools["upload_file"])(name="test.txt", content="hello", ctx=ctx)
+        assert str(raised.value) == _SA_QUOTA_ERROR
 
     async def test_with_folder_marks_folder_cache_dirty(self):
         mock = MagicMock()
@@ -192,7 +195,11 @@ class TestUploadFileMarkdown:
         ]
         assert "Courier New" in fonts  # code styled by us, not left to Drive
 
-    async def test_convert_to_doc_quota_error_is_friendly(self):
+    async def test_convert_to_doc_quota_error_is_a_tool_error_with_the_friendly_text(self):
+        # The same shape as upload_file's other branches: raised, and the server
+        # renders the quota advice (#1340), though create_doc returns it as a result.
+        from mcp_gee_sweet.server import _timed
+
         drive, docs = self._services()
         resp = MagicMock()
         resp.status = 403
@@ -200,14 +207,17 @@ class TestUploadFileMarkdown:
             resp=resp, content=b'{"error": {"reason": "storageQuotaExceeded"}}'
         )
         as_service_account(drive)
-        result = await _transfer_tools["upload_file"](
-            name="n.md",
-            content="# x",
-            source_format="markdown",
-            convert_to_doc=True,
-            ctx=self._ctx(drive, docs),
-        )
-        assert result == {"error": _SA_QUOTA_ERROR}
+        ctx = self._ctx(drive, docs)
+        ctx.request_context.lifespan_context.unauthorized_message = None
+        with pytest.raises(ToolError) as raised:
+            await _timed(_transfer_tools["upload_file"])(
+                name="n.md",
+                content="# x",
+                source_format="markdown",
+                convert_to_doc=True,
+                ctx=ctx,
+            )
+        assert str(raised.value) == _SA_QUOTA_ERROR
         docs.documents.return_value.batchUpdate.assert_not_called()
 
     async def test_convert_to_doc_content_failure_reports_file_id(self):
@@ -2249,6 +2259,30 @@ class TestUploadLocalFolder:
         with pytest.raises(ValueError) as exc:
             await self._tool()(path, "folder1", ctx=self._ctx(MagicMock()))
         assert str(exc.value) == f"No directory found at {shown_path(path)}"
+
+    async def test_oversized_result_raises(self, tmp_path, monkeypatch):
+        """#1845: the uploaded/skipped/failed summary goes through the shared
+        response-size cap — the same non-recursive direct-children shape
+        sync_folder caps."""
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 10)
+        (tmp_path / "a.txt").write_text("a")
+        drive_svc = MagicMock()
+        drive_svc.files.return_value.list.return_value.execute.return_value = {"files": []}
+        drive_svc.files.return_value.create.return_value.execute.return_value = {
+            "id": "fid",
+            "name": "a.txt",
+            "webViewLink": "https://example.com",
+        }
+
+        with pytest.raises(ValueError) as exc_info:
+            await self._tool()(str(tmp_path), "folder1", ctx=self._ctx(drive_svc))
+
+        # #1552/#1560, sync_folder's own hint rules: the default call already
+        # has skip_if_exists=True, so it isn't named — and a narrower
+        # subdirectory is no remedy for a non-recursive list.
+        assert "very large result list. Set MAX_TOOL_RESPONSE_CHARS" in str(exc_info.value)
+        assert "skip_if_exists" not in str(exc_info.value)
+        assert "subdirectory" not in str(exc_info.value)
 
 
 class TestUploadLocalFolderConcurrency:
@@ -7140,6 +7174,32 @@ class TestDownloadFolder:
         query = svc.files.return_value.list.call_args.kwargs["q"]
         assert query == ("'root' in parents and trashed=false and mimeType='weird/type\\'value'")
 
+    async def test_oversized_result_raises(self, tmp_path, monkeypatch):
+        """#1845: the downloaded/skipped/failed summary goes through the shared
+        response-size cap — sync_folder caps the identical list shape below."""
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 10)
+        svc = MagicMock()
+        svc.files.return_value.list.return_value.execute.return_value = {
+            "files": [
+                {"id": "sub1", "name": "subdir", "mimeType": "application/vnd.google-apps.folder"},
+            ]
+        }
+
+        with pytest.raises(ValueError) as exc_info:
+            await _transfer_tools["download_folder"](
+                folder_id="root",
+                local_path=str(tmp_path),
+                ctx=self._ctx(svc),
+            )
+
+        # #1552, sync_folder's own hint rule: the default call (no
+        # mime_type_filter) is told the knob it hasn't set, and per #1560 no
+        # smaller-folder remedy — a non-recursive list's overflow is this
+        # folder's own direct children.
+        assert "Filter by mime_type_filter. Set MAX_TOOL_RESPONSE_CHARS" in str(exc_info.value)
+        assert "skip_if_exists" not in str(exc_info.value)
+        assert "smaller folder" not in str(exc_info.value)
+
 
 class TestDownloadFile:
     """#486: download_file had zero unit test coverage — download_folder (its
@@ -8321,48 +8381,149 @@ class _OkDownloader:
         return None, True
 
 
-class TestTransferApiErrorsReturnErrorDicts:
-    """#1275: a Drive API failure inside the local transfer tools — a 404 for a
-    missing or inaccessible folder ID is the reported case — returns the tool's
-    error dict like every other Drive failure, not a protocol error."""
+class TestTransferApiErrorsRaise:
+    """#1340 (#1287): a Drive API error that ends a transfer tool's call raises, as
+    every other Drive tool's does, so the server logs it, records it as a 500 and
+    gives the client its text as a tool error. #1278 had these four tools return
+    it as a result, unlogged and recorded as a 200. Run through the server's own
+    `_timed` wrapper, the path a client's call takes."""
 
-    def _not_found(self):
-        resp = MagicMock(status=404, reason="Not Found")
-        return HttpError(
-            resp=resp, content=b'{"error": {"message": "File not found: bogusfolder"}}'
-        )
+    @staticmethod
+    def _http_error(status, message="File not found: bogusfolder", reason=None):
+        resp = MagicMock(status=status, reason="Error")
+        body = {"error": {"message": message}}
+        if reason:
+            body["error"]["errors"] = [{"reason": reason}]
+        return HttpError(resp=resp, content=json.dumps(body).encode())
 
-    async def test_upload_local_file_parent_404_returns_error_dict(self, tmp_path):
-        local_file = tmp_path / "pic.png"
-        local_file.write_bytes(b"fake-bytes")
+    @staticmethod
+    def _ctx(svc, folder_cache=None):
+        ctx = _make_ctx(drive_service=svc, drive_folder_cache=folder_cache or MagicMock())
+        ctx.request_context.lifespan_context.unauthorized_message = None
+        ctx.report_progress = AsyncMock()
+        return ctx
+
+    @staticmethod
+    async def _call(tool, **kwargs):
+        from mcp_gee_sweet.server import _timed
+
+        return await _timed(_transfer_tools[tool])(**kwargs)
+
+    def _calls(self, tmp_path):
+        """Each tool, called against a missing folder, with what it needs locally."""
+        (tmp_path / "up").mkdir()
+        (tmp_path / "up" / "a.txt").write_text("a")
+        return {
+            "upload_local_file": {
+                "local_path": str(tmp_path / "up" / "a.txt"),
+                "parent_folder_id": "bogusfolder",
+            },
+            "upload_local_folder": {
+                "local_path": str(tmp_path / "up"),
+                "parent_folder_id": "bogusfolder",
+            },
+            "download_folder": {
+                "folder_id": "bogusfolder",
+                "local_path": str(tmp_path / "down"),
+            },
+            "sync_folder": {"folder_id": "bogusfolder", "local_path": str(tmp_path / "up")},
+        }
+
+    @pytest.mark.parametrize(
+        "tool", ["upload_local_file", "upload_local_folder", "download_folder", "sync_folder"]
+    )
+    async def test_listing_404_is_a_logged_tool_error(self, tool, tmp_path, caplog):
         svc = MagicMock()
-        # The skip_if_exists lookup is the first Drive call to touch the folder
-        # ID, so a 404 there is the missing-folder case from the report.
-        svc.files.return_value.list.return_value.execute.side_effect = self._not_found()
+        # Each tool's first Drive call is a listing of the folder, so a 404 there
+        # is the missing-folder case #1275 reported.
+        svc.files.return_value.list.return_value.execute.side_effect = self._http_error(404)
         folder_cache = MagicMock()
-        ctx = _make_ctx(drive_service=svc, drive_folder_cache=folder_cache)
+        caplog.set_level(logging.INFO, logger="mcp_gee_sweet")
 
-        result = await _transfer_tools["upload_local_file"](
-            local_path=str(local_file), parent_folder_id="bogusfolder", ctx=ctx
-        )
+        with pytest.raises(ToolError, match="File not found: bogusfolder") as raised:
+            await self._call(tool, ctx=self._ctx(svc, folder_cache), **self._calls(tmp_path)[tool])
 
-        assert "File not found" in result["error"]
-        # Nothing was created, so the result carries no fileId and the folder
-        # cache stays clean.
-        assert "fileId" not in result
+        assert isinstance(raised.value.__cause__, HttpError)
+        # Logged with its traceback, and recorded as a failure (#1287 item 1).
+        [warning] = [r for r in caplog.records if r.name == "mcp_gee_sweet.server"]
+        assert warning.levelno == logging.WARNING and warning.exc_info
+        [access] = [r.getMessage() for r in caplog.records if r.name == "mcp_gee_sweet.access"]
+        assert f'"TOOL {tool}" 500 ' in access
+        # A 404 changed nothing, so no folder is marked dirty.
         folder_cache.mark_dirty.assert_not_called()
 
-    async def test_upload_local_folder_parent_404_returns_error_dict(self, tmp_path):
-        (tmp_path / "a.txt").write_text("a")
+    async def test_upload_local_file_create_404_is_a_tool_error(self, tmp_path):
+        # The create itself fails: _upload_local_file turns that into a result for
+        # upload_local_folder and the image embedding, but the tool raises it.
         svc = MagicMock()
-        svc.files.return_value.list.return_value.execute.side_effect = self._not_found()
+        svc.files.return_value.list.return_value.execute.return_value = {"files": []}
+        svc.files.return_value.create.return_value.execute.side_effect = self._http_error(404)
+
+        with pytest.raises(ToolError, match="File not found: bogusfolder"):
+            await self._call(
+                "upload_local_file",
+                ctx=self._ctx(svc),
+                **self._calls(tmp_path)["upload_local_file"],
+            )
+
+    async def test_upload_local_file_create_5xx_still_marks_the_folder_dirty(self, tmp_path):
+        # A 5xx may have landed (#1030), so the folder's listing is marked dirty
+        # though the call raises.
+        svc = MagicMock()
+        svc.files.return_value.list.return_value.execute.return_value = {"files": []}
+        svc.files.return_value.create.return_value.execute.side_effect = self._http_error(
+            503, "Backend Error"
+        )
         folder_cache = MagicMock()
-        ctx = _make_ctx(drive_service=svc, drive_folder_cache=folder_cache)
 
-        result = await _transfer_tools["upload_local_folder"](str(tmp_path), "bogusfolder", ctx=ctx)
+        with pytest.raises(ToolError, match="Backend Error"):
+            await self._call(
+                "upload_local_file",
+                ctx=self._ctx(svc, folder_cache),
+                **self._calls(tmp_path)["upload_local_file"],
+            )
 
-        assert "File not found" in result["error"]
-        folder_cache.mark_dirty.assert_not_called()
+        folder_cache.mark_dirty.assert_called_with("bogusfolder")
+
+    @pytest.mark.parametrize(
+        "identity, text",
+        [(as_service_account, _SA_QUOTA_ERROR), (lambda svc: svc, _USER_QUOTA_ERROR)],
+        ids=["service_account", "user"],
+    )
+    async def test_upload_local_file_quota_gets_the_identitys_advice(
+        self, identity, text, tmp_path
+    ):
+        # The quota text is rendered by the server now (#670, #1009), not the tool.
+        svc = identity(MagicMock())
+        svc.files.return_value.list.return_value.execute.return_value = {"files": []}
+        svc.files.return_value.create.return_value.execute.side_effect = self._http_error(
+            403, "The user's Drive storage quota has been exceeded.", "storageQuotaExceeded"
+        )
+
+        with pytest.raises(ToolError) as raised:
+            await self._call(
+                "upload_local_file",
+                ctx=self._ctx(svc),
+                **self._calls(tmp_path)["upload_local_file"],
+            )
+
+        assert str(raised.value) == text
+
+    async def test_upload_local_folder_keeps_a_files_quota_error_as_a_failed_entry(self, tmp_path):
+        # One file's failure isn't the call's: it stays in 'failed', quota text and all.
+        svc = as_service_account(MagicMock())
+        svc.files.return_value.list.return_value.execute.return_value = {"files": []}
+        svc.files.return_value.create.return_value.execute.side_effect = self._http_error(
+            403, "quota", "storageQuotaExceeded"
+        )
+
+        result = await self._call(
+            "upload_local_folder",
+            ctx=self._ctx(svc),
+            **self._calls(tmp_path)["upload_local_folder"],
+        )
+
+        assert result["failed"] == [{"name": "a.txt", "error": _SA_QUOTA_ERROR}]
 
 
 class TestCallsThatWriteNothingCreateNoDirectories:
@@ -8459,20 +8620,17 @@ class TestCallsThatWriteNothingCreateNoDirectories:
         assert result["local_path"] == str(dest)
 
     async def test_download_folder_listing_error(self, tmp_path):
-        """#1275: a 404 listing the folder (a missing or inaccessible folder ID)
-        returns the tool's error dict like every other Drive failure, not a
-        protocol error."""
         svc = MagicMock()
         resp = MagicMock(status=404, reason="Not Found")
         svc.files.return_value.list.return_value.execute.side_effect = HttpError(
             resp=resp, content=b'{"error": {"message": "File not found: bogus"}}'
         )
 
-        result = await _transfer_tools["download_folder"](
-            folder_id="bogus", local_path=str(tmp_path / "new" / "dir"), ctx=self._ctx(svc)
-        )
+        with pytest.raises(HttpError):
+            await _transfer_tools["download_folder"](
+                folder_id="bogus", local_path=str(tmp_path / "new" / "dir"), ctx=self._ctx(svc)
+            )
 
-        assert "File not found" in result["error"]
         assert _tree(tmp_path) == set()
 
     @pytest.mark.parametrize(
@@ -8549,9 +8707,6 @@ class TestCallsThatWriteNothingCreateNoDirectories:
         assert _tree(tmp_path) == set()
 
     async def test_sync_folder_listing_error_on_missing_local_path(self, tmp_path):
-        """#1275: a 404 listing the folder (a missing or inaccessible folder ID)
-        returns the tool's error dict like every other Drive failure, not a
-        protocol error."""
         fs = _FakeDriveFS({})
         resp = MagicMock(status=404, reason="Not Found")
         listing = MagicMock()
@@ -8560,14 +8715,14 @@ class TestCallsThatWriteNothingCreateNoDirectories:
         )
         fs.svc.files.return_value.list.side_effect = lambda **_kwargs: listing
 
-        result = await _transfer_tools["sync_folder"](
-            folder_id="bogus",
-            local_path=str(tmp_path / "new"),
-            direction="download",
-            ctx=self._ctx(fs.svc),
-        )
+        with pytest.raises(HttpError):
+            await _transfer_tools["sync_folder"](
+                folder_id="bogus",
+                local_path=str(tmp_path / "new"),
+                direction="download",
+                ctx=self._ctx(fs.svc),
+            )
 
-        assert "File not found" in result["error"]
         assert _tree(tmp_path) == set()
 
     @pytest.mark.parametrize("direction", ["upload", "bidirectional"])

@@ -32,7 +32,7 @@ from mcp_gee_sweet.tools.docs.emitter import (
     ast_to_requests,
     fill_tables,
 )
-from mcp_gee_sweet.tools.docs.html_parser import html_to_ast
+from mcp_gee_sweet.tools.docs.html_parser import TableTooLargeError, _grid_rows, html_to_ast
 from mcp_gee_sweet.tools.docs.md_to_html import _md_to_html
 
 
@@ -101,8 +101,7 @@ def _plain_images(svc, doc_id: str = "doc1") -> CellImages:
 
 
 class TestTableRowOrColumnTools:
-    """insert/delete_table_row_or_column (#1527) send what the deprecated
-    row-only and column-only tools send."""
+    """insert/delete_table_row_or_column (#1527)."""
 
     def _call(self, name, **kwargs):
         docs_svc = MagicMock()
@@ -112,30 +111,25 @@ class TestTableRowOrColumnTools:
         return result, [c.kwargs["body"] for c in calls]
 
     @pytest.mark.parametrize(
-        ("merged", "old"),
+        ("merged", "request_name", "location", "side"),
         [
-            (
-                {"dimension": "row", "index": 2, "after": False},
-                ("insert_table_row", {"row_index": 2, "insert_below": False}),
-            ),
-            (
-                {"dimension": "row", "index": 1},
-                ("insert_table_row", {"row_index": 1}),
-            ),
-            (
-                {"dimension": "column", "index": 3, "after": False},
-                ("insert_table_column", {"column_index": 3, "insert_right": False}),
-            ),
-            (
-                {"dimension": "column", "index": 0},
-                ("insert_table_column", {"column_index": 0}),
-            ),
+            ({"dimension": "row", "index": 2, "after": False}, "insertTableRow", (2, 0),
+             ("insertBelow", False)),
+            ({"dimension": "row", "index": 1}, "insertTableRow", (1, 0), ("insertBelow", True)),
+            ({"dimension": "column", "index": 3, "after": False}, "insertTableColumn", (0, 3),
+             ("insertRight", False)),
+            ({"dimension": "column", "index": 0}, "insertTableColumn", (0, 0),
+             ("insertRight", True)),
         ],
-    )
-    def test_insert_matches_the_deprecated_tool(self, merged, old):
+    )  # fmt: skip
+    def test_insert_sends_the_dimensions_request(self, merged, request_name, location, side):
         result, bodies = self._call("insert_table_row_or_column", table_start_index=5, **merged)
-        _, old_bodies = self._call(old[0], table_start_index=5, **old[1])
-        assert bodies == old_bodies
+        (body,) = bodies
+        (request,) = body["requests"]
+        cell = request[request_name]["tableCellLocation"]
+        assert cell["tableStartLocation"]["index"] == 5
+        assert (cell["rowIndex"], cell["columnIndex"]) == location
+        assert request[request_name][side[0]] is side[1]
         assert result == {
             "docId": "doc1",
             "table_start_index": 5,
@@ -143,26 +137,25 @@ class TestTableRowOrColumnTools:
             "index": merged["index"],
         }
 
-    @pytest.mark.parametrize(
-        ("dimension", "old_name", "old_param"),
-        [
-            ("row", "delete_table_row", "row_index"),
-            ("column", "delete_table_column", "column_index"),
-        ],
-    )
-    def test_delete_matches_the_deprecated_tool(self, dimension, old_name, old_param):
+    @pytest.mark.parametrize("dimension", ["row", "column"])
+    def test_delete_sends_the_dimensions_request(self, dimension):
         result, bodies = self._call(
             "delete_table_row_or_column", dimension=dimension, table_start_index=5, index=2
         )
-        _, old_bodies = self._call(old_name, table_start_index=5, **{old_param: 2})
-        assert bodies == old_bodies
-        request = bodies[0]["requests"][0]
+        (body,) = bodies
+        (request,) = body["requests"]
         name = "deleteTableRow" if dimension == "row" else "deleteTableColumn"
         location = request[name]["tableCellLocation"]
+        assert location["tableStartLocation"]["index"] == 5
         assert (location["rowIndex"], location["columnIndex"]) == (
             (2, 0) if dimension == "row" else (0, 2)
         )
-        assert result["index"] == 2
+        assert result == {
+            "docId": "doc1",
+            "table_start_index": 5,
+            "dimension": dimension,
+            "index": 2,
+        }
 
     @pytest.mark.parametrize("name", ["insert_table_row_or_column", "delete_table_row_or_column"])
     def test_unknown_dimension_is_an_error_without_a_call(self, name):
@@ -170,125 +163,20 @@ class TestTableRowOrColumnTools:
         assert "dimension must be 'row' or 'column'" in result["error"]
         assert bodies == []
 
-    def test_api_error_returns_error(self):
+    @pytest.mark.parametrize("name", ["insert_table_row_or_column", "delete_table_row_or_column"])
+    @pytest.mark.parametrize("dimension", ["row", "column"])
+    def test_api_error_returns_error(self, name, dimension):
         docs_svc = MagicMock()
         docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
             "API error"
         )
         ctx = _make_ctx(docs_service=docs_svc, doc_cache=MagicMock())
         result = asyncio.run(
-            _docs_tools["delete_table_row_or_column"](
-                doc_id="doc1", dimension="row", table_start_index=5, index=0, ctx=ctx
+            _docs_tools[name](
+                doc_id="doc1", dimension=dimension, table_start_index=5, index=0, ctx=ctx
             )
         )
         assert result == {"error": "API error"}
-
-
-class TestInsertTableRow:
-    def _ctx(self, docs_svc=None):
-        return _make_ctx(docs_service=docs_svc or MagicMock(), doc_cache=MagicMock())
-
-    async def test_insert_below_default(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["insert_table_row"](
-            doc_id="doc1", table_start_index=5, row_index=1, ctx=ctx
-        )
-        assert result == {"docId": "doc1", "table_start_index": 5, "row_index": 1}
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        req = body["requests"][0]["insertTableRow"]
-        assert req["tableCellLocation"]["tableStartLocation"]["index"] == 5
-        assert req["tableCellLocation"]["rowIndex"] == 1
-        assert req["tableCellLocation"]["columnIndex"] == 0
-        assert req["insertBelow"] is True
-
-    async def test_insert_above(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        await _docs_tools["insert_table_row"](
-            doc_id="doc1", table_start_index=5, row_index=0, insert_below=False, ctx=ctx
-        )
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        assert body["requests"][0]["insertTableRow"]["insertBelow"] is False
-
-    async def test_api_error_returns_error(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
-            "API error"
-        )
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["insert_table_row"](
-            doc_id="doc1", table_start_index=5, row_index=0, ctx=ctx
-        )
-        assert "error" in result
-
-
-class TestDeleteTableRow:
-    def _ctx(self, docs_svc=None):
-        return _make_ctx(docs_service=docs_svc or MagicMock(), doc_cache=MagicMock())
-
-    async def test_sends_correct_request(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["delete_table_row"](
-            doc_id="doc1", table_start_index=5, row_index=2, ctx=ctx
-        )
-        assert result == {"docId": "doc1", "table_start_index": 5, "row_index": 2}
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        req = body["requests"][0]["deleteTableRow"]
-        assert req["tableCellLocation"]["tableStartLocation"]["index"] == 5
-        assert req["tableCellLocation"]["rowIndex"] == 2
-        assert req["tableCellLocation"]["columnIndex"] == 0
-
-    async def test_api_error_returns_error(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
-            "API error"
-        )
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["delete_table_row"](
-            doc_id="doc1", table_start_index=5, row_index=0, ctx=ctx
-        )
-        assert "error" in result
-
-
-class TestInsertTableColumn:
-    def _ctx(self, docs_svc=None):
-        return _make_ctx(docs_service=docs_svc or MagicMock(), doc_cache=MagicMock())
-
-    async def test_insert_right_default(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["insert_table_column"](
-            doc_id="doc1", table_start_index=5, column_index=1, ctx=ctx
-        )
-        assert result == {"docId": "doc1", "table_start_index": 5, "column_index": 1}
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        req = body["requests"][0]["insertTableColumn"]
-        assert req["tableCellLocation"]["tableStartLocation"]["index"] == 5
-        assert req["tableCellLocation"]["columnIndex"] == 1
-        assert req["tableCellLocation"]["rowIndex"] == 0
-        assert req["insertRight"] is True
-
-    async def test_insert_left(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        await _docs_tools["insert_table_column"](
-            doc_id="doc1", table_start_index=5, column_index=0, insert_right=False, ctx=ctx
-        )
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        assert body["requests"][0]["insertTableColumn"]["insertRight"] is False
-
-    async def test_api_error_returns_error(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
-            "API error"
-        )
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["insert_table_column"](
-            doc_id="doc1", table_start_index=5, column_index=0, ctx=ctx
-        )
-        assert "error" in result
 
 
 class TestMergeTableCells:
@@ -359,35 +247,6 @@ class TestMergeTableCells:
         ctx = self._ctx(docs_svc=docs_svc)
         result = await _docs_tools["merge_table_cells"](
             doc_id="doc1", table_start_index=5, row_index=0, column_index=0, ctx=ctx
-        )
-        assert "error" in result
-
-
-class TestDeleteTableColumn:
-    def _ctx(self, docs_svc=None):
-        return _make_ctx(docs_service=docs_svc or MagicMock(), doc_cache=MagicMock())
-
-    async def test_sends_correct_request(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["delete_table_column"](
-            doc_id="doc1", table_start_index=5, column_index=2, ctx=ctx
-        )
-        assert result == {"docId": "doc1", "table_start_index": 5, "column_index": 2}
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        req = body["requests"][0]["deleteTableColumn"]
-        assert req["tableCellLocation"]["tableStartLocation"]["index"] == 5
-        assert req["tableCellLocation"]["columnIndex"] == 2
-        assert req["tableCellLocation"]["rowIndex"] == 0
-
-    async def test_api_error_returns_error(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
-            "API error"
-        )
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["delete_table_column"](
-            doc_id="doc1", table_start_index=5, column_index=0, ctx=ctx
         )
         assert "error" in result
 
@@ -2673,3 +2532,238 @@ class TestCellAlignmentParserRound2:
             '<table><tbody align="center"><tr><td>a</td></tr></tbody></table>'
         )
         assert wrapped.rows[0].cells[0].children == plain.rows[0].cells[0].children
+
+
+# ---------------------------------------------------------------------------
+# Malformed spans and short rows through the fill (#1858)
+# ---------------------------------------------------------------------------
+
+
+def _fake_doc_service(doc: FakeDoc) -> tuple[MagicMock, list[list[dict]]]:
+    svc = MagicMock()
+    svc.documents.return_value.get.return_value.execute.side_effect = lambda **_kwargs: doc.get()
+    batches: list[list[dict]] = []
+
+    def do_batch(documentId, body):
+        batches.append(body["requests"])
+        doc.batch_update(body["requests"])
+        m = MagicMock()
+        m.execute.return_value = {}
+        return m
+
+    svc.documents.return_value.batchUpdate.side_effect = do_batch
+    return svc, batches
+
+
+def _cell_texts(node: TableNode) -> list[list[str]]:
+    return [
+        ["".join(c.text for c in cell.content if isinstance(c, Para)) for cell in row]
+        for row in node.rows
+    ]
+
+
+class TestMalformedSpansFill:
+    """A table parsed from HTML, then filled against FakeDoc at the size the emitter's
+    insertTable gives it: every cell's text lands, and every merge stays inside the
+    table and off the other merges (#1858)."""
+
+    @staticmethod
+    def _only_table(html: str) -> Table:
+        tables = [n for n in html_to_ast(html) if isinstance(n, Table)]
+        assert len(tables) == 1
+        return tables[0]
+
+    async def _fill(self, html: str) -> tuple[list[list[str]], list[dict]]:
+        table = self._only_table(html)
+        ncols = max(sum(c.colspan for c in r.cells) for r in table.rows)
+        doc = FakeDoc()
+        doc.content = [Para(""), TableNode(len(table.rows), ncols), Para("sep")]
+        svc, batches = _fake_doc_service(doc)
+        await fill_tables(svc, "doc1", [table], _plain_images(svc))
+        merges = [
+            req["mergeTableCells"]["tableRange"]
+            for batch in batches
+            for req in batch
+            if "mergeTableCells" in req
+        ]
+        return _cell_texts(doc.content[1]), merges
+
+    @staticmethod
+    def _merge(row: int, col: int, rows: int, cols: int) -> dict:
+        return {
+            "tableCellLocation": {
+                "tableStartLocation": {"index": 1},
+                "rowIndex": row,
+                "columnIndex": col,
+            },
+            "rowSpan": rows,
+            "columnSpan": cols,
+        }
+
+    @pytest.mark.parametrize(
+        "html",
+        [
+            # The issue's own: a row with fewer cells than the table has columns.
+            "<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>",
+            # rowspan="0" and an unparseable colspan both read as 1 (#1853), leaving
+            # the row short.
+            '<table><tr><td rowspan="0">a</td><td>b</td></tr><tr><td>c</td></tr></table>',
+            '<table><tr><td>a</td><td>b</td></tr><tr><td colspan="x">c</td></tr></table>',
+        ],
+    )
+    async def test_short_row_is_padded(self, html):
+        texts, merges = await self._fill(html)
+        assert texts == [["a", "b"], ["c", ""]]
+        assert merges == []
+
+    async def test_rowspan_stops_at_the_last_row(self):
+        texts, merges = await self._fill(
+            '<table><tr><td rowspan="1000">a</td><td>b</td></tr><tr><td>c</td></tr></table>'
+        )
+        assert texts == [["a", "b"], ["", "c"]]
+        assert merges == [self._merge(0, 0, 2, 1)]
+
+    async def test_row_a_rowspan_widens_keeps_its_last_cell(self):
+        # Row 1 starts after row 0's rowspan, so it reaches a third column; the
+        # table's width used to come from row 0 alone, and "d" was never written.
+        texts, merges = await self._fill(
+            '<table><tr><td rowspan="2">a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>'
+        )
+        assert texts == [["a", "b", ""], ["", "c", "d"]]
+        assert merges == [self._merge(0, 0, 2, 1)]
+
+    async def test_colspan_stops_at_a_rowspan_it_would_overlap(self):
+        # A browser overlaps the two cells; Docs can't merge across another merge.
+        texts, merges = await self._fill(
+            '<table><tr><td>a</td><td rowspan="2">b</td></tr>'
+            '<tr><td colspan="2">c</td></tr></table>'
+        )
+        assert texts == [["a", "b"], ["c", ""]]
+        assert merges == [self._merge(0, 1, 2, 1)]
+
+    async def test_short_row_in_a_nested_table(self):
+        table = self._only_table(
+            "<table><tr><td>x<table><tr><td>a</td><td>b</td></tr>"
+            "<tr><td>c</td></tr></table></td></tr></table>"
+        )
+        doc = FakeDoc()
+        doc.content = [Para(""), TableNode(1, 1), Para("sep")]
+        svc, _batches = _fake_doc_service(doc)
+        await fill_tables(svc, "doc1", [table], _plain_images(svc))
+        nested = [c for c in doc.content[1].rows[0][0].content if isinstance(c, TableNode)]
+        assert len(nested) == 1
+        assert _cell_texts(nested[0]) == [["a", "b"], ["c", ""]]
+
+    async def test_each_table_grid_is_built_once_per_fill(self, monkeypatch):
+        # The grid used to be rebuilt by every step and every cell lookup, at the cost
+        # of the whole table each time (#1858).
+        table = self._only_table(
+            '<table><tr><td rowspan="2">a<table><tr><td>n</td></tr></table></td>'
+            "<td>b<table><tr><td>m</td></tr></table></td></tr>"
+            '<tr><td style="background-color:#ff0000">c</td></tr></table>'
+        )
+        built: list[int] = []
+        real = emitter_module._compute_phantom_set
+
+        def counting(ast_table):
+            built.append(id(ast_table))
+            return real(ast_table)
+
+        monkeypatch.setattr(emitter_module, "_compute_phantom_set", counting)
+        doc = FakeDoc()
+        doc.content = [Para(""), TableNode(2, 2), Para("sep")]
+        svc, _batches = _fake_doc_service(doc)
+        await fill_tables(svc, "doc1", [table], _plain_images(svc))
+        # The outer table and its two nested ones, once each.
+        assert len(built) == 3
+        assert len(set(built)) == 3
+        assert _cell_texts(doc.content[1])[1] == ["", "c"]
+
+
+class TestGridRows:
+    """html_parser._grid_rows: the parser's table placed on a grid (#1858)."""
+
+    def test_a_well_formed_table_keeps_its_rows(self):
+        rows = [_row(_cell("a", rowspan=2), _cell("b")), _row(_cell("c"))]
+        out = _grid_rows(rows)
+        assert out[0] is rows[0]
+        assert out[1] is rows[1]
+
+    def test_padding_cells_are_plain_and_empty(self):
+        rows = [_row(_cell("a"), _cell("b"), _cell("c")), _row(_cell("d"))]
+        out = _grid_rows(rows)
+        assert out[0] is rows[0]
+        assert out[1].cells[0] is rows[1].cells[0]
+        assert out[1].cells[1:] == [Cell(children=[]), Cell(children=[])]
+        assert rows[1].cells == [rows[1].cells[0]]  # the builder's own row is left as it was
+
+    def test_padding_fills_the_gap_before_a_rowspan(self):
+        # Row 1's free slot sits between its own cell and the rowspan from above.
+        rows = [_row(_cell("a"), _cell("b"), _cell("c", rowspan=2)), _row(_cell("d"))]
+        out = _grid_rows(rows)
+        assert [c.children for c in out[1].cells] == [[Run(text="d")], []]
+
+    def test_grid_over_the_limit_is_refused(self):
+        rows = [_row(_cell("a", colspan=1000))] + [_row(_cell("b")) for _ in range(50)]
+        with pytest.raises(TableTooLargeError, match="51 rows by 1000 columns"):
+            _grid_rows(rows)
+
+    def test_grid_at_the_limit_is_kept(self):
+        rows = [_row(_cell("a", colspan=1000))] + [_row(_cell("b")) for _ in range(49)]
+        out = _grid_rows(rows)
+        assert all(sum(c.colspan for c in row.cells) == 1000 for row in out)
+
+    def test_spans_are_refused_before_the_grid_is_built(self):
+        # The issue's shape: 51 KB of rowspan="1000" cells used to build a 2M-entry
+        # phantom set. Clipped to the table's 100 rows, it's still past the limit,
+        # and is refused while placing the first row.
+        rows = [_row(*[_cell("x", rowspan=1000) for _ in range(20)]) for _ in range(100)]
+        with pytest.raises(TableTooLargeError):
+            _grid_rows(rows)
+
+
+class TestDocumentGridLimit:
+    """The grid limit counts every table in one conversion together, nested ones
+    included (#1858, PR #1876 QA round 1)."""
+
+    _DOC_MESSAGE = "are over the limit of 50,000 cells for one document together"
+
+    @staticmethod
+    def _table(rows: int, cols: int) -> str:
+        # One wide cell per row: the slots of a rows x cols grid, cheaply.
+        row = f'<tr><td colspan="{cols}">x</td></tr>'
+        return "<table>" + row * rows + "</table>"
+
+    def test_tables_under_the_limit_together_are_kept(self):
+        nodes = html_to_ast(self._table(10, 1000) * 5)  # 50,000 slots together
+        assert sum(isinstance(n, Table) for n in nodes) == 5
+
+    def test_tables_over_the_limit_together_are_refused(self):
+        with pytest.raises(TableTooLargeError, match=self._DOC_MESSAGE):
+            html_to_ast(self._table(10, 1000) * 5 + self._table(1, 1))
+
+    def test_nested_tables_count_toward_the_limit(self):
+        nested = self._table(10, 1000)
+        outer = "<table><tr>" + f"<td>{nested}</td>" * 5 + "</tr></table>"
+        # Five nested 10,000-slot tables, then the outer one's 5 slots.
+        with pytest.raises(TableTooLargeError, match=self._DOC_MESSAGE):
+            html_to_ast(outer)
+
+    def test_qa_round_1_document_is_refused(self):
+        # Sky's measured case: 50 tables of 48,951 slots each, 47 KB of HTML,
+        # took 4.2 s to parse and 10.5 s to map on the first round's head.
+        table = (
+            '<table><tr><td colspan="998" rowspan="49">a</td><td>b</td></tr>'
+            + "<tr><td>c</td></tr>" * 48
+            + "</table>"
+        )
+        with pytest.raises(TableTooLargeError, match=self._DOC_MESSAGE):
+            html_to_ast(table * 50)
+
+    def test_a_table_alone_over_the_limit_keeps_its_own_message(self):
+        with pytest.raises(TableTooLargeError, match="for one table"):
+            html_to_ast(self._table(51, 1000))
+
+    def test_each_conversion_has_its_own_count(self):
+        html_to_ast(self._table(10, 1000) * 5)
+        html_to_ast(self._table(10, 1000) * 5)  # not refused by the first call's count

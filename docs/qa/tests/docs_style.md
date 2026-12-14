@@ -244,20 +244,15 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — [0,0] background 0.8/0.9/1.0 → `requests: 1`, no oneof 400. Raw matches; Playwright: [0,0] light blue, distinct from the grey of TC-DOC18.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `style_doc_table_cells` on cell [0,0] of a fresh 2x2 table with a background of 0.8/0.9/1.0 returned `{requests: 1}`, no oneof 400; the cell is light blue on screen (tc-doc25.png, URL-verified). Doc trashed.
+
 ---
 
-## `get_doc_theme` / `get_doc_named_styles` / `apply_theme`
+## `get_doc_theme` / `apply_theme`
 
-### TC-DOC75: `get_doc_named_styles` reads named style defaults set via the Docs UI
-**Note:** Named styles are only populated when the user explicitly goes to Format > Paragraph styles > Update X to match. Most docs leave named styles at Google's defaults — this tool returns empty or near-empty for those docs. Use `get_doc_theme` to read actual paragraph appearance instead.
+### TC-DOC75: (retired)
 
-**Prompt**
-> "Call `get_doc_named_styles` on doc {DOC_ID} and show me the result."
-
-**Checks**
-- No `error` key in result
-- For a doc where named styles were explicitly set: returns a non-empty dict with named style type keys
-- For a standard doc: may return `{}` or only Google's default entries (expected, not an error)
+Retired by #1621: `get_doc_named_styles` was removed. Reading named styles is covered by TC-DOC264 step 3 (`get_doc_theme` with `source="named_styles"`). Don't reuse this ID.
 
 **Result (2026-06-20) ✅ PASS** Called on a doc that had `apply_theme` previously applied (Georgia HEADING_1/H2, Roboto NORMAL_TEXT). Returned 9 entries: NORMAL_TEXT (Roboto 11pt, line_spacing 115), HEADING_1 (Georgia 24pt bold, space_above 20), HEADING_2 (Georgia 18pt, space_above 18), HEADING_3–6 (Google defaults with font sizes and colors), TITLE, SUBTITLE. Confirms `apply_theme` default mode successfully writes to named styles, and `get_doc_named_styles` reads them back correctly. No error.
 
@@ -1121,19 +1116,19 @@ The same calls, with the same results as round 3: RA and RB on one `listId`, wit
 
 ### TC-DOC264: `get_doc_theme` reads the body, the named styles, or both ⚠️ destructive
 
-**Purpose:** `get_doc_named_styles` folds into `get_doc_theme(source="named_styles")`; `source="both"` returns the two side by side. `get_doc_theme` is now marked read-only.
+**Purpose:** `get_doc_theme(source="named_styles")` reads the named styles (it replaced `get_doc_named_styles`, which #1621 removed); `source="both"` returns the body and the named styles side by side. `get_doc_theme` is now marked read-only.
 
 **Steps**
 1. `create_doc(title="TC-DOC264", folder_id={FOLDER_ID}, content_format="markdown", content="# Heading\n\nBody text\n")` → `{DOC}`
 2. `apply_theme(doc_id={DOC}, theme={"HEADING_1": {"font_family": "Georgia"}})` (named styles only, so the body's heading keeps its own style)
-3. `get_doc_theme(doc_id={DOC})`, `get_doc_theme(doc_id={DOC}, source="named_styles")`, `get_doc_theme(doc_id={DOC}, source="both")`, and `get_doc_named_styles(doc_id={DOC})`
+3. `get_doc_theme(doc_id={DOC})`, `get_doc_theme(doc_id={DOC}, source="named_styles")`, and `get_doc_theme(doc_id={DOC}, source="both")`
 4. `get_doc_theme(doc_id={DOC}, source="theme")`
-5. In the client's tool list, read `get_doc_theme`'s annotations and `get_doc_named_styles`' description
+5. In the client's tool list, read `get_doc_theme`'s annotations
 
 **Checks**
-- Step 3: the default call returns the same dict as `source="body"` would (keyed by named style type, no `body`/`named_styles` keys). `source="named_styles"` returns exactly what `get_doc_named_styles` returns, with `HEADING_1.font_family` `Georgia`. `source="both"` is `{"body": <the default call's dict>, "named_styles": <the named_styles call's dict>}`
+- Step 3: the default call returns the same dict as `source="body"` would (keyed by named style type, no `body`/`named_styles` keys). `source="named_styles"` returns a dict keyed by named style type, with `HEADING_1.font_family` `Georgia`. `source="both"` is `{"body": <the default call's dict>, "named_styles": <the named_styles call's dict>}`
 - Step 4: the call is refused with an input validation error naming `source` (`Input should be 'body', 'named_styles' or 'both'`): `source` is a `Literal`, so the MCP argument check rejects it before the tool's own check runs
-- Step 5: `get_doc_theme` has `readOnlyHint: true`; `get_doc_named_styles`' description starts with `Deprecated: use` and names `get_doc_theme` with `source='named_styles'`
+- Step 5: `get_doc_theme` has `readOnlyHint: true`
 
 **Cleanup:** `delete_file` the doc
 
@@ -1141,6 +1136,8 @@ The same calls, with the same results as round 3: RA and RB on one `listId`, wit
 `mcp-gee-sweet-kit`, reconnected after the reset. Step 2: `{requests: 1}`. Step 3: the default call returned `{}` (the Markdown write sets no explicit body styles), and `source="both"` returned `{"body": {}, "named_styles": …}`; `source="named_styles"` and `get_doc_named_styles` returned identical dicts with `HEADING_1.font_family` `Georgia`. Step 4: refused with `Input should be 'body', 'named_styles' or 'both'` from the argument check (check corrected this round: it expected the tool's own `{"error"}`, which a `Literal` parameter never reaches). Step 5: `readOnlyHint=True` on `get_doc_theme`'s decorator; `get_doc_named_styles`' description starts `Deprecated: use \`get_doc_theme\` with \`source='named_styles'\``. Doc trashed.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Step 2 `requests: 1`. Step 3: default `{}` equals `source="body"` `{}`; `source="named_styles"` and `get_doc_named_styles` returned identical dicts with `HEADING_1.font_family` Georgia; `source="both"` = `{"body": {}, "named_styles": <same>}`. Step 4: `source="theme"` refused by argument validation: `Input should be 'body', 'named_styles' or 'both'`. Step 5: this client's tool list doesn't show annotations, so read from source: `get_doc_theme` decorator `readOnlyHint=True`; the listed `get_doc_named_styles` description starts "Deprecated: use `get_doc_theme` with `source='named_styles'` instead."
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `apply_theme` HEADING_1 Georgia returned `requests: 1`. `get_doc_theme` default and `source="body"` both return `{}` (the body has no explicit styles); `named_styles` shows HEADING_1 Georgia; `both` returns `{body, named_styles}` with the same two. `source="theme"` is refused: "Input should be 'body', 'named_styles' or 'both'". `tools/list` from a fresh stdio subprocess shows `read_only_hint=True`. Doc trashed.
 
 ---
 
@@ -1300,7 +1297,7 @@ Read paragraph styles as in TC-DOC274.
 
 **Purpose:** a `weightedFontFamily` update with no `bold` clears the direct bold of every element in its range, an inline image included (checked live while fixing #1635). `style_doc_range` restores the bold it read first, and that read now counts every element that carries a text style, not only text. `insert_softbreak_paragraph`'s restore uses the same read: TC-DOC272 steps 4 and 5 cover it.
 
-Read element styles from a fresh interpreter with a raw `documents().get()`: `get_doc_structure` reports `bold: null` for every inline image.
+Read element styles with `get_doc_structure`, which reports an inline image's own bold since #1657, or from a fresh interpreter with a raw `documents().get()`.
 
 **Steps**
 1. `create_doc(title="TC-DOC279", folder_id={FOLDER_ID}, content="<p>aa bb</p>")` → `{DOC}`

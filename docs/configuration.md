@@ -19,11 +19,11 @@
 | `LOCAL_FILE_ROOT` | With `LOCAL_FILE_ACCESS=roots`, one more directory tools may use, taken whole: not split on `:` or `;` and not stripped of spaces, so it can name any folder. The [bundle](client-setup.md#install-as-a-bundle)'s **Local file folder** sets it | — |
 | `CACHE_DB_PATH` | Path to the SQLite cache database (`:memory:` for none) | `mcp-gee-sweet/cache.db` in the user's cache directory (see [Caching](#caching)) |
 | `CACHE_TTL` | Cache time-to-live in seconds. Also adjustable at runtime via the `set_cache_ttl` tool, no restart needed | `1800` (30 min) |
-| `CACHE_VALIDATE_MODIFIED_TIME` | Validate sheet/doc cache hits against the source file before serving them, catching edits from other sessions without waiting out the TTL. Costs one extra API call per cache lookup. Sheet structure and data are checked against the spreadsheet's head Drive revision, and `get_doc_as_markdown` against the Docs API's `revisionId`, since Drive's `modifiedTime` lags an edit by minutes; `get_doc_content` still checks `modifiedTime`. An identity that can't read a spreadsheet's revisions (a viewer or commenter) is checked against `modifiedTime`, so it still sees an outside edit minutes late. See [Caching](#caching) | `true` |
-| `MAX_TOOL_RESPONSE_CHARS` | Safety cap on response size, in characters, for tools that can return large inline payloads (`get_sheet_data`, `get_multiple_sheet_data`, `get_multiple_spreadsheet_summary`, `find_in_spreadsheet`, `get_doc_content`, `find_in_doc`, `list_file_comments`, `list_file_activity`, `export_file`, `sync_folder`, `list_all_events`, `list_calendar_acl`, `get_message`, `get_thread`). Defense-in-depth against MCP clients that don't degrade gracefully on an oversized tool response — see [decision-response-size-cap-reevaluation-519.md](decisions/decision-response-size-cap-reevaluation-519.md) for why the default was raised and what it does and doesn't protect against | `1000000` |
+| `CACHE_VALIDATE_MODIFIED_TIME` | Validate sheet/doc cache hits against the source file before serving them, catching edits from other sessions without waiting out the TTL. Costs one extra API call per cache lookup. Sheet structure and data are checked against the spreadsheet's head Drive revision, and `get_doc_as_markdown` against the Docs API's `revisionId`, since Drive's `modifiedTime` lags an edit by minutes. An identity that can't read a spreadsheet's revisions (a viewer or commenter) is checked against `modifiedTime`, so it still sees an outside edit minutes late. See [Caching](#caching) | `true` |
+| `MAX_TOOL_RESPONSE_CHARS` | Safety cap on response size, in characters, for tools that can return large inline payloads (`get_sheet_data` with `include_grid_data=True`, `get_multiple_sheet_data`, `get_multiple_spreadsheet_summary`, `find_in_spreadsheet`, `get_doc_as_markdown`, `find_in_doc`, `list_file_comments`, `get_file_comment`, `list_file_activity`, `export_file`, `export_revision`, `upload_local_folder`, `download_folder`, `sync_folder`, `list_events`, `list_all_events`, `list_calendar_acl`, `list_messages`, `get_message`, `list_threads`, `get_thread`, `list_drafts`, `get_draft`). Defense-in-depth against MCP clients that don't degrade gracefully on an oversized tool response — see [decision-response-size-cap-reevaluation-519.md](decisions/decision-response-size-cap-reevaluation-519.md) for why the default was raised and what it does and doesn't protect against, and [Response-size cap per client](#response-size-cap-per-client) for the value to use behind a client that truncates or has no limit | `1000000` |
 | `LIST_ALL_EVENTS_MAX_CONCURRENCY` | Most calendars `list_all_events` queries at once, shared across every concurrent `list_all_events` call on the server, to stay under the Calendar API's per-user rate limit. Raise it for faster fan-out on accounts subscribed to many calendars; lower it for a stricter rate-limit posture. Values below 1 are treated as 1 | `20` |
 | `HTTP_TIMEOUT_SECONDS` | How long one socket operation of a Google API request (connecting, sending, or waiting for data) may block before the request fails. It applies per operation, not to the whole request: a long download or upload that keeps moving data never hits it. A read that times out is retried once on a new connection; a write isn't, and its error says it may still have been applied. Raise it if Google legitimately takes longer than this to start answering a request, such as a very large export or `batchUpdate`. An invalid or non-positive value logs a warning and uses the default; a value over one day (`86400`), `inf` included, logs a warning and uses one day. See [decision-http-socket-timeout.md](decisions/decision-http-socket-timeout.md) | `60` |
-| `GMAIL_SEND` | How `send_message`, `reply_to_message` and `send_draft` deliver mail: `confirm` or `direct`. An unrecognized value logs a warning and uses `confirm`. See [Gmail sending](#gmail-sending) | `confirm` |
+| `GMAIL_SEND` | How `send_message`, `reply_to_message`, `forward_message` and `send_draft` deliver mail: `confirm` or `direct`. An unrecognized value logs a warning and uses `confirm`. See [Gmail sending](#gmail-sending) | `confirm` |
 | `GMAIL_SEND_WARN_RECIPIENTS` | Flag a send whose unique To, Cc and Bcc addresses number more than this. An invalid or negative value logs a warning and uses the default. See [Gmail sending](#gmail-sending) | `10` |
 | `HOST` (or `FASTMCP_HOST`) | Bind address for the SSE and streamable HTTP transports. `FASTMCP_HOST` is a fallback if `HOST` isn't set. Any address other than loopback needs `MCP_SERVER_TOKEN`. See [HTTP transport authentication](#http-transport-authentication) | `127.0.0.1` |
 | `PORT` (or `FASTMCP_PORT`) | Port for the SSE and streamable HTTP transports. `FASTMCP_PORT` is a fallback if `PORT` isn't set | `8000` |
@@ -53,7 +53,7 @@ DEBUG_LEVEL=DEBUG   # DEBUG | INFO | WARNING | ERROR
 Every tool call emits a single access log line at `INFO` level to the `mcp_gee_sweet.access` logger:
 
 ```
-2026-06-23 22:45:19 INFO mcp_gee_sweet.access "127.0.0.1" "claude-code/1.x" "TOOL list_recent_files" 200 0.475s
+2026-06-23 22:45:19 INFO mcp_gee_sweet.access "127.0.0.1" "claude-code/1.x" "TOOL search_files" 200 0.475s
 ```
 
 IP and user agent are populated from the HTTP request in SSE mode; they fall back to `-` in stdio mode.
@@ -81,7 +81,7 @@ Access logs are emitted at `INFO` level — they appear when `DEBUG_LEVEL` is `D
 
 <!-- Auto-generated by `scripts/gen_tool_docs.py` — do not edit by hand, your changes will be overwritten on the next commit. -->
 
-By default the server chooses the tool set per client: a client that usually loads tools lazily, such as Claude Code, lists every tool, and any other client lists the `default` tool group, 37 of the 154 tools (see [Default tool set per client](#default-tool-set-per-client)). Use `ENABLED_TOOLS` (or `--include-tools` on the CLI) to choose the tools you need for every client: it takes tool names and group names, and the server registers their union. Fewer tools reduce the AI's context window cost for a client that loads every tool up front — each registered tool is a name the model must reason about on every call.
+By default the server chooses the tool set per client: a client that usually loads tools lazily, such as Claude Code, lists every tool, and any other client lists the `default` tool group, 37 of the 126 tools (see [Default tool set per client](#default-tool-set-per-client)). Use `ENABLED_TOOLS` (or `--include-tools` on the CLI) to choose the tools you need for every client: it takes tool names and group names, and the server registers their union. Fewer tools reduce the AI's context window cost for a client that loads every tool up front — each registered tool is a name the model must reason about on every call.
 
 ```bash
 # Environment variable: the default set, plus the local-file tools
@@ -100,15 +100,15 @@ A tool left out isn't lost. Unless `ENABLED_TOOLS` is `all` or `TOOL_SEARCH=off`
 | Group | Tools | What it holds |
 |---|---|---|
 | `default` | 37 | Everyday reading and writing across all five services. What an unset or empty `ENABLED_TOOLS` lists for a client that loads every tool up front |
-| `all` | 156 | Every tool, plus the deprecated alias of each recently renamed tool |
-| `sheets` | 47 | Every spreadsheet tool: data, sheets, formatting, charts, and creating, listing, searching, importing and sharing spreadsheets (which are in `drive` too) |
-| `drive` | 45 | Every Drive tool: files, sharing, comments, activity, upload, download, local sync, and creating, listing, searching, importing and sharing spreadsheets (also in `sheets`) |
-| `docs` | 34 | Every Docs tool |
+| `all` | 126 | Every tool, plus the deprecated alias of each recently renamed tool |
+| `sheets` | 32 | Every spreadsheet tool: data, sheets, formatting, charts, and creating, listing, searching, importing and sharing spreadsheets (which are in `drive` too) |
+| `drive` | 37 | Every Drive tool: files, sharing, comments, activity, upload, download, local sync, and creating, listing, searching, importing and sharing spreadsheets (also in `sheets`) |
+| `docs` | 25 | Every Docs tool |
 | `calendar` | 17 | Every Calendar tool |
-| `gmail` | 15 | Every Gmail tool |
+| `gmail` | 16 | Every Gmail tool |
 | `cache` | 3 | The cache controls: `get_cache_ttl`, `set_cache_ttl`, `refresh_cache` |
 | `local-files` | 9 | The tools that only work on files on the server's machine: local upload, download and sync, CSV import, a Doc written from a local Markdown or HTML file, and local images inserted into a Doc. Not registered when `LOCAL_FILE_ACCESS=off` |
-| `comments` | 7 | Comments on any Drive file (Docs, Sheets, Slides, ...): `list_file_comments`, `add_file_comment`, `reply_to_comment`, `get_file_comment`, `update_comment`, `delete_comment`, `resolve_doc_comment` |
+| `comments` | 6 | Comments on any Drive file (Docs, Sheets, Slides, ...): `list_file_comments`, `add_file_comment`, `reply_to_comment`, `get_file_comment`, `update_comment`, `delete_comment` |
 
 Each tool's groups are listed in [Tools](tools.md). A group never loads a deprecated alias: only `all`, or the old name itself, does.
 
@@ -244,7 +244,7 @@ The server caches responses in a local SQLite database to reduce API calls and l
 
 - TTL-based expiry: controlled by `CACHE_TTL` (default 30 minutes); change it at runtime with the `set_cache_ttl` tool instead of restarting the server
 - Dirty invalidation: write operations mark the relevant cache entries stale immediately
-- Change-based invalidation: for sheet structure/data and doc content (the namespaces keyed by a single Drive file), a cache hit is checked against the live file before being served — an edit from another session or tab invalidates the entry immediately instead of waiting out the TTL. Sheet structure and data are checked against the spreadsheet's head Drive revision, which moves as soon as the spreadsheet is edited; Drive's `modifiedTime` and `version` lag a Sheets edit by one to three minutes. `get_doc_as_markdown`'s entry is checked against the Doc's live `revisionId` from the Docs API, for the same reason. The deprecated `get_doc_content` still checks `modifiedTime`. Only an editor can read a spreadsheet's revisions: a viewer or commenter is checked against `modifiedTime` instead, two Drive calls per lookup, so it sees an outside edit only once Drive's `modifiedTime` catches up. When Google doesn't answer the check (a 5xx, a 429 or a rate limit), a cached entry is served by TTL alone and nothing new is stored; when it refuses both reads (no access, or the file is gone), nothing cached is served. Controlled by `CACHE_VALIDATE_MODIFIED_TIME` (default `true`); disable it if the extra API call per lookup isn't worth the freshness guarantee for your usage pattern. Not applied to Drive folder listings (a folder's own `modifiedTime` doesn't change when its children do) or calendar metadata (no comparable field via the Calendar API)
+- Change-based invalidation: for sheet structure/data and doc content (the namespaces keyed by a single Drive file), a cache hit is checked against the live file before being served — an edit from another session or tab invalidates the entry immediately instead of waiting out the TTL. Sheet structure and data are checked against the spreadsheet's head Drive revision, which moves as soon as the spreadsheet is edited; Drive's `modifiedTime` and `version` lag a Sheets edit by one to three minutes. `get_doc_as_markdown`'s entry is checked against the Doc's live `revisionId` from the Docs API, for the same reason. Only an editor can read a spreadsheet's revisions: a viewer or commenter is checked against `modifiedTime` instead, two Drive calls per lookup, so it sees an outside edit only once Drive's `modifiedTime` catches up. When Google doesn't answer the check (a 5xx, a 429 or a rate limit), a cached entry is served by TTL alone and nothing new is stored; when it refuses both reads (no access, or the file is gone), nothing cached is served. Controlled by `CACHE_VALIDATE_MODIFIED_TIME` (default `true`); disable it if the extra API call per lookup isn't worth the freshness guarantee for your usage pattern. Not applied to Drive folder listings (a folder's own `modifiedTime` doesn't change when its children do) or calendar metadata (no comparable field via the Calendar API)
 - Scoped flush: `refresh_cache` accepts a `spreadsheet_id`, `doc_id`, `folder_id`, or `calendar_id` to invalidate only that resource; omit all params to flush everything
 
 The DB lives in the user's own cache directory by default: `~/.cache/mcp-gee-sweet/cache.db` on Linux (or under an absolute `$XDG_CACHE_HOME`), `~/Library/Caches/mcp-gee-sweet/cache.db` on macOS, and `%LOCALAPPDATA%\mcp-gee-sweet\cache.db` on Windows. In the Docker image that's `/root/.cache/mcp-gee-sweet/cache.db`. Set `CACHE_DB_PATH` to use another file (an empty value counts as unset), for example one on a volume so the cache survives container restarts, or `:memory:` for no file at all.
@@ -255,14 +255,36 @@ Each entry is stored under the Google identity it was fetched as (the account's 
 
 Versions up to 0.9.2 kept the cache in `/tmp/mcp_gee_sweet.db`, readable by every local user. The server never reads that file again; on start-up with `CACHE_DB_PATH` unset it makes the file owner-only if it's yours, but doesn't delete it. Delete `/tmp/mcp_gee_sweet.db` and its `-wal`/`-shm` files yourself.
 
+## Response-size cap per client
+
+A tool that would return more than `MAX_TOOL_RESPONSE_CHARS` characters returns an error instead. Where the tool has a way to ask for less (a range, a time window, a page size), the error says so, and it offers `local_path` only when the [local-file policy](#local-file-access) allows it, which by default it doesn't outside stdio. Most MCP clients have a size limit of their own, and what they do past it decides whether you should lower this server's cap:
+
+- **The client saves a large result to a file** and the model reads it from there. Nothing is lost, so keep the default.
+- **The client truncates a large result.** The model gets part of the data without knowing what's missing. Set the cap low enough that this server refuses first, so the model gets an error it can act on instead.
+- **The client has no limit.** The whole result goes into the model's context. Set the cap to what the context window can hold.
+
+**The server and the client measure different text.** The server counts the result as compact JSON. The client gets it as indented JSON, which is longer: about 1.2 times for a list of records, 2–3 times for a grid of short cells, and up to about 4.2 times for a single-column grid of short values, the widest gap measured. Prose, such as a Doc as Markdown, is about the same length either way. So the values below are about a fifth of each client's own limit, which keeps the cap ahead of the client for every shape measured.
+
+| Client | What it does past its own limit | Suggested `MAX_TOOL_RESPONSE_CHARS` |
+|---|---|---|
+| Claude Code, Cursor, VS Code / GitHub Copilot, Gemini CLI, Goose | saves to a file | default (`1000000`) |
+| claude.ai / Claude Desktop chat, as a remote connector | documented maximum ~150,000 characters | `30000` |
+| Open WebUI | truncates at 100,000 characters (`TOOL_OUTPUT_MAX_CHARS`) | `20000`, or a fifth of its own setting if you changed it |
+| OpenAI Codex CLI | truncates at each model's limit, 10,000 tokens (about 40,000 bytes) for the listed models | `8000` |
+| Cline | truncates at 8,000 characters | raise Cline's own limit (`CLINE_MESSAGE_BUILDER_MAX_TOOL_RESULT_CHARS`); a cap of about `1600` refuses most useful results |
+| ChatGPT (developer mode) | truncates; limit not documented | start near `8000`, lower it if results arrive cut |
+| Roo Code, Continue, Zed | no limit found | about a fifth of what your model's context should hold, e.g. `20000`–`40000` |
+
+These limits come from each client's documentation and source code as of 2026-12-13. They weren't tested against a running client, and clients change them between releases. The cap covers only the tools listed for `MAX_TOOL_RESPONSE_CHARS` in the [table above](#environment-variables): any other tool's result reaches the client whatever its size. Details and sources: [decision-response-size-cap-client-guidance-555.md](decisions/decision-response-size-cap-client-guidance-555.md).
+
 ## Gmail sending
 
 By default (`GMAIL_SEND=confirm`) no email goes out on the agent's call alone:
 
-- `send_message` and `reply_to_message` first save the message as a Gmail draft. A reply draft goes in the original thread.
+- `send_message`, `reply_to_message` and `forward_message` first save the message as a Gmail draft. A reply draft goes in the original thread; a forward starts a new one.
 - If the MCP client can show a form, the server asks the user to confirm. The form shows any recipient flags (below) first, then the From address, every recipient grouped by To, Cc and Bcc, the subject, the attachment names, and the first 500 characters of the body, with its full length. When the email has an HTML part that most mail apps show instead, its text is shown too. That text is an approximation of what a mail app renders: it errs toward showing more (for example, the content of Outlook-only conditional comments), not less. Body text is marked off line by line, so it can't pass for the form's own lines. The form is built from the draft as Gmail stores it.
 - Only an explicit yes sends the draft. Declining, cancelling, no answer within 10 minutes, or a failed request leaves the draft unsent. The tool then returns `sent: false`, a `reason`, the `draft_id`, and a note saying the email is waiting in Gmail's Drafts folder, where the user can review and send it.
-- If the client can't show a form, nothing is sent: `send_message` and `reply_to_message` return the held draft, and `send_draft` refuses.
+- If the client can't show a form, nothing is sent: `send_message`, `reply_to_message` and `forward_message` return the held draft, and `send_draft` refuses.
 - A draft changed after the user confirmed it (for example by `update_draft`) isn't sent, since it's no longer what the user saw.
 
 Confirmation needs a client that supports form elicitation, on either protocol version. On a 2025-11-25 connection the server asks mid-call. On a 2026-07-28 connection, which has no server-initiated requests, the call returns the form to the client, and the client asks the user and re-sends the same call with the answer; only that second round can send (#1235). Claude Code (2.1.317, checked 2026-11-02) connects on 2026-07-28 and shows the form this way. Under `claude -p` there's no one to ask, so Claude Code answers "cancel" and the email stays a draft.
@@ -275,7 +297,7 @@ Send the draft from Gmail's Drafts folder. On a stdio or SSE setup, you can inst
 
 **A client hook that auto-accepts elicitations with a yes makes `confirm` behave like `direct`.** The server can't tell a hook's answer from the user's.
 
-`GMAIL_SEND=direct` restores immediate delivery for all three tools, with no draft step and no confirmation. Their only guard is then `destructiveHint`, which clients treat as a hint and skip once a tool is auto-approved.
+`GMAIL_SEND=direct` restores immediate delivery for all four tools, with no draft step and no confirmation. Their only guard is then `destructiveHint`, which clients treat as a hint and skip once a tool is auto-approved.
 
 **Recipient flags.** Every send under `confirm` reports these in the confirmation and in the result's `recipient_flags`:
 

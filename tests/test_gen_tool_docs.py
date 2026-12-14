@@ -127,7 +127,7 @@ class TestRenderToolsMd:
         assert rows["`list_labels`"] == "`gmail`, `default`"
         assert rows["`refresh_cache`"] == "`cache`"
         # A tool in a second service group lists its own module's first (#1511).
-        assert rows["`list_spreadsheets`"] == "`drive`, `sheets`"
+        assert rows["`search_files`"] == "`drive`, `sheets`, `default`"
         assert rows["`create_spreadsheet`"] == "`drive`, `sheets`, `default`"
         assert rows["`import_csv_to_sheet`"] == "`drive`, `sheets`, `local-files`"
 

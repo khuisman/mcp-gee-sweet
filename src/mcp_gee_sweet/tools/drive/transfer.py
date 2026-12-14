@@ -43,9 +43,9 @@ from ..response_limits import (
     write_capped_result_to_disk,
 )
 from . import (
-    _escape_drive_query_mime_type,
-    _escape_drive_query_value,
+    _drive_query_literal,
     _FolderInvalidation,
+    _in_parents_clause,
     _quota_error_text,
 )
 
@@ -945,10 +945,16 @@ async def _upload_local_file(
     skip_if_exists: bool = True,
     convert: bool = False,
     include_permission_ids: bool = False,
+    raise_http_errors: bool = False,
 ) -> dict[str, Any]:
     """Upload a local file to a Drive folder. Shared core behind the upload_local_file
     tool and docs/images.py's insert_local_images (imported cross-package the same
     way docs/content.py imports _quota_error_text from tools/drive/__init__.py).
+
+    A create() that fails comes back as {"error": ...}, since upload_local_folder and
+    the image embedding report each file's failure on its own. raise_http_errors=True
+    raises an HttpError instead, for the upload_local_file tool, which ends on it
+    like every other Drive tool (#1340); any other failure is still a result.
 
     include_permission_ids=True also returns the new file's permissionIds as
     permission_ids, from the same create() call. docs/images.py's
@@ -989,12 +995,10 @@ async def _upload_local_file(
         # A title has no extension for Drive to strip.
         stem = Path(file_name).stem if conversion is not None and not conversion.titled else None
         lookup_names = [file_name] if stem is None else [file_name, stem]
-        name_clause = " or ".join(
-            "name='{}'".format(n.replace("\\", "\\\\").replace("'", "\\'")) for n in lookup_names
-        )
+        name_clause = " or ".join(f"name={_drive_query_literal(n)}" for n in lookup_names)
         hits = await _list_all_files(
             drive_service,
-            q=f"({name_clause}) and '{_escape_drive_query_value(parent_folder_id)}' in parents and trashed=false",
+            q=f"({name_clause}) and {_in_parents_clause(parent_folder_id)} and trashed=false",
             spaces="drive",
             includeItemsFromAllDrives=True,
             supportsAllDrives=True,
@@ -1088,11 +1092,13 @@ async def _upload_local_file(
             drive_service,
         )
     except HttpError as e:
+        if raise_http_errors:
+            raise
         return {"error": _quota_error_detail(e, drive_service)}
     except Exception as e:
-        # The upload_local_file tool has no try/except of its own, so a create()
-        # failure must be caught here rather than propagate uncaught (#422 QA
-        # review, finding #1). Nothing was created in this branch, so a bare
+        # The upload_local_file tool has no try/except of its own, so any other
+        # create() failure must be caught here rather than propagate uncaught (#422
+        # QA review, finding #1). Nothing was created in this branch, so a bare
         # error with no fileId is correct — a restamp failure after create()
         # *did* succeed is reported with its fileId by _restamp_modified_time
         # (#420).
@@ -1181,7 +1187,7 @@ async def _list_drive_children(drive_service, folder_id: str) -> tuple[list[dict
     """Return (files, folders) among the direct children of a Drive folder."""
     children = await _list_all_files(
         drive_service,
-        q=f"'{_escape_drive_query_value(folder_id)}' in parents and trashed=false",
+        q=f"{_in_parents_clause(folder_id)} and trashed=false",
         spaces="drive",
         includeItemsFromAllDrives=True,
         supportsAllDrives=True,
@@ -3244,10 +3250,10 @@ def register(tool):
             written as plain text) when there are any. If Markdown content for a Doc
             can't be converted, returns {"error"} and creates no Doc, as create_doc
             does. If writing a Markdown Doc's content fails after the Doc was
-            created, returns {"error", "fileId"} plus those fields instead. A full
-            Drive storage quota on the file's or Doc's create returns {"error"}, with
-            nothing created; one on a Markdown image's upload is that image's
-            "images" entry.
+            created, returns {"error", "fileId"} plus those fields instead. A Drive
+            API error on the file's or Doc's create, a full storage quota included,
+            is raised as a tool error, with nothing created; a quota error on a
+            Markdown image's upload is that image's "images" entry.
 
         Note:
             A service identity (a service account, or ADC that resolves to one)
@@ -3275,6 +3281,7 @@ def register(tool):
                 autolink_urls=True,
                 revoke_sharing=True,
                 auto_downscale=auto_downscale,
+                raise_http_errors=True,
             )
             if "docId" not in doc:
                 return doc
@@ -3331,24 +3338,19 @@ def register(tool):
 
         media = MediaInMemoryUpload(upload_content, mimetype=upload_mime, resumable=False)
         invalidate = _FolderInvalidation(lc, target_folder_id)
-        try:
-            with invalidating(invalidate):
-                result = await execute_in_thread(
-                    drive_service.files()
-                    .create(
-                        body=file_body,
-                        media_body=media,
-                        supportsAllDrives=True,
-                        fields="id, name, parents, webViewLink",
-                    )
-                    .execute,
-                    drive_service,
+        with invalidating(invalidate):
+            result = await execute_in_thread(
+                drive_service.files()
+                .create(
+                    body=file_body,
+                    media_body=media,
+                    supportsAllDrives=True,
+                    fields="id, name, parents, webViewLink",
                 )
-                invalidate.found(result.get("parents"))
-        except HttpError as e:
-            if is_storage_quota_error(e):
-                return {"error": _quota_error_text(drive_service)}
-            raise
+                .execute,
+                drive_service,
+            )
+            invalidate.found(result.get("parents"))
 
         file_id = result.get("id")
         parents = result.get("parents", [])
@@ -3425,7 +3427,9 @@ def register(tool):
             proving this tool converted it from this file (an earlier conversion
             predating the marker, or an unrelated file sharing the name) also sets
             'skipped_unverified': True plus a 'reason'; pass skip_if_exists=False to
-            upload anyway. On failure, 'error' — plus a 'fileId' alongside it in the narrow
+            upload anyway. A Drive API error from the upload itself (a missing or
+            inaccessible folder, full storage) is raised as a tool error. Any other
+            failure returns 'error' — plus a 'fileId' alongside it in the narrow
             case where convert=True and the file was actually created in Drive but a
             follow-up metadata call then failed: that fileId names a real,
             already-created Drive file, not something to retry creating again.
@@ -3437,31 +3441,30 @@ def register(tool):
             My Drive or a Shared Drive. server://auth-status shows the current
             auth method.
         """
-        try:
-            lc = ctx.request_context.lifespan_context
-            drive_service = lc.drive_service
+        lc = ctx.request_context.lifespan_context
+        drive_service = lc.drive_service
 
-            invalidate = _FolderInvalidation(lc, parent_folder_id)
+        invalidate = _FolderInvalidation(lc, parent_folder_id)
 
-            with invalidating(invalidate, on_success=False):
-                result = await _upload_local_file(
-                    drive_service, local_path, parent_folder_id, name, skip_if_exists, convert
-                )
-            # Anything but a skip may have changed the folder. An error too: a
-            # create() can fail after Drive applied it (a timeout), and "fileId"
-            # alongside "error" means it genuinely succeeded and only the follow-up
-            # restamp failed (#420, #1030). A plain skip also carries the
-            # pre-existing file's fileId and must NOT mark the cache dirty, since
-            # nothing changed (QA round 1, PR #645).
-            if not result.get("skipped"):
-                invalidate()
-            return result
-        except HttpError as e:
-            # #1275: a Drive API failure anywhere in this tool — a 404 for a
-            # missing or inaccessible folder ID is the reported case — reads
-            # like every other Drive failure, as an error result, not a protocol
-            # error. Quota errors keep their friendly text (#670).
-            return {"error": _quota_error_detail(e, drive_service)}
+        with invalidating(invalidate, on_success=False):
+            result = await _upload_local_file(
+                drive_service,
+                local_path,
+                parent_folder_id,
+                name,
+                skip_if_exists,
+                convert,
+                raise_http_errors=True,
+            )
+        # Anything but a skip may have changed the folder. An error too: a
+        # create() can fail after Drive applied it (a timeout), and "fileId"
+        # alongside "error" means it genuinely succeeded and only the follow-up
+        # restamp failed (#420, #1030). A plain skip also carries the
+        # pre-existing file's fileId and must NOT mark the cache dirty, since
+        # nothing changed (QA round 1, PR #645).
+        if not result.get("skipped"):
+            invalidate()
+        return result
 
     @tool(
         annotations=ToolAnnotations(title="Upload Local Folder", destructive_hint=True),
@@ -3519,7 +3522,11 @@ def register(tool):
             one anyway (upload_local_file applies the same check). Each
             'failed' entry is {name, error} plus a 'fileId' in the narrow convert=True
             case where the file was actually created in Drive but a follow-up metadata
-            call then failed — see upload_local_file's own Returns docs.
+            call then failed — see upload_local_file's own Returns docs. A Drive API
+            error that ends the whole call (a missing or inaccessible folder, say) is
+            raised as a tool error; one file's failure is a 'failed' entry.
+            Raises ValueError if the response exceeds a safety cap (set by the
+            server's MAX_TOOL_RESPONSE_CHARS).
 
         Note:
             A service identity (a service account, or ADC that resolves to one)
@@ -3528,247 +3535,250 @@ def register(tool):
             My Drive or a Shared Drive. server://auth-status shows the current
             auth method.
         """
-        try:
-            lc = ctx.request_context.lifespan_context
-            drive_service = lc.drive_service
+        lc = ctx.request_context.lifespan_context
+        drive_service = lc.drive_service
 
-            folder = check_read(local_path)
-            if not folder.is_dir():
-                raise ValueError(f"No directory found at {shown_path(local_path)}")
+        folder = check_read(local_path)
+        if not folder.is_dir():
+            raise ValueError(f"No directory found at {shown_path(local_path)}")
 
-            # Each file gets its own check in _upload_local_file: a symlink inside the
-            # folder can point anywhere (#796).
-            files = [p for p in folder.iterdir() if p.is_file()]
-            # A download's temp file is never uploaded, but it's listed under
-            # 'skipped' so it doesn't go unnoticed (#887).
-            partials = sorted(p.name for p in files if _is_partial_download(p.name))
-            candidates = [p for p in files if not _is_partial_download(p.name)]
-            if skip_system_files:
-                candidates = [p for p in candidates if p.name not in _SYSTEM_FILES]
+        # Each file gets its own check in _upload_local_file: a symlink inside the
+        # folder can point anywhere (#796).
+        files = [p for p in folder.iterdir() if p.is_file()]
+        # A download's temp file is never uploaded, but it's listed under
+        # 'skipped' so it doesn't go unnoticed (#887).
+        partials = sorted(p.name for p in files if _is_partial_download(p.name))
+        candidates = [p for p in files if not _is_partial_download(p.name)]
+        if skip_system_files:
+            candidates = [p for p in candidates if p.name not in _SYSTEM_FILES]
 
-            uploaded: list[str] = []
-            skipped: list[str] = list(partials)
-            skipped_unverified: list[dict[str, str]] = []
-            failed: list[dict[str, str]] = []
-            may_have_changed = False
+        uploaded: list[str] = []
+        skipped: list[str] = list(partials)
+        skipped_unverified: list[dict[str, str]] = []
+        failed: list[dict[str, str]] = []
+        may_have_changed = False
 
-            invalidate = _FolderInvalidation(lc, parent_folder_id)
+        invalidate = _FolderInvalidation(lc, parent_folder_id)
 
-            # dict[str, list[dict]], not a single entry per name — Drive allows more
-            # than one file to share a name, and collapsing to one (the previous
-            # shape) meant an already-converted duplicate could be masked by an
-            # unrelated same-named raw file's mimeType winning the dict slot
-            # depending on response ordering, silently reconverting or skipping the
-            # wrong thing (#514, surfaced during PR #505's review of #411). Full
-            # entries rather than just mimeTypes so the stem match below can read
-            # each one's conversion marker (#769).
-            existing_by_name: dict[str, list[dict]] = {}
-            if skip_if_exists and candidates:
-                # fields includes mimeType (not just name) so the convert=True case below
-                # can tell an already-converted duplicate apart from a same-named file
-                # still in its original format — mirrors _upload_local_file's own
-                # convert-aware skip_if_exists check (issue #411).
-                existing_files = await _list_all_files(
-                    drive_service,
-                    q=f"'{_escape_drive_query_value(parent_folder_id)}' in parents and trashed=false",
-                    spaces="drive",
-                    includeItemsFromAllDrives=True,
-                    supportsAllDrives=True,
-                    # properties only under convert — nothing else reads the
-                    # conversion marker (PR #800 QA round 1).
-                    file_fields=(
-                        "id, name, mimeType, properties" if convert else "id, name, mimeType"
-                    ),
-                    pageSize=1000,
-                )
-                for f in existing_files:
-                    existing_by_name.setdefault(f["name"], []).append(f)
+        # dict[str, list[dict]], not a single entry per name — Drive allows more
+        # than one file to share a name, and collapsing to one (the previous
+        # shape) meant an already-converted duplicate could be masked by an
+        # unrelated same-named raw file's mimeType winning the dict slot
+        # depending on response ordering, silently reconverting or skipping the
+        # wrong thing (#514, surfaced during PR #505's review of #411). Full
+        # entries rather than just mimeTypes so the stem match below can read
+        # each one's conversion marker (#769).
+        existing_by_name: dict[str, list[dict]] = {}
+        if skip_if_exists and candidates:
+            # fields includes mimeType (not just name) so the convert=True case below
+            # can tell an already-converted duplicate apart from a same-named file
+            # still in its original format — mirrors _upload_local_file's own
+            # convert-aware skip_if_exists check (issue #411).
+            existing_files = await _list_all_files(
+                drive_service,
+                q=f"{_in_parents_clause(parent_folder_id)} and trashed=false",
+                spaces="drive",
+                includeItemsFromAllDrives=True,
+                supportsAllDrives=True,
+                # properties only under convert — nothing else reads the
+                # conversion marker (PR #800 QA round 1).
+                file_fields=("id, name, mimeType, properties" if convert else "id, name, mimeType"),
+                pageSize=1000,
+            )
+            for f in existing_files:
+                existing_by_name.setdefault(f["name"], []).append(f)
 
-            # One deny-list snapshot for every entry this walk checks (#796). A
-            # cancelled upload can still land after the call unwinds (#1030).
-            with many_checks(), invalidating(invalidate, on_success=False):
-                # Skips are decided first, from the one bulk listing above, so the
-                # uploads below can run concurrently: none of them changes what
-                # another is checked against, since every check reads that same
-                # snapshot, as it did when they ran one at a time (#1416).
-                to_upload: list[Path] = []
-                for p in sorted(candidates):
-                    # Gated explicitly on skip_if_exists here, rather than relying on
-                    # existing_by_name being empty when it's False — a future change
-                    # that populates existing_by_name for an unrelated reason (e.g.
-                    # always fetching it for logging) would otherwise silently
-                    # re-enable skip behavior even when a caller explicitly passed
-                    # skip_if_exists=False (#514).
-                    if skip_if_exists:
-                        target_mime = _CONVERT_MIME.get(p.suffix.lower()) if convert else None
-                        if convert and target_mime is None:
-                            # Unsupported extension under convert=True — this bulk
-                            # shortcut must never skip here regardless of any
-                            # same-named existing entry; fall through so
-                            # _upload_local_file's own unsupported-extension check
-                            # (which runs before its own existence check) reports the
-                            # correct error into `failed` instead of this silently
-                            # skipping it (the branch below funnels through
-                            # _find_existing_upload, per #514 QA round 1, PR #767 —
-                            # collapsing this case into that same call would have
-                            # reintroduced the bug: convert_mime=None there means
-                            # "not converting", not "converting but unsupported").
-                            pass
-                        else:
-                            # Drive's native import-conversion strips the source extension
-                            # from some converted types' display name (confirmed live for
-                            # CSV, TC-D215/TC-D243) but keeps it for others (.md,
-                            # TC-D240) — check both the original name and the
-                            # extension-stripped stem independently so either naming
-                            # behavior, or both existing at once (a raw duplicate
-                            # alongside an already-converted one), is recognized
-                            # correctly (PR #505 review, issue #411). Only relevant
-                            # under convert — the stem is the same as the name
-                            # otherwise, so this is a no-op when not converting.
-                            #
-                            # The two lookups aren't equally trustworthy, though: a
-                            # full-name match stays unconditional, but a stem match
-                            # alone can't tell this tool's own extension-stripped
-                            # conversion apart from an unrelated file that happens to
-                            # share the stem and target mimeType (#769). So a stem
-                            # match counts as ours only via the conversion marker; an
-                            # unmarked one (e.g. converted before the marker existed)
-                            # is still skipped — no duplicate re-uploads — but
-                            # reported separately in skipped_unverified so the
-                            # ambiguity is visible. Decided by _find_existing_upload,
-                            # shared with _upload_local_file's own per-file check.
-                            found = _find_existing_upload(
-                                target_mime,
-                                p.name,
-                                existing_by_name.get(p.name, []),
-                                existing_by_name.get(p.stem, []) if convert else [],
-                            )
-                            if found is not None:
-                                match, verified = found
-                                if verified:
-                                    skipped.append(p.name)
-                                else:
-                                    skipped_unverified.append(
-                                        {
-                                            "name": p.name,
-                                            "matched_name": match["name"],
-                                            "reason": _unverified_skip_reason(match["name"]),
-                                        }
-                                    )
-                                continue
+        # One deny-list snapshot for every entry this walk checks (#796). A
+        # cancelled upload can still land after the call unwinds (#1030).
+        with many_checks(), invalidating(invalidate, on_success=False):
+            # Skips are decided first, from the one bulk listing above, so the
+            # uploads below can run concurrently: none of them changes what
+            # another is checked against, since every check reads that same
+            # snapshot, as it did when they ran one at a time (#1416).
+            to_upload: list[Path] = []
+            for p in sorted(candidates):
+                # Gated explicitly on skip_if_exists here, rather than relying on
+                # existing_by_name being empty when it's False — a future change
+                # that populates existing_by_name for an unrelated reason (e.g.
+                # always fetching it for logging) would otherwise silently
+                # re-enable skip behavior even when a caller explicitly passed
+                # skip_if_exists=False (#514).
+                if skip_if_exists:
+                    target_mime = _CONVERT_MIME.get(p.suffix.lower()) if convert else None
+                    if convert and target_mime is None:
+                        # Unsupported extension under convert=True — this bulk
+                        # shortcut must never skip here regardless of any
+                        # same-named existing entry; fall through so
+                        # _upload_local_file's own unsupported-extension check
+                        # (which runs before its own existence check) reports the
+                        # correct error into `failed` instead of this silently
+                        # skipping it (the branch below funnels through
+                        # _find_existing_upload, per #514 QA round 1, PR #767 —
+                        # collapsing this case into that same call would have
+                        # reintroduced the bug: convert_mime=None there means
+                        # "not converting", not "converting but unsupported").
+                        pass
+                    else:
+                        # Drive's native import-conversion strips the source extension
+                        # from some converted types' display name (confirmed live for
+                        # CSV, TC-D215/TC-D243) but keeps it for others (.md,
+                        # TC-D240) — check both the original name and the
+                        # extension-stripped stem independently so either naming
+                        # behavior, or both existing at once (a raw duplicate
+                        # alongside an already-converted one), is recognized
+                        # correctly (PR #505 review, issue #411). Only relevant
+                        # under convert — the stem is the same as the name
+                        # otherwise, so this is a no-op when not converting.
+                        #
+                        # The two lookups aren't equally trustworthy, though: a
+                        # full-name match stays unconditional, but a stem match
+                        # alone can't tell this tool's own extension-stripped
+                        # conversion apart from an unrelated file that happens to
+                        # share the stem and target mimeType (#769). So a stem
+                        # match counts as ours only via the conversion marker; an
+                        # unmarked one (e.g. converted before the marker existed)
+                        # is still skipped — no duplicate re-uploads — but
+                        # reported separately in skipped_unverified so the
+                        # ambiguity is visible. Decided by _find_existing_upload,
+                        # shared with _upload_local_file's own per-file check.
+                        found = _find_existing_upload(
+                            target_mime,
+                            p.name,
+                            existing_by_name.get(p.name, []),
+                            existing_by_name.get(p.stem, []) if convert else [],
+                        )
+                        if found is not None:
+                            match, verified = found
+                            if verified:
+                                skipped.append(p.name)
+                            else:
+                                skipped_unverified.append(
+                                    {
+                                        "name": p.name,
+                                        "matched_name": match["name"],
+                                        "reason": _unverified_skip_reason(match["name"]),
+                                    }
+                                )
+                            continue
 
-                    to_upload.append(p)
+                to_upload.append(p)
 
-                total = len(to_upload)
-                done = [0]
-                sem = anyio.Semaphore(_UPLOAD_FOLDER_CONCURRENCY)
-                outcomes: list[dict[str, Any] | Exception | None] = [None] * total
+            total = len(to_upload)
+            done = [0]
+            sem = anyio.Semaphore(_UPLOAD_FOLDER_CONCURRENCY)
+            outcomes: list[dict[str, Any] | Exception | None] = [None] * total
 
-                async def _upload_one(i: int, p: Path) -> None:
+            async def _upload_one(i: int, p: Path) -> None:
+                try:
+                    outcomes[i] = await _upload_and_report(p)
+                except Exception as e:
+                    # Anything _upload_and_report doesn't turn into a result:
+                    # kept per file, so it can't cancel the other uploads.
+                    outcomes[i] = e
+
+            async def _upload_and_report(p: Path) -> dict[str, Any]:
+                async with sem:
+                    # skip_if_exists=False: existence was already decided above
+                    # from the single bulk list() call, so _upload_local_file
+                    # doesn't need its own per-file check (preserves the
+                    # one-list-call-per-run contract, TC-D100).
                     try:
-                        outcomes[i] = await _upload_and_report(p)
+                        result = await _upload_local_file(
+                            drive_service,
+                            str(p),
+                            parent_folder_id,
+                            skip_if_exists=False,
+                            convert=convert,
+                        )
                     except Exception as e:
-                        # Anything _upload_and_report doesn't turn into a result:
-                        # kept per file, so it can't cancel the other uploads.
-                        outcomes[i] = e
+                        # _upload_local_file raises ValueError if the file no
+                        # longer exists at call time (deleted after the scan
+                        # above): one missing file must not discard every other
+                        # file's result (PR #505 review, issue #411). Nothing was
+                        # sent for it, so it doesn't count as a change.
+                        result = {"error": str(e), "_not_sent": True}
+                if "error" in result:
+                    # Logged here, not only returned: a client that gave up
+                    # waiting never sees the result's 'failed' list (#1416).
+                    logger.warning("upload_local_folder: %s failed: %s", p.name, result["error"])
+                else:
+                    logger.debug("Uploaded %s", p.name)
+                done[0] += 1
+                try:
+                    await ctx.report_progress(
+                        done[0],
+                        total,
+                        f"{p.name}: {'failed' if 'error' in result else 'uploaded'}",
+                    )
+                except Exception:
+                    # The upload already succeeded or failed on its own terms;
+                    # a broken notification channel must not change that.
+                    logger.debug("report_progress failed for %s", p.name, exc_info=True)
+                return result
 
-                async def _upload_and_report(p: Path) -> dict[str, Any]:
-                    async with sem:
-                        # skip_if_exists=False: existence was already decided above
-                        # from the single bulk list() call, so _upload_local_file
-                        # doesn't need its own per-file check (preserves the
-                        # one-list-call-per-run contract, TC-D100).
-                        try:
-                            result = await _upload_local_file(
-                                drive_service,
-                                str(p),
-                                parent_folder_id,
-                                skip_if_exists=False,
-                                convert=convert,
-                            )
-                        except Exception as e:
-                            # _upload_local_file raises ValueError if the file no
-                            # longer exists at call time (deleted after the scan
-                            # above): one missing file must not discard every other
-                            # file's result (PR #505 review, issue #411). Nothing was
-                            # sent for it, so it doesn't count as a change.
-                            result = {"error": str(e), "_not_sent": True}
-                    if "error" in result:
-                        # Logged here, not only returned: a client that gave up
-                        # waiting never sees the result's 'failed' list (#1416).
-                        logger.warning(
-                            "upload_local_folder: %s failed: %s", p.name, result["error"]
-                        )
-                    else:
-                        logger.debug("Uploaded %s", p.name)
-                    done[0] += 1
-                    try:
-                        await ctx.report_progress(
-                            done[0],
-                            total,
-                            f"{p.name}: {'failed' if 'error' in result else 'uploaded'}",
-                        )
-                    except Exception:
-                        # The upload already succeeded or failed on its own terms;
-                        # a broken notification channel must not change that.
-                        logger.debug("report_progress failed for %s", p.name, exc_info=True)
-                    return result
+            # An anyio task group, never asyncio.gather: gather cancels its
+            # children with a native task.cancel(), which an anyio shield
+            # doesn't hold against, so a cancelled call could skip a converted
+            # file's restamp (_restamp_modified_time, #1415). Through a task
+            # group the request's anyio cancellation reaches each upload as
+            # the only kind, as it did when they ran in the host task (PR
+            # #1800 QA round 1).
+            async with anyio.create_task_group() as tg:
+                for i, p in enumerate(to_upload):
+                    tg.start_soon(_upload_one, i, p)
 
-                # An anyio task group, never asyncio.gather: gather cancels its
-                # children with a native task.cancel(), which an anyio shield
-                # doesn't hold against, so a cancelled call could skip a converted
-                # file's restamp (_restamp_modified_time, #1415). Through a task
-                # group the request's anyio cancellation reaches each upload as
-                # the only kind, as it did when they ran in the host task (PR
-                # #1800 QA round 1).
-                async with anyio.create_task_group() as tg:
-                    for i, p in enumerate(to_upload):
-                        tg.start_soon(_upload_one, i, p)
-
-                for p, result in zip(to_upload, outcomes, strict=True):
-                    assert result is not None  # every task stored its outcome
-                    if isinstance(result, Exception):
-                        # Whatever the upload was sending may have landed (#1030).
-                        may_have_changed = True
-                        logger.warning("upload_local_folder: %s failed: %s", p.name, result)
-                        failed.append(
-                            {"name": p.name, "error": str(result) or type(result).__name__}
-                        )
-                        continue
-                    if result.pop("_not_sent", False):
-                        failed.append({"name": p.name, "error": result["error"]})
-                        continue
-                    # An error result counts for cache invalidation below even though
-                    # it never reaches `uploaded`: a create() can fail after Drive
-                    # applied it (a timeout), and one carrying "fileId" genuinely
-                    # succeeded (QA round 1, PR #645; #1030).
+            for p, result in zip(to_upload, outcomes, strict=True):
+                assert result is not None  # every task stored its outcome
+                if isinstance(result, Exception):
+                    # Whatever the upload was sending may have landed (#1030).
                     may_have_changed = True
-                    if "error" in result:
-                        entry = {"name": p.name, "error": result["error"]}
-                        if "fileId" in result:
-                            # Set only for the create()-succeeded-but-restamp-failed case
-                            # (#420) — a genuine orphan now exists in Drive, so its ID
-                            # rides along in the failed entry rather than being lost.
-                            entry["fileId"] = result["fileId"]
-                        failed.append(entry)
-                    else:
-                        uploaded.append(p.name)
+                    logger.warning("upload_local_folder: %s failed: %s", p.name, result)
+                    failed.append({"name": p.name, "error": str(result) or type(result).__name__})
+                    continue
+                if result.pop("_not_sent", False):
+                    failed.append({"name": p.name, "error": result["error"]})
+                    continue
+                # An error result counts for cache invalidation below even though
+                # it never reaches `uploaded`: a create() can fail after Drive
+                # applied it (a timeout), and one carrying "fileId" genuinely
+                # succeeded (QA round 1, PR #645; #1030).
+                may_have_changed = True
+                if "error" in result:
+                    entry = {"name": p.name, "error": result["error"]}
+                    if "fileId" in result:
+                        # Set only for the create()-succeeded-but-restamp-failed case
+                        # (#420) — a genuine orphan now exists in Drive, so its ID
+                        # rides along in the failed entry rather than being lost.
+                        entry["fileId"] = result["fileId"]
+                    failed.append(entry)
+                else:
+                    uploaded.append(p.name)
 
-            if may_have_changed:
-                invalidate()
+        if may_have_changed:
+            invalidate()
 
-            return {
-                "uploaded": uploaded,
-                "skipped": skipped,
-                "skipped_unverified": skipped_unverified,
-                "failed": failed,
-            }
-        except HttpError as e:
-            # #1275: a Drive API failure anywhere in this tool — a 404 for a
-            # missing or inaccessible folder ID is the reported case — reads
-            # like every other Drive failure, as an error result, not a protocol
-            # error. Quota errors keep their friendly text (#670).
-            return {"error": _quota_error_detail(e, drive_service)}
+        result = {
+            "uploaded": uploaded,
+            "skipped": skipped,
+            "skipped_unverified": skipped_unverified,
+            "failed": failed,
+        }
+        # local_path is the upload source, not an offramp for the response
+        # (sync_folder's #512 distinction), so the error can't offer it. This
+        # is the same non-recursive direct-children shape sync_folder caps
+        # below, so its hint rules apply (#1552/#1560): a narrower
+        # subdirectory can't shrink a non-recursive list whose overflow is
+        # this folder's own direct children (#1560), and skip_if_exists
+        # can't either, since a skipped file is listed by name in
+        # 'skipped' just as an uploaded one is in 'uploaded'.
+        hint = "A folder's direct children can still produce a very large result list. "
+        enforce_response_size_cap(
+            result,
+            tool_name="upload_local_folder",
+            hint=hint,
+            local_path_available=False,
+        )
+        return result
 
     @tool(
         annotations=ToolAnnotations(title="Download File", read_only_hint=True),
@@ -3957,260 +3967,277 @@ def register(tool):
 
         Returns:
             Summary with 'downloaded' and 'skipped' filenames, 'failed' entries as
-            {name, error}, plus total 'size_bytes' downloaded.
+            {name, error}, plus total 'size_bytes' downloaded. A Drive API error that
+            ends the whole call (a missing or inaccessible folder, say) is raised as a
+            tool error; one file's failure is a 'failed' entry.
+            Raises ValueError if the response exceeds a safety cap (set by the
+            server's MAX_TOOL_RESPONSE_CHARS).
         """
-        try:
-            drive_service = ctx.request_context.lifespan_context.drive_service
-            check_write(local_path)
-            dest_dir, _ = validate_local_destination(local_path, is_dir=True)
-            resolved_dest_dir = dest_dir.resolve()
+        drive_service = ctx.request_context.lifespan_context.drive_service
+        check_write(local_path)
+        dest_dir, _ = validate_local_destination(local_path, is_dir=True)
+        resolved_dest_dir = dest_dir.resolve()
 
-            query = f"'{_escape_drive_query_value(folder_id)}' in parents and trashed=false"
-            if mime_type_filter:
-                safe = _escape_drive_query_mime_type(mime_type_filter)
-                query += f" and mimeType='{safe}'"
+        query = f"{_in_parents_clause(folder_id)} and trashed=false"
+        if mime_type_filter:
+            query += f" and mimeType={_drive_query_literal(mime_type_filter)}"
 
-            listed = await _list_all_files(
-                drive_service,
-                q=query,
-                spaces="drive",
-                includeItemsFromAllDrives=True,
-                supportsAllDrives=True,
-                file_fields="id, name, mimeType, size",
-                pageSize=1000,
-                orderBy="name",
-            )
+        listed = await _list_all_files(
+            drive_service,
+            q=query,
+            spaces="drive",
+            includeItemsFromAllDrives=True,
+            supportsAllDrives=True,
+            file_fields="id, name, mimeType, size",
+            pageSize=1000,
+            orderBy="name",
+        )
 
-            downloaded: list[str] = []
-            skipped: list[str] = []
-            failed: list[dict[str, str]] = []
-            total_bytes = 0
+        downloaded: list[str] = []
+        skipped: list[str] = []
+        failed: list[dict[str, str]] = []
+        total_bytes = 0
 
-            candidates: list[_DownloadCandidate] = []
-            claimed_dest: set[str] = set()
-            # One deny-list snapshot for every entry this walk checks (#796).
-            with many_checks():
-                for f in listed:
-                    fid = f["id"]
-                    fname = f["name"]
-                    fmime = f.get("mimeType", "")
-                    fsize = int(f["size"]) if f.get("size") is not None else None
+        candidates: list[_DownloadCandidate] = []
+        claimed_dest: set[str] = set()
+        # One deny-list snapshot for every entry this walk checks (#796).
+        with many_checks():
+            for f in listed:
+                fid = f["id"]
+                fname = f["name"]
+                fmime = f.get("mimeType", "")
+                fsize = int(f["size"]) if f.get("size") is not None else None
 
-                    if fmime == "application/vnd.google-apps.folder":
-                        # Non-recursive: subfolders are never descended into or exported.
-                        skipped.append(fname)
-                        continue
-
-                    is_workspace = _is_workspace_entry(f)
-
-                    if is_workspace and not export_format:
-                        skipped.append(fname)
-                        continue
-
-                    if is_workspace:
-                        if export_format not in _EXPORT_MIME:
-                            failed.append(
-                                {"name": fname, "error": f"Unknown export_format '{export_format}'"}
-                            )
-                            continue
-                        local_name = fname + _EXPORT_MIME[export_format][1]
-                    else:
-                        local_name = fname
-                    try:
-                        dest_file = _safe_local_dest(dest_dir, local_name, resolved_dest_dir)
-                    except ValueError as e:
-                        # One failed entry, like the duplicate-name case below; the
-                        # rest of the folder still downloads.
-                        failed.append(
-                            {
-                                "name": fname,
-                                "error": f"{fname!r} can't be used as a local filename: {e}",
-                            }
-                        )
-                        continue
-                    try:
-                        # A symlink already in the destination can point anywhere (#796).
-                        check_write(dest_file)
-                    except LocalFileAccessError as e:
-                        failed.append({"name": fname, "error": str(e)})
-                        continue
-
-                    if skip_if_exists and dest_file.exists():
-                        skipped.append(dest_file.name)
-                        continue
-
-                    # Drive allows two files with the same name (distinct IDs) in one
-                    # folder; the local filesystem doesn't. Concurrent transfers below
-                    # would otherwise race to write the identical path — keep the first
-                    # candidate and record the rest as failed instead of silently
-                    # clobbering content or double-counting size_bytes (PR #351 review,
-                    # live-reproduced against a fixture folder with duplicate names).
-                    dest_key = str(dest_file)
-                    if dest_key in claimed_dest:
-                        failed.append(
-                            {
-                                "name": fname,
-                                "error": (
-                                    f"duplicate filename: another file named '{dest_file.name}' "
-                                    "already claims this destination path — only the first is "
-                                    "downloaded"
-                                ),
-                            }
-                        )
-                        continue
-                    claimed_dest.add(dest_key)
-
-                    # size=None for a Workspace candidate — see _DownloadCandidate's docstring.
-                    candidates.append(
-                        _DownloadCandidate(
-                            file_id=fid,
-                            name=fname,
-                            is_workspace=is_workspace,
-                            dest_file=dest_file,
-                            size=None if is_workspace else fsize,
-                        )
-                    )
-
-            if candidates:
-                # Only once there's something to write, so a bad folder_id or a
-                # folder whose every entry is skipped or refused leaves nothing on
-                # disk (#1012). A download that fails keeps it, as download_file's does.
-                _make_local_dir(dest_dir, local_path)
-
-            total = len(candidates)
-            # List-box, not a bare int + nonlocal: matches _sync_level's
-            # progress_count/progress_bytes idiom (#354) for one shared
-            # convention in this file, though nonlocal was already safe here
-            # (no await between read and write) — this is purely a style match.
-            completed = [0]
-            bytes_completed = [0]
-            # Separate from bytes_completed (real bytes transferred, message-text-only,
-            # success-only — see below): this one backs the structured progress field
-            # when report_bytes is true, and must reach total_bytes_expected exactly
-            # once every candidate has been attempted, success or fail, the same way
-            # completed[0] reaches `total` unconditionally in file-count mode. Advancing
-            # it by the candidate's own *declared* size on every outcome (not just on
-            # success, unlike bytes_completed) is what guarantees that — a failed
-            # candidate's size would otherwise stay baked into the denominator
-            # (total_bytes_expected sums every candidate) while never being added to
-            # the numerator, so the final call would report less than 100% even though
-            # the operation is fully done (#741 QA review, finding #1).
-            bytes_accounted = [0]
-            # A reliable upfront total requires every candidate's size to be known
-            # (see _DownloadCandidate's docstring for why one can be None) — with one
-            # unknown, the message falls back to a running count with no denominator
-            # rather than implying a precision it doesn't have.
-            total_bytes_expected = sum(c.size for c in candidates if c.size is not None)
-            bytes_total_known = all(c.size is not None for c in candidates)
-            # #741: byte-based structured progress is only meaningful when there's a
-            # reliable total to report against — silently fall back to file-count
-            # rather than reporting a byte "total" that's actually just a running
-            # count with no denominator.
-            report_bytes = progress_unit == "bytes" and bytes_total_known
-
-            async def _download_one(candidate: _DownloadCandidate) -> dict[str, Any]:
-                try:
-                    # Fail a bad destination before the export or download round trip.
-                    _check_destination(candidate.dest_file)
-                    if candidate.is_workspace:
-                        # A Workspace file without a valid export_format isn't a candidate.
-                        target_mime = _EXPORT_MIME[export_format][0]  # pyright: ignore[reportArgumentType]
-                        content = await execute_in_thread(
-                            drive_service.files()
-                            .export(fileId=candidate.file_id, mimeType=target_mime)
-                            .execute,
-                            drive_service,
-                        )
-                        if not isinstance(content, bytes):
-                            content = content.encode("utf-8")
-                        await asyncio.to_thread(
-                            _write_atomically, candidate.dest_file, lambda fh: fh.write(content)
-                        )
-                    else:
-                        await asyncio.to_thread(
-                            _download_media, drive_service, candidate.file_id, candidate.dest_file
-                        )
-
-                    size = candidate.dest_file.stat().st_size
-                    logger.debug(
-                        "Downloaded %s → %s (%d bytes)",
-                        candidate.file_id,
-                        candidate.dest_file,
-                        size,
-                    )
-                    result: dict[str, Any] = {
-                        "kind": "ok",
-                        "name": candidate.dest_file.name,
-                        "bytes": size,
-                    }
-                except Exception as e:
-                    result = {"kind": "fail", "name": candidate.name, "error": str(e)}
-
-                # Reported here, inside the per-item coroutine, so updates stream in as
-                # each concurrent download finishes rather than arriving in one burst
-                # after asyncio.gather resolves — see #316.
-                completed[0] += 1
-                if result["kind"] == "ok":
-                    bytes_completed[0] += result["bytes"]
-                # bytes_accounted advances on every outcome (see its own comment above)
-                # so byte-mode progress still reaches full completion when a candidate
-                # fails; candidate.size is never None here when report_bytes is true
-                # (bytes_total_known already guarantees it).
-                bytes_accounted[0] += candidate.size or 0
-                # progress/total stay file-count-based by default (see the docstring's
-                # #352 note) — bytes transferred so far are supplementary context in the
-                # message only. With progress_unit='bytes' (#741) the structured fields
-                # below use byte totals instead; the message text is unaffected either way.
-                bytes_note = _format_bytes_note(
-                    bytes_completed[0], total_bytes_expected if bytes_total_known else None
-                )
-                try:
-                    progress = bytes_accounted[0] if report_bytes else completed[0]
-                    progress_total = total_bytes_expected if report_bytes else total
-                    await ctx.report_progress(
-                        progress,
-                        progress_total,
-                        f"{completed[0]}/{total}{bytes_note}: {result['name']}: {result['kind']}",
-                    )
-                except Exception:
-                    # The download already succeeded or failed on its own terms — a
-                    # broken notification channel must not overwrite that outcome.
-                    # PR #351 review: this was previously unguarded and a
-                    # report_progress exception here would propagate out, turning an
-                    # already-successful download into a "failed" item at the
-                    # gather below.
-                    logger.debug("report_progress failed for %s", result["name"], exc_info=True)
-                return result
-
-            # Concurrent fan-out, same pattern as _sync_level's _run_one: previously this
-            # was a sequential `for` loop awaiting one transfer at a time (#316), which
-            # measured 1.04s/file and scaled linearly with folder size.
-            raw = await asyncio.gather(
-                *(_download_one(c) for c in candidates), return_exceptions=True
-            )
-
-            for c, o in zip(candidates, raw, strict=True):
-                if isinstance(o, BaseException):
-                    failed.append({"name": c.name, "error": str(o)})
+                if fmime == "application/vnd.google-apps.folder":
+                    # Non-recursive: subfolders are never descended into or exported.
+                    skipped.append(fname)
                     continue
-                if o["kind"] == "ok":
-                    downloaded.append(o["name"])
-                    total_bytes += o["bytes"]
-                else:
-                    failed.append({"name": o["name"], "error": o["error"]})
 
-            return {
-                "downloaded": downloaded,
-                "skipped": skipped,
-                "failed": failed,
-                "size_bytes": total_bytes,
-            }
-        except HttpError as e:
-            # #1275: a Drive API failure anywhere in this tool — a 404 for a
-            # missing or inaccessible folder ID is the reported case — reads
-            # like every other Drive failure, as an error result, not a protocol
-            # error. Quota errors keep their friendly text (#670).
-            return {"error": _quota_error_detail(e, drive_service)}
+                is_workspace = _is_workspace_entry(f)
+
+                if is_workspace and not export_format:
+                    skipped.append(fname)
+                    continue
+
+                if is_workspace:
+                    if export_format not in _EXPORT_MIME:
+                        failed.append(
+                            {"name": fname, "error": f"Unknown export_format '{export_format}'"}
+                        )
+                        continue
+                    local_name = fname + _EXPORT_MIME[export_format][1]
+                else:
+                    local_name = fname
+                try:
+                    dest_file = _safe_local_dest(dest_dir, local_name, resolved_dest_dir)
+                except ValueError as e:
+                    # One failed entry, like the duplicate-name case below; the
+                    # rest of the folder still downloads.
+                    failed.append(
+                        {
+                            "name": fname,
+                            "error": f"{fname!r} can't be used as a local filename: {e}",
+                        }
+                    )
+                    continue
+                try:
+                    # A symlink already in the destination can point anywhere (#796).
+                    check_write(dest_file)
+                except LocalFileAccessError as e:
+                    failed.append({"name": fname, "error": str(e)})
+                    continue
+
+                if skip_if_exists and dest_file.exists():
+                    skipped.append(dest_file.name)
+                    continue
+
+                # Drive allows two files with the same name (distinct IDs) in one
+                # folder; the local filesystem doesn't. Concurrent transfers below
+                # would otherwise race to write the identical path — keep the first
+                # candidate and record the rest as failed instead of silently
+                # clobbering content or double-counting size_bytes (PR #351 review,
+                # live-reproduced against a fixture folder with duplicate names).
+                dest_key = str(dest_file)
+                if dest_key in claimed_dest:
+                    failed.append(
+                        {
+                            "name": fname,
+                            "error": (
+                                f"duplicate filename: another file named '{dest_file.name}' "
+                                "already claims this destination path — only the first is "
+                                "downloaded"
+                            ),
+                        }
+                    )
+                    continue
+                claimed_dest.add(dest_key)
+
+                # size=None for a Workspace candidate — see _DownloadCandidate's docstring.
+                candidates.append(
+                    _DownloadCandidate(
+                        file_id=fid,
+                        name=fname,
+                        is_workspace=is_workspace,
+                        dest_file=dest_file,
+                        size=None if is_workspace else fsize,
+                    )
+                )
+
+        if candidates:
+            # Only once there's something to write, so a bad folder_id or a
+            # folder whose every entry is skipped or refused leaves nothing on
+            # disk (#1012). A download that fails keeps it, as download_file's does.
+            _make_local_dir(dest_dir, local_path)
+
+        total = len(candidates)
+        # List-box, not a bare int + nonlocal: matches _sync_level's
+        # progress_count/progress_bytes idiom (#354) for one shared
+        # convention in this file, though nonlocal was already safe here
+        # (no await between read and write) — this is purely a style match.
+        completed = [0]
+        bytes_completed = [0]
+        # Separate from bytes_completed (real bytes transferred, message-text-only,
+        # success-only — see below): this one backs the structured progress field
+        # when report_bytes is true, and must reach total_bytes_expected exactly
+        # once every candidate has been attempted, success or fail, the same way
+        # completed[0] reaches `total` unconditionally in file-count mode. Advancing
+        # it by the candidate's own *declared* size on every outcome (not just on
+        # success, unlike bytes_completed) is what guarantees that — a failed
+        # candidate's size would otherwise stay baked into the denominator
+        # (total_bytes_expected sums every candidate) while never being added to
+        # the numerator, so the final call would report less than 100% even though
+        # the operation is fully done (#741 QA review, finding #1).
+        bytes_accounted = [0]
+        # A reliable upfront total requires every candidate's size to be known
+        # (see _DownloadCandidate's docstring for why one can be None) — with one
+        # unknown, the message falls back to a running count with no denominator
+        # rather than implying a precision it doesn't have.
+        total_bytes_expected = sum(c.size for c in candidates if c.size is not None)
+        bytes_total_known = all(c.size is not None for c in candidates)
+        # #741: byte-based structured progress is only meaningful when there's a
+        # reliable total to report against — silently fall back to file-count
+        # rather than reporting a byte "total" that's actually just a running
+        # count with no denominator.
+        report_bytes = progress_unit == "bytes" and bytes_total_known
+
+        async def _download_one(candidate: _DownloadCandidate) -> dict[str, Any]:
+            try:
+                # Fail a bad destination before the export or download round trip.
+                _check_destination(candidate.dest_file)
+                if candidate.is_workspace:
+                    # A Workspace file without a valid export_format isn't a candidate.
+                    target_mime = _EXPORT_MIME[export_format][0]  # pyright: ignore[reportArgumentType]
+                    content = await execute_in_thread(
+                        drive_service.files()
+                        .export(fileId=candidate.file_id, mimeType=target_mime)
+                        .execute,
+                        drive_service,
+                    )
+                    if not isinstance(content, bytes):
+                        content = content.encode("utf-8")
+                    await asyncio.to_thread(
+                        _write_atomically, candidate.dest_file, lambda fh: fh.write(content)
+                    )
+                else:
+                    await asyncio.to_thread(
+                        _download_media, drive_service, candidate.file_id, candidate.dest_file
+                    )
+
+                size = candidate.dest_file.stat().st_size
+                logger.debug(
+                    "Downloaded %s → %s (%d bytes)",
+                    candidate.file_id,
+                    candidate.dest_file,
+                    size,
+                )
+                result: dict[str, Any] = {
+                    "kind": "ok",
+                    "name": candidate.dest_file.name,
+                    "bytes": size,
+                }
+            except Exception as e:
+                result = {"kind": "fail", "name": candidate.name, "error": str(e)}
+
+            # Reported here, inside the per-item coroutine, so updates stream in as
+            # each concurrent download finishes rather than arriving in one burst
+            # after asyncio.gather resolves — see #316.
+            completed[0] += 1
+            if result["kind"] == "ok":
+                bytes_completed[0] += result["bytes"]
+            # bytes_accounted advances on every outcome (see its own comment above)
+            # so byte-mode progress still reaches full completion when a candidate
+            # fails; candidate.size is never None here when report_bytes is true
+            # (bytes_total_known already guarantees it).
+            bytes_accounted[0] += candidate.size or 0
+            # progress/total stay file-count-based by default (see the docstring's
+            # #352 note) — bytes transferred so far are supplementary context in the
+            # message only. With progress_unit='bytes' (#741) the structured fields
+            # below use byte totals instead; the message text is unaffected either way.
+            bytes_note = _format_bytes_note(
+                bytes_completed[0], total_bytes_expected if bytes_total_known else None
+            )
+            try:
+                progress = bytes_accounted[0] if report_bytes else completed[0]
+                progress_total = total_bytes_expected if report_bytes else total
+                await ctx.report_progress(
+                    progress,
+                    progress_total,
+                    f"{completed[0]}/{total}{bytes_note}: {result['name']}: {result['kind']}",
+                )
+            except Exception:
+                # The download already succeeded or failed on its own terms — a
+                # broken notification channel must not overwrite that outcome.
+                # PR #351 review: this was previously unguarded and a
+                # report_progress exception here would propagate out, turning an
+                # already-successful download into a "failed" item at the
+                # gather below.
+                logger.debug("report_progress failed for %s", result["name"], exc_info=True)
+            return result
+
+        # Concurrent fan-out, same pattern as _sync_level's _run_one: previously this
+        # was a sequential `for` loop awaiting one transfer at a time (#316), which
+        # measured 1.04s/file and scaled linearly with folder size.
+        raw = await asyncio.gather(*(_download_one(c) for c in candidates), return_exceptions=True)
+
+        for c, o in zip(candidates, raw, strict=True):
+            if isinstance(o, BaseException):
+                failed.append({"name": c.name, "error": str(o)})
+                continue
+            if o["kind"] == "ok":
+                downloaded.append(o["name"])
+                total_bytes += o["bytes"]
+            else:
+                failed.append({"name": o["name"], "error": o["error"]})
+
+        result = {
+            "downloaded": downloaded,
+            "skipped": skipped,
+            "failed": failed,
+            "size_bytes": total_bytes,
+        }
+        # local_path is the download destination, not an offramp for the
+        # response (sync_folder's #512 distinction), so the error can't
+        # offer it. The hint names only the actions this call can still
+        # take, sync_folder's own rule below (#1552): a mime_type_filter
+        # already set has nothing more to give, and a smaller folder is no
+        # remedy for a non-recursive list either (#1560) — its overflow is
+        # this folder's own direct children. skip_if_exists is never named:
+        # a skipped file is listed by name in 'skipped' just as a
+        # downloaded one is in 'downloaded', so it doesn't shrink the result.
+        if mime_type_filter:
+            hint = "A folder's direct children can still produce a very large result list. "
+        else:
+            hint = (
+                "A folder's direct children can still produce a very large "
+                "result list. Filter by mime_type_filter. "
+            )
+        enforce_response_size_cap(
+            result,
+            tool_name="download_folder",
+            hint=hint,
+            local_path_available=False,
+        )
+        return result
 
     @tool(
         annotations=ToolAnnotations(title="Sync Folder", destructive_hint=True),
@@ -4266,7 +4293,7 @@ def register(tool):
                 a plain file can't be converted in place ('failed').
             use_checksum: Compare md5 for every file on both sides that has one: a
                 match is in sync whatever the times say. Reads every such file;
-                skipped under dry_run. Default False.
+                skipped under dry_run.
             skip_system_files: Skip .DS_Store and similar OS metadata files (default True).
             dry_run: Plan the sync but create or transfer nothing. The result
                 lists stay empty; 'actions' holds {name, action, reason} for every
@@ -4292,8 +4319,9 @@ def register(tool):
             'sub/name' under recursive; empty under dry_run), folders_skipped,
             resolved, size_bytes transferred, dry_run, and, under dry_run, actions.
             A 'failed' entry is {name, error}, plus 'fileId' when a converted
-            upload created the Drive file but a follow-up call failed. Raises
-            ValueError over the response-size cap; see result_local_path.
+            upload created the Drive file but a follow-up call failed. Raises a
+            Drive error that ends the call, and ValueError over the response-size
+            cap (see result_local_path).
 
         Note:
             A service identity has no My Drive storage, so for one an upload
@@ -4326,176 +4354,169 @@ def register(tool):
                     )
                 }
 
-        try:
-            lc = ctx.request_context.lifespan_context
-            drive_service = lc.drive_service
-            # The root here; each entry again in _sync_level, since a symlink inside it
-            # can point anywhere (#796).
-            # The root is an entry on both sides: its check follows the direction.
-            # An entry on both sides always gets a check; only a one-sided one can't.
-            _sync_local_check(True, True, direction)(local_path)  # pyright: ignore[reportOptionalCall]
-            dest_dir, _ = validate_local_destination(local_path, is_dir=True)
+        lc = ctx.request_context.lifespan_context
+        drive_service = lc.drive_service
+        # The root here; each entry again in _sync_level, since a symlink inside it
+        # can point anywhere (#796).
+        # The root is an entry on both sides: its check follows the direction.
+        # An entry on both sides always gets a check; only a one-sided one can't.
+        _sync_local_check(True, True, direction)(local_path)  # pyright: ignore[reportOptionalCall]
+        dest_dir, _ = validate_local_destination(local_path, is_dir=True)
 
-            if result_local_path:
-                check_write(result_local_path)
-                # Before any transfer: a bad destination would otherwise fail only at the
-                # final manifest write, after every upload/download had already run, and
-                # the caller would get no record of them (PR #1000 QA round 1). Before
-                # any local write too, so a refused call leaves nothing on disk
-                # (PR #1000 QA round 2).
-                validate_local_destination(result_local_path, local_path_param="result_local_path")
-                # local_path is also a live input directory this same call scans — unlike
-                # every other capped tool's local_path (a pure output destination), writing
-                # the result manifest inside it would make the manifest file itself show up
-                # as a new local-only entry on the very next sync, and get uploaded to Drive
-                # on a real (non-dry_run) run (QA finding, PR #518 review, live-reproduced).
-                result_path_resolved = Path(result_local_path).resolve()
-                dest_dir_resolved = dest_dir.resolve()
-                if (
-                    result_path_resolved == dest_dir_resolved
-                    or dest_dir_resolved in result_path_resolved.parents
-                ):
-                    raise ValueError(
-                        f"result_local_path ('{result_local_path}') must not be local_path "
-                        f"('{local_path}') or a path inside it — local_path is scanned as "
-                        "sync input, so writing the result manifest there would make it show "
-                        "up as a new local-only file on the next sync. Use a separate directory."
+        if result_local_path:
+            check_write(result_local_path)
+            # Before any transfer: a bad destination would otherwise fail only at the
+            # final manifest write, after every upload/download had already run, and
+            # the caller would get no record of them (PR #1000 QA round 1). Before
+            # any local write too, so a refused call leaves nothing on disk
+            # (PR #1000 QA round 2).
+            validate_local_destination(result_local_path, local_path_param="result_local_path")
+            # local_path is also a live input directory this same call scans — unlike
+            # every other capped tool's local_path (a pure output destination), writing
+            # the result manifest inside it would make the manifest file itself show up
+            # as a new local-only entry on the very next sync, and get uploaded to Drive
+            # on a real (non-dry_run) run (QA finding, PR #518 review, live-reproduced).
+            result_path_resolved = Path(result_local_path).resolve()
+            dest_dir_resolved = dest_dir.resolve()
+            if (
+                result_path_resolved == dest_dir_resolved
+                or dest_dir_resolved in result_path_resolved.parents
+            ):
+                raise ValueError(
+                    f"result_local_path ('{result_local_path}') must not be local_path "
+                    f"('{local_path}') or a path inside it — local_path is scanned as "
+                    "sync input, so writing the result manifest there would make it show "
+                    "up as a new local-only file on the next sync. Use a separate directory."
+                )
+
+        async def _run(run_dry: bool, resolve_req: _ResolveRequest | None) -> dict[str, Any]:
+            uploaded: list[str] = []
+            downloaded: list[str] = []
+            skipped: list[str] = []
+            conflicts: list[str] = []
+            failed: list[dict[str, str]] = []
+            actions: list[dict[str, str]] = []
+            folders_skipped: list[str] = []
+            resolved: list[str] = []
+
+            # One deny-list snapshot for every entry this walk checks (#796).
+            with many_checks(), _sync_level_invalidation(lc, folder_id, run_dry):
+                total_bytes = await _sync_level(
+                    lc,
+                    drive_service,
+                    folder_id,
+                    dest_dir,
+                    "",
+                    direction,
+                    export_format,
+                    convert_markdown,
+                    use_checksum,
+                    skip_system_files,
+                    run_dry,
+                    recursive,
+                    uploaded,
+                    downloaded,
+                    skipped,
+                    conflicts,
+                    failed,
+                    actions,
+                    folders_skipped,
+                    ctx,
+                    [0],
+                    [0],
+                    resolved,
+                    resolve_req,
+                )
+
+            run_result: dict[str, Any] = {
+                "uploaded": uploaded,
+                "downloaded": downloaded,
+                "skipped": skipped,
+                "conflicts": conflicts,
+                "failed": failed,
+                "folders_skipped": folders_skipped,
+                "resolved": resolved,
+                "size_bytes": total_bytes,
+                "dry_run": run_dry,
+            }
+            if run_dry:
+                run_result["actions"] = actions
+            return run_result
+
+        if resolve:
+            # Every key is checked against a read-only plan of the whole tree
+            # before anything is written: a real run executes each level before
+            # planning the next, so checking there would let the levels above a
+            # bad subfolder key sync first. The dry_run pass records nothing
+            # (not even an import revision), so a refused call changed nothing.
+            # A dry_run call is that pass, so it costs no extra reads.
+            # Every mode was checked against _RESOLVE_MODES above.
+            checked = _ResolveRequest(modes=dict(resolve))  # pyright: ignore[reportArgumentType]
+            preview = await _run(True, checked)
+            problems = checked.problems()
+            if problems:
+                return {
+                    "error": (
+                        "Each resolve name must be a convert_markdown .md listed under "
+                        "'conflicts' (names as the result reports them). Nothing was changed. "
+                        + "; ".join(problems)
                     )
-
-            async def _run(run_dry: bool, resolve_req: _ResolveRequest | None) -> dict[str, Any]:
-                uploaded: list[str] = []
-                downloaded: list[str] = []
-                skipped: list[str] = []
-                conflicts: list[str] = []
-                failed: list[dict[str, str]] = []
-                actions: list[dict[str, str]] = []
-                folders_skipped: list[str] = []
-                resolved: list[str] = []
-
-                # One deny-list snapshot for every entry this walk checks (#796).
-                with many_checks(), _sync_level_invalidation(lc, folder_id, run_dry):
-                    total_bytes = await _sync_level(
-                        lc,
-                        drive_service,
-                        folder_id,
-                        dest_dir,
-                        "",
-                        direction,
-                        export_format,
-                        convert_markdown,
-                        use_checksum,
-                        skip_system_files,
-                        run_dry,
-                        recursive,
-                        uploaded,
-                        downloaded,
-                        skipped,
-                        conflicts,
-                        failed,
-                        actions,
-                        folders_skipped,
-                        ctx,
-                        [0],
-                        [0],
-                        resolved,
-                        resolve_req,
-                    )
-
-                run_result: dict[str, Any] = {
-                    "uploaded": uploaded,
-                    "downloaded": downloaded,
-                    "skipped": skipped,
-                    "conflicts": conflicts,
-                    "failed": failed,
-                    "folders_skipped": folders_skipped,
-                    "resolved": resolved,
-                    "size_bytes": total_bytes,
-                    "dry_run": run_dry,
                 }
-                if run_dry:
-                    run_result["actions"] = actions
-                return run_result
-
-            if resolve:
-                # Every key is checked against a read-only plan of the whole tree
-                # before anything is written: a real run executes each level before
-                # planning the next, so checking there would let the levels above a
-                # bad subfolder key sync first. The dry_run pass records nothing
-                # (not even an import revision), so a refused call changed nothing.
-                # A dry_run call is that pass, so it costs no extra reads.
-                # Every mode was checked against _RESOLVE_MODES above.
-                checked = _ResolveRequest(modes=dict(resolve))  # pyright: ignore[reportArgumentType]
-                preview = await _run(True, checked)
-                problems = checked.problems()
-                if problems:
-                    return {
-                        "error": (
-                            "Each resolve name must be a convert_markdown .md listed under "
-                            "'conflicts' (names as the result reports them). Nothing was changed. "
-                            + "; ".join(problems)
-                        )
-                    }
-                if dry_run:
-                    result = preview
-                else:
-                    applied = _ResolveRequest(modes=dict(resolve))  # pyright: ignore[reportArgumentType]
-                    result = await _run(False, applied)
-                    # A name the check pass found but the real pass didn't (it was
-                    # removed in between) still gets a line saying nothing happened.
-                    for name in sorted(applied.modes.keys() - applied.status.keys()):
-                        result["failed"].append(
-                            {
-                                "name": name,
-                                "error": "resolve not applied, nothing changed: no longer found",
-                            }
-                        )
+            if dry_run:
+                result = preview
             else:
-                result = await _run(dry_run, None)
+                applied = _ResolveRequest(modes=dict(resolve))  # pyright: ignore[reportArgumentType]
+                result = await _run(False, applied)
+                # A name the check pass found but the real pass didn't (it was
+                # removed in between) still gets a line saying nothing happened.
+                for name in sorted(applied.modes.keys() - applied.status.keys()):
+                    result["failed"].append(
+                        {
+                            "name": name,
+                            "error": "resolve not applied, nothing changed: no longer found",
+                        }
+                    )
+        else:
+            result = await _run(dry_run, None)
 
-            if result_local_path:
-                return await write_capped_result_to_disk(
-                    result,
-                    result_local_path,
-                    default_filename=f"{folder_id}_sync_result.json",
-                    manifest_extra={"folder_id": folder_id, "dry_run": dry_run},
-                    local_path_param="result_local_path",
-                )
-
-            # recursive=True removes the previous implicit bound (one folder's direct
-            # children) on every list here, especially 'actions' during a dry run — the
-            # decision doc's own reproduction case (22 subfolders / ~225 files) is a
-            # realistic scale to hit the cap. The hint names only the actions this
-            # call can still take: a call that already syncs a single direction, or
-            # already runs non-recursively, has nothing to gain from that remedy
-            # (#1552), and a narrower subfolder can't shrink a non-recursive sync —
-            # its overflow is the folder's own direct children (#1560).
-            if recursive and direction == "bidirectional":
-                hint = (
-                    "Recursive syncs can produce very large result lists. Sync a "
-                    "narrower subfolder, a single direction, or set recursive=False. "
-                )
-            elif recursive:
-                hint = (
-                    "Recursive syncs can produce very large result lists. Sync a "
-                    "narrower subfolder or set recursive=False. "
-                )
-            elif direction == "bidirectional":
-                hint = (
-                    "A folder's direct children can still produce a very large "
-                    "result list. Sync a single direction. "
-                )
-            else:
-                hint = "A folder's direct children can still produce a very large result list. "
-            enforce_response_size_cap(
+        if result_local_path:
+            return await write_capped_result_to_disk(
                 result,
-                tool_name="sync_folder",
-                hint=hint,
+                result_local_path,
+                default_filename=f"{folder_id}_sync_result.json",
+                manifest_extra={"folder_id": folder_id, "dry_run": dry_run},
                 local_path_param="result_local_path",
             )
-            return result
-        except HttpError as e:
-            # #1275: a Drive API failure anywhere in this tool — a 404 for a
-            # missing or inaccessible folder ID is the reported case — reads
-            # like every other Drive failure, as an error result, not a protocol
-            # error. Quota errors keep their friendly text (#670).
-            return {"error": _quota_error_detail(e, drive_service)}
+
+        # recursive=True removes the previous implicit bound (one folder's direct
+        # children) on every list here, especially 'actions' during a dry run — the
+        # decision doc's own reproduction case (22 subfolders / ~225 files) is a
+        # realistic scale to hit the cap. The hint names only the actions this
+        # call can still take: a call that already syncs a single direction, or
+        # already runs non-recursively, has nothing to gain from that remedy
+        # (#1552), and a narrower subfolder can't shrink a non-recursive sync —
+        # its overflow is the folder's own direct children (#1560).
+        if recursive and direction == "bidirectional":
+            hint = (
+                "Recursive syncs can produce very large result lists. Sync a "
+                "narrower subfolder, a single direction, or set recursive=False. "
+            )
+        elif recursive:
+            hint = (
+                "Recursive syncs can produce very large result lists. Sync a "
+                "narrower subfolder or set recursive=False. "
+            )
+        elif direction == "bidirectional":
+            hint = (
+                "A folder's direct children can still produce a very large "
+                "result list. Sync a single direction. "
+            )
+        else:
+            hint = "A folder's direct children can still produce a very large result list. "
+        enforce_response_size_cap(
+            result,
+            tool_name="sync_folder",
+            hint=hint,
+            local_path_param="result_local_path",
+        )
+        return result

@@ -8,7 +8,6 @@ from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...cache import SheetInfo, check_source, fetch_sheets
-from ...deprecation import deprecated_tool
 from ...http_transport import invalidating
 from ...local_files import check_write
 from ..concurrency import gather_with_fallback, report_progress_safe
@@ -100,10 +99,6 @@ _VALUE_RENDER_OPTIONS = {
     "unformatted": "UNFORMATTED_VALUE",
     "formula": "FORMULA",
 }
-
-# get_sheet_formulas, folded into get_sheet_data(value_render="formula") (#1526), goes
-# in the next feature release, per docs/design.md "Renaming or Removing a Tool".
-_GET_SHEET_FORMULAS_REMOVED_IN = "the next feature release"
 
 
 def register(tool):
@@ -276,48 +271,6 @@ def register(tool):
             )
 
         return result
-
-    # Out of `default`: get_sheet_data(value_render="formula") replaces it there (#1526).
-    @tool(annotations=ToolAnnotations(title="Get Sheet Formulas", read_only_hint=True))
-    @deprecated_tool(
-        use=(
-            "`get_sheet_data` with `value_render='formula'` (it returns "
-            "`{spreadsheetId, valueRanges: [{range, values}]}`, so the formulas this "
-            "tool returned are in its `valueRanges[0].values`)"
-        ),
-        removed_in=_GET_SHEET_FORMULAS_REMOVED_IN,
-    )
-    async def get_sheet_formulas(
-        spreadsheet_id: str, sheet: str, range: NullableRef = None, ctx: ToolContext = INJECTED
-    ) -> list[list[Any]] | dict[str, Any]:
-        """
-        Get formulas from a specific sheet in a Google Spreadsheet.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet (found in the URL)
-            sheet: The name of the sheet
-            range: Optional cell range in A1 notation (e.g., 'A1:C10'). If not provided, gets all formulas from the sheet.
-
-        Returns:
-            A 2D array of the sheet formulas, or {"error": ...} if the range is
-            rejected by the Sheets API.
-        """
-        sheets_service = ctx.request_context.lifespan_context.sheets_service
-
-        quoted = _quote_sheet_name(sheet)
-        full_range = f"{quoted}!{range}" if range else quoted
-
-        error, result = await _execute_or_error(
-            sheets_service.spreadsheets()
-            .values()
-            .get(spreadsheetId=spreadsheet_id, range=full_range, valueRenderOption="FORMULA")
-            .execute,
-            sheets_service,
-        )
-        if error:
-            return error
-
-        return result.get("values", [])
 
     @tool(annotations=ToolAnnotations(title="Get Multiple Sheet Data", read_only_hint=True))
     async def get_multiple_sheet_data(

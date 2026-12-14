@@ -1025,6 +1025,124 @@ def _html_integer(value: str | None) -> int | None:
     return number if abs(number) <= _HTML_INTEGER_MAX else None
 
 
+# Browsers clamp colspan at 1000 and rowspan at 65534 (the HTML td/th parsing
+# rules). A Docs table never carries a span anywhere near either bound, and the
+# emitter's phantom-set fill costs rowspan x colspan per cell (#1846), so the
+# parse clamps both at the colspan bound.
+_MAX_CELL_SPAN = 1000
+
+
+def _cell_span(value: str | None) -> int:
+    """A colspan/rowspan as a browser reads it: the attribute's integer clamped
+    to 1.._MAX_CELL_SPAN, and 1 when absent or unparseable (#1846, #1853)."""
+    number = _html_integer(value) or 1
+    return min(max(1, number), _MAX_CELL_SPAN)
+
+
+# The most grid slots (rows x columns, counting every slot a colspan or rowspan
+# covers) one conversion's tables may take together, nested tables included
+# (#1858). The emitter inserts that many Docs cells and walks every slot to map
+# them, so a grid past this, which a few kilobytes of spans can build, is
+# refused before the Doc is touched. Counted across the document, not per
+# table, or many tables just under it add up to the same work (PR #1876 QA
+# round 1).
+_MAX_GRID_CELLS = 50_000
+
+
+class TableTooLargeError(ValueError):
+    """Tables whose grids are over _MAX_GRID_CELLS (#1858), one table or all of
+    a document's together: the caller's content, not a bug, so the conversion's
+    caller reports it without a traceback."""
+
+
+@dataclass
+class _GridBudget:
+    """The grid slots one conversion's tables have taken so far (#1858), shared
+    by every table the parser builds, nested ones included."""
+
+    used: int = 0
+
+
+def _check_grid(table_slots: int, used: int, rows: int, columns: int | None) -> None:
+    """Refuse a table whose `table_slots` (so far) are over _MAX_GRID_CELLS alone,
+    or together with the `used` slots of the tables built before it."""
+    if table_slots > _MAX_GRID_CELLS:
+        shape = f"{rows} rows by {columns} columns" if columns else f"{rows} rows"
+        raise TableTooLargeError(
+            f"A table of {shape}, counting the cells its colspan and rowspan "
+            f"attributes cover, is over the limit of {_MAX_GRID_CELLS:,} cells "
+            "for one table."
+        )
+    if used + table_slots > _MAX_GRID_CELLS:
+        raise TableTooLargeError(
+            "The tables in this content, counting the cells their colspan and "
+            f"rowspan attributes cover, are over the limit of {_MAX_GRID_CELLS:,} "
+            "cells for one document together."
+        )
+
+
+def _grid_rows(rows: list[Row], budget: _GridBudget | None = None) -> list[Row]:
+    """The table's rows placed on a grid as a browser places them (the HTML table
+    model), each row padded to the table's width (#1858), so the emitter's
+    phantom-set walk maps every Docs cell to an AST cell:
+
+    - a rowspan stops at the table's last row, so mergeTableCells never names a
+      row the table doesn't have;
+    - a colspan stops at a slot an earlier row's rowspan already covers, where a
+      browser would overlap the two cells and Docs can't;
+    - a row with fewer slots than the widest (a short row, or a row a rowspan
+      pushed wider) gets empty 1x1 cells after its own, where a browser draws
+      none, since a Docs row has a cell in every column.
+
+    Refuses (TableTooLargeError) a grid over _MAX_GRID_CELLS, alone or with the
+    slots `budget` says earlier tables took, counting as it places, so the work
+    done before the refusal stays within that bound too; adds the table's slots,
+    padding included, to `budget`. Cells whose spans change, and rows that change,
+    are new objects; the rest are the builder's own."""
+    used = budget.used if budget is not None else 0
+    n = len(rows)
+    # Slots in later rows that an earlier row's rowspan covers, per row.
+    covered: list[set[int]] = [set() for _ in range(n)]
+    placed: list[tuple[list[Cell], bool]] = []
+    slots = 0
+    width = 0
+    for r, row in enumerate(rows):
+        row_covered = covered[r]
+        col = 0
+        cells: list[Cell] = []
+        changed = False
+        for cell in row.cells:
+            while col in row_covered:
+                col += 1
+            colspan = 1
+            while colspan < cell.colspan and col + colspan not in row_covered:
+                colspan += 1
+                _check_grid(slots + colspan, used, n, None)
+            rowspan = min(cell.rowspan, n - r)
+            slots += rowspan * colspan
+            width = max(width, col + colspan)
+            _check_grid(max(slots, n * width), used, n, width)
+            for dr in range(1, rowspan):
+                covered[r + dr].update(range(col, col + colspan))
+            if (colspan, rowspan) != (cell.colspan, cell.rowspan):
+                cell = replace(cell, colspan=colspan, rowspan=rowspan)
+                changed = True
+            cells.append(cell)
+            col += colspan
+        placed.append((cells, changed))
+    out: list[Row] = []
+    for r, (row, (cells, changed)) in enumerate(zip(rows, placed, strict=True)):
+        taken = len(covered[r]) + sum(cell.colspan for cell in cells)
+        if taken == width and not changed:
+            out.append(row)
+            continue
+        padding = [Cell(children=[]) for _ in range(width - taken)]
+        out.append(replace(row, cells=cells + padding))
+    if budget is not None:
+        budget.used = used + n * width
+    return out
+
+
 @dataclass
 class _OrderedList:
     """What numbers an <ol>'s items (#1118): its attributes, and each item built so
@@ -1105,6 +1223,8 @@ class _AstParser(HTMLParser):
     def __init__(self):
         super().__init__()
         self._nodes: list[DocNode] = []
+        # The grid slots this conversion's tables have taken (#1858).
+        self._grid_budget = _GridBudget()
 
         # --- block context ---
         self._block_tag: str | None = None  # current block tag (h1-h6, p, li, pre)
@@ -2632,12 +2752,12 @@ class _AstParser(HTMLParser):
                 # unrecognized-tag path below, as it did before #1095.
                 tb.section_alignment = _cell_alignment(attr_dict)
             if tag in ("td", "th"):
-                # `or 1` only covers a missing attribute — an explicit colspan="0"/
-                # rowspan="0" is falsy-looking HTML but a truthy non-empty string,
-                # so it survives the `or` and must be clamped separately. A cell
-                # can't span zero columns/rows.
-                colspan = max(1, int(attr_dict.get("colspan") or 1))
-                rowspan = max(1, int(attr_dict.get("rowspan") or 1))
+                # _cell_span reads the attribute the browser way (#1853): absent
+                # or unparseable means span 1, "0" and negatives clamp to 1, and
+                # everything past _MAX_CELL_SPAN clamps there, before the
+                # emitter's phantom-set fill can multiply it (#1846).
+                colspan = _cell_span(attr_dict.get("colspan"))
+                rowspan = _cell_span(attr_dict.get("rowspan"))
                 is_header = tag == "th"
                 width_str = attr_dict.get("width", "")
                 width_pt = _px_to_pt(width_str) if width_str else None
@@ -3294,7 +3414,7 @@ class _AstParser(HTMLParser):
                 )
                 if self._table_stack:
                     self._table_stack[-1].saved_cell_pre_depth = 0
-                node = tb.build()
+                node = tb.build(self._grid_budget)
                 caption = tb.caption_paragraphs
                 # The caption is the table's own text, so it reads above it, as a
                 # browser draws it (#1402) — one paragraph per captured stretch,
@@ -4140,12 +4260,12 @@ class _TableBuilder:
         # PR #1586 review).
         self._pending_cell_break = False
 
-    def build(self) -> Table | None:
+    def build(self, budget: _GridBudget | None = None) -> Table | None:
         if not self.rows:
             return None
         # Prefer <col width> widths; fall back to first-row <td width>
         widths = self.col_widths_from_col or self._cell_col_widths
-        return Table(rows=self.rows, col_widths=widths)
+        return Table(rows=_grid_rows(self.rows, budget), col_widths=widths)
 
 
 def html_to_ast(html: str) -> list[DocNode]:

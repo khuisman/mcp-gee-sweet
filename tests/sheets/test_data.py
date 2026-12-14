@@ -7,7 +7,6 @@ import pytest
 from googleapiclient.errors import HttpError
 
 from mcp_gee_sweet.cache import SheetDataCache, SheetInfo, SheetStructureCache
-from mcp_gee_sweet.deprecation import tool_deprecation
 from mcp_gee_sweet.tools import response_limits
 from mcp_gee_sweet.tools.sheets import data as sheets_data_module
 
@@ -346,8 +345,8 @@ class TestGetSheetData:
 
 
 class TestGetSheetDataValueRender:
-    """get_sheet_data(value_render=) picks the values request's valueRenderOption,
-    which makes get_sheet_formulas redundant (#1526)."""
+    """get_sheet_data(value_render=) picks the values request's valueRenderOption
+    (#1526)."""
 
     def _service(self, values=None):
         mock = MagicMock()
@@ -389,21 +388,6 @@ class TestGetSheetDataValueRender:
             "valueRanges": [{"range": "Sheet1!A1", "values": [["=SUM(A1:A2)"]]}],
         }
 
-    async def test_formula_sends_get_sheet_formulas_request(self):
-        """The replacement for get_sheet_formulas sends exactly its request."""
-        requests = []
-        for name, extra in (
-            ("get_sheet_formulas", {}),
-            ("get_sheet_data", {"value_render": "formula"}),
-        ):
-            svc = self._service()
-            ctx = _make_ctx(sheets_service=svc)
-            await _data_tools[name](
-                spreadsheet_id="ss1", sheet="My Sheet", range="A1:B2", ctx=ctx, **extra
-            )
-            requests.append(self._values_kwargs(svc))
-        assert requests[0] == requests[1]
-
     async def test_ignored_with_include_grid_data(self):
         svc = self._service()
         ctx = _make_ctx(sheets_service=svc)
@@ -421,50 +405,6 @@ class TestGetSheetDataValueRender:
             "ranges": ["'Sheet1'!A1"],
             "includeGridData": True,
         }
-
-
-class TestGetSheetFormulas:
-    def test_deprecated_for_get_sheet_data(self):
-        deprecation = tool_deprecation(_data_tools["get_sheet_formulas"])
-        assert deprecation is not None
-        assert deprecation.use.startswith("`get_sheet_data` with `value_render='formula'`")
-        # #1760: the note says where the bare list this tool returned now lives.
-        assert "`valueRanges[0].values`" in deprecation.use
-        assert _data_tools["get_sheet_formulas"].__doc__.startswith(
-            "Deprecated: use `get_sheet_data`"
-        )
-        assert tool_deprecation(_data_tools["get_sheet_data"]) is None
-
-    def _service(self, values=None):
-        mock = MagicMock()
-        mock.spreadsheets.return_value.values.return_value.get.return_value.execute.return_value = {
-            "values": values or []
-        }
-        return mock
-
-    async def test_returns_values_from_formula_render_option(self):
-        svc = self._service(values=[["=SUM(A1:A2)"]])
-        ctx = _make_ctx(sheets_service=svc)
-        result = await _data_tools["get_sheet_formulas"](
-            spreadsheet_id="ss1", sheet="Sheet1", range="A1", ctx=ctx
-        )
-        assert result == [["=SUM(A1:A2)"]]
-        call_kwargs = svc.spreadsheets.return_value.values.return_value.get.call_args.kwargs
-        assert call_kwargs["valueRenderOption"] == "FORMULA"
-        assert call_kwargs["range"] == "'Sheet1'!A1"
-
-    async def test_malformed_range_returns_error_not_raw_exception(self):
-        # No local range validation on this raw caller-supplied string (issue #757).
-        svc = self._service()
-        svc.spreadsheets.return_value.values.return_value.get.return_value.execute.side_effect = (
-            _bad_range_http_error()
-        )
-        ctx = _make_ctx(sheets_service=svc)
-        result = await _data_tools["get_sheet_formulas"](
-            spreadsheet_id="ss1", sheet="Sheet1", range="ZZZZ9999999999999", ctx=ctx
-        )
-        assert "error" in result
-        assert "Unable to parse range" in result["error"]
 
 
 class TestGetMultipleSheetData:

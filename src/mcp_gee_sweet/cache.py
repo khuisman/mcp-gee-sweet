@@ -206,11 +206,17 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
 _WAL_RETRY_SECONDS = 5.0
 
 
+# _open's own retry: its failure may belong to another process's live
+# connection, so "briefly" is the word — _enable_wal's longer deadline covers
+# the lock waits inside the open (#1882).
+_OPEN_RETRY_SECONDS = 1.0
+
+
 def _enable_wal(conn: sqlite3.Connection) -> None:
     """Switch to WAL, retrying while another opener holds the file. Switching a new
     DB's journal mode needs a lock SQLite won't wait for (the busy handler isn't
     called), so two processes opening it at once can get "database is locked",
-    which _open would answer by deleting the file. A no-op once the file is WAL."""
+    which _open would once have answered by deleting the file."""
     deadline = time.monotonic() + _WAL_RETRY_SECONDS
     while True:
         try:
@@ -241,6 +247,46 @@ def _connect(path: str) -> sqlite3.Connection:
     return conn
 
 
+def _connect_retrying(db_path: str) -> sqlite3.Connection:
+    """_connect, retrying briefly while the failure reads transient — a disk I/O
+    error or a lock, the signature of another process maintaining the shared DB
+    under this open (#1882). Raises the last error past the deadline."""
+    deadline = time.monotonic() + _OPEN_RETRY_SECONDS
+    while True:
+        try:
+            return _connect(db_path)
+        except sqlite3.OperationalError as e:
+            message = str(e)
+            if "disk I/O error" not in message and "locked" not in message:
+                raise
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
+def _file_reads_corrupt(db_path: str) -> bool:
+    """Whether a fresh connection opens the file and reads it as corrupt — the
+    only condition under which _open deletes the shared file (#1882). A check
+    that fails with a lock or an I/O error doesn't count: that failure may
+    belong to another process's live connection, not to the file."""
+    try:
+        conn = sqlite3.connect(db_path)
+    except sqlite3.OperationalError:
+        return False
+    except sqlite3.Error:
+        return True
+    try:
+        try:
+            (verdict,) = conn.execute("PRAGMA quick_check").fetchone()
+        except sqlite3.OperationalError:
+            return False
+        except sqlite3.Error:
+            return True
+    finally:
+        conn.close()
+    return verdict != "ok"
+
+
 def _open(db_path: str) -> sqlite3.Connection:
     # Each cache class holds its own connection to the same DB file. WAL mode lets
     # them read concurrently without blocking each other. All cache I/O is synchronous
@@ -256,21 +302,38 @@ def _open(db_path: str) -> sqlite3.Connection:
         # Another user's file or directory, a symlink, or a directory that can't be
         # created (e.g. a container user with no home). Never deleted.
         logger.warning("Cache file not usable (%s), falling back to :memory:", exc)
-    except sqlite3.OperationalError as exc:
-        # Stale/read-only/corrupted files (e.g. left by Docker with wrong perms).
-        # Try deleting and recreating; if that also fails, fall back to :memory:.
-        if db_path != ":memory:":
-            for suffix in ("", "-shm", "-wal"):
-                path = db_path + suffix
-                with contextlib.suppress(OSError):
-                    os.remove(path)
-            logger.warning("Cache file unusable (%s), deleted and retrying: %s", exc, db_path)
-            try:
-                return _connect(db_path)
-            except (OSError, sqlite3.OperationalError) as exc2:
-                logger.warning("Cache file still unusable (%s), falling back to :memory:", exc2)
-        else:
+    except sqlite3.Error as exc:
+        # Any sqlite failure from the open itself: a corrupt file ("file is not a
+        # database", a failed quick_check) or an operational one. The default DB
+        # is shared by every server process of the same user, so deleting it
+        # happens under other live connections and needs the file to be unusable,
+        # not the open (#1882): a transient error (a disk I/O error, a lock) is
+        # retried briefly, the file is deleted only when a fresh connection reads
+        # it as corrupt, and anything else falls back to :memory: with the shared
+        # file left alone.
+        if db_path == ":memory:":
             logger.warning("In-memory cache failed to initialise (%s)", exc)
+        else:
+            try:
+                return _connect_retrying(db_path)
+            except (OSError, sqlite3.Error) as retry_exc:
+                exc = retry_exc
+            if _file_reads_corrupt(db_path):
+                for suffix in ("", "-shm", "-wal"):
+                    path = db_path + suffix
+                    with contextlib.suppress(OSError):
+                        os.remove(path)
+                logger.warning("Cache file corrupt (%s), deleted and retrying: %s", exc, db_path)
+                try:
+                    return _connect(db_path)
+                except (OSError, sqlite3.Error) as exc2:
+                    logger.warning("Cache file still unusable (%s), falling back to :memory:", exc2)
+            else:
+                logger.warning(
+                    "Cache open failed (%s), the file passes quick_check, not deleting it, "
+                    "falling back to :memory:",
+                    exc,
+                )
     return _connect(":memory:")
 
 
@@ -693,8 +756,7 @@ class _BaseCache:
         wasn't, and the entry has been marked dirty.
 
         An entry stored with no version (while validation was off, or before
-        #1790 under `modified_time`) never matches one, unlike
-        `_check_modified_time`, which serves such an entry: nothing shows it's
+        #1790 under `modified_time`) never matches one: nothing shows it's
         current. Its miss logs its own line, not `Source modified since cache`,
         which QA reads as an edit detected (PR #1820 QA round 1).
         """
@@ -709,22 +771,6 @@ class _BaseCache:
             logger.debug("Source modified since cache for %s, marking dirty", key)
         self._mark_dirty_key(key)
         return False
-
-    def _check_modified_time(
-        self, value: dict, current_modified_time: str | None, key: str
-    ) -> bool:
-        """True if the cached value is still valid re: modifiedTime (or n/a).
-
-        False means it was stale and has already been marked dirty.
-        """
-        if current_modified_time is None:
-            return True
-        cached_mtime = value.get("modified_time")
-        if cached_mtime is not None and cached_mtime != current_modified_time:
-            logger.debug("Source modified since cache for %s, marking dirty", key)
-            self._mark_dirty_key(key)
-            return False
-        return True
 
     def _check_ttl(self, fetched_at: float, key: str) -> bool:
         """True if fetched_at is still within TTL; False means expired+marked dirty."""
@@ -917,37 +963,12 @@ MAX_DOCUMENT_BYTES = 1_000_000
 
 
 class DocContentCache(_BaseCache):
-    """Caches Google Doc content keyed by file_id: get_doc_content's plain-text
-    result under the bare file_id, and get_doc_as_markdown's Docs API document
-    resource under `<file_id>:document` (`get_document`/`store_document`, #1527).
-    `mark_dirty(file_id)` marks both."""
+    """Caches get_doc_as_markdown's Docs API document resource, under
+    `<file_id>:document` (`get_document`/`store_document`, #1527).
+    `mark_dirty(file_id)` marks every entry under `<file_id>:`, and the bare
+    `<file_id>` key too (below)."""
 
     _NS = "doc_content"
-
-    def _get_valid(self, file_id: str, current_modified_time: str | None = None) -> dict | None:
-        row = self._fetch_row("value, fetched_at, dirty", file_id)
-        if row is None or row["dirty"]:
-            return None
-        # get_doc_content already stores the source's modifiedTime as part of
-        # the cached doc dict — no separate column needed.
-        value = json.loads(row["value"])
-        if not self._check_modified_time(value, current_modified_time, file_id):
-            return None
-        if not self._check_ttl(row["fetched_at"], file_id):
-            return None
-        return value
-
-    def get(self, file_id: str, current_modified_time: str | None = None) -> dict | None:
-        """Returns cached doc response dict, or None on miss/dirty/expired/stale-vs-source."""
-        value = self._get_valid(file_id, current_modified_time)
-        if value is None:
-            return None
-        logger.debug("Doc cache hit: %s", file_id)
-        return value
-
-    def store(self, file_id: str, doc: dict, epoch: int | None = None):
-        if self._replace(file_id, doc, epoch):
-            logger.debug("Cached doc %s", file_id)
 
     def get_document(self, file_id: str, current_revision_id: str | None = None) -> dict | None:
         """The cached Docs API document resource for `file_id`, or None on
@@ -1003,8 +1024,11 @@ class DocContentCache(_BaseCache):
             logger.debug("Cached doc document %s", file_id)
 
     def mark_dirty(self, file_id: str):
+        # The bare key is where get_doc_content (removed in #1621) cached the doc.
+        # An older server sharing this DB still reads it, so an edit made here must
+        # reach it too. Drop this one feature release after #1621.
         self._mark_dirty_key(file_id)
-        # Every derived entry (`<file_id>:document`), and any in-flight store of one.
+        # Every entry for the doc (`<file_id>:document`), and any in-flight store of one.
         self._mark_dirty_prefix(f"{file_id}:")
         logger.debug("Marked doc cache dirty for %s", file_id)
 
