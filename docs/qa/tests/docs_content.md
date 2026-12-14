@@ -8984,9 +8984,9 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 
 **Result (2026-12-13, PR #1881 round 2, Kit) ✅ PASS** — At `a7a6d2ca`: steps 2–5 from a scratch script (two stdio sessions, one scratch DB). Old 0.9.7 reads 1–2 returned `Before edit 1881`, the second logged `Doc cache hit`; after the new server's `write_doc_content`, read 3 returned `After edit 1881`, logged `Cached doc` (a re-fetch), no hit. Control with the new server built from round 1's head `a8b3c74b` (prefix-only `mark_dirty`): read 3 returned `Before edit 1881` with `Doc cache hit`, so the case catches the bug. Docs trashed.
 
-### TC-DOC309: A `drive:` image a viewer can't share is still embedded by its own link when it's public, and written as alt text with both errors when it isn't (#1680) ⚠️ requires-oauth ⚠️ destructive
+### TC-DOC309: A viewer's `drive:` image of a link-public file is `already_shared` and leaves the owner's link alone; a private one is written as alt text (#1680) ⚠️ requires-oauth ⚠️ destructive
 
-**Background:** a Markdown/HTML `drive:<fileId>` image is shared `anyone`/`reader` for the Docs fetch. A caller with only view access can't add a permission, so the share fails. Before #1680 the image was then always written as its alt text, even when the file was already public and Docs could have fetched it by its own link. Now the embed is tried with the file's `webContentLink`, as `insert_inline_image(drive_file_id=)` does (TC-DOC290), and the image's `images` entry carries `share_error`; if Docs can't fetch it either, the entry's `error` says the share couldn't be made. The entry never carries the file's ID, since the file isn't one this call created.
+**Background:** a `drive:<fileId>` image, in Markdown/HTML content or `insert_inline_image(drive_file_id=)`, is shared `anyone`/`reader` for the Docs fetch and revoked after. A caller with only view access gets no `permissionIds` and `capabilities.canShare: false` from `files.get`, yet Drive accepts its create of an anyone grant the file already has, as a no-op returning `anyoneWithLink` (checked live, PR #1889 QA round 1). Before #1680 the call took that grant for its own and tried to revoke the owner's link, which failed into `revoke_error`. Now a create that succeeds for a caller who can't share is `already_shared`, and nothing is revoked. A file with no anyone grant is refused, and the image is written as its alt text, as before.
 
 **Setup**
 - Two servers: an *owner* server (this slot's OAuth server) and a *viewer* server (this slot's service-account server, or, as TC-I79 did, a throwaway stdio server from this worktree with `AUTH_METHOD=service_account`).
@@ -8997,16 +8997,18 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 
 **Steps**
 1. Viewer server: `create_doc(title="QA-TC-DOC309-public", content="Before\n\n![Pixel](drive:{FILE})\n\nAfter", content_format="markdown", folder_id={FOLDER_ID})`. Record `docId` as `{DOC_1}`. Then `get_doc_structure(doc_id={DOC_1})`.
-2. Owner server: `list_permissions(file_id={FILE})`, then `remove_permission` the `anyone` permission it lists.
-3. Viewer server: `create_doc(title="QA-TC-DOC309-private", content="Before\n\n![Pixel](drive:{FILE})\n\nAfter", content_format="markdown", folder_id={FOLDER_ID})`. Record `docId` as `{DOC_2}`. Then `get_doc_as_markdown(doc_id={DOC_2})`.
-4. Owner server: `list_permissions(file_id={FILE})`.
+2. Viewer server: `insert_inline_image(doc_id={DOC_1}, index=1, drive_file_id={FILE})`.
+3. Owner server: `list_permissions(file_id={FILE})`, then `remove_permission` the `anyone` permission it lists.
+4. Viewer server: `create_doc(title="QA-TC-DOC309-private", content="Before\n\n![Pixel](drive:{FILE})\n\nAfter", content_format="markdown", folder_id={FOLDER_ID})`. Record `docId` as `{DOC_2}`. Then `get_doc_as_markdown(doc_id={DOC_2})`.
+5. Owner server: `list_permissions(file_id={FILE})`.
 
 **Checks**
-- Step 1's `images` is one entry with exactly `src` (`drive:{FILE}`) and `share_error` (naming the failed share of `{FILE}`): no `error`, `fileId`, `shared` or `fallback_text`. Its structure shows one inline-image element between `Before` and `After`.
-- Step 2's listing still shows the `anyone`/`reader` permission the setup gave it: the viewer's call changed no permission.
-- Step 3's `images` is one entry with `src`, `share_error`, `fallback_text: "Pixel"`, and an `error` starting `doc edit failed:` and ending `see share_error)`; no `fileId`. The call has no top-level `error`, and its Markdown shows `Pixel` as text between `Before` and `After`.
-- Step 4 lists no `anyone` permission.
-- 🔍 Visual check in Google Docs: `{DOC_1}` shows the (tiny) image between `Before` and `After`; `{DOC_2}` shows the text `Pixel` there.
+- Step 1's `images` is exactly `[{"src": "drive:{FILE}", "fileId": {FILE}, "shared": true, "already_shared": true}]`: no `revoke_error`. Its structure shows one inline-image element between `Before` and `After`.
+- Step 2 returns `{docId, index: 1, shared: true, already_shared: true}`, with no `revoke_error` or `share_error`.
+- Step 3's listing still shows the `anyone`/`reader` permission the setup gave it: neither viewer call removed the owner's link.
+- Step 4's `images` is one entry with `src`, an `error` naming the failed share of `{FILE}`, and `fallback_text: "Pixel"`; no `fileId`. The call has no top-level `error`, and its Markdown shows `Pixel` as text between `Before` and `After`.
+- Step 5 lists no `anyone` permission.
+- 🔍 Visual check in Google Docs: `{DOC_1}` shows two (tiny) images, one at the start and one between `Before` and `After`; `{DOC_2}` shows the text `Pixel` there.
 
 **Cleanup:** viewer server: `delete_file` `{DOC_1}` and `{DOC_2}`. Owner server: `delete_file` `{FILE}`.
 
