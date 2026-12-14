@@ -8963,3 +8963,23 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Cleanup:** `delete_file` the doc
 
 **Result (2026-12-13) ✅ PASS — Sky, PR #1876 round 2 (`0451599c`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 2: the 49 KB, 50-table payload went through `update_doc_from_file` from a local `.html` file (too large to pass inline), and the same check inline through `write_doc_content` used 2 of the tables (97,902 slots together); both returned the exact expected error with `docId`, at once. Step 3 read `keep me`. Step 4 returned the same error, and the doc still read `keep me`. Extra: ordinary tables (a short row, and a rowspan that widens a later row) still wrote to the same doc afterwards, as TC-DOC305 expects. Doc trashed.
+
+### TC-DOC308: An older server sharing the cache DB sees an edit made here at once (PR #1881) ⚠️ destructive
+
+**Purpose:** `get_doc_content`, removed in #1621, cached a doc under its bare file ID. A server from the last release still reads that key, and every server of one user shares the default cache DB. So `DocContentCache.mark_dirty` keeps marking the bare key for one feature release after #1621, or an edit made here would leave the older server serving the pre-edit text until its TTL (`CACHE_VALIDATE_MODIFIED_TIME` off) or until Drive's `modifiedTime` catches up (on). Run from a scratch script, not this slot's server, since it needs two server versions on one DB.
+
+**Steps** (a stdio `ClientSession` for each server, both with `AUTH_METHOD=oauth`, the worktree's `credentials.json`/`token.json`, the same scratch `CACHE_DB_PATH`, and `CACHE_VALIDATE_MODIFIED_TIME=false`, so only invalidation can make the old server re-fetch)
+1. Start the old server, `uvx --from mcp-gee-sweet==0.9.7 mcp-gee-sweet`, and the new one, `uv run --directory <worktree> mcp-gee-sweet`
+2. New: `create_doc(title="TC-DOC308", folder_id={FOLDER_ID}, content_format="markdown", content="Before edit 1881")` → `{DOC}`
+3. Old: `get_doc_content(file_id={DOC})` twice
+4. New: `write_doc_content(doc_id={DOC}, content_format="markdown", content="After edit 1881")`
+5. Old: `get_doc_content(file_id={DOC})`
+
+**Checks**
+- Step 3: both reads contain `Before edit 1881`, and the old server's log has `Doc cache hit` for the second
+- Step 5: the read contains `After edit 1881`, with no `Doc cache hit` logged for it
+- Control (optional, to show the case can fail): with the new server built from a head whose `mark_dirty` marks only the `<file_id>:` prefix, step 5 still reads `Before edit 1881` from the cache
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-12-13, PR #1881 round 2, Kit) ✅ PASS** — At `a7a6d2ca`: steps 2–5 from a scratch script (two stdio sessions, one scratch DB). Old 0.9.7 reads 1–2 returned `Before edit 1881`, the second logged `Doc cache hit`; after the new server's `write_doc_content`, read 3 returned `After edit 1881`, logged `Cached doc` (a re-fetch), no hit. Control with the new server built from round 1's head `a8b3c74b` (prefix-only `mark_dirty`): read 3 returned `Before edit 1881` with `Doc cache hit`, so the case catches the bug. Docs trashed.
