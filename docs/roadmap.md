@@ -801,6 +801,7 @@ Queued after _velociraptor_ (maintainer, 2026-12-07): the HTML-input cluster hea
 - [ ] `insert_doc_table` inside a table cell can return a different table's indices. `wrong/narrow, observed`; from community PR #1851's review ([#1862](https://github.com/khuisman/mcp-gee-sweet/issues/1862))
 - [ ] A blocked download destination's path shows as `repr` (doubled backslashes on Windows). `loud/narrow, observed`; from PR #1838's review ([#1842](https://github.com/khuisman/mcp-gee-sweet/issues/1842))
 - [ ] Drive-import uploads keep a `.md` file's front matter when the file starts with two byte-order marks. `wrong/rare, observed`; from PR #1865's review ([#1868](https://github.com/khuisman/mcp-gee-sweet/issues/1868))
+- [ ] `cache._open` deletes the shared cache DB on any connect error, under other live processes. `wrong/narrow, observed` (in PR #1881's QA); velociraptor's fill is locked, so the next open fill. Community PR #1887 claims it ([#1882](https://github.com/khuisman/mcp-gee-sweet/issues/1882))
 
 **Converter routing for Markdown uploads** _(from #1113's design, `docs/design/md-upload-converter-routing.md`; placed in troodon by the maintainer 2026-12-09)_
 
