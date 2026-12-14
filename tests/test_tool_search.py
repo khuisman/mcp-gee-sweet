@@ -479,9 +479,12 @@ class TestRunners:
             await fresh.call_tool("run_read_tool", {"name": "shown"}, _ctx(fresh))
 
     async def test_an_alias_names_the_new_tool(self, monkeypatch, fresh):
+        monkeypatch.setattr(
+            tool_groups, "RENAMED_TOOLS", {"count_gizmos": Renamed("list_widgets", "v1.0")}
+        )
         self._setup(monkeypatch, fresh, (_READ, _tool("other")))
-        with pytest.raises(ToolError, match="list_doc_comments was renamed list_file_comments"):
-            await fresh.call_tool("run_tool", {"name": "list_doc_comments"}, _ctx(fresh))
+        with pytest.raises(ToolError, match="count_gizmos was renamed list_widgets"):
+            await fresh.call_tool("run_tool", {"name": "count_gizmos"}, _ctx(fresh))
 
     async def test_an_unknown_name(self, monkeypatch, fresh):
         self._setup(monkeypatch, fresh, (_READ, _tool("other")))
@@ -574,7 +577,9 @@ class TestRealTools:
         count, leaked, deprecated = result
         assert count > 100
         assert leaked == []
-        assert "add_rows" in deprecated
+        # No tool is deprecated since #1621 removed them all; the synthetic tests above
+        # cover a deprecated tool staying out of the search.
+        assert deprecated == []
 
     def test_the_three_tools_schemas_are_small(self):
         # What a client receives for the three tools in tools/list, which every

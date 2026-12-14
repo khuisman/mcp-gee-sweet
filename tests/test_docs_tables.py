@@ -101,8 +101,7 @@ def _plain_images(svc, doc_id: str = "doc1") -> CellImages:
 
 
 class TestTableRowOrColumnTools:
-    """insert/delete_table_row_or_column (#1527) send what the deprecated
-    row-only and column-only tools send."""
+    """insert/delete_table_row_or_column (#1527)."""
 
     def _call(self, name, **kwargs):
         docs_svc = MagicMock()
@@ -112,30 +111,25 @@ class TestTableRowOrColumnTools:
         return result, [c.kwargs["body"] for c in calls]
 
     @pytest.mark.parametrize(
-        ("merged", "old"),
+        ("merged", "request_name", "location", "side"),
         [
-            (
-                {"dimension": "row", "index": 2, "after": False},
-                ("insert_table_row", {"row_index": 2, "insert_below": False}),
-            ),
-            (
-                {"dimension": "row", "index": 1},
-                ("insert_table_row", {"row_index": 1}),
-            ),
-            (
-                {"dimension": "column", "index": 3, "after": False},
-                ("insert_table_column", {"column_index": 3, "insert_right": False}),
-            ),
-            (
-                {"dimension": "column", "index": 0},
-                ("insert_table_column", {"column_index": 0}),
-            ),
+            ({"dimension": "row", "index": 2, "after": False}, "insertTableRow", (2, 0),
+             ("insertBelow", False)),
+            ({"dimension": "row", "index": 1}, "insertTableRow", (1, 0), ("insertBelow", True)),
+            ({"dimension": "column", "index": 3, "after": False}, "insertTableColumn", (0, 3),
+             ("insertRight", False)),
+            ({"dimension": "column", "index": 0}, "insertTableColumn", (0, 0),
+             ("insertRight", True)),
         ],
-    )
-    def test_insert_matches_the_deprecated_tool(self, merged, old):
+    )  # fmt: skip
+    def test_insert_sends_the_dimensions_request(self, merged, request_name, location, side):
         result, bodies = self._call("insert_table_row_or_column", table_start_index=5, **merged)
-        _, old_bodies = self._call(old[0], table_start_index=5, **old[1])
-        assert bodies == old_bodies
+        (body,) = bodies
+        (request,) = body["requests"]
+        cell = request[request_name]["tableCellLocation"]
+        assert cell["tableStartLocation"]["index"] == 5
+        assert (cell["rowIndex"], cell["columnIndex"]) == location
+        assert request[request_name][side[0]] is side[1]
         assert result == {
             "docId": "doc1",
             "table_start_index": 5,
@@ -143,26 +137,25 @@ class TestTableRowOrColumnTools:
             "index": merged["index"],
         }
 
-    @pytest.mark.parametrize(
-        ("dimension", "old_name", "old_param"),
-        [
-            ("row", "delete_table_row", "row_index"),
-            ("column", "delete_table_column", "column_index"),
-        ],
-    )
-    def test_delete_matches_the_deprecated_tool(self, dimension, old_name, old_param):
+    @pytest.mark.parametrize("dimension", ["row", "column"])
+    def test_delete_sends_the_dimensions_request(self, dimension):
         result, bodies = self._call(
             "delete_table_row_or_column", dimension=dimension, table_start_index=5, index=2
         )
-        _, old_bodies = self._call(old_name, table_start_index=5, **{old_param: 2})
-        assert bodies == old_bodies
-        request = bodies[0]["requests"][0]
+        (body,) = bodies
+        (request,) = body["requests"]
         name = "deleteTableRow" if dimension == "row" else "deleteTableColumn"
         location = request[name]["tableCellLocation"]
+        assert location["tableStartLocation"]["index"] == 5
         assert (location["rowIndex"], location["columnIndex"]) == (
             (2, 0) if dimension == "row" else (0, 2)
         )
-        assert result["index"] == 2
+        assert result == {
+            "docId": "doc1",
+            "table_start_index": 5,
+            "dimension": dimension,
+            "index": 2,
+        }
 
     @pytest.mark.parametrize("name", ["insert_table_row_or_column", "delete_table_row_or_column"])
     def test_unknown_dimension_is_an_error_without_a_call(self, name):
@@ -170,125 +163,20 @@ class TestTableRowOrColumnTools:
         assert "dimension must be 'row' or 'column'" in result["error"]
         assert bodies == []
 
-    def test_api_error_returns_error(self):
+    @pytest.mark.parametrize("name", ["insert_table_row_or_column", "delete_table_row_or_column"])
+    @pytest.mark.parametrize("dimension", ["row", "column"])
+    def test_api_error_returns_error(self, name, dimension):
         docs_svc = MagicMock()
         docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
             "API error"
         )
         ctx = _make_ctx(docs_service=docs_svc, doc_cache=MagicMock())
         result = asyncio.run(
-            _docs_tools["delete_table_row_or_column"](
-                doc_id="doc1", dimension="row", table_start_index=5, index=0, ctx=ctx
+            _docs_tools[name](
+                doc_id="doc1", dimension=dimension, table_start_index=5, index=0, ctx=ctx
             )
         )
         assert result == {"error": "API error"}
-
-
-class TestInsertTableRow:
-    def _ctx(self, docs_svc=None):
-        return _make_ctx(docs_service=docs_svc or MagicMock(), doc_cache=MagicMock())
-
-    async def test_insert_below_default(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["insert_table_row"](
-            doc_id="doc1", table_start_index=5, row_index=1, ctx=ctx
-        )
-        assert result == {"docId": "doc1", "table_start_index": 5, "row_index": 1}
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        req = body["requests"][0]["insertTableRow"]
-        assert req["tableCellLocation"]["tableStartLocation"]["index"] == 5
-        assert req["tableCellLocation"]["rowIndex"] == 1
-        assert req["tableCellLocation"]["columnIndex"] == 0
-        assert req["insertBelow"] is True
-
-    async def test_insert_above(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        await _docs_tools["insert_table_row"](
-            doc_id="doc1", table_start_index=5, row_index=0, insert_below=False, ctx=ctx
-        )
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        assert body["requests"][0]["insertTableRow"]["insertBelow"] is False
-
-    async def test_api_error_returns_error(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
-            "API error"
-        )
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["insert_table_row"](
-            doc_id="doc1", table_start_index=5, row_index=0, ctx=ctx
-        )
-        assert "error" in result
-
-
-class TestDeleteTableRow:
-    def _ctx(self, docs_svc=None):
-        return _make_ctx(docs_service=docs_svc or MagicMock(), doc_cache=MagicMock())
-
-    async def test_sends_correct_request(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["delete_table_row"](
-            doc_id="doc1", table_start_index=5, row_index=2, ctx=ctx
-        )
-        assert result == {"docId": "doc1", "table_start_index": 5, "row_index": 2}
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        req = body["requests"][0]["deleteTableRow"]
-        assert req["tableCellLocation"]["tableStartLocation"]["index"] == 5
-        assert req["tableCellLocation"]["rowIndex"] == 2
-        assert req["tableCellLocation"]["columnIndex"] == 0
-
-    async def test_api_error_returns_error(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
-            "API error"
-        )
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["delete_table_row"](
-            doc_id="doc1", table_start_index=5, row_index=0, ctx=ctx
-        )
-        assert "error" in result
-
-
-class TestInsertTableColumn:
-    def _ctx(self, docs_svc=None):
-        return _make_ctx(docs_service=docs_svc or MagicMock(), doc_cache=MagicMock())
-
-    async def test_insert_right_default(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["insert_table_column"](
-            doc_id="doc1", table_start_index=5, column_index=1, ctx=ctx
-        )
-        assert result == {"docId": "doc1", "table_start_index": 5, "column_index": 1}
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        req = body["requests"][0]["insertTableColumn"]
-        assert req["tableCellLocation"]["tableStartLocation"]["index"] == 5
-        assert req["tableCellLocation"]["columnIndex"] == 1
-        assert req["tableCellLocation"]["rowIndex"] == 0
-        assert req["insertRight"] is True
-
-    async def test_insert_left(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        await _docs_tools["insert_table_column"](
-            doc_id="doc1", table_start_index=5, column_index=0, insert_right=False, ctx=ctx
-        )
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        assert body["requests"][0]["insertTableColumn"]["insertRight"] is False
-
-    async def test_api_error_returns_error(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
-            "API error"
-        )
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["insert_table_column"](
-            doc_id="doc1", table_start_index=5, column_index=0, ctx=ctx
-        )
-        assert "error" in result
 
 
 class TestMergeTableCells:
@@ -359,35 +247,6 @@ class TestMergeTableCells:
         ctx = self._ctx(docs_svc=docs_svc)
         result = await _docs_tools["merge_table_cells"](
             doc_id="doc1", table_start_index=5, row_index=0, column_index=0, ctx=ctx
-        )
-        assert "error" in result
-
-
-class TestDeleteTableColumn:
-    def _ctx(self, docs_svc=None):
-        return _make_ctx(docs_service=docs_svc or MagicMock(), doc_cache=MagicMock())
-
-    async def test_sends_correct_request(self):
-        docs_svc = MagicMock()
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["delete_table_column"](
-            doc_id="doc1", table_start_index=5, column_index=2, ctx=ctx
-        )
-        assert result == {"docId": "doc1", "table_start_index": 5, "column_index": 2}
-        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
-        req = body["requests"][0]["deleteTableColumn"]
-        assert req["tableCellLocation"]["tableStartLocation"]["index"] == 5
-        assert req["tableCellLocation"]["columnIndex"] == 2
-        assert req["tableCellLocation"]["rowIndex"] == 0
-
-    async def test_api_error_returns_error(self):
-        docs_svc = MagicMock()
-        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
-            "API error"
-        )
-        ctx = self._ctx(docs_svc=docs_svc)
-        result = await _docs_tools["delete_table_column"](
-            doc_id="doc1", table_start_index=5, column_index=0, ctx=ctx
         )
         assert "error" in result
 

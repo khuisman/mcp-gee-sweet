@@ -66,23 +66,15 @@ Run 2 (sa) on a throwaway doc.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — `insert_doc_text` at cells[0].paragraphStartIndex=5 → `{insertions: 1}`; re-fetch cell [0,0] text "Cell content", other cells empty, no index error. Cleanup `delete_doc_range [1,30]` succeeded.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `insert_doc_table` 2x2 at index 1, then `insert_doc_text` "Cell content" at the first cell's `paragraphStartIndex` returned `{insertions: 1}`; the re-fetch shows it in cell [0,0], no index errors.
+
 ---
 
-## `insert_table_row` / `delete_table_row` / `insert_table_column` / `delete_table_column` (#146)
+## `insert_table_row_or_column` / `delete_table_row_or_column`: one side of a row or column (#146)
 
-### TC-DOC61: Insert a row below an existing row ⚠️ destructive
-**Setup:** insert a 2×2 table; note its `tableStartIndex`
+### TC-DOC61: (retired)
 
-**Prompt**
-**Playwright: required**
-> "Insert a row below row 0 in the table at index {tableStartIndex} in doc {DOC_ID}"
-
-**Checks**
-- Call succeeds with no API error
-- Response contains `docId`, `table_start_index`, `row_index: 0`
-- Re-fetch `get_doc_structure` shows the table now has 3 rows
-
-**Cleanup:** delete the table
+Retired by #1621: `insert_table_row` was removed. Inserting a row below an existing one is covered by TC-DOC262 step 2 (`insert_table_row_or_column` with `dimension="row"`). Don't reuse this ID.
 
 **Result (2026-06-22) ✅ PASS** Inserted 2×2 table; called `insert_table_row(row_index=0, insert_below=True)`. Response: `{docId, table_start_index, row_index: 0}`. Re-fetched structure showed 3 rows.
 
@@ -99,11 +91,13 @@ Run 2 (sa) on a throwaway doc.
 ---
 
 ### TC-DOC62: Insert a row above an existing row ⚠️ destructive
+Moved to `insert_table_row_or_column` by #1621: `insert_table_row` was removed.
+
 **Setup:** insert a 2×2 table; note its `tableStartIndex`
 
 **Prompt**
 **Playwright: required**
-> "Insert a row above row 1 in the table at index {tableStartIndex} in doc {DOC_ID} (insert_below=False)"
+> "Call `insert_table_row_or_column(doc_id={DOC_ID}, dimension="row", table_start_index={tableStartIndex}, index=1, after=False)`"
 
 **Checks**
 - Call succeeds with no API error
@@ -124,21 +118,13 @@ Run 2 (sa) on a throwaway doc.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — Fresh 2×2 with orig0/orig1; `insert_table_row(row_index=1, insert_below=False)` → `{docId, table_start_index: 2, row_index: 1}`, no error. Re-fetch: 3 rows, row 0 "orig0", row 1 empty (new), row 2 "orig1". Screenshot `tc-doc62.png` (URL-verified, different heading id from DOC61's table so it's the new state) shows the empty row between orig0 and orig1.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `insert_table_row_or_column(dimension="row", index=1)`, inserting before row 1, returned `{docId, table_start_index, dimension: "row", index: 1}`; the table now has three rows with the empty one between the two original rows (export and tc-doc62.png, URL-verified).
+
 ---
 
-### TC-DOC63: Delete a row ⚠️ destructive
-**Setup:** insert a 3-row table; note its `tableStartIndex`
+### TC-DOC63: (retired)
 
-**Prompt**
-**Playwright: required**
-> "Delete row 1 from the table at index {tableStartIndex} in doc {DOC_ID}"
-
-**Checks**
-- Call succeeds with no API error
-- Response contains `docId`, `table_start_index`, `row_index: 1`
-- Re-fetch shows the table has 2 rows
-
-**Cleanup:** delete the table
+Retired by #1621: `delete_table_row` was removed. Deleting a row is covered by TC-DOC262 step 4 (`delete_table_row_or_column` with `dimension="row"`). Don't reuse this ID.
 
 **Result (2026-06-22) ✅ PASS** Inserted 3-row table; called `delete_table_row(row_index=1)`. Response: `{docId, table_start_index, row_index: 1}`. Re-fetched structure showed 2 rows.
 
@@ -155,16 +141,18 @@ Run 2 (sa) on a throwaway doc.
 ---
 
 ### TC-DOC64: Insert a column to the right ⚠️ destructive
+Moved to `insert_table_row_or_column` by #1621: `insert_table_column` was removed.
+
 **Setup:** insert a 2×2 table; note its `tableStartIndex`
 
 **Prompt**
 **Playwright: required**
-> "Insert a column to the right of column 0 in the table at index {tableStartIndex} in doc {DOC_ID}"
+> "Call `insert_table_row_or_column(doc_id={DOC_ID}, dimension="column", table_start_index={tableStartIndex}, index=0)` (default `after=True`, to the right)"
 
 **Checks**
 - Call succeeds with no API error
-- Response contains `docId`, `table_start_index`, `column_index: 0`
-- Re-fetch shows the table has 3 columns
+- Response contains `docId`, `table_start_index`, `dimension: "column"`, `index: 0`
+- Re-fetch shows the table has 3 columns, the new empty one at column 1
 
 **Cleanup:** delete the table
 
@@ -180,20 +168,13 @@ Run 2 (sa) on a throwaway doc.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — Fresh 2×2 labeled c0/c1 in row 0; `insert_table_column(column_index=0)` (deprecated alias) → `{docId, table_start_index: 2, column_index: 0}`. Re-fetch: 3 columns, row 0 = c0, (new empty), c1. Screenshot `tc-doc64.png` (URL-verified) matches.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Setup through a Markdown 2x2 table (c0|c1 over x|y). Column insert at index 0 returned `{docId, table_start_index, dimension: "column", index: 0}`; three columns, c0 | empty | c1 (export and tc-doc64.png, URL-verified).
+
 ---
 
-### TC-DOC65: Insert a column to the left ⚠️ destructive
-**Setup:** insert a 2×2 table; note its `tableStartIndex`
+### TC-DOC65: (retired)
 
-**Prompt**
-**Playwright: required**
-> "Insert a column to the left of column 1 in the table at index {tableStartIndex} in doc {DOC_ID} (insert_right=False)"
-
-**Checks**
-- Call succeeds with no API error
-- Re-fetch shows the table has 3 columns
-
-**Cleanup:** delete the table
+Retired by #1621: `insert_table_column` was removed. Inserting a column to the left (`after=False`) is covered by TC-DOC262 step 3 (`insert_table_row_or_column` with `dimension="column"`). Don't reuse this ID.
 
 **Result (2026-06-22) ✅ PASS** Inserted 2×2 table; called `insert_table_column(column_index=1, insert_right=False)`. Re-fetched structure showed 3 columns.
 
@@ -209,19 +190,9 @@ Run 2 (sa) on a throwaway doc.
 
 ---
 
-### TC-DOC66: Delete a column ⚠️ destructive
-**Setup:** insert a 2×3 table; note its `tableStartIndex`
+### TC-DOC66: (retired)
 
-**Prompt**
-**Playwright: required**
-> "Delete column 1 from the table at index {tableStartIndex} in doc {DOC_ID}"
-
-**Checks**
-- Call succeeds with no API error
-- Response contains `docId`, `table_start_index`, `column_index: 1`
-- Re-fetch shows the table has 2 columns
-
-**Cleanup:** delete the table
+Retired by #1621: `delete_table_column` was removed. Deleting a column is covered by TC-DOC262 step 5 (`delete_table_row_or_column` with `dimension="column"`). Don't reuse this ID.
 
 **Result (2026-06-22) ✅ PASS** Inserted 2×3 table; called `delete_table_column(column_index=1)`. Response: `{docId, table_start_index, column_index: 1}`. Re-fetched structure showed 2 columns.
 
@@ -238,10 +209,12 @@ Run 2 (sa) on a throwaway doc.
 ---
 
 ### TC-DOC67: API error returned gracefully (out of bounds row)
+Moved to `delete_table_row_or_column` by #1621: `delete_table_row` was removed.
+
 **Setup:** insert a 2×2 table; note its `tableStartIndex`
 
 **Prompt**
-> "Delete row 99 from the table at index {tableStartIndex} in doc {DOC_ID}"
+> "Call `delete_table_row_or_column(doc_id={DOC_ID}, dimension="row", table_start_index={tableStartIndex}, index=99)`"
 
 **Checks**
 - Returns `{"error": "..."}` — does not raise an exception
@@ -258,6 +231,8 @@ Run 2 (sa) on a throwaway doc.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S3 on `ash`** — On a 2×2 table, `delete_table_row(row_index=99)` returned `{"error": "<HttpError 400 ... deleteTableRow: The row index 99 should be less than the total number of rows 2.>"}`; no exception.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — On the 2×2 left by DOC63, `delete_table_row(row_index=99)` returned `{"error": "<HttpError 400 ... deleteTableRow: The row index 99 should be less than the total number of rows 2.>"}`; no exception.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `delete_table_row_or_column(dimension="row", index=99)` on a 2-row table returned `{"error": "<HttpError 400 … The row index 99 should be less than the total number of rows 2.>"}`, no exception.
 
 ---
 
@@ -350,9 +325,9 @@ Run 2 (sa) on a throwaway doc.
 
 ## `insert_table_row_or_column` / `delete_table_row_or_column` (#1527)
 
-### TC-DOC262: Insert and delete a row and a column with the merged tools; the deprecated names still work ⚠️ destructive
+### TC-DOC262: Insert and delete a row and a column with the merged tools ⚠️ destructive
 
-**Purpose:** The four row-only and column-only table tools merge into `insert_table_row_or_column` and `delete_table_row_or_column`, where `dimension` picks a row or a column. The old names stay registered for one release, marked deprecated, and send the same requests.
+**Purpose:** The four row-only and column-only table tools merge into `insert_table_row_or_column` and `delete_table_row_or_column`, where `dimension` picks a row or a column. #1621 removed the old names, so their steps (the old step 6, and step 8's deprecation notes) are gone.
 
 **Steps**
 1. `create_doc(title="TC-DOC262", folder_id={FOLDER_ID}, content_format="markdown", content="| a | b |\n|---|---|\n| 1 | 2 |\n")` → `{DOC}`; `get_doc_structure(doc_id={DOC})` → the table's `startIndex` `{T}`
@@ -360,18 +335,14 @@ Run 2 (sa) on a throwaway doc.
 3. `insert_table_row_or_column(doc_id={DOC}, dimension="column", table_start_index={T}, index=0, after=False)`, then `get_doc_structure`
 4. `delete_table_row_or_column(doc_id={DOC}, dimension="row", table_start_index={T}, index=1)`, then `get_doc_structure`
 5. `delete_table_row_or_column(doc_id={DOC}, dimension="column", table_start_index={T}, index=0)`, then `get_doc_structure`
-6. `insert_table_row(doc_id={DOC}, table_start_index={T}, row_index=0)` and `delete_table_column(doc_id={DOC}, table_start_index={T}, column_index=1)`, then `get_doc_structure`
-7. `insert_table_row_or_column(doc_id={DOC}, dimension="cell", table_start_index={T}, index=0)`
-8. In the client's tool list, read the descriptions of `insert_table_row`, `insert_table_column`, `delete_table_row` and `delete_table_column`
+6. `insert_table_row_or_column(doc_id={DOC}, dimension="cell", table_start_index={T}, index=0)`
 
 **Checks**
 - Step 2: `{docId, table_start_index: {T}, dimension: "row", index: 0}`; the table has 3 rows, and row 1 is the new empty one (cells `a`, `b` stay in row 0)
 - Step 3: the table has 3 columns, and column 0 is the new empty one (`a` is now in column 1)
 - Step 4: back to 2 rows: `a`/`b` and `1`/`2`, with the empty column still first
 - Step 5: back to 2 columns, `a | b` over `1 | 2`
-- Step 6: both return the pre-merge shape (`row_index` and `column_index`, no `dimension`), and the table ends 3 rows × 1 column, holding `a`, an empty cell, `1`
-- Step 7: the call is refused with an input validation error naming `dimension` (`Input should be 'row' or 'column'`): `dimension` is a `Literal`, so the MCP argument check rejects it before the tool's own check runs. The table is unchanged
-- Step 8: each description starts with `Deprecated: use` and names `insert_table_row_or_column` or `delete_table_row_or_column` with the matching `dimension`
+- Step 6: the call is refused with an input validation error naming `dimension` (`Input should be 'row' or 'column'`): `dimension` is a `Literal`, so the MCP argument check rejects it before the tool's own check runs. The table is unchanged (still 2×2)
 
 **Cleanup:** `delete_file` the doc
 
@@ -381,5 +352,7 @@ Run 2 (sa) on a throwaway doc.
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — `{T}`=2. Step 2: `{docId, table_start_index: 2, dimension: "row", index: 0}`; 3×2, row 1 empty, a/b in row 0. Step 3: 3×3, column 0 empty, `a` in column 1. Step 4: 2×3, empty col first, a/b over 1/2. Step 5: 2×2, `a | b` over `1 | 2`. Step 6: `insert_table_row` → `{docId, table_start_index: 2, row_index: 0}`, `delete_table_column` → `{docId, table_start_index: 2, column_index: 1}` (no `dimension`); table ends 3×1 holding a, empty, 1. Step 7: refused by the argument check, `Input should be 'row' or 'column'` naming `dimension`; re-fetch shows table unchanged (3×1). Step 8: the four deprecated tools' descriptions (from ToolSearch schemas) each start `Deprecated: use` and name `insert_table_row_or_column`/`delete_table_row_or_column` with the matching `dimension`. Doc trashed.
 
 Layout copies: "L layout copy" ({DOC_A}: DOC68/70/74) and "L layout content copy" ({DOC_B}: DOC69/71/72/73), both fresh copies of the fixture doc with no header/footer.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Steps 2–5 returned `{docId, table_start_index, dimension, index}` each: an empty row 0, then an empty column first, then both deleted back to a|b over 1|2. Step 6 `dimension="cell"` refused by validation ("Input should be 'row' or 'column'"), table unchanged. Doc trashed.
 
 ---

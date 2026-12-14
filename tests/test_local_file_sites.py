@@ -616,7 +616,6 @@ _OPTIONAL_LOCAL_PATH_TOOLS = [
     "find_in_doc",
     "find_in_spreadsheet",
     "get_doc_as_markdown",
-    "get_doc_content",
     "get_message",
     "get_multiple_sheet_data",
     "get_multiple_spreadsheet_summary",

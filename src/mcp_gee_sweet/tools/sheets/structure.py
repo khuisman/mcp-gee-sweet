@@ -8,7 +8,6 @@ from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
 from ...cache import fetch_sheets
-from ...deprecation import deprecated_tool, renamed_params
 from ...http_transport import invalidating
 from ..params import NullableRef, NullableText
 from .helpers import (
@@ -541,8 +540,7 @@ def _validate_resize_params(
     start_label: str,
     end_label: str,
 ) -> tuple[dict[str, Any] | None, int | None]:
-    """Pure parameter validation for resize_rows_or_columns and
-    resize_rows/resize_columns — no I/O, so it
+    """Pure parameter validation for resize_rows_or_columns — no I/O, so it
     can be unit-tested without a mock service.
 
     Returns (error, None) on failure, or (None, end_index) on success.
@@ -595,7 +593,7 @@ async def _resize_dimension(
     start_label: str,
     end_label: str,
 ) -> dict[str, Any]:
-    """Shared implementation behind resize_rows_or_columns and resize_rows/resize_columns."""
+    """The body of resize_rows_or_columns."""
     error = _dimension_error(dimension)
     if error:
         return error
@@ -631,11 +629,6 @@ async def _resize_dimension(
     )
 
 
-# Every tool removed in favor of a *_rows_or_columns tool (#1525) goes in the
-# next feature release, per docs/design.md "Renaming or Removing a Tool".
-_ROWS_OR_COLUMNS_REMOVED_IN = "the next feature release"
-
-
 async def _add_dimension(
     lc,
     spreadsheet_id: str,
@@ -645,7 +638,7 @@ async def _add_dimension(
     start: int | None,
     start_label: str,
 ) -> dict[str, Any]:
-    """Shared implementation behind add_rows_or_columns and add_rows/add_columns."""
+    """The body of add_rows_or_columns."""
     error = _dimension_error(dimension)
     if error:
         return error
@@ -703,7 +696,7 @@ async def _delete_dimension(
     start_label: str,
     end_label: str,
 ) -> dict[str, Any]:
-    """Shared implementation behind delete_rows_or_columns and delete_rows/delete_columns."""
+    """The body of delete_rows_or_columns."""
     error = _dimension_error(dimension)
     if error:
         return error
@@ -759,7 +752,7 @@ async def _hide_dimension(
     start_label: str,
     end_label: str,
 ) -> dict[str, Any]:
-    """Shared implementation behind hide_rows_or_columns and the four hide/unhide tools."""
+    """The body of hide_rows_or_columns."""
     error = _dimension_error(dimension)
     if error:
         return error
@@ -792,12 +785,6 @@ async def _hide_dimension(
     )
 
 
-# copy_sheet absorbs duplicate_sheet (#1526); duplicate_sheet and copy_sheet's old
-# parameter names go in the next feature release, per docs/design.md "Renaming or
-# Removing a Tool".
-_COPY_SHEET_REMOVED_IN = "the next feature release"
-
-
 def _new_sheet_result(properties: dict[str, Any], spreadsheet_id: str) -> dict[str, Any]:
     """The one result shape of copy_sheet, in place or across spreadsheets."""
     return {
@@ -816,8 +803,8 @@ async def _duplicate_sheet(
     insert_index: int | None,
 ) -> dict[str, Any]:
     """Copy `sheet` within its own spreadsheet with one `duplicateSheet`, placed at
-    `insert_index`, else right after the source tab. Shared by copy_sheet with no
-    destination and the deprecated duplicate_sheet, so both send the same request."""
+    `insert_index`, else right after the source tab. copy_sheet's path with no
+    destination, or with the source spreadsheet as its destination."""
     sheets_service = lc.sheets_service
 
     sheet_id = await _get_sheet_id(
@@ -1004,13 +991,6 @@ def register(tool):
         return [s.title for s in sheets]
 
     @tool(annotations=ToolAnnotations(title="Copy Sheet", destructive_hint=True))
-    @renamed_params(
-        removed_in=_COPY_SHEET_REMOVED_IN,
-        src_spreadsheet="spreadsheet_id",
-        src_sheet="sheet",
-        dst_spreadsheet="destination_spreadsheet_id",
-        dst_sheet="new_name",
-    )
     async def copy_sheet(
         spreadsheet_id: str,
         sheet: str,
@@ -1053,38 +1033,6 @@ def register(tool):
             return await _duplicate_sheet(lc, spreadsheet_id, sheet, new_name, insert_index)
         return await _copy_sheet_to(
             lc, spreadsheet_id, sheet, destination_spreadsheet_id, new_name, insert_index
-        )
-
-    @tool(annotations=ToolAnnotations(title="Duplicate Sheet", destructive_hint=True))
-    @deprecated_tool(
-        use="`copy_sheet` with no `destination_spreadsheet_id`",
-        removed_in=_COPY_SHEET_REMOVED_IN,
-    )
-    async def duplicate_sheet(
-        spreadsheet_id: str,
-        sheet: str,
-        new_name: NullableText = None,
-        insert_index: int | None = None,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Duplicate a sheet tab within the same spreadsheet.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet
-            sheet: The name of the sheet to duplicate
-            new_name: Optional title for the new sheet. Defaults to Google's
-                auto-generated name (e.g. "Copy of Sheet1") if omitted.
-            insert_index: Optional 0-based tab position for the new sheet.
-                Defaults to immediately after the source sheet if omitted.
-
-        Returns:
-            Information about the newly created sheet. Returns {"error": ...}
-            without copying anything if the sheet isn't found or insert_index is
-            negative.
-        """
-        return await _duplicate_sheet(
-            ctx.request_context.lifespan_context, spreadsheet_id, sheet, new_name, insert_index
         )
 
     @tool(annotations=ToolAnnotations(title="Rename Sheet", destructive_hint=True))
@@ -1204,76 +1152,6 @@ def register(tool):
             "start",
         )
 
-    @tool(annotations=ToolAnnotations(title="Add Rows", destructive_hint=True))
-    @deprecated_tool(
-        use="`add_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`)",
-        removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
-    )
-    async def add_rows(
-        spreadsheet_id: str,
-        sheet: str,
-        count: int,
-        start_row: int | None = None,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Add rows to a sheet in a Google Spreadsheet.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet (found in the URL)
-            sheet: The name of the sheet
-            count: Number of rows to add
-            start_row: 0-based row index to start adding. If not provided, adds at the beginning.
-
-        Returns:
-            Result of the operation. Returns {"error": ...} without changing
-            the sheet if start_row is negative or count isn't positive.
-        """
-        return await _add_dimension(
-            ctx.request_context.lifespan_context,
-            spreadsheet_id,
-            sheet,
-            "rows",
-            count,
-            start_row,
-            "start_row",
-        )
-
-    @tool(annotations=ToolAnnotations(title="Add Columns", destructive_hint=True))
-    @deprecated_tool(
-        use="`add_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`)",
-        removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
-    )
-    async def add_columns(
-        spreadsheet_id: str,
-        sheet: str,
-        count: int,
-        start_column: int | None = None,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Add columns to a sheet in a Google Spreadsheet.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet (found in the URL)
-            sheet: The name of the sheet
-            count: Number of columns to add
-            start_column: 0-based column index to start adding. If not provided, adds at the beginning.
-
-        Returns:
-            Result of the operation. Returns {"error": ...} without changing
-            the sheet if start_column is negative or count isn't positive.
-        """
-        return await _add_dimension(
-            ctx.request_context.lifespan_context,
-            spreadsheet_id,
-            sheet,
-            "columns",
-            count,
-            start_column,
-            "start_column",
-        )
-
     @tool(annotations=ToolAnnotations(title="Delete Sheet", destructive_hint=True))
     async def delete_sheet(
         spreadsheet_id: str, sheet: str, ctx: ToolContext = INJECTED
@@ -1345,80 +1223,6 @@ def register(tool):
             "end",
         )
 
-    @tool(annotations=ToolAnnotations(title="Delete Rows", destructive_hint=True))
-    @deprecated_tool(
-        use="`delete_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
-        removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
-    )
-    async def delete_rows(
-        spreadsheet_id: str,
-        sheet: str,
-        start_row: int,
-        end_row: int | None = None,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Delete rows from a sheet.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet (found in the URL)
-            sheet: The name of the sheet
-            start_row: 0-based index of the first row to delete
-            end_row: 0-based index of the last row to delete (inclusive).
-                     If omitted, deletes only start_row.
-
-        Returns:
-            Result of the operation. Returns {"error": ...} without changing
-            the sheet if start_row is negative or end_row precedes start_row.
-        """
-        return await _delete_dimension(
-            ctx.request_context.lifespan_context,
-            spreadsheet_id,
-            sheet,
-            "rows",
-            start_row,
-            end_row,
-            "start_row",
-            "end_row",
-        )
-
-    @tool(annotations=ToolAnnotations(title="Delete Columns", destructive_hint=True))
-    @deprecated_tool(
-        use="`delete_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
-        removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
-    )
-    async def delete_columns(
-        spreadsheet_id: str,
-        sheet: str,
-        start_column: int,
-        end_column: int | None = None,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Delete columns from a sheet.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet (found in the URL)
-            sheet: The name of the sheet
-            start_column: 0-based index of the first column to delete (0 = column A)
-            end_column: 0-based index of the last column to delete (inclusive).
-                        If omitted, deletes only start_column.
-
-        Returns:
-            Result of the operation. Returns {"error": ...} without changing
-            the sheet if start_column is negative or end_column precedes start_column.
-        """
-        return await _delete_dimension(
-            ctx.request_context.lifespan_context,
-            spreadsheet_id,
-            sheet,
-            "columns",
-            start_column,
-            end_column,
-            "start_column",
-            "end_column",
-        )
-
     @tool(
         annotations=ToolAnnotations(title="Hide or Unhide Rows or Columns", destructive_hint=True)
     )
@@ -1458,158 +1262,6 @@ def register(tool):
             hidden,
             "start",
             "end",
-        )
-
-    @tool(annotations=ToolAnnotations(title="Hide Rows", destructive_hint=True))
-    @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
-        removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
-    )
-    async def hide_rows(
-        spreadsheet_id: str,
-        sheet: str,
-        start_row: int,
-        end_row: int | None = None,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Hide rows in a sheet from view.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet (found in the URL)
-            sheet: The name of the sheet
-            start_row: 0-based index of the first row to hide
-            end_row: 0-based index of the last row to hide (inclusive).
-                     If omitted, hides only start_row.
-
-        Returns:
-            Result of the batchUpdate operation. Returns {"error": ...} without
-            changing the sheet if start_row is negative or end_row precedes start_row.
-        """
-        return await _hide_dimension(
-            ctx.request_context.lifespan_context,
-            spreadsheet_id,
-            sheet,
-            "rows",
-            start_row,
-            end_row,
-            True,
-            "start_row",
-            "end_row",
-        )
-
-    @tool(annotations=ToolAnnotations(title="Unhide Rows", destructive_hint=True))
-    @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='rows', hidden=False` (`start_row` becomes `start`, `end_row` becomes `end`)",
-        removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
-    )
-    async def unhide_rows(
-        spreadsheet_id: str,
-        sheet: str,
-        start_row: int,
-        end_row: int | None = None,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Unhide previously hidden rows in a sheet.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet (found in the URL)
-            sheet: The name of the sheet
-            start_row: 0-based index of the first row to unhide
-            end_row: 0-based index of the last row to unhide (inclusive).
-                     If omitted, unhides only start_row.
-
-        Returns:
-            Result of the batchUpdate operation. Returns {"error": ...} without
-            changing the sheet if start_row is negative or end_row precedes start_row.
-        """
-        return await _hide_dimension(
-            ctx.request_context.lifespan_context,
-            spreadsheet_id,
-            sheet,
-            "rows",
-            start_row,
-            end_row,
-            False,
-            "start_row",
-            "end_row",
-        )
-
-    @tool(annotations=ToolAnnotations(title="Hide Columns", destructive_hint=True))
-    @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
-        removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
-    )
-    async def hide_columns(
-        spreadsheet_id: str,
-        sheet: str,
-        start_column: int,
-        end_column: int | None = None,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Hide columns in a sheet from view.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet (found in the URL)
-            sheet: The name of the sheet
-            start_column: 0-based index of the first column to hide (0 = column A)
-            end_column: 0-based index of the last column to hide (inclusive).
-                        If omitted, hides only start_column.
-
-        Returns:
-            Result of the batchUpdate operation. Returns {"error": ...} without
-            changing the sheet if start_column is negative or end_column precedes start_column.
-        """
-        return await _hide_dimension(
-            ctx.request_context.lifespan_context,
-            spreadsheet_id,
-            sheet,
-            "columns",
-            start_column,
-            end_column,
-            True,
-            "start_column",
-            "end_column",
-        )
-
-    @tool(annotations=ToolAnnotations(title="Unhide Columns", destructive_hint=True))
-    @deprecated_tool(
-        use="`hide_rows_or_columns` with `dimension='columns', hidden=False` (`start_column` becomes `start`, `end_column` becomes `end`)",
-        removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
-    )
-    async def unhide_columns(
-        spreadsheet_id: str,
-        sheet: str,
-        start_column: int,
-        end_column: int | None = None,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Unhide previously hidden columns in a sheet.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet (found in the URL)
-            sheet: The name of the sheet
-            start_column: 0-based index of the first column to unhide (0 = column A)
-            end_column: 0-based index of the last column to unhide (inclusive).
-                        If omitted, unhides only start_column.
-
-        Returns:
-            Result of the batchUpdate operation. Returns {"error": ...} without
-            changing the sheet if start_column is negative or end_column precedes start_column.
-        """
-        return await _hide_dimension(
-            ctx.request_context.lifespan_context,
-            spreadsheet_id,
-            sheet,
-            "columns",
-            start_column,
-            end_column,
-            False,
-            "start_column",
-            "end_column",
         )
 
     @tool(annotations=ToolAnnotations(title="Resize Rows or Columns", destructive_hint=True))
@@ -1657,98 +1309,6 @@ def register(tool):
             auto_resize,
             "start",
             "end",
-        )
-
-    @tool(annotations=ToolAnnotations(title="Resize Rows", destructive_hint=True))
-    @deprecated_tool(
-        use="`resize_rows_or_columns` with `dimension='rows'` (`start_row` becomes `start`, `end_row` becomes `end`)",
-        removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
-    )
-    async def resize_rows(
-        spreadsheet_id: str,
-        sheet: str,
-        start_row: int,
-        end_row: int | None = None,
-        pixel_size: int | None = None,
-        auto_resize: bool = False,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Set an explicit pixel height for rows, or auto-fit them to content.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet (found in the URL)
-            sheet: The name of the sheet
-            start_row: 0-based index of the first row to resize
-            end_row: 0-based index of the last row to resize (inclusive).
-                     If omitted, resizes only start_row.
-            pixel_size: Explicit row height in pixels. Mutually exclusive with auto_resize.
-            auto_resize: If True, auto-fit row height to content instead of setting
-                         an explicit pixel_size.
-
-        Returns:
-            Result of the batchUpdate operation. Returns {"error": ...} without
-            changing the sheet if start_row is negative, end_row precedes
-            start_row, pixel_size isn't positive, or neither or both of
-            pixel_size and auto_resize are given.
-        """
-        return await _resize_dimension(
-            ctx.request_context.lifespan_context,
-            spreadsheet_id,
-            sheet,
-            "rows",
-            start_row,
-            end_row,
-            pixel_size,
-            auto_resize,
-            "start_row",
-            "end_row",
-        )
-
-    @tool(annotations=ToolAnnotations(title="Resize Columns", destructive_hint=True))
-    @deprecated_tool(
-        use="`resize_rows_or_columns` with `dimension='columns'` (`start_column` becomes `start`, `end_column` becomes `end`)",
-        removed_in=_ROWS_OR_COLUMNS_REMOVED_IN,
-    )
-    async def resize_columns(
-        spreadsheet_id: str,
-        sheet: str,
-        start_column: int,
-        end_column: int | None = None,
-        pixel_size: int | None = None,
-        auto_resize: bool = False,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Set an explicit pixel width for columns, or auto-fit them to content.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet (found in the URL)
-            sheet: The name of the sheet
-            start_column: 0-based index of the first column to resize (0 = column A)
-            end_column: 0-based index of the last column to resize (inclusive).
-                        If omitted, resizes only start_column.
-            pixel_size: Explicit column width in pixels. Mutually exclusive with auto_resize.
-            auto_resize: If True, auto-fit column width to content instead of setting
-                         an explicit pixel_size.
-
-        Returns:
-            Result of the batchUpdate operation. Returns {"error": ...} without
-            changing the sheet if start_column is negative, end_column precedes
-            start_column, pixel_size isn't positive, or neither or both of
-            pixel_size and auto_resize are given.
-        """
-        return await _resize_dimension(
-            ctx.request_context.lifespan_context,
-            spreadsheet_id,
-            sheet,
-            "columns",
-            start_column,
-            end_column,
-            pixel_size,
-            auto_resize,
-            "start_column",
-            "end_column",
         )
 
     @tool(annotations=ToolAnnotations(title="Format Cells", destructive_hint=True))

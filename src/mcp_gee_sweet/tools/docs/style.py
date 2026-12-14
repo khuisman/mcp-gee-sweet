@@ -7,7 +7,6 @@ from typing import Any, Literal
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ...deprecation import deprecated_tool
 from .doc_to_ast import _infer_blockquote_depth, _list_level_indent_start, _quote_bar_wrapped
 from .emitter import (
     _BLOCK_SPACING_PT,
@@ -2327,50 +2326,6 @@ def register(tool):
         if source == "named_styles":
             return _read_named_styles(doc)
         return {"body": _read_body_styles(doc), "named_styles": _read_named_styles(doc)}
-
-    @tool(annotations=ToolAnnotations(title="Get Document Named Styles", read_only_hint=True))
-    @deprecated_tool(
-        use="`get_doc_theme` with `source='named_styles'`",
-        removed_in="the next feature release",
-    )
-    async def get_doc_named_styles(
-        doc_id: str,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Read a Google Doc's named style defaults and return them as a theme dict.
-
-        Named styles are set via Format > Paragraph styles > Update X to match in the
-        Google Docs UI. They define the default appearance for each style type and are
-        inherited by paragraphs that have no explicit overrides.
-
-        Most docs leave named styles at Google's defaults even when paragraphs look
-        custom — because humans usually format text directly without updating named styles.
-        In that case this tool returns Google's defaults (Arial/Roboto etc.), which may
-        not reflect the doc's actual appearance.
-
-        To compare named styles with what the body actually uses, call
-        get_doc_theme(source="both"): if the two agree, named styles are in sync with
-        the content; if they differ, styles were applied directly to paragraphs without
-        updating the named style definitions.
-
-        Args:
-            doc_id: The Google Doc file ID.
-
-        Returns:
-            Theme dict keyed by named style type. Only entries with at least one
-            non-default field are included. Returns an empty dict if named styles
-            are at Google's defaults.
-        """
-        lc = ctx.request_context.lifespan_context
-        try:
-            doc = await execute_in_thread(
-                lc.docs_service.documents().get(documentId=doc_id).execute,
-                lc.docs_service,
-            )
-        except Exception as e:
-            return {"error": str(e)}
-        return _read_named_styles(doc)
 
     @tool(annotations=ToolAnnotations(title="Apply Document Theme", destructive_hint=True))
     async def apply_theme(

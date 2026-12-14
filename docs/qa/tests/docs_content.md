@@ -1,6 +1,6 @@
 # Docs Tools — Content (Create/Read/Write, Markdown/HTML Conversion) — QA Test Cases
 
-Source: `src/mcp_gee_sweet/tools/docs/content.py`, plus three submodules bundled here rather than split into their own files (this file is the catch-all for everything issue #233's split didn't carve out a dedicated file for; the comment tools' own cases moved to `drive_comments.md` with #663): `editing.py` (`insert_doc_text`, `delete_doc_range`, `insert_page_break`, `insert_softbreak_paragraph`), `images.py` (`insert_inline_image`, `insert_local_images`), `named_ranges.py` (`create_named_range`, `create_bookmark`) — plus the markdown/HTML conversion pipeline these tools drive: `ast.py`, `html_parser.py`, `emitter.py`, `anchors.py`, `indices.py`.
+Source: `src/mcp_gee_sweet/tools/docs/content.py`, plus three submodules bundled here rather than split into their own files (this file is the catch-all for everything issue #233's split didn't carve out a dedicated file for; the comment tools' own cases moved to `drive_comments.md` with #663): `editing.py` (`insert_doc_text`, `delete_doc_range`, `insert_page_break`, `insert_softbreak_paragraph`), `images.py` (`insert_inline_image`, `insert_local_images`), `named_ranges.py` (`create_named_range`) — plus the markdown/HTML conversion pipeline these tools drive: `ast.py`, `html_parser.py`, `emitter.py`, `anchors.py`, `indices.py`.
 
 Fixtures: see [`docs/qa/setup.md`](../setup.md). Substitute `{DOC_ID}` (and, for `insert_local_images`, `{FOLDER_ID}`) from `fixtures.local.md`.
 
@@ -152,19 +152,15 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — create_doc with one `<p>` of hand-typed "test " repeats (find_in_doc counts 503, not exactly 500): no error, no size-limit error, content present.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `create_doc` with one long hand-typed `<p>` of repeated "test " returned a `docId`, no error and no size limit; `get_doc_as_markdown(local_path=...)` read the text back whole (566 "test", the string was typed by hand, not exactly 500). Doc trashed.
+
 ---
 
-## `get_doc_content`
+## `get_doc_as_markdown`: wrong file type, a large doc, the response-size cap
 
-### TC-D44: Happy path
+### TC-D44: (retired)
 
-**Prompt**
-> "Get the content of doc {DOC_ID}"
-
-**Checks**
-- Returns text content with the expected HTML: heading, paragraph, list items
-- Response includes metadata (title, web link)
-- No `error` field
+Retired by #1621: `get_doc_content` was removed. Reading a Doc's content is covered by TC-DOC173 (`get_doc_as_markdown`: headings, styled runs, links, with `doc_id` and `title`); its name, modified time and web link come from `get_file_metadata`. Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 get_doc_content returned text content: "Test Document", paragraph, "* Item one"/"* Item two", metadata (name, modified_time, web_link), no error.
@@ -187,14 +183,9 @@ Run 2 (ash).
 
 ---
 
-### TC-D45: Cache hit on second call
+### TC-D45: (retired)
 
-**Prompt** (run twice)
-> "Get the content of doc {DOC_ID} again"
-
-**Checks**
-- Second call returns same content
-- Logs show `cache hit`
+Retired by #1621: `get_doc_content` was removed. The doc cache's hit on a repeat read is covered by TC-DOC266 step 2 (`get_doc_as_markdown`). Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 Second call returned identical content to TC-D44 (cache-hit content match; log-level cache-hit confirmation not directly observable via MCP tool response).
@@ -215,13 +206,14 @@ Run 2 (ash).
 ---
 
 ### TC-D46: Non-Google-Doc file ID
+Moved to `get_doc_as_markdown` by #1621: `get_doc_content` was removed.
 
 **Prompt**
-> "Get the content of {SPREADSHEET_ID} using get_doc_content"
+> "Call `get_doc_as_markdown(doc_id={SPREADSHEET_ID})`"
 
 **Checks**
-- Drive export API returns an error (spreadsheets can't be exported as plain text this way)
-- Error propagates cleanly — not a server crash
+- The Docs API refuses the ID (a spreadsheet isn't a Doc), and the call returns `{"error": ...}` carrying that `HttpError`
+- Error propagates cleanly — not a server crash, no traceback
 
 **Result (2026-09-04) ✅ PASS**
 get_doc_content against SPREADSHEET_ID returned clean HttpError 400 "The requested conversion is not supported." — propagated as tool error, not a crash.
@@ -236,16 +228,13 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — get_doc_content(TEST_SPREADSHEET_ID) raised a clean HttpError 400 "The requested conversion is not supported."; no crash.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `get_doc_as_markdown` on the test spreadsheet's ID returned a clean `{"error"}` carrying the HttpError 404 "Requested entity was not found", no crash. The 404 comes from the doc cache's `revisionId` pre-read (`documents/<id>?fields=revisionId`), not the export itself; still the Docs API refusing the ID.
+
 ---
 
-### TC-D47: Non-existent file ID
+### TC-D47: (retired)
 
-**Prompt**
-> "Get the content of doc 'invalidid123xyz'"
-
-**Checks**
-- Returns a clear API error
-- Not a silent empty response
+Retired by #1621: `get_doc_content` was removed. A non-existent ID is covered by TC-DOC181 (`get_doc_as_markdown` returns `{"error": ...}`). Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 get_doc_content('invalidid123xyz') returned clean HttpError 404 "File not found: invalidid123xyz." — not silent empty.
@@ -263,12 +252,14 @@ Run 2 (ash).
 ---
 
 ### TC-D48: Large document
+Moved to `get_doc_as_markdown` by #1621: `get_doc_content` was removed.
 
 **Prompt**
-> "Get the content of a large Google Doc — if you have one, use its ID"
+> "Call `get_doc_as_markdown(doc_id={TEST_LARGE_DOC_ID})`, then again with `local_path` set to a scratch file"
 
 **Checks**
-- Content returned without timeout or truncation
+- `markdown` returned without timeout or truncation: it ends with the doc's last sentence
+- The `local_path` call returns `{local_path, doc_id, title, bytes_written}`, and the file holds the same Markdown
 - Note any response size limits observed
 
 **Result (2026-09-04) ✅ PASS**
@@ -284,16 +275,13 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — get_doc_content(TEST_LARGE_DOC_ID, local_path) wrote 54891 bytes; content 54339 chars ending "…id est laborum."; no timeout/truncation, far under the 1M cap. (local_path used to keep context small.)
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `local_path` returned `{local_path, bytes_written: 54408, doc_id, title}` and the file ends "…id est laborum.". The inline call, run through a fresh stdio subprocess at this head with the default cap, returned 54408 characters of Markdown, byte-identical to the file, ending "…id est laborum.".
+
 ---
 
-### TC-D49: Content decode branch
+### TC-D49: (retired)
 
-**Prompt**
-> "Get the content of {DOC_ID} and tell me if the content came back as bytes or a string"
-
-**Checks**
-- Content decoded correctly regardless of whether the API returns bytes or string
-- 🔍 **Implementation note:** `content.decode("utf-8")` vs already-string branch in `drive.py`
+Retired by #1621: `get_doc_content` was removed, and with it the Drive text export whose bytes-or-string decode this case checked. `get_doc_as_markdown` reads the Docs API's JSON, so nothing replaces it. Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 Content decoded as plain string (not bytes) — matches TC-D44's content, no decode artifacts.
@@ -310,20 +298,21 @@ Run 2 (ash).
 
 ---
 
-### TC-DOC80: get_doc_content trips the response-size cap; cached path re-checks it too (issue #242) ⚠️ low-cap override required
+### TC-DOC80: get_doc_as_markdown trips the response-size cap; cached path re-checks it too (issue #242) ⚠️ low-cap override required
+Moved to `get_doc_as_markdown` by #1621: `get_doc_content` was removed. `get_doc_as_markdown` caches the raw document and converts and cap-checks on every call, so the cache-hit check still applies.
 
 **Background:** #242 generalized #235's response-size safety net to `get_doc_content`. `doc_cache` previously returned a cached result *before* any cap check ran, so a cached oversized doc would bypass the cap on repeat calls — fixed so the check runs on both the cache-hit and cache-miss paths.
 
 **Run method (issue #678):** `MAX_TOOL_RESPONSE_CHARS` is read once at `tools/response_limits.py` import, and #519 raised its default from 40000 to 1,000,000. The `TEST_LARGE_DOC_ID` fixture (~54k chars, sized for TC-D48) is far under that default, so it cannot trip the cap on a normally-started server. This case is therefore **not** run through the shared shard server — instead run it against the low cap, one of:
 - a purpose-started server with `MAX_TOOL_RESPONSE_CHARS=40000` in its env, or
-- a direct script invocation: `MAX_TOOL_RESPONSE_CHARS=40000 uv run python3 -c "..."` from the repo root, calling the real `get_doc_content` tool function (import from `mcp_gee_sweet.tools.docs`) against `TEST_LARGE_DOC_ID` with a real OAuth `docs`/`drive` service (`mcp_gee_sweet.auth._oauth_creds()` + `googleapiclient.discovery.build`). This exercises the real code path and the real Docs API — record the Result as a live verification, noting it was script-driven rather than through the MCP tool wrapper.
+- a direct script invocation: `MAX_TOOL_RESPONSE_CHARS=40000 uv run python3 -c "..."` from the repo root, calling the real `get_doc_as_markdown` tool function (registered from `mcp_gee_sweet.tools.docs.markdown_export`) against `TEST_LARGE_DOC_ID` with a real OAuth `docs`/`drive` service (`mcp_gee_sweet.auth._oauth_creds()` + `googleapiclient.discovery.build`). This exercises the real code path and the real Docs API — record the Result as a live verification, noting it was script-driven rather than through the MCP tool wrapper.
 
-**Setup:** `TEST_LARGE_DOC_ID` (`mcp-gee-sweet-qa-large-doc`). Measure its current serialized `get_doc_content` size at run time and put the number in the Result — it just needs to exceed 40000, which it comfortably does at ~54k.
+**Setup:** `TEST_LARGE_DOC_ID` (`mcp-gee-sweet-qa-large-doc`). Measure its current serialized `get_doc_as_markdown` response size at run time and put the number in the Result — it just needs to exceed 40000, which it comfortably does at ~54k.
 
 **Checks**
 - First call (fetch path), cap = 40000: raises `ValueError` naming the actual response size, the `40000`-character cap, and `MAX_TOOL_RESPONSE_CHARS`
 - Second call (cache-hit path, no `refresh_cache` in between): raises the *same* error — proves the cache-hit path re-checks the cap rather than returning the stale oversized cached result
-- Same call with `local_path` set: succeeds, returns `{local_path, id, bytes_written}`, and the file on disk contains the full content
+- Same call with `local_path` set: succeeds, returns `{local_path, doc_id, title, bytes_written}`, and the file on disk is the full Markdown (plain text, not JSON)
 
 **Result (2026-07-03) ✅ PASS — superseded, needs re-run under the #678 method.** _Prior run, against the then-default 40000 cap with a ~49,700-char fixture:_ Fetch-path call raised `get_doc_content: the response is 49700 characters, over the 40000-character safety cap. …`; repeat call served from `doc_cache` (no extra Drive round-trip) raised the identical error; `local_path` call succeeded (`bytes_written: 49700`), file verified then cleaned up. Not valid for v0.9.0 — the cap default and fixture size both changed since; re-run per the Run method above.
 
@@ -339,6 +328,8 @@ Low-cap script needs a usable OAuth token (aziz token fails to refresh; copying 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A (script-driven, not the MCP wrapper)** — `MAX_TOOL_RESPONSE_CHARS=40000 uv run python3` scratch script from Aziz's worktree (its own token in place), calling the real registered `get_doc_content` against TEST_LARGE_DOC_ID with a real Drive service and a scratch-dir DocContentCache. Fetch path raised ValueError "the response is 54891 characters, over the 40000-character safety cap … MAX_TOOL_RESPONSE_CHARS"; second call logged "Doc cache hit" and raised the identical error; local_path returned {local_path, bytes_written: 54891, id} and the on-disk JSON holds the full 54339-char content. Measured size: 54891 chars.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A (script-driven, not the MCP wrapper)** — `MAX_TOOL_RESPONSE_CHARS=40000 uv run python3` scratch script from Aziz's worktree (its own token in place) calling the registered get_doc_content fn with a real Drive service and a scratch DocContentCache. Call 1 logged "Cached doc" and raised ValueError "the response is 54891 characters, over the 40000-character safety cap … MAX_TOOL_RESPONSE_CHARS"; call 2 logged "Doc cache hit" and raised the identical error; local_path returned {local_path, bytes_written: 54891, id}, file holds the full 54339-char content. Measured size 54891.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Fresh stdio subprocess at this head with `MAX_TOOL_RESPONSE_CHARS=40000`, after `refresh_cache`: the first call (log: "Cached doc document") and the second (log: "Doc document cache hit") both raised the same ValueError naming 54811 characters, the 40000 cap and `MAX_TOOL_RESPONSE_CHARS`. `local_path` wrote 54408 bytes of plain Markdown, identical to TC-D48's file.
 
 ---
 
@@ -376,7 +367,7 @@ Run 2 (ash).
 **Checks**
 - Previous content cleared
 - New heading and paragraph visible in the doc
-- `doc_cache.mark_dirty` called — next `get_doc_content` re-fetches
+- `doc_cache.mark_dirty` called — the next `get_doc_as_markdown(doc_id={DOC_ID})` re-fetches and reads `## Replaced` and `New content only.`
 
 **Result (2026-09-04) ✅ PASS**
 Overwrote DOC_ID with <h2>Replaced</h2><p>New content only.</p>. get_doc_structure confirmed prior content cleared, HEADING_2 "Replaced" + paragraph "New content only." present.
@@ -390,6 +381,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — On the fixture copy (content cached first by get_doc_content): overwrite left only HEADING_2 "Replaced" + "New content only."; the next get_doc_content returned "Replaced / New content only." (cache refreshed, not the cached fixture text).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — On the fixture copy (content cached first by get_doc_content): overwrite left only HEADING_2 "Replaced" + "New content only."; next get_doc_content returned "Replaced / New content only." (cache refreshed).
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On a copy of the fixture doc, cached first, `write_doc_content` with `<h2>Replaced</h2><p>New content only.</p>`; the next `get_doc_as_markdown` returned `## Replaced` / `New content only.` and the structure shows only HEADING_2 and NORMAL_TEXT. Prior content gone.
 
 ---
 
@@ -523,10 +516,10 @@ Run 2 (ash).
 ### TC-D57: Cache invalidated after write
 
 **Prompt**
-> "Write `<p>CacheTest</p>` to {DOC_ID}, then immediately get the doc content"
+> "Call `get_doc_as_markdown(doc_id={DOC_ID})` (caches the doc), write `<p>CacheTest</p>` to {DOC_ID} with `write_doc_content`, then immediately call `get_doc_as_markdown(doc_id={DOC_ID})` again"
 
 **Checks**
-- `get_doc_content` returns 'CacheTest' — not the old cached version
+- The second `get_doc_as_markdown`'s `markdown` reads `CacheTest` and nothing of the earlier content — not the old cached version
 - Confirms `doc_cache.mark_dirty` fires after write
 
 **Result (2026-09-04) ✅ PASS**
@@ -541,6 +534,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — After get_doc_content had cached the D56 content, wrote `<p>CacheTest</p>`; the immediate get_doc_content returned "CacheTest". (Side note, not a defect: its modified_time still read 08:19:25Z, Drive's own lagging modifiedTime.)
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — After get_doc_content cached D56's content, wrote `<p>CacheTest</p>`; immediate get_doc_content returned "CacheTest". (modified_time still showed Drive's lagging value, as before; not a defect.)
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — With the doc cached, `write_doc_content` `<p>CacheTest</p>` was seen at once by the next `get_doc_as_markdown`. To isolate #1621's prefix-only `mark_dirty`, a fresh subprocess with `CACHE_VALIDATE_MODIFIED_TIME=false` (no revisionId check): two reads hit the cache, a `write_doc_content` logged "Marked doc cache dirty" and the next read missed and returned the new text; `insert_doc_text` did the same. Copy trashed at the end.
 
 ---
 
@@ -1836,7 +1831,7 @@ Run 2 (ash).
 
 **Checks**
 - `docId` and `web_link` returned with no `error`
-- `get_doc_content` shows `$6,000`, `$25`, and `$1,200` as plain literal dollar amounts — no `\$` (literal backslash+dollar) anywhere in the content
+- `export_file(file_id=<docId>, export_format="txt")`'s `content` shows `$6,000`, `$25`, and `$1,200` as plain literal dollar amounts — no `\$` (literal backslash+dollar) anywhere in the content
 
 **Cleanup:** delete the created doc
 
@@ -1855,6 +1850,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — create_doc_from_file(tc-d213-dollar-escape.md): get_doc_content shows "$6,000", "$25" and "… escaped price: $1,200 due at signing." as literal amounts; no `\$` anywhere. Trashed.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — get_doc_content: "…Deductible / $6,000 / Copay / $25 / Plain text with an escaped price: $1,200 due at signing." No `\$` anywhere.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `create_doc_from_file` on `tc-d213-dollar-escape.md`; the text export shows "$6,000", "$25" and "…escaped price: $1,200 due at signing." with no `\$` anywhere. Doc trashed.
 
 ---
 
@@ -2701,11 +2698,13 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — Cases 1–3 nest as DOC105. Case 4: "Bullet before"/empty/"Bullet after" one bulleted list; 1., 2. (empty), 3.; "Rule item before", empty bullet with a thin gray rule at the item's text indent, "Rule item after". No literal `-`/`2.`. Playwright (URL-verified) tc-doc106.png / tc-doc106-1.png.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `update_doc_from_file` with the fixture into a copy of the fixture doc (not the fixture itself). On screen (tc-doc106.png, URL-verified): Cases 1 and 3 nest and number correctly; Case 2 is an empty bullet with C1/C2 one level under it; Case 4 has "Bullet before"/empty/"Bullet after", 1./2. (empty)/3., and "Rule item before", an empty bullet with a thin gray line at the item's text indent, "Rule item after". No literal `-` or `2.`. Copy trashed.
+
 ---
 
-## `create_named_range` / `create_bookmark` (#152)
+## `create_named_range` (#152)
 
-The Docs API has no dedicated bookmark-creation endpoint — `create_bookmark` is implemented as a thin wrapper over `createNamedRange` spanning a single character. Neither tool's output is visible anywhere in the Docs UI (named ranges aren't a UI-surfaced concept), so verification is API-round-trip only, except TC-DOC109 which specifically checks the UI does *not* show the bookmark, to confirm the docstring's caveat is accurate.
+The Docs API has no dedicated bookmark-creation endpoint — `create_named_range` with no `end_index` makes a one-character named range instead (it replaced `create_bookmark`, which #1621 removed). Its output isn't visible anywhere in the Docs UI (named ranges aren't a UI-surfaced concept), so verification is API-round-trip only, except TC-DOC109 which specifically checks the UI does *not* show the one-character range as a bookmark, to confirm the docstring's caveat is accurate.
 
 ### TC-DOC107: `create_named_range` creates a named range over a span ⚠️ destructive
 **Setup:** create a doc with a paragraph of text; call `get_doc_structure` to get its `startIndex`/`endIndex`
@@ -2765,16 +2764,18 @@ Run 2 (ash).
 
 ---
 
-### TC-DOC109: `create_bookmark` creates a single-character named range anchor ⚠️ destructive
+### TC-DOC109: `create_named_range` with no `end_index` creates a single-character named range anchor ⚠️ destructive
+Moved to `create_named_range` by #1621: `create_bookmark` was removed.
+
 **Setup:** create a doc with a paragraph of text; call `get_doc_structure` to get a valid index `N` within it
 
 **Prompt**
 **Playwright: required**
-> "Create a bookmark called 'intro' at index {N} in doc {DOC_ID}"
+> "Call `create_named_range(doc_id={DOC_ID}, name='intro', start_index={N})` with no `end_index`"
 
 **Checks**
 - Call succeeds with no API error
-- Response contains `docId`, a non-empty string `namedRangeId`, `name: "intro"`, `index: N`
+- Response contains `docId`, a non-empty string `namedRangeId`, `name: "intro"`, `startIndex: N`, `endIndex: N+1`
 - 🔍 Visual check in Google Docs: Insert > Link, then click the "Headings, bookmarks, and tabs" button in the link dialog — the resulting list does **not** include "intro" — confirms this is a named-range-backed anchor, not a native Docs UI bookmark (documented limitation)
 
 **Cleanup:** delete the created doc
@@ -2797,17 +2798,13 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — `create_bookmark` (now a deprecated alias for `create_named_range`, still listed, called as the case names) returned docId, namedRangeId `kix.udl0p1t9m4ov`, name "intro", index 3. Playwright (URL-verified): Cmd+K → "Headings, bookmarks, and tabs" lists only "Tab 1", no "intro" (tc-doc109.png). Docstring now states it isn't a Docs bookmark; #1076 is closed.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On TC-DOC265's doc, `create_named_range(name="intro", start_index=5)` with no `end_index` returned startIndex 5, endIndex 6 and a `namedRangeId`. QA browser: Cmd+K → "Headings, bookmarks, and tabs" lists only "Tab 1", no "intro" (tc-doc109.png, URL-verified). Doc trashed.
+
 ---
 
-### TC-DOC110: `create_bookmark` — API error returned gracefully (index beyond document end)
-**Prompt**
-> "Create a bookmark called 'bad' at index 99999 in doc {DOC_ID}"
+### TC-DOC110: (retired)
 
-**Checks**
-- Returns `{"error": "..."}` — does not raise an exception
-- Error message references an API failure (index out of bounds)
-
-**Cleanup:** none (no mutation applied)
+Retired by #1621: `create_bookmark` was removed. An out-of-range index refused by the API as an `{"error": ...}` is covered by TC-DOC108 (`create_named_range`). Don't reuse this ID.
 
 **Result (2026-07-17) ✅ PASS**
 Returned `{"error": "<HttpError 400 ... Index 99999 must be less than the end index of the referenced segment, 65.>"}` — clean error dict, no exception, references index out of bounds.
@@ -4586,7 +4583,7 @@ Run 2 (ash).
 
 **Checks**
 - Returns `{"error": "File not found: ..."}` — no exception raised
-- Fixture doc `{DOC_ID}` is left completely untouched (`get_doc_content` unchanged) — the file-existence check runs before any Docs API call
+- Fixture doc `{DOC_ID}` is left completely untouched (`export_file(file_id={DOC_ID}, export_format="txt")` returns the same `content` before and after the call) — the file-existence check runs before any Docs API call
 
 **Result (2026-08-10) ✅ PASS — run live against PR #564 (issue #341).** Returned `{"error": "File not found: ~/does-not-exist.md"}`, no exception. `get_doc_content` before and after the call returned byte-identical content (including headers/footers) and the same `modified_time`.
 
@@ -4606,6 +4603,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `oauth`** — {"error":"File not found: ~/does-not-exist.md"}, doc unchanged.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — `{"error": "File not found: ~/does-not-exist.md"}`; structure unchanged (still DOC169's content, read via get_doc_structure, not the deprecated get_doc_content).
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `update_doc_from_file(local_path='~/does-not-exist.md')` returned `{"error": "File not found: ~/does-not-exist.md"}`; the doc's text export was identical before and after.
 
 ### TC-DOC171: `update_doc_from_file` unsupported extension with no override returns an error, doc untouched
 **Setup:** create a local file `qa-update.txt` with arbitrary plain text
@@ -6169,7 +6168,7 @@ No MCP client can cancel a tool call at a chosen point, so this case uses `scrip
 - Each run prints `cancelled at '<point>'; the tool returned nothing` and a WARNING `Doc edit for {DOC_ID} failed or was cancelled after its images were resolved; files created by this call: <one file ID>; pre-existing files: none; still link-shared by this call: ...`. That last field is the `{KEPT_FILE_ID}` itself for step 4, and `none` for every other step. Before round 2, steps 2 and 6 logged nothing
 - `list_permissions` on `{SHARE_FILE_ID}`, `{ORPHAN_FILE_ID}`, `{EDIT_FILE_ID}`, `{INFLIGHT_FILE_ID}`, and `{REVOKE_FILE_ID}` shows no `anyone` permission. Before the fix, the `edit` run left an `anyone`/`reader` grant and logged nothing (reproduced live by the Dev with this script on 2026-10-04)
 - `list_permissions(file_id={KEPT_FILE_ID})` does show the `anyone`/`reader` permission (`revoke_sharing=False` is respected on the cancel path)
-- After `refresh_cache(doc_id={DOC_ID})`, `get_doc_content(file_id={DOC_ID})` still has `IMGMARKER883` (none of steps 1–4 edited the doc) and no longer has `REVOKE883` (step 6 cancels after the edit landed). `INFLIGHT883` may be either present or gone, since the in-flight edit can't be stopped; if it's gone, `get_doc_as_markdown` shows an image in its place
+- After `refresh_cache(doc_id={DOC_ID})`, `get_doc_as_markdown(doc_id={DOC_ID})`'s `markdown` still has `IMGMARKER883` (none of steps 1–4 edited the doc) and no longer has `REVOKE883` (step 6 cancels after the edit landed). `INFLIGHT883` may be either present or gone, since the in-flight edit can't be stopped; if it's gone, `get_doc_as_markdown` shows an image in its place
 
 **Cleanup:** trash `{SHARE_FILE_ID}`, `{ORPHAN_FILE_ID}`, `{EDIT_FILE_ID}`, `{KEPT_FILE_ID}`, `{INFLIGHT_FILE_ID}`, `{REVOKE_FILE_ID}`, and `{DOC_ID}`.
 
@@ -6199,6 +6198,8 @@ The scratch script needs a usable OAuth token (see DOC80).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Ran scripts/qa_cancel_insert_local_images.py at share, share-fail, edit, edit --keep-shared, inflight (INFLIGHT883), revoke (REVOKE883). Each printed `cancelled at '<point>'; the tool returned nothing` and the WARNING naming one created file and `pre-existing files: none`; "still link-shared" was the kept file's own ID for --keep-shared and `none` otherwise (share-fail and revoke both logged). list_permissions: no anyone grant on the five revoked files; anyoneWithLink/reader on the kept one. After refresh_cache, get_doc_content (deprecated name, still listed) has IMGMARKER883, and neither INFLIGHT883 nor REVOKE883 (both edits landed; inflight run showed a second "marked dirty (edit landed: yes)").
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `scripts/qa_cancel_insert_local_images.py` at all six points (share, share-fail, edit, edit `--keep-shared`, inflight, revoke): each printed "cancelled at '<point>'; the tool returned nothing" and the warning naming one created file and no pre-existing ones; only `--keep-shared` left a file link-shared. Steps 1–4 sent and landed 0; inflight showed "edit landed: no" then "yes" (1/1), revoke landed 1. `list_permissions`: no anyone grant on the other five files. After `refresh_cache` the doc reads Before, IMGMARKER883, two images, After. All files and the doc trashed.
+
 ## Unreadable source file returns an error — `create_doc_from_file` / `update_doc_from_file` (PR #961)
 
 Both tools read the local file through the shared `_read_doc_source_file` helper. Before PR #961's round 2, a path that existed but wasn't a readable UTF-8 regular file raised out of the tool (`[Errno 21] Is a directory`, `'utf-8' codec can't decode byte 0xe9 ...`) instead of returning `{"error": ...}`.
@@ -6207,7 +6208,7 @@ Both tools read the local file through the shared `_read_doc_source_file` helper
 **Setup:**
 - `mkdir -p /tmp/tc-doc213/dir.md`
 - `python3 -c "open('/tmp/tc-doc213/latin1.html','wb').write('<p>caf\xe9</p>'.encode('latin-1'))"`
-- `get_doc_content(file_id={DOC_ID})`, note the content for comparison afterward
+- `get_doc_as_markdown(doc_id={DOC_ID})`, note the `markdown` for comparison afterward
 
 **Steps**
 1. `create_doc_from_file(local_path="/tmp/tc-doc213/dir.md", folder_id={FOLDER_ID})`
@@ -6218,7 +6219,7 @@ Both tools read the local file through the shared `_read_doc_source_file` helper
 **Checks**
 - Each call returns a dict with an `error` key naming the path (any wording). None comes back as `Error executing tool ...`
 - `list_files(folder_id={FOLDER_ID})` shows no new Doc named `dir` or `latin1` (the filename stem `create_doc_from_file` uses as the default title; steps 1–2 fail before the Drive `create`)
-- `get_doc_content(file_id={DOC_ID})` matches the Setup snapshot (steps 3–4 fail before any Docs API call)
+- `get_doc_as_markdown(doc_id={DOC_ID})` matches the Setup snapshot (steps 3–4 fail before any Docs API call)
 
 **Cleanup:** `rm -rf /tmp/tc-doc213`
 
@@ -6233,6 +6234,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard C on `mcp-gee-sweet-jay`** — Fixtures in the scratch dir. All four calls returned dicts: "Not a regular file: <…/dir.md>" (create and update) and "File is not valid UTF-8: <…/latin1.html> (invalid continuation byte at byte 6)" (create and update). No `dir`/`latin1` doc in the run folder; the copy's content unchanged from the snapshot.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Files in scratch dir (not /tmp), target = fixture copy. Both create_doc_from_file calls and both update_doc_from_file calls returned {"error"} naming the path ("Not a regular file: …dir.md", "File is not valid UTF-8: …latin1.html (invalid continuation byte at byte 6)"), none raised. Run folder has no new Doc; the copy's modifiedTime is unchanged.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Fixtures in a scratch dir (a directory named `dir.md`, a Latin-1 `latin1.html`). All four calls returned a dict, none raised: "Not a regular file: …dir.md" and "File is not valid UTF-8: …latin1.html (invalid continuation byte at byte 6)". `list_files` on the folder shows no doc from them, and the update target's Markdown was unchanged.
 
 ## Comment quoted text is plain text, not HTML-escaped (#984)
 
@@ -6356,7 +6359,7 @@ Run it on a server whose account can own a copy of `{DOC_ID}`: OAuth, or a servi
 **Steps (part A, tool calls)**
 1. `write_doc_content(doc_id={DOC_ID}, content="<h1>TC-DOC219 after</h1><p>Replaced.</p>")`
 2. `search_files(query="<name> (backup before replace)")` (the name noted in Setup)
-3. `get_doc_content(file_id={DOC_ID})`
+3. `get_doc_as_markdown(doc_id={DOC_ID})`
 
 **Steps (part B, scratch script from the checkout under test, same OAuth token as the server under test)**
 
@@ -6378,12 +6381,12 @@ with patch.object(c, 'fill_tables', side_effect=RuntimeError('injected failure')
         autolink_urls=True, revoke_sharing=True, auto_downscale=False, allow_no_backup=False)))
 "
 ```
-5. `get_doc_content(file_id={BACKUP_ID})`, where `{BACKUP_ID}` is step 4's `backupId`. Part B's mock `doc_cache` leaves the server's cache stale, so call `refresh_cache(doc_id={DOC_ID})` before reading `{DOC_ID}` again.
+5. `get_doc_as_markdown(doc_id={BACKUP_ID})`, where `{BACKUP_ID}` is step 4's `backupId`. Part B's mock `doc_cache` leaves the server's cache stale, so call `refresh_cache(doc_id={DOC_ID})` before reading `{DOC_ID}` again.
 
 **Steps (part C, a 503 returned after the request already ran, PR #1017 QA round 1)**
 
-6. Restore some content first: `write_doc_content(doc_id={DOC_ID}, content="<p>TC-DOC219 before C</p>")`. Then run the script below with `MATCH=':batchUpdate'` (the clear), then `refresh_cache(doc_id={DOC_ID})` and `get_doc_content(file_id={DOC_ID})`, then `get_doc_content(file_id=<its backupId>)`.
-7. `write_doc_content(doc_id={DOC_ID}, content="<p>TC-DOC219 before C2</p>")`, then run the script with `MATCH='/copy'` (the backup copy), then `refresh_cache(doc_id={DOC_ID})`, `get_doc_content(file_id={DOC_ID})`, and `search_files(query="<name> (backup before replace)")`.
+6. Restore some content first: `write_doc_content(doc_id={DOC_ID}, content="<p>TC-DOC219 before C</p>")`. Then run the script below with `MATCH=':batchUpdate'` (the clear), then `refresh_cache(doc_id={DOC_ID})` and `get_doc_as_markdown(doc_id={DOC_ID})`, then `get_doc_as_markdown(doc_id=<its backupId>)`.
+7. `write_doc_content(doc_id={DOC_ID}, content="<p>TC-DOC219 before C2</p>")`, then run the script with `MATCH='/copy'` (the backup copy), then `refresh_cache(doc_id={DOC_ID})`, `get_doc_as_markdown(doc_id={DOC_ID})`, and `search_files(query="<name> (backup before replace)")`.
 ```
 MATCH=':batchUpdate' uv run python3 -c "
 import asyncio, os, mcp_gee_sweet
@@ -6435,6 +6438,8 @@ Part A passes; parts B and C need the OAuth scratch script.
 **Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard C on `jay`** — Parts A, B and C step 6 pass. Step 7 (503 after the copy): the script exited 1 as the disk filled, so its printed message wasn't seen. Doc still reads "before C2"; search_files finds the leftover copy. Step 7's message check not run.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — On the fixture copy. Step 1 returned docId/web_link only; step 2 search found no backup; step 3 "TC-DOC219 after / Replaced." only. Step 4 (scratch script, fill_tables injected) returned the exact "doc edit failed: injected failure. The document's previous content was cleared first; a full copy of it is kept as 'QA-C fixture copy (backup before replace)' (backupId)." plus backupId; step 5 backup holds "TC-DOC219 after / Replaced.". Step 6 (503 after the clear): error "…may have been cleared…" with backupId; doc empty, backup holds "TC-DOC219 before C". Step 7 (503 after /copy): "Couldn't back up the document before replacing its content, so it was left unchanged: … check for it and delete it"; doc still "TC-DOC219 before C2"; search_files found the stray copy. All backups trashed.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — On a fixture copy. Step 1 returned only `docId`/`web_link`, and step 2 found no backup. Step 4 (mode B) printed the "doc edit failed: injected failure … a full copy … kept as '… (backup before replace)'" message with a `backupId`, and the backup holds the prior content. Step 6 (`:batchUpdate`) said the doc "may have been cleared", with a backup holding "TC-DOC219 before C". Step 7 (`/copy`) said the doc was left unchanged and a stray copy may exist; the doc kept its text, and `search_files` found the stray. All backups trashed. (The 503's reason text is a script MagicMock, as earlier runs noted.)
 
 ### TC-DOC224: A caller who can edit the doc but can't add to its folder replaces it without a backup, and is told so (#1018) ⚠️ destructive ⚠️ requires-oauth
 #878's backup copy has no `parents`, so it goes into the doc's folder. A caller who can edit the doc but only read or comment on that folder gets 403 `insufficientFilePermissions` on the copy. That caller could write the doc before #878, so the replace now goes ahead without a backup and says so (`docs/design/doc-replace-backup.md`, "The copy fails"). Two identities are needed: the OAuth account owns the fixture, and the service account is the caller. The case runs as a scratch script from the checkout under test, with no MCP server involved, so it needs both `token.json` and service-account credentials in `src/mcp_gee_sweet/.env`. The fixture is a fresh My Drive folder, not `{DOC_ID}`, since the service account needs exactly reader access on the folder and writer access on the doc.
@@ -7596,7 +7601,7 @@ Live on `mcp-gee-sweet-sky` at 10923b31, after `/mcp reconnect` (OAuth, Shared D
 2. `create_doc(title="TC-DOC248 html", folder_id={FOLDER_ID}, content="<blockquote><p>Sized quote</p><table><col width=\"160\"><col width=\"80\"><tr><td colspan=\"2\">merged</td></tr><tr><td>x</td><td>y</td></tr></table></blockquote>")`; call its `docId` `{HTML}`
 3. `get_doc_as_markdown(doc_id={MD})`
 4. `get_doc_structure(doc_id={MD})`. Find the "V | W" table's wrapper: the first `table` element with `rows: 1`, `columns: 1`. Call its one cell's `paragraphStartIndex` `{P}`
-5. `insert_table_row(doc_id={MD}, table_start_index={P}+1, row_index=1)`, then `get_doc_as_markdown(doc_id={MD})`
+5. `insert_table_row_or_column(doc_id={MD}, dimension="row", table_start_index={P}+1, index=1)`, then `get_doc_as_markdown(doc_id={MD})`
 6. `create_doc(title="TC-DOC248 edges", folder_id={FOLDER_ID}, content_format="markdown", content="> | a | b |\n> |---|---|\n> | 1 | 2 |\n>\n> | c | d |\n> |---|---|\n> | 3 | 4 |\n\nBefore paragraph.\n\n> | e | f |\n> |---|---|\n> | 5 | 6 |\n\nAfter paragraph.\n\n> | g | h |\n> |---|---|\n> | 7 | 8 |\n\n- List item after\n\n> | i | j |\n> |---|---|\n> | 9 | 10 |\n\n> | k | l |\n> |---|---|\n> | 11 | 12 |\n")`; call its `docId` `{EDGES}` (PR #1359 QA round 1)
 7. `get_doc_as_markdown(doc_id={EDGES})`
 
@@ -7626,6 +7631,8 @@ Live on `mcp-gee-sweet-sky` at 5619ff36, after `/mcp reconnect` (OAuth, Shared D
 **Result (2026-11-08) ⚠️ PARTIAL — ornithomimus release pass, shard C2 on `jay`** — Steps 1, 2 and 6 returned `docId`s with no `error`. Playwright, step 1 (`.playwright-mcp/C2/2026-11-08-tc-doc248-md.png`): "One quote" has one unbroken bar from the first line beside the V/W table to the last line, with the table's left border on the quote text; V/3 left, W/4 right. First quote / T|U / Third quote have three bars with gaps. Outer's bar at level 1; Inner line and N/M share one bar at level 2, table aligned with Inner line. Quote in item + A/B share one bar inside Item one, Item two is the next bullet; C/D sits under Quoted item with a bar, then Quoted item two. Step 2 (`…-html.png`): bar beside "Sized quote" and the table; table narrow (~120/60pt), "merged" spans both columns. Step 3: V/W inside the same quote joined by `>` lines; three separate quotes for First/T|U/Third; N/M lines `> > `; A/B indented under `- Item one` with `  > ` (joined by `  >`); C/D `>   | `; Plain/Table no `>`; no `nested table omitted`. Step 5 (`insert_table_row(table_start_index=29, row_index=1)`, P=28): no error, V/W gains an empty third row `> |  |  |`, still in the quote. Step 6 (`…-edges.png`): a/b + c/d one unbroken bar, tables not touching; Before/After paragraph and List item after have the usual gap around the table quotes; i/j and k/l two bars with a gap. Step 7: a/b and c/d joined by `>`; i/j and k/l split by blank lines with no `>`. **Not run:** the on-screen check that the Plain/Table table has no bar and sits at the margin. It was below the viewport, and the one scroll attempt (`browser_run_code_unsafe` with a mouse wheel) hung the Playwright server for 30 min. Indirect evidence: the export has no `>`, and the HTML export shows the last table with no `margin-left`. Cosmetic note: the export writes the N/M quote's blank line as `>>` rather than `> >` (still valid CommonMark).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Steps 1, 2, 6 no error. Playwright (URL-verified, tc-doc248a–d): "One quote" has one unbroken bar from the first line, past the V/W table, to the last line, and the table lines up with the quote text; V/3 sit left and W/4 right. First/T-U/Third are three bars with gaps between them. Outer's bar is at level 1; Inner line and N/M share a level-2 bar. Quote in item and A/B share one bar under Item one, and Item two is the next bullet. C/D sits under Quoted item with a bar, and Quoted item two follows. Plain/Table sits at the margin with no bar. Sized quote: the bar runs beside a narrow table, and "merged" spans both columns. Edges: a/b and c/d share one unbroken bar and don't touch. Before, After and List item after each have a gap. i/j and k/l are two bars with a gap between them. Step 3: V/W is inside one quote, joined by `>` lines. First/T-U/Third are three separate quotes. N/M lines start `> > `. A/B is indented `  > |`, joined by `  >`. C/D lines start `>   | `. Plain has no `>`, and there is no "nested table omitted". Step 4: P=28, so the inner table starts at 29. Step 5: no error, and V/W now has an empty third row `> |  |  |` still inside the quote. Step 7: a/b and c/d are joined by `>`. i/j and k/l are separated by blank lines with no `>`.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Steps 1, 2 and 6 returned `docId`s with no error. On screen (URL-verified, tc-doc248-md1/md2/html/edges1): "One quote" has one unbroken bar past the V/W table, the table on the quote's text, V/3 left and W/4 right; First/T-U/Third are three bars with gaps; Inner line and N/M share the level-2 bar; Quote in item + A/B share one bar under Item one, with Item two next; C/D sits under Quoted item with a bar, then Quoted item two; Plain/Table at the margin, no bar. Sized quote: a narrow table, "merged" spanning both columns. Edges: a/b + c/d one bar, not touching; gaps around Before, After and List item after; i/j and k/l two bars. Step 3 and step 7 Markdown as the checks list (N/M's blank quote line still `>>`). Step 5 at P+1=29: no error, V/W gains `> |  |  |` inside the quote. Docs trashed.
 
 ### TC-DOC249: Text directly inside a div, section, dl or other block container reaches the Doc, and hidden text stays out (#1391) ⚠️ requires-oauth
 **Purpose:** `create_doc` with its default HTML format reported success while dropping any text not in a `<p>`, heading or list item: `html_parser` kept text only with no tag around it at all. Text directly inside a tag a browser draws as a block is now its own paragraph, inline-only content included, in a `<blockquote>` too. A `<script>`, `<style>` or `<title>`'s text stays out, and a `<span>` with no block around it stays a no-op (superseded by #1795: its text is now the implicit paragraph bare text gets, see TC-DOC301).
@@ -7997,18 +8004,14 @@ Step 2 matches every listed line (`   1. Nested`, `      - deep bullet`, `  - b`
 
 ### TC-DOC265: `create_named_range` with no `end_index` makes a one-character anchor, as `create_bookmark` did ⚠️ destructive
 
-**Purpose:** `create_bookmark` folds into `create_named_range`: an omitted `end_index` spans the single character at `start_index`. `create_bookmark` stays for one release, deprecated.
+**Purpose:** in `create_named_range`, an omitted `end_index` spans the single character at `start_index` (it replaced `create_bookmark`, which #1621 removed).
 
 **Steps**
 1. `create_doc(title="TC-DOC265", folder_id={FOLDER_ID}, content="Some paragraph text")` → `{DOC}`
 2. `create_named_range(doc_id={DOC}, name="anchor", start_index=3)`
-3. `create_bookmark(doc_id={DOC}, name="old", index=3)`
-4. In the client's tool list, read `create_bookmark`'s description
 
 **Checks**
 - Step 2: `{docId, namedRangeId, name: "anchor", startIndex: 3, endIndex: 4}` with a non-empty `namedRangeId`
-- Step 3: `{docId, namedRangeId, name: "old", index: 3}`, as before
-- Step 4: it starts with `Deprecated: use` and names `create_named_range` with `end_index` omitted
 
 **Cleanup:** `delete_file` the doc
 
@@ -8017,13 +8020,15 @@ Step 2 matches every listed line (`   1. Nested`, `      - deep bullet`, `  - b`
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Step 2 returns `{docId, namedRangeId: "kix.mk5…", name: "anchor", startIndex: 3, endIndex: 4}`. Step 3 returns `{docId, namedRangeId, name: "old", index: 3}`. Step 4: create_bookmark's description starts "Deprecated: use `create_named_range` with `start_index` set to `index` and `end_index` omitted".
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `create_named_range(name="anchor", start_index=3)` on a "Some paragraph text" doc returned `{docId, namedRangeId, name: "anchor", startIndex: 3, endIndex: 4}`.
+
 ---
 
 ### TC-DOC266: `get_doc_as_markdown` is cached, and an edit is seen at once ⚠️ destructive
 
 **Playwright: required**
 
-**Purpose:** `get_doc_as_markdown` now reads through the doc cache, as `get_doc_content` does, which is deprecated in its favor (#1527). Every edit through this server invalidates the entry, and an edit made elsewhere is caught at once by comparing the Docs API's `revisionId` (`CACHE_VALIDATE_MODIFIED_TIME`, on by default): Drive's `modifiedTime`, which the first version checked, lagged a Docs editor edit by about 2.5 minutes (PR #1548 QA round 1). Comments are read on every call.
+**Purpose:** `get_doc_as_markdown` now reads through the doc cache, as `get_doc_content` did before it was deprecated in its favor (#1527) and removed (#1621). Every edit through this server invalidates the entry, and an edit made elsewhere is caught at once by comparing the Docs API's `revisionId` (`CACHE_VALIDATE_MODIFIED_TIME`, on by default): Drive's `modifiedTime`, which the first version checked, lagged a Docs editor edit by about 2.5 minutes (PR #1548 QA round 1). Comments are read on every call.
 
 **Steps**
 1. `create_doc(title="TC-DOC266", folder_id={FOLDER_ID}, content_format="markdown", content="# Title\n\nFirst paragraph\n")` → `{DOC}`
@@ -8031,14 +8036,12 @@ Step 2 matches every listed line (`   1. Nested`, `      - deep bullet`, `  - b`
 3. `get_doc_structure(doc_id={DOC})`, then `insert_doc_text(doc_id={DOC}, insertions=[{"index": <the endIndex of "First paragraph"> - 1, "text": " edited"}])`, then `get_doc_as_markdown(doc_id={DOC})`
 4. In Playwright, type ` typed` at the end of the paragraph in the Docs editor, wait 10 seconds, then `get_doc_as_markdown(doc_id={DOC})`
 5. `add_file_comment(file_id={DOC}, content="cached?")`, then `get_doc_as_markdown(doc_id={DOC}, include_comments=True)`
-6. `get_doc_content(file_id={DOC})`, and read its description in the client's tool list
 
 **Checks**
 - Step 2: both calls return the same `markdown`, `# Title\n\nFirst paragraph\n\n` (the last `\n` is the empty paragraph `create_doc` leaves at the end)
 - Step 3: the export reads `First paragraph edited`
 - Step 4: the export reads `First paragraph edited typed` (the UI edit changed the doc's `revisionId`)
 - Step 5: the `## Comments` section lists `cached?`
-- Step 6: it still returns the doc's plain text; its description starts with `Deprecated: use` and names `get_doc_as_markdown`, `export_file` and `download_file` with `export_format='txt'`, and `get_file_metadata`
 
 **Cleanup:** `delete_file` the doc
 
@@ -8049,6 +8052,8 @@ Step 2 matches every listed line (`   1. Nested`, `      - deep bullet`, `  - b`
 `mcp-gee-sweet-kit`, reconnected after the reset to the revisionId fix. Steps 1–3 as round 1: both step 2 calls `# Title\n\nFirst paragraph\n\n`, step 3 `First paragraph edited`. The cache DB held a `<doc_id>:document` row with a `revision_id`, and a repeat export left its `fetched_at` unchanged (a hit). An edit sent straight to the Docs API (` ext`, bypassing the server) showed up in the very next export, where round 1 served it stale for about 2.5 minutes. Step 4 (default `playwright`, sign-in check passed, URL-verified): ` typed` typed in the Docs editor ("Saved to Drive"); the export read `First paragraph edited ext typed` within seconds, matching `get_doc_structure`. Step 5: `## Comments` lists `cached?`. Step 6: plain text returned; the new deprecation note (`get_doc_as_markdown` with `local_path`, `export_file`/`download_file` with `export_format='txt'`, `get_file_metadata`) checked in `content.py` at this head, since `ToolSearch` kept the pre-reset description. Doc trashed.
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard C on `jay`** — Step 2: both calls return `# Title\n\nFirst paragraph\n\n`. Step 3: the export after insert_doc_text reads `First paragraph edited`. Step 4: not run as written. The QA browser driver's `press` (bare, and with the `iframe.docs-texteventtarget-iframe` selector) put no keystrokes into the Docs editor in three attempts (shot tc-doc266.png, URL-verified). As a substitute, a raw Docs API `insertText` from a scratch script (outside this server) added " typed". The next get_doc_as_markdown read `First paragraph edited typed` at once, so the revisionId check caught an edit made outside the server. Step 5: `## Comments` lists `cached?`. Step 6: get_doc_content returns plain text (`Title\r\nFirst paragraph edited typed`), and its description starts "Deprecated: use `get_doc_as_markdown`", naming `export_file`/`download_file` with `export_format='txt'` and `get_file_metadata`.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Step 2: both calls returned `# Title` / `First paragraph`. Step 3: `insert_doc_text` " edited" and the next read shows "First paragraph edited" at once. Step 4: typed " typed" in the QA browser (tc-doc266.png, "Saved to Drive"), and after 10 s the read shows "First paragraph edited typed". Step 5: `add_file_comment` "cached?" appears under `## Comments`. Doc trashed.
 
 ---
 
@@ -8958,6 +8963,26 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Cleanup:** `delete_file` the doc
 
 **Result (2026-12-13) ✅ PASS — Sky, PR #1876 round 2 (`0451599c`).** Live on `mcp-gee-sweet-sky` after `/mcp reconnect`, Shared Drive default folder. Step 2: the 49 KB, 50-table payload went through `update_doc_from_file` from a local `.html` file (too large to pass inline), and the same check inline through `write_doc_content` used 2 of the tables (97,902 slots together); both returned the exact expected error with `docId`, at once. Step 3 read `keep me`. Step 4 returned the same error, and the doc still read `keep me`. Extra: ordinary tables (a short row, and a rowspan that widens a later row) still wrote to the same doc afterwards, as TC-DOC305 expects. Doc trashed.
+
+### TC-DOC308: An older server sharing the cache DB sees an edit made here at once (PR #1881) ⚠️ destructive
+
+**Purpose:** `get_doc_content`, removed in #1621, cached a doc under its bare file ID. A server from the last release still reads that key, and every server of one user shares the default cache DB. So `DocContentCache.mark_dirty` keeps marking the bare key for one feature release after #1621, or an edit made here would leave the older server serving the pre-edit text until its TTL (`CACHE_VALIDATE_MODIFIED_TIME` off) or until Drive's `modifiedTime` catches up (on). Run from a scratch script, not this slot's server, since it needs two server versions on one DB.
+
+**Steps** (a stdio `ClientSession` for each server, both with `AUTH_METHOD=oauth`, the worktree's `credentials.json`/`token.json`, the same scratch `CACHE_DB_PATH`, and `CACHE_VALIDATE_MODIFIED_TIME=false`, so only invalidation can make the old server re-fetch)
+1. Start the old server, `uvx --from mcp-gee-sweet==0.9.7 mcp-gee-sweet`, and the new one, `uv run --directory <worktree> mcp-gee-sweet`
+2. New: `create_doc(title="TC-DOC308", folder_id={FOLDER_ID}, content_format="markdown", content="Before edit 1881")` → `{DOC}`
+3. Old: `get_doc_content(file_id={DOC})` twice
+4. New: `write_doc_content(doc_id={DOC}, content_format="markdown", content="After edit 1881")`
+5. Old: `get_doc_content(file_id={DOC})`
+
+**Checks**
+- Step 3: both reads contain `Before edit 1881`, and the old server's log has `Doc cache hit` for the second
+- Step 5: the read contains `After edit 1881`, with no `Doc cache hit` logged for it
+- Control (optional, to show the case can fail): with the new server built from a head whose `mark_dirty` marks only the `<file_id>:` prefix, step 5 still reads `Before edit 1881` from the cache
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-12-13, PR #1881 round 2, Kit) ✅ PASS** — At `a7a6d2ca`: steps 2–5 from a scratch script (two stdio sessions, one scratch DB). Old 0.9.7 reads 1–2 returned `Before edit 1881`, the second logged `Doc cache hit`; after the new server's `write_doc_content`, read 3 returned `After edit 1881`, logged `Cached doc` (a re-fetch), no hit. Control with the new server built from round 1's head `a8b3c74b` (prefix-only `mark_dirty`): read 3 returned `Before edit 1881` with `Doc cache hit`, so the case catches the bug. Docs trashed.
 
 ### TC-DOC309: A `drive:` image a viewer can't share is still embedded by its own link when it's public, and written as alt text with both errors when it isn't (#1680) ⚠️ requires-oauth ⚠️ destructive
 

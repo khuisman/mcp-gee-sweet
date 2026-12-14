@@ -5,13 +5,16 @@ A Model Context Protocol (MCP) server built with MCPServer for interacting with 
 """
 
 import argparse
+import errno
 import functools
 import importlib.metadata
 import json
 import logging
 import os
+import stat
 import sys
 import time
+from typing import TextIO
 
 logging.basicConfig(
     level=logging.WARNING,  # keeps third-party HTTP response bodies out of logs
@@ -35,6 +38,62 @@ _version_logger.propagate = False
 _version_handler = logging.StreamHandler(sys.stderr)
 _version_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
 _version_logger.addHandler(_version_handler)
+
+
+def _log_stream(path: str, name: str) -> TextIO:
+    """Open a ``LOG_FILE``/``ACCESS_LOG_FILE`` path for appending, refusing
+    anything but a regular file or a character device.
+
+    The log directory is one of the few places the server writes on its own
+    account, so a path that something else with write access there can swap
+    for a symlink (or a FIFO) is refused instead of followed — a plain
+    ``logging.FileHandler`` would append the log, auth troubleshooting output
+    included (these same env names are the ones ``local_files`` keeps
+    unreadable), wherever the link points. The rule mirrors
+    scripts/kai_status.py's untrusted-file handling: the path is lstat-checked,
+    the open itself refuses a symlink (O_NOFOLLOW) and never blocks on a FIFO
+    (O_NONBLOCK), and the opened file must be a regular file. A character
+    device carries the log nowhere unexpected, so it is kept too, including
+    through the symlink a device path can be (``/dev/stderr``): when the
+    refusing open fails on the symlink, the path is opened again following
+    the link and kept only as a character device. Windows has no ``O_NOFOLLOW``,
+    so there the lstat check alone refuses the link.
+    """
+    if not hasattr(os, "O_NOFOLLOW") and os.path.islink(path):
+        from .local_files import shown_path
+
+        raise SystemExit(f"refusing {name} {shown_path(path)}: the path is a symlink")
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_APPEND
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    fd = None
+    try:
+        try:
+            fd = os.open(path, flags, 0o666)
+            if not (stat.S_ISREG(os.fstat(fd).st_mode) or stat.S_ISCHR(os.fstat(fd).st_mode)):
+                raise OSError(errno.EINVAL, "not a regular file or character device")
+        except OSError as e:
+            if e.errno != errno.ELOOP or not hasattr(os, "O_NOFOLLOW"):
+                raise
+            # The refusing open failed on a symlink. Follow it once and keep
+            # only a character device (`/dev/stderr`), which can carry the log
+            # nowhere unexpected; anything else through the link still refuses.
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NONBLOCK)
+            if not stat.S_ISCHR(os.fstat(fd).st_mode):
+                raise OSError(errno.ELOOP, "the path is a symlink") from None
+    except OSError as e:
+        if fd is not None:
+            os.close(fd)
+        from .local_files import shown_path
+
+        raise SystemExit(f"refusing {name} {shown_path(path)}: {e.strerror or e}") from None
+    return os.fdopen(fd, "a", encoding="utf-8")
+
+
 # DEBUG_LEVEL controls all package and access logging. Accepts standard level names (DEBUG, INFO, WARNING…).
 if _level_name := os.getenv("DEBUG_LEVEL"):
     _level = getattr(logging, _level_name.upper(), logging.DEBUG)
@@ -48,7 +107,7 @@ if _level_name := os.getenv("DEBUG_LEVEL"):
     _h.setFormatter(_fmt)
     _pkg_logger.addHandler(_h)
     if _log_file := os.getenv("LOG_FILE"):
-        _fh = logging.FileHandler(_log_file)
+        _fh = logging.StreamHandler(_log_stream(_log_file, "LOG_FILE"))
         _fh.setLevel(_level)
         _fh.setFormatter(_fmt)
         _pkg_logger.addHandler(_fh)
@@ -68,7 +127,7 @@ if _level_name := os.getenv("DEBUG_LEVEL"):
     # Optional ACCESS_LOG_FILE writes access lines separately (nginx-style, no debug noise).
     if _access_log_file := os.getenv("ACCESS_LOG_FILE"):
         _tool_access_logger = logging.getLogger("mcp_gee_sweet.access")
-        _tool_access_fh = logging.FileHandler(_access_log_file)
+        _tool_access_fh = logging.StreamHandler(_log_stream(_access_log_file, "ACCESS_LOG_FILE"))
         _tool_access_fh.setLevel(logging.INFO)
         _tool_access_fh.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
         _tool_access_logger.addHandler(_tool_access_fh)

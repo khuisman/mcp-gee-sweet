@@ -15,16 +15,11 @@ from googleapiclient.errors import HttpError
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ...deprecation import deprecated_tool, renamed_params
 from ..params import OptionalText
 from ..response_limits import clamp_max_results, enforce_response_size_cap, finish_list_page
 from . import _user_fields
 
 logger = logging.getLogger(__name__)
-
-# When the deprecated names (`list_doc_comments`, `add_doc_comment`, their `doc_id`,
-# and `resolve_doc_comment`) go. Their RENAMED_TOOLS entries carry the same value.
-COMMENTS_RENAMED_IN = "the next feature release"
 
 # Only what _map_comment reads: `htmlContent` was requested and never used (#329).
 _COMMENT_FIELDS = (
@@ -197,7 +192,6 @@ def register(tool):
         annotations=ToolAnnotations(title="List File Comments", read_only_hint=True),
         groups=("comments",),
     )
-    @renamed_params(doc_id="file_id", removed_in=COMMENTS_RENAMED_IN)
     async def list_file_comments(
         file_id: str,
         page_size: int = 20,
@@ -258,7 +252,6 @@ def register(tool):
         annotations=ToolAnnotations(title="Add File Comment", destructive_hint=True),
         groups=("comments",),
     )
-    @renamed_params(doc_id="file_id", removed_in=COMMENTS_RENAMED_IN)
     async def add_file_comment(
         file_id: str,
         content: str,
@@ -575,46 +568,4 @@ def register(tool):
             "comment_id": comment_id,
             "reply_id": reply_id or None,
             "deleted": True,
-        }
-
-    @tool(
-        annotations=ToolAnnotations(title="Resolve Document Comment", destructive_hint=True),
-        groups=("comments",),
-    )
-    @deprecated_tool(
-        use=(
-            "`reply_to_comment` with `action='resolve'` (`doc_id` becomes `file_id` and "
-            "`reply_content` becomes `content`; in the result, `doc_id` becomes `file_id`)"
-        ),
-        removed_in=COMMENTS_RENAMED_IN,
-    )
-    async def resolve_doc_comment(
-        doc_id: str,
-        comment_id: str,
-        reply_content: OptionalText = "",
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Mark a comment on a Google Doc as resolved, by posting a reply with a
-        "resolve" action via the Drive comments resource.
-
-        Args:
-            doc_id: The Google Doc file ID.
-            comment_id: The ID of the comment to resolve (from list_file_comments).
-            reply_content: Optional text to attach to the resolving reply (text
-                           that is only whitespace or control characters isn't sent).
-
-        Returns:
-            Dictionary with doc_id, comment_id, reply_id, and action ("resolve").
-        """
-        drive_service = ctx.request_context.lifespan_context.drive_service
-
-        result = await _create_reply(drive_service, doc_id, comment_id, reply_content, "resolve")
-
-        logger.debug("Resolved comment %s on doc %s", comment_id, doc_id)
-        return {
-            "doc_id": doc_id,
-            "comment_id": comment_id,
-            "reply_id": result.get("id"),
-            "action": result.get("action"),
         }
