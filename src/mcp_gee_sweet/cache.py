@@ -902,7 +902,8 @@ MAX_DOCUMENT_BYTES = 1_000_000
 class DocContentCache(_BaseCache):
     """Caches get_doc_as_markdown's Docs API document resource, under
     `<file_id>:document` (`get_document`/`store_document`, #1527).
-    `mark_dirty(file_id)` marks every entry under `<file_id>:`."""
+    `mark_dirty(file_id)` marks every entry under `<file_id>:`, and the bare
+    `<file_id>` key too (below)."""
 
     _NS = "doc_content"
 
@@ -960,6 +961,10 @@ class DocContentCache(_BaseCache):
             logger.debug("Cached doc document %s", file_id)
 
     def mark_dirty(self, file_id: str):
+        # The bare key is where get_doc_content (removed in #1621) cached the doc.
+        # An older server sharing this DB still reads it, so an edit made here must
+        # reach it too. Drop this one feature release after #1621.
+        self._mark_dirty_key(file_id)
         # Every entry for the doc (`<file_id>:document`), and any in-flight store of one.
         self._mark_dirty_prefix(f"{file_id}:")
         logger.debug("Marked doc cache dirty for %s", file_id)

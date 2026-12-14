@@ -6709,6 +6709,42 @@ class TestConvertBeforeTouchingDoc:
         assert mock_logger.error.call_args.kwargs["exc_info"] is boom
         self._assert_untouched(drive_svc, docs_svc)
 
+    # 51 rows by 1000 columns: one colspan widens every row the padding fills (#1858).
+    _TOO_LARGE_TABLE = (
+        '<table><tr><td colspan="1000">a</td></tr>' + "<tr><td>b</td></tr>" * 50 + "</table>"
+    )
+    _TOO_LARGE_MESSAGE = (
+        "A table of 51 rows by 1000 columns, counting the cells its colspan and rowspan "
+        "attributes cover, is over the limit of 50,000 cells for one table. The content "
+        "wasn't converted, so "
+    )
+
+    async def test_too_large_table_leaves_doc_unchanged(self, tmp_path):
+        drive_svc, docs_svc = self._make_services()
+        ctx = self._ctx(drive_svc, docs_svc)
+        with patch.object(content_module, "logger") as mock_logger:
+            result = await _docs_tools["write_doc_content"](
+                doc_id="doc1", content=self._TOO_LARGE_TABLE, content_format="html", ctx=ctx
+            )
+        # The caller's content, not a bug: no traceback logged as one.
+        mock_logger.error.assert_not_called()
+        assert result == {
+            "error": self._TOO_LARGE_MESSAGE + "the document was left unchanged.",
+            "docId": "doc1",
+        }
+        self._assert_untouched(drive_svc, docs_svc)
+
+    async def test_too_large_table_creates_no_doc(self):
+        drive_svc, docs_svc = self._make_services()
+        ctx = self._ctx(drive_svc, docs_svc)
+        with patch.object(content_module, "logger") as mock_logger:
+            result = await _docs_tools["create_doc"](
+                title="Doc", content=self._TOO_LARGE_TABLE, content_format="html", ctx=ctx
+            )
+        mock_logger.error.assert_not_called()
+        assert result == {"error": self._TOO_LARGE_MESSAGE + "no document was created."}
+        self._assert_untouched(drive_svc, docs_svc)
+
     @pytest.mark.parametrize("content_format", ["markdown", "html"])
     async def test_whole_conversion_runs_off_the_event_loop(self, content_format, tmp_path):
         # Kit's #1240 comment: html_to_ast and the request walk ran on the loop too.

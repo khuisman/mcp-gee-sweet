@@ -1042,8 +1042,8 @@ class TestMainAuthAndTransport:
     @pytest.mark.parametrize(
         "argv",
         [
-            ["--include-tools", "list_spreadsheets", "auth", "--no-browser"],
-            ["auth", "--include-tools", "list_spreadsheets", "--no-browser"],
+            ["--include-tools", "search_files", "auth", "--no-browser"],
+            ["auth", "--include-tools", "search_files", "--no-browser"],
             ["--no-browser", "auth"],
         ],
     )

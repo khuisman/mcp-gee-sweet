@@ -407,6 +407,14 @@ class TestDocContentCache:
         self.cache.mark_dirty("fid")
         assert self.cache.get_document("fid") is None
 
+    def test_mark_dirty_covers_an_older_servers_bare_key_entry(self):
+        # get_doc_content (removed in #1621) cached under the bare file_id; an older
+        # server sharing the DB still reads that row, so an edit here must mark it.
+        self.cache._replace("fid", {"content": "old"})
+        self.cache.mark_dirty("fid")
+        row = self.cache._fetch_row("dirty", "fid")
+        assert row is not None and row["dirty"]
+
     def test_mark_dirty_mid_fetch_skips_the_document_store(self):
         epoch = self.cache.snapshot_epoch()
         self.cache.mark_dirty("fid")
