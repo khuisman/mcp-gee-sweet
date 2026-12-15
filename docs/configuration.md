@@ -75,6 +75,8 @@ make access-logs   # tail access lines only (requires ACCESS_LOG_FILE)
 
 Access logs are emitted at `INFO` level — they appear when `DEBUG_LEVEL` is `DEBUG` or `INFO` and are suppressed at `WARNING` or above.
 
+A log file the server creates is readable by you only (`0600`); an existing one keeps its mode, so `chmod 600` one an earlier version created. At startup the server stops with a `refusing LOG_FILE` line, rather than writing, when the path is a symlink, a FIFO or a directory, a file another user owns, or a file with a second hard link. A character device such as `/dev/null` is kept, and so are `/dev/stdout` and `/dev/stderr`, whatever the process's own stdout or stderr is (a terminal, a pipe, or a file it was redirected to). Only the file itself is checked, not the directories above it: see [known limitations](known-limitations.md#log_file-checks-the-file-not-the-directories-above-it).
+
 **Claude Desktop:** logs are written automatically to `~/Library/Logs/Claude/mcp-server-<name>.log` — no extra configuration needed.
 
 ## Tool filtering

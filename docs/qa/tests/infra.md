@@ -2880,3 +2880,32 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Cleanup:** none.
 
 **Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — SDK stdio, worktree code. 1: `ENABLED_TOOLS=all` lists 126 tools (the `all` row), none of the 31 removed names; `instructions` `Tools: every tool is loaded (126), because ENABLED_TOOLS includes all.`; `tool_selection.deprecated_aliases` and `deprecated_tools` both `[]`; stderr has only the version and `Registered 126 of 126 tools from ENABLED_TOOLS=all.` lines (no `is deprecated`/`was renamed`). 2: `get_sheet_data` + the three; `ENABLED_TOOLS: ignoring list_doc_comments, get_sheet_formulas, add_rows, which name no tool or tool group. ...`, no `was renamed`. 3 (`docs`): `run_tool(list_doc_comments)` and `run_read_tool(get_doc_content)` both `is_error` with `No tool named '<name>'. Use search_tools to find one.` (after mcp's `Error executing tool <runner>:` prefix); `search_tools(query="get_doc_content")` returned `export_file`, `get_file_metadata`, `list_file_comments`, `list_files`, `list_revisions`, no removed name. 4: `list_file_comments({"doc_id": "x"})` and `copy_sheet({"src_spreadsheet", "src_sheet"})` both `is_error` validation errors naming `doc_id`, `src_spreadsheet` and `src_sheet` as `Extra inputs are not permitted`, before any API call. Extra probes: `ENABLED_TOOLS=list_doc_comments` and `ENABLED_TOOLS=get_doc_content` each register 0 tools + the three, with one `ignoring <name>` warning and `deprecated_aliases: []`; under `ENABLED_TOOLS=get_sheet_data`, `run_tool`/`run_read_tool` refuse `list_doc_comments`, `get_doc_content`, `list_spreadsheets`, `get_sheet_formulas` and `add_rows` the same way, `search_tools(query="list_doc_comments")` returns `list_file_comments` first and no removed name, and calling `get_doc_content` directly is `Unknown tool: get_doc_content`. Side observation: the generated `docs/configuration.md` group table still describes `all` as "Every tool, plus the deprecated alias of each recently renamed tool"; triaged as accurate, since #1621 keeps the alias mechanism and `RENAMED_TOOLS` is merely empty now.
+
+### TC-I83: `LOG_FILE` is created owner-only, refuses another user's or a hard-linked file, and keeps `/dev/stderr` as a pipe or a file (issues #1874, #1892) ⚠️ local-filesystem ⚠️ requires-fresh-interpreter
+
+**Background:** `server._log_stream` opens `LOG_FILE`/`ACCESS_LOG_FILE` at import when `DEBUG_LEVEL` is set. A new log file is created `0600`, not `0644`. A regular file another user owns, or one with a second hard link, stops startup with one `refusing LOG_FILE "<path>": <reason>` line on stderr and exit status 1. The process's own stdout/stderr are kept whatever they are: `/dev/stderr` is a pipe or a regular file when stderr is one, which #1871's first version refused. Once the file is accepted, `O_NONBLOCK` is cleared, unless the process's own stderr was already non-blocking.
+
+**Setup**
+- Run every command from the branch's worktree, with `umask 022` in the shell.
+- A scratch directory `<scratch>` (e.g. `mktemp -d`).
+- `<probe>` is this command, which imports the server the way startup does, logs one line and prints whether the log's stream blocks:
+  `uv run python -c "import logging, os; from mcp_gee_sweet import server; logging.getLogger('mcp_gee_sweet').warning('TC-I83 marker'); h = [x for x in logging.getLogger('mcp_gee_sweet').handlers if getattr(x.stream, 'name', None) not in ('<stderr>',)]; print('blocking', os.get_blocking(h[-1].stream.fileno()))"`
+- Every command sets `DEBUG_LEVEL=INFO` and `ACCESS_LOG_FILE=` (empty) on its own command line, since a slot's `.env` may set them.
+
+**Action**
+1. `DEBUG_LEVEL=INFO ACCESS_LOG_FILE= LOG_FILE=<scratch>/new.log <probe>`, then `ls -l <scratch>/new.log` and `cat <scratch>/new.log`.
+2. `printf 'before\n' > <scratch>/target.txt && ln <scratch>/target.txt <scratch>/hard.log`, then `DEBUG_LEVEL=INFO ACCESS_LOG_FILE= LOG_FILE=<scratch>/hard.log uv run mcp-gee-sweet < /dev/null; echo "exit $?"`, then `cat <scratch>/target.txt`.
+3. `sudo touch /tmp/tc-i83-foreign.log && sudo chown nobody /tmp/tc-i83-foreign.log && sudo chmod 666 /tmp/tc-i83-foreign.log`, then `DEBUG_LEVEL=INFO ACCESS_LOG_FILE= LOG_FILE=/tmp/tc-i83-foreign.log uv run mcp-gee-sweet < /dev/null; echo "exit $?"`, then `sudo cat /tmp/tc-i83-foreign.log`. Without `sudo` on the QA machine, skip this step and record SKIP for it (covered by `tests/test_server.py::TestLogStream::test_a_log_file_owned_by_another_user_is_refused`).
+4. Stderr a pipe: `DEBUG_LEVEL=INFO ACCESS_LOG_FILE= LOG_FILE=/dev/stderr <probe> 2>&1 | cat; echo "exit ${pipestatus[1]}"` (zsh; in bash, `${PIPESTATUS[0]}`).
+5. Stderr a regular file: `DEBUG_LEVEL=INFO ACCESS_LOG_FILE= LOG_FILE=/dev/stderr <probe> 2> <scratch>/err.txt; echo "exit $?"`, then `cat <scratch>/err.txt`.
+6. The same as step 4 with `ACCESS_LOG_FILE=/dev/stderr LOG_FILE=` and `mcp_gee_sweet.access` in place of `mcp_gee_sweet` in `<probe>`'s logger name.
+7. A symlink to a regular file is still refused: `ln -s <scratch>/target.txt <scratch>/link.log`, then `DEBUG_LEVEL=INFO ACCESS_LOG_FILE= LOG_FILE=<scratch>/link.log uv run mcp-gee-sweet < /dev/null; echo "exit $?"`.
+
+**Checks**
+- 1: mode `-rw-------`; the file holds the `TC-I83 marker` line; the probe prints `blocking True`
+- 2: stderr has `refusing LOG_FILE "<scratch>/hard.log": the file has more than one hard link`, no traceback; `exit 1`; `target.txt` still reads `before` alone
+- 3: stderr has `refusing LOG_FILE "/tmp/tc-i83-foreign.log": the file is owned by another user`, no traceback; `exit 1`; the file is empty
+- 4, 5 and 6: no `refusing` line; `exit 0`; the `TC-I83 marker` line appears in the piped output (4, 6) or `err.txt` (5); the probe prints `blocking True`
+- 7: `refusing LOG_FILE "<scratch>/link.log": the path is a symlink`; `exit 1`; `target.txt` still reads `before` alone
+
+**Cleanup:** `rm -r <scratch>`; `sudo rm /tmp/tc-i83-foreign.log` if step 3 ran.

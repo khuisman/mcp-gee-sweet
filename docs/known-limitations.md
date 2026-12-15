@@ -825,6 +825,26 @@ server.
 
 ---
 
+## Server logs
+
+### `LOG_FILE` checks the file, not the directories above it
+
+**What:** `LOG_FILE` and `ACCESS_LOG_FILE` refuse a path whose last component is a symlink, a
+FIFO, a file another user owns, or a file with a second hard link. A symlink in a directory
+above it is followed: with `LOG_FILE=/var/tmp/logs/server.log`, a `logs` that is a link to
+another directory puts the log there.
+
+**Why:** Linked directories are ordinary in a path a user chooses. On macOS `/tmp` is itself a
+link to `/private/tmp`, so refusing one would refuse the path these docs suggest. Swapping a
+directory in the path takes write access to its parent, and the log file the server creates
+there is still its owner's alone (`0600`).
+
+**Workaround:** Put the log in a directory that only you can write to, or in a sticky shared
+directory like `/tmp` itself, rather than in a subdirectory of one that another user could
+have created.
+
+---
+
 ## MCP clients
 
 ### Some clients refuse the full tool set
