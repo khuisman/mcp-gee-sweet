@@ -44,36 +44,64 @@ _version_logger.addHandler(_version_handler)
 # Module-level so a test can take the no-O_NOFOLLOW (Windows) path on POSIX.
 _O_NOFOLLOW: int = getattr(os, "O_NOFOLLOW", 0)
 _O_NONBLOCK: int = getattr(os, "O_NONBLOCK", 0)
-_STD_STREAM_FDS = (1, 2)
+_STDOUT_FD, _STDERR_FD = 1, 2
+# How many times _open_log retries a create that lost a race to another creator.
+_CREATE_ATTEMPTS = 3
+
+
+def _std_streams() -> dict[int, os.stat_result]:
+    """The process's own stdout and stderr that a log may be, by fd, read
+    before ``_log_stream``'s open (see its docstring). Under the stdio
+    transport stdout is the JSON-RPC channel, so it isn't one."""
+    from .local_files import cli_transport
+
+    fds = [_STDERR_FD] if cli_transport(sys.argv) == "stdio" else [_STDOUT_FD, _STDERR_FD]
+    streams: dict[int, os.stat_result] = {}
+    for std_fd in fds:
+        with contextlib.suppress(OSError):
+            streams[std_fd] = os.fstat(std_fd)
+    return streams
 
 
 def _std_stream_blocking() -> dict[int, bool]:
-    """The blocking mode of each of the process's own stdout/stderr that is
-    open, read before ``_log_stream``'s open (see its docstring)."""
+    """The blocking mode of each of the process's open stdout and stderr, read
+    before ``_log_stream``'s open (see its docstring)."""
     modes: dict[int, bool] = {}
     if not _O_NONBLOCK:
         return modes
-    for std_fd in _STD_STREAM_FDS:
+    for std_fd in (_STDOUT_FD, _STDERR_FD):
         with contextlib.suppress(OSError):
             modes[std_fd] = os.get_blocking(std_fd)
     return modes
 
 
-def _is_std_stream(st: os.stat_result) -> bool:
-    """Whether ``st`` is the file the process's own stdout or stderr writes to."""
-    for std_fd in _STD_STREAM_FDS:
+def _open_log(path: str) -> int:
+    """Open ``path`` for appending without creating anything through a link:
+    an existing file is opened without ``O_CREAT``, and a missing one is
+    created ``O_CREAT | O_EXCL``, which never follows a link at the path. A
+    create that finds the file already there (another creator won the race)
+    tries the plain open again."""
+    flags = os.O_WRONLY | os.O_APPEND | _O_NONBLOCK | _O_NOFOLLOW
+    for _ in range(_CREATE_ATTEMPTS):
         try:
-            if os.path.samestat(st, os.fstat(std_fd)):
-                return True
-        except OSError:
+            return os.open(path, flags)
+        except FileNotFoundError:
             pass
-    return False
+        try:
+            return os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            # A dangling link is there but not openable (Windows, which has
+            # no O_NOFOLLOW to report it as ELOOP): name it.
+            if os.path.islink(path):
+                raise OSError(errno.ELOOP, "the path is a symlink") from None
+            continue
+    raise OSError(errno.EEXIST, "the file kept being replaced while it was opened")
 
 
 def _log_stream(path: str, name: str) -> TextIO:
     """Open a ``LOG_FILE``/``ACCESS_LOG_FILE`` path for appending, refusing
     anything but this user's own regular file, a character device, or the
-    process's own stdout/stderr.
+    process's own stderr (or stdout, outside the stdio transport).
 
     The log directory is one of the few places the server writes on its own
     account, so a path that something else with write access there can swap
@@ -89,9 +117,14 @@ def _log_stream(path: str, name: str) -> TextIO:
       Windows has no ``O_NOFOLLOW``, so there the path is lstat-checked before
       the open and again after it, and the opened file must be the one the
       path names (``samestat``), so a link swapped in between is refused.
+    - Nothing is created through a link (``_open_log``): a missing file is
+      created ``O_CREAT | O_EXCL``, which fails on any link at the path, so a
+      link swapped in on Windows can't leave its target behind.
     - A new file is created ``0600`` (#1874): the documented
       ``/tmp/mcp-gee-sweet.log`` came out ``0644``, readable by every local
-      user. An existing file keeps its mode.
+      user. An existing one with group or other bits is set to ``0600`` too,
+      with one line on the always-on version logger, as ``cache.py`` tightens
+      its own files: an earlier version created every log readable.
     - A regular file must be owned by this user and have one link (#1874). In
       a sticky world-writable directory like ``/tmp`` another user can create
       the file first and read everything appended to it, and a hard link to
@@ -100,11 +133,17 @@ def _log_stream(path: str, name: str) -> TextIO:
     - A character device carries the log nowhere unexpected, so it is kept,
       named directly or through a symlink: when the refusing open fails on a
       symlink, the path is opened again following it.
-    - The process's own stdout or stderr is kept whatever its type, directly
-      or through a symlink (``/dev/stderr`` is a pipe or a regular file when
-      the process's stderr is one; #1892), matched by ``samestat`` against
-      fds 1 and 2. The process writes there already, so the owner and link
-      checks don't apply to it.
+    - The process's own stderr is kept whatever its type, directly or through
+      a symlink (``/dev/stderr`` is a pipe or a regular file when the
+      process's stderr is one; #1892), and so is its stdout outside the stdio
+      transport. Under stdio, stdout is the JSON-RPC channel: a link to
+      ``/dev/stdout`` planted at the log path would write log text into the
+      protocol stream, so there stdout gets the ordinary checks (PR #1900
+      round 1). The match is ``samestat`` against fds 1 and 2 as they were
+      before the open (``_std_streams``): with fd 2 closed, the open itself
+      returns fd 2, and a match read afterwards accepted any file (round 1).
+      The process writes to its own stream already, so the owner, link and
+      mode rules don't apply to it.
     - O_NONBLOCK is cleared once the file is accepted (#1892): on a tty, a
       write while output is paused raised ``BlockingIOError`` and lost the
       line. On macOS, opening ``/dev/stderr`` shares fd 2's file description,
@@ -112,28 +151,37 @@ def _log_stream(path: str, name: str) -> TextIO:
       std stream that was non-blocking before the open is put back.
     """
 
-    def refuse(reason: str) -> SystemExit:
+    def shown() -> str:
         from .local_files import shown_path
 
-        return SystemExit(f"refusing {name} {shown_path(path)}: {reason}")
+        return shown_path(path)
+
+    def refuse(reason: str) -> SystemExit:
+        return SystemExit(f"refusing {name} {shown()}: {reason}")
+
+    def is_std_stream(st: os.stat_result) -> bool:
+        return any(os.path.samestat(st, std) for std in std_streams.values())
 
     if not _O_NOFOLLOW and os.path.islink(path):
         raise refuse("the path is a symlink")
+    std_streams = _std_streams()
     std_blocking = _std_stream_blocking()
-    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | _O_NONBLOCK | _O_NOFOLLOW
     fd = None
     try:
         try:
-            fd = os.open(path, flags, 0o600)
+            fd = _open_log(path)
         except OSError as e:
             if e.errno != errno.ELOOP or not _O_NOFOLLOW:
                 raise
             # The refusing open failed on a symlink. Follow it once and keep
             # only what can carry the log nowhere unexpected: a character
-            # device or the process's own stdout/stderr (`/dev/stderr`).
-            fd = os.open(path, os.O_WRONLY | os.O_APPEND | _O_NONBLOCK)
+            # device or the process's own stderr (`/dev/stderr`).
+            try:
+                fd = os.open(path, os.O_WRONLY | os.O_APPEND | _O_NONBLOCK)
+            except OSError:
+                raise OSError(errno.ELOOP, "the path is a symlink") from None
             st = os.fstat(fd)
-            if not (stat.S_ISCHR(st.st_mode) or _is_std_stream(st)):
+            if not (stat.S_ISCHR(st.st_mode) or is_std_stream(st)):
                 raise OSError(errno.ELOOP, "the path is a symlink") from None
         else:
             st = os.fstat(fd)
@@ -141,7 +189,7 @@ def _log_stream(path: str, name: str) -> TextIO:
                 after = os.lstat(path)
                 if stat.S_ISLNK(after.st_mode) or not os.path.samestat(after, st):
                     raise OSError(errno.ELOOP, "the path is a symlink")
-            if _is_std_stream(st) or stat.S_ISCHR(st.st_mode):
+            if is_std_stream(st) or stat.S_ISCHR(st.st_mode):
                 pass
             elif not stat.S_ISREG(st.st_mode):
                 raise OSError(errno.EINVAL, "not a regular file or character device")
@@ -149,6 +197,16 @@ def _log_stream(path: str, name: str) -> TextIO:
                 raise OSError(errno.EPERM, "the file is owned by another user")
             elif st.st_nlink > 1:
                 raise OSError(errno.EMLINK, "the file has more than one hard link")
+            elif hasattr(os, "getuid") and stat.S_IMODE(st.st_mode) & 0o077:
+                # POSIX only (getuid): Windows' fchmod sets just the read-only
+                # flag, and its st_mode always shows group and other bits.
+                os.fchmod(fd, 0o600)
+                _version_logger.info(
+                    "%s %s was readable or writable by other users (mode %s); set it to 0600",
+                    name,
+                    shown(),
+                    oct(stat.S_IMODE(st.st_mode)),
+                )
         if _O_NONBLOCK:
             os.set_blocking(fd, True)
             # A std stream non-blocking before the open, now blocking, shared

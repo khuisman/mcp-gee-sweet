@@ -2883,7 +2883,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 ### TC-I83: `LOG_FILE` is created owner-only, refuses another user's or a hard-linked file, and keeps `/dev/stderr` as a pipe or a file (issues #1874, #1892) ⚠️ local-filesystem ⚠️ requires-fresh-interpreter
 
-**Background:** `server._log_stream` opens `LOG_FILE`/`ACCESS_LOG_FILE` at import when `DEBUG_LEVEL` is set. A new log file is created `0600`, not `0644`. A regular file another user owns, or one with a second hard link, stops startup with one `refusing LOG_FILE "<path>": <reason>` line on stderr and exit status 1. The process's own stdout/stderr are kept whatever they are: `/dev/stderr` is a pipe or a regular file when stderr is one, which #1871's first version refused. Once the file is accepted, `O_NONBLOCK` is cleared, unless the process's own stderr was already non-blocking.
+**Background:** `server._log_stream` opens `LOG_FILE`/`ACCESS_LOG_FILE` at import when `DEBUG_LEVEL` is set. A new log file is created `0600`, not `0644`, and an existing one of the user's that others could read is set to `0600` with one startup line (PR #1900 round 1). A regular file another user owns, or one with a second hard link, stops startup with one `refusing LOG_FILE "<path>": <reason>` line on stderr and exit status 1. The process's own stderr is kept whatever it is: `/dev/stderr` is a pipe or a regular file when stderr is one, which #1871's first version refused. Stdout is kept the same way only outside stdio, where it isn't the JSON-RPC channel, and the match is read before the open, so a closed fd 2 can't make the log file itself count as stderr (PR #1900 round 1). Once the file is accepted, `O_NONBLOCK` is cleared, unless the process's own stderr was already non-blocking.
 
 **Setup**
 - Run every command from the branch's worktree, with `umask 022` in the shell.
@@ -2900,6 +2900,10 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 5. Stderr a regular file: `DEBUG_LEVEL=INFO ACCESS_LOG_FILE= LOG_FILE=/dev/stderr <probe> 2> <scratch>/err.txt; echo "exit $?"`, then `cat <scratch>/err.txt`.
 6. The same as step 4 with `ACCESS_LOG_FILE=/dev/stderr LOG_FILE=` and `mcp_gee_sweet.access` in place of `mcp_gee_sweet` in `<probe>`'s logger name.
 7. A symlink to a regular file is still refused: `ln -s <scratch>/target.txt <scratch>/link.log`, then `DEBUG_LEVEL=INFO ACCESS_LOG_FILE= LOG_FILE=<scratch>/link.log uv run mcp-gee-sweet < /dev/null; echo "exit $?"`.
+8. An earlier version's world-readable log: `printf 'old\n' > <scratch>/old.log && chmod 644 <scratch>/old.log`, then `DEBUG_LEVEL=INFO ACCESS_LOG_FILE= LOG_FILE=<scratch>/old.log <probe> 2> <scratch>/err8.txt`, then `ls -l <scratch>/old.log`, `cat <scratch>/err8.txt` and `cat <scratch>/old.log`.
+9. A link to `/dev/stdout` under stdio (the probe's own argv has no `--transport`, so it reads as stdio): `ln -s /dev/stdout <scratch>/out.log`, then `DEBUG_LEVEL=INFO ACCESS_LOG_FILE= LOG_FILE=<scratch>/out.log <probe> | cat; echo "exit ${pipestatus[1]}"`.
+10. The same link outside stdio: the step 9 command with ` --transport sse` added at the end of `<probe>`, after its closing quote.
+11. Stderr closed: `DEBUG_LEVEL=INFO ACCESS_LOG_FILE= LOG_FILE=<scratch>/link.log <probe> 2>&-; echo "exit $?"`, then the same with `LOG_FILE=<scratch>/hard.log`, then `cat <scratch>/target.txt`. (Run steps 2 and 7 first, so both links exist.)
 
 **Checks**
 - 1: mode `-rw-------`; the file holds the `TC-I83 marker` line; the probe prints `blocking True`
@@ -2907,6 +2911,10 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - 3: stderr has `refusing LOG_FILE "/tmp/tc-i83-foreign.log": the file is owned by another user`, no traceback; `exit 1`; the file is empty
 - 4, 5 and 6: no `refusing` line; `exit 0`; the `TC-I83 marker` line appears in the piped output (4, 6) or `err.txt` (5); the probe prints `blocking True`
 - 7: `refusing LOG_FILE "<scratch>/link.log": the path is a symlink`; `exit 1`; `target.txt` still reads `before` alone
+- 8: mode `-rw-------`; `err8.txt` has one `INFO mcp_gee_sweet.server.version` line ending `LOG_FILE "<scratch>/old.log" was readable or writable by other users (mode 0o644); set it to 0600`; `old.log` holds `old` followed by the `TC-I83 marker` line
+- 9: `refusing LOG_FILE "<scratch>/out.log": the path is a symlink` on stderr; `exit 1`; no `TC-I83 marker` line in the piped output
+- 10: no `refusing` line; `exit 0`; the `TC-I83 marker` line in the piped output
+- 11: both runs `exit 1` (the refusal line goes to the closed stderr, so nothing prints); `target.txt` still reads `before` alone
 
 **Cleanup:** `rm -r <scratch>`; `sudo rm /tmp/tc-i83-foreign.log` if step 3 ran.
 

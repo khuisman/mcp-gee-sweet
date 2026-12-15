@@ -1872,10 +1872,14 @@ class TestLogStream:
     devices a user names (directly or through a symlink) (#1850)."""
 
     @staticmethod
-    def _run(code: str, env: dict[str, str]):
+    def _run(code: str, env: dict[str, str], args: tuple[str, ...] = ()):
         full_env = {**os.environ, **_UNSET_SELECTION_ENV, **env}
         return subprocess.run(
-            [sys.executable, "-c", code], env=full_env, capture_output=True, text=True, timeout=120
+            [sys.executable, "-c", code, *args],
+            env=full_env,
+            capture_output=True,
+            text=True,
+            timeout=120,
         )
 
     def test_a_symlinked_log_path_is_refused(self, tmp_path):
@@ -1958,12 +1962,31 @@ class TestLogStream:
         assert log.stat().st_mode & 0o777 == 0o600
 
     @pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX modes only")
-    def test_an_existing_log_file_keeps_its_mode(self, tmp_path):
+    @pytest.mark.parametrize("mode", [0o644, 0o640, 0o604, 0o620])
+    def test_an_existing_log_others_can_read_is_set_owner_only(self, tmp_path, monkeypatch, mode):
+        # An earlier version created every log 0644 (PR #1900 round 1).
+        log = tmp_path / "app.log"
+        log.write_text("before\n")
+        log.chmod(mode)
+        said = MagicMock()
+        monkeypatch.setattr(server._version_logger, "info", said)
+        _log_stream(str(log), "LOG_FILE").close()
+        assert log.stat().st_mode & 0o777 == 0o600
+        assert log.read_text() == "before\n"
+        said.assert_called_once()
+        assert "set it to 0600" in said.call_args.args[0]
+        assert said.call_args.args[3] == oct(mode)
+
+    @pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX modes only")
+    def test_an_owner_only_log_is_left_as_it_is(self, tmp_path, monkeypatch):
         log = tmp_path / "app.log"
         log.write_text("")
-        log.chmod(0o640)
+        log.chmod(0o600)
+        said = MagicMock()
+        monkeypatch.setattr(server._version_logger, "info", said)
         _log_stream(str(log), "LOG_FILE").close()
-        assert log.stat().st_mode & 0o777 == 0o640
+        assert log.stat().st_mode & 0o777 == 0o600
+        said.assert_not_called()
 
     @pytest.mark.skipif(not hasattr(os, "getuid"), reason="no file owners on this platform")
     def test_a_log_file_owned_by_another_user_is_refused(self, tmp_path, monkeypatch):
@@ -2032,10 +2055,67 @@ class TestLogStream:
         assert "marker-1892" in text
 
     @pytest.mark.skipif(not os.path.exists("/dev/stdout"), reason="no /dev/stdout on this platform")
-    def test_dev_stdout_is_kept_when_stdout_is_a_pipe(self):
-        proc = self._run(self._LOG_ONE_LINE, {"DEBUG_LEVEL": "INFO", "LOG_FILE": "/dev/stdout"})
+    def test_dev_stdout_is_kept_outside_stdio(self):
+        proc = self._run(
+            self._LOG_ONE_LINE,
+            {"DEBUG_LEVEL": "INFO", "LOG_FILE": "/dev/stdout"},
+            ("--transport", "sse"),
+        )
         assert proc.returncode == 0, proc.stderr
         assert "marker-1892" in proc.stdout
+
+    @pytest.mark.skipif(not os.path.exists("/dev/stdout"), reason="no /dev/stdout on this platform")
+    def test_a_link_to_stdout_is_refused_under_stdio(self, tmp_path):
+        # Under stdio, stdout is the JSON-RPC channel: a link planted at the
+        # log path must not write log text into it (PR #1900 round 1).
+        link = tmp_path / "planted.log"
+        link.symlink_to("/dev/stdout")
+        proc = self._run(self._LOG_ONE_LINE, {"DEBUG_LEVEL": "INFO", "LOG_FILE": str(link)})
+        assert proc.returncode == 1
+        assert f'refusing LOG_FILE "{link}": the path is a symlink' in proc.stderr
+        assert "marker-1892" not in proc.stdout
+
+    @pytest.mark.skipif(not os.path.exists("/dev/stdout"), reason="no /dev/stdout on this platform")
+    def test_dev_stdout_is_refused_under_stdio(self):
+        proc = self._run(self._LOG_ONE_LINE, {"DEBUG_LEVEL": "INFO", "LOG_FILE": "/dev/stdout"})
+        assert proc.returncode == 1
+        assert 'refusing LOG_FILE "/dev/stdout"' in proc.stderr
+        assert "marker-1892" not in proc.stdout
+
+    @pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX fds only")
+    def test_with_stderr_closed_the_log_gets_the_ordinary_checks(self, tmp_path):
+        # The open then returns fd 2 itself; a std-stream match read after it
+        # accepted any file (PR #1900 round 1).
+        victim = tmp_path / "victim.txt"
+        victim.write_text("before\n")
+        link = tmp_path / "link.log"
+        link.symlink_to(victim)
+        hard = tmp_path / "hard.log"
+        os.link(victim, hard)
+        plain = tmp_path / "plain.log"
+        code = (
+            "import os, sys\n"
+            "from mcp_gee_sweet.server import _log_stream\n"
+            "os.close(2)\n"
+            "for p in sys.argv[1:]:\n"
+            "    try:\n"
+            "        s = _log_stream(p, 'LOG_FILE')\n"
+            "        s.write('appended\\n')\n"
+            "        s.close()\n"
+            "        print('accepted', p)\n"
+            "    except SystemExit as e:\n"
+            "        print('refused', e)\n"
+        )
+        proc = self._run(code, {}, (str(link), str(hard), str(plain)))
+        assert proc.returncode == 0, proc.stderr
+        lines = proc.stdout.splitlines()
+        assert lines[0] == f'refused refusing LOG_FILE "{link}": the path is a symlink'
+        assert (
+            lines[1] == f'refused refusing LOG_FILE "{hard}": the file has more than one hard link'
+        )
+        assert lines[2] == f"accepted {plain}"
+        assert victim.read_text() == "before\n"
+        assert plain.read_text() == "appended\n"
 
     @pytest.mark.skipif(not hasattr(os, "O_NONBLOCK"), reason="no O_NONBLOCK on this platform")
     def test_a_regular_log_file_is_opened_blocking(self, tmp_path):
@@ -2099,6 +2179,36 @@ class TestLogStream:
         with pytest.raises(SystemExit, match="the path is a symlink"):
             _log_stream(str(log), "LOG_FILE")
         assert real.read_text() == "before\n"
+
+    def test_without_nofollow_a_dangling_link_swapped_in_creates_nothing(
+        self, tmp_path, monkeypatch
+    ):
+        # The O_CREAT open used to create the link's target before the
+        # post-open check refused it (PR #1900 round 1).
+        monkeypatch.setattr(server, "_O_NOFOLLOW", 0)
+        target = tmp_path / "elsewhere.txt"
+        log = tmp_path / "app.log"
+        real_open = os.open
+        swapped = []
+
+        def swapping_open(path, flags, *args):
+            if not swapped:
+                log.symlink_to(target)
+                swapped.append(True)
+            return real_open(path, flags, *args)
+
+        monkeypatch.setattr(os, "open", swapping_open)
+        with pytest.raises(SystemExit, match="the path is a symlink"):
+            _log_stream(str(log), "LOG_FILE")
+        assert not target.exists()
+
+    def test_a_dangling_symlink_is_refused_as_a_symlink(self, tmp_path):
+        target = tmp_path / "elsewhere.txt"
+        link = tmp_path / "app.log"
+        link.symlink_to(target)
+        with pytest.raises(SystemExit, match="the path is a symlink"):
+            _log_stream(str(link), "LOG_FILE")
+        assert not target.exists()
 
     def test_without_nofollow_a_regular_file_is_kept(self, tmp_path, monkeypatch):
         monkeypatch.setattr(server, "_O_NOFOLLOW", 0)
