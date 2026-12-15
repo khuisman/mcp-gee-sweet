@@ -94,3 +94,20 @@ class TestCommentsOptionalText:
                         offenders.append(f"{func.name}({arg.arg}) at line {arg.lineno}")
         assert found, "found no text parameter defaulting to '': the guard isn't reading them"
         assert offenders == []
+
+
+class TestWriteConcurrencyFitsTheExecutor:
+    """files.py and transfer.py: `_CSV_WRITE_CONCURRENCY` and
+    `_UPLOAD_FOLDER_CONCURRENCY` stay below the default executor's smallest thread
+    count, so a write isn't queued for a thread.
+
+    `ThreadPoolExecutor`'s default is `min(32, os.cpu_count() + 4)`, smallest at one CPU.
+    """
+
+    SMALLEST_DEFAULT_EXECUTOR = min(32, 1 + 4)
+
+    def test_caps_are_below_the_smallest_default_executor(self):
+        from mcp_gee_sweet.tools.drive import files, transfer
+
+        assert files._CSV_WRITE_CONCURRENCY < self.SMALLEST_DEFAULT_EXECUTOR
+        assert transfer._UPLOAD_FOLDER_CONCURRENCY < self.SMALLEST_DEFAULT_EXECUTOR
