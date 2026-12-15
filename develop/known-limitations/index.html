@@ -2071,6 +2071,31 @@ operator limits tools to directories meant for them.</p>
 <p><strong>Workaround:</strong> Use <code>LOCAL_FILE_ACCESS=roots</code> with roots that hold only files meant for the
 server.</p>
 <hr />
+<h2 id="server-logs">Server logs<a class="headerlink" href="#server-logs" title="Permanent link">&para;</a></h2>
+<h3 id="log_file-checks-the-file-not-the-directories-above-it"><code>LOG_FILE</code> checks the file, not the directories above it<a class="headerlink" href="#log_file-checks-the-file-not-the-directories-above-it" title="Permanent link">&para;</a></h3>
+<p><strong>What:</strong> <code>LOG_FILE</code> and <code>ACCESS_LOG_FILE</code> refuse a path whose last component is a symlink, a
+FIFO, a file another user owns, or a file with a second hard link. A symlink in a directory
+above it is followed: with <code>LOG_FILE=/var/tmp/logs/server.log</code>, a <code>logs</code> that is a link to
+another directory puts the log there.</p>
+<p><strong>Why:</strong> Linked directories are ordinary in a path a user chooses. On macOS <code>/tmp</code> is itself a
+link to <code>/private/tmp</code>, so refusing one would refuse the path these docs suggest. Swapping a
+directory in the path takes write access to its parent, and the log file the server creates
+there is still its owner's alone (<code>0600</code>).</p>
+<p><strong>Workaround:</strong> Put the log in a directory that only you can write to, or in a sticky shared
+directory like <code>/tmp</code> itself, rather than in a subdirectory of one that another user could
+have created.</p>
+<h3 id="on-windows-a-link-swapped-in-at-startup-can-leave-an-empty-file-behind">On Windows, a link swapped in at startup can leave an empty file behind<a class="headerlink" href="#on-windows-a-link-swapped-in-at-startup-can-leave-an-empty-file-behind" title="Permanent link">&para;</a></h3>
+<p><strong>What:</strong> On Windows, if another program replaces a missing <code>LOG_FILE</code> or <code>ACCESS_LOG_FILE</code>
+path with a symlink to a file that doesn't exist yet, in the moment between the server's
+check and its open, the open creates that file, empty. The server then sees that it opened
+something other than the path it was given, refuses it and exits, without writing any log
+text to it.</p>
+<p><strong>Why:</strong> Windows has no flag to open a path without following a link at it, and its
+create-only-if-missing mode follows the link too. The server can only check what it opened
+afterwards. Deleting the file again would race a second swap.</p>
+<p><strong>Workaround:</strong> Put the log in a directory that only you can write to. Creating a symlink on
+Windows takes administrator rights or Developer Mode, so the swap needs that access too.</p>
+<hr />
 <h2 id="mcp-clients">MCP clients<a class="headerlink" href="#mcp-clients" title="Permanent link">&para;</a></h2>
 <h3 id="some-clients-refuse-the-full-tool-set">Some clients refuse the full tool set<a class="headerlink" href="#some-clients-refuse-the-full-tool-set" title="Permanent link">&para;</a></h3>
 <p><strong>What:</strong> With every tool registered (<code>ENABLED_TOOLS=all</code>), the server is over the tool cap of
