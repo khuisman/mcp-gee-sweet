@@ -1,6 +1,6 @@
 # Docs Tools — Content (Create/Read/Write, Markdown/HTML Conversion) — QA Test Cases
 
-Source: `src/mcp_gee_sweet/tools/docs/content.py`, plus three submodules bundled here rather than split into their own files (this file is the catch-all for everything issue #233's split didn't carve out a dedicated file for; the comment tools' own cases moved to `drive_comments.md` with #663): `editing.py` (`insert_doc_text`, `delete_doc_range`, `insert_page_break`, `insert_softbreak_paragraph`), `images.py` (`insert_inline_image`, `insert_local_images`), `named_ranges.py` (`create_named_range`) — plus the markdown/HTML conversion pipeline these tools drive: `ast.py`, `html_parser.py`, `emitter.py`, `anchors.py`, `indices.py`.
+Source: `src/mcp_gee_sweet/tools/docs/content.py`, plus three submodules bundled here rather than split into their own files (this file is the catch-all for everything issue #233's split didn't carve out a dedicated file for; the comment tools' own cases moved to `drive_comments.md` with #663): `editing.py` (`insert_doc_text`, `delete_doc_range`, `replace_doc_text`, `insert_page_break`, `insert_softbreak_paragraph`), `images.py` (`insert_inline_image`, `insert_local_images`), `named_ranges.py` (`create_named_range`) — plus the markdown/HTML conversion pipeline these tools drive: `ast.py`, `html_parser.py`, `emitter.py`, `anchors.py`, `indices.py`.
 
 Fixtures: see [`docs/qa/setup.md`](../setup.md). Substitute `{DOC_ID}` (and, for `insert_local_images`, `{FOLDER_ID}`) from `fixtures.local.md`.
 
@@ -9015,3 +9015,87 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 **Result (2026-12-14) ❌ FAIL — Sky, PR #1889 round 1 (`cba94265`).** Owner = `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`; viewer = a throwaway stdio server from this worktree driven by an mcp SDK client (`AUTH_METHOD=service_account`), since this slot has no service-account server, as TC-I79 did. `{FILE}` uploaded to the owner's My Drive and shared `reader` to the service account plus `anyone`/`reader`. Step 1 fails: the viewer's share didn't fail. Drive accepts a viewer's `permissions.create` of an anyone grant that already exists as a no-op and returns `anyoneWithLink` (confirmed raw from a fresh interpreter, where the viewer's `files.get` also returns no `permissionIds` and `capabilities.canShare: false`). So the entry was `{src, fileId, shared: true, revoke_error: 403 insufficientFilePermissions}`: the fallback never ran, the owner's own link read as this call's grant, and the call tried to revoke it. The image did embed. Step 2: the `anyone` grant was still there; removed it. Step 3 passes: `images` was `{src, share_error (403), error "doc edit failed: … see share_error)", fallback_text: "Pixel"}`, no `fileId`, no top-level `error`, and the Markdown read `Before / Pixel / After`. Step 4 passes: no `anyone` permission. The Playwright visual check wasn't run, since step 1 had already failed and the Markdown reads covered both docs. Docs and `{FILE}` trashed, along with one extra viewer doc from a first run whose result the driver failed to print.
 
 **Result (2026-12-14) ✅ PASS — Sky, PR #1889 round 2 (`018a45a8`), against the rewritten case above (round 1's entry ran the earlier text).** Owner = `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`; viewer = the same throwaway stdio service-account server from this worktree as round 1. Fresh `{FILE}` in the owner's My Drive, shared `reader` to the service account plus `anyone`/`reader`. Step 1: `images` was exactly `[{src, fileId, already_shared: true, shared: true}]`, no `revoke_error`; the structure shows one `inlineObject` run between `Before` and `After`. Step 2: `{docId, index: 1, shared: true, already_shared: true}`, no `revoke_error` or `share_error` (run twice, since the first result was cut off by an output filter; the doc got a second inserted image). Step 3: `anyoneWithLink` still listed after both viewer calls; removed it. Step 4: `images` was `{src, error: "sharing failed for Drive file …" (403 insufficientFilePermissions), fallback_text: "Pixel"}`, no `fileId`, no top-level `error`; the Markdown read `Before / Pixel / After`. Step 5: no `anyone` permission. Visual (account check passed on the fixture doc's title; each capture URL-verified): `{DOC_1}` shows the tiny images at the start (two, from the repeated step 2) and between `Before` and `After`; `{DOC_2}` shows `Pixel` as text there. Docs and `{FILE}` trashed.
+
+---
+
+## `replace_doc_text` (#1204)
+
+### TC-DOC310: A template fill replaces every placeholder in one call, keeps the formatting around it, and counts each pair (#1204) ⚠️ destructive
+
+**Purpose:** the ticket's two live acceptance criteria: a phrase that occurs 5 times is replaced 5 times in one call, and a copied template is filled by one call with several pairs. Each pair reports its own count, a pair with no match reports 0 without an error, and a placeholder inside a bold, linked run comes out bold and linked.
+
+**Playwright: required**
+
+**Setup**
+1. `create_doc(title="QA-TC-DOC310-template", folder_id={FOLDER_ID}, content_format="markdown", content="Dear {{name}},\n\nYour order ships on **{{date}}**. Track it [here for {{name}}](https://example.com/track).\n\nfoo foo foo foo foo\n\nRegards, {{sender}}")`. Record `docId` as `{TEMPLATE}`.
+2. `copy_file(file_id={TEMPLATE}, new_name="QA-TC-DOC310-filled", folder_id={FOLDER_ID})`. Record the copy's ID as `{DOC}`.
+
+**Steps**
+1. `replace_doc_text(doc_id={DOC}, replacements=[{"find": "{{name}}", "replace": "Ada"}, {"find": "{{date}}", "replace": "May 1"}, {"find": "{{sender}}", "replace": "The Shop"}, {"find": "foo", "replace": "bar"}, {"find": "{{missing}}", "replace": "x"}])`
+2. `get_doc_as_markdown(doc_id={DOC})`
+3. `get_doc_as_markdown(doc_id={TEMPLATE})`
+
+**Checks**
+- Step 1 makes exactly one call and returns `{docId: {DOC}, replacements: [{find: "{{name}}", occurrences: 2}, {find: "{{date}}", occurrences: 1}, {find: "{{sender}}", occurrences: 1}, {find: "foo", occurrences: 5}, {find: "{{missing}}", occurrences: 0}], total_occurrences: 9}`, with no `error`.
+- Step 2 reads `Dear Ada,`, `**May 1**` (still bold), a link to `https://example.com/track` whose text is `here for Ada`, `bar bar bar bar bar`, and `Regards, The Shop`; no `{{` remains.
+- Step 3: the template still has every placeholder (`{{name}}` twice, `{{date}}`, `{{sender}}`) and `foo foo foo foo foo`.
+- 🔍 Visual check in Google Docs: in `{DOC}`, `May 1` is bold and `here for Ada` is one blue underlined link.
+
+**Cleanup:** `delete_file` `{DOC}` and `{TEMPLATE}`
+
+### TC-DOC311: Case-sensitive by default; `case_sensitive=False` matches any mix of case; pairs apply in order (#1204) ⚠️ destructive
+
+**Steps**
+1. `create_doc(title="QA-TC-DOC311", folder_id={FOLDER_ID}, content_format="markdown", content="cat Cat CAT cAt")`. Record `docId` as `{DOC}`.
+2. `replace_doc_text(doc_id={DOC}, replacements=[{"find": "cat", "replace": "dog"}])`
+3. `replace_doc_text(doc_id={DOC}, replacements=[{"find": "CAT", "replace": "bird"}], case_sensitive=False)`
+4. `replace_doc_text(doc_id={DOC}, replacements=[{"find": "dog", "replace": "{{x}}"}, {"find": "{{x}}", "replace": "fish"}])`
+5. `get_doc_as_markdown(doc_id={DOC})`
+
+**Checks**
+- Step 2 reports `occurrences: 1` (only the lower-case `cat`).
+- Step 3 reports `occurrences: 3` (`Cat`, `CAT`, `cAt`).
+- Step 4 reports `occurrences: 1` for each pair: the second pair matched the text the first one wrote.
+- Step 5 reads `fish bird bird bird`.
+
+**Cleanup:** `delete_file` `{DOC}`
+
+### TC-DOC312: Headers, footers and every tab by default; `tab_ids` limits to the tabs named, not their child tabs; an unknown tab ID is refused (#1204) ⚠️ destructive
+
+**Purpose:** with no `tab_ids`, `replaceAllText` covers every tab and every segment (checked live while building #1204). A tab ID covers that tab alone, and Docs answers an unknown tab ID with a bare 500, so the tool checks IDs against the doc's tabs, child tabs included, before the write.
+
+**Setup** (the tools can't add a tab, so the tabs are added in the Docs UI, or from a fresh interpreter with the Docs API's `addDocumentTab`)
+1. `create_doc(title="QA-TC-DOC312", folder_id={FOLDER_ID}, content_format="markdown", content="Body QQ")`. Record `docId` as `{DOC}`.
+2. `create_header_or_footer(doc_id={DOC}, kind="header", content="Header QQ")`.
+3. Add a tab `Second` at top level and a tab `Child` under it; type `Second QQ` in `Second` and `Child QQ` in `Child`. Record the tab IDs from each tab's URL (`?tab=t.…`) as `{SECOND}` and `{CHILD}`.
+
+**Steps**
+1. `replace_doc_text(doc_id={DOC}, replacements=[{"find": "QQ", "replace": "RR"}], tab_ids=["t.nope"])`
+2. `replace_doc_text(doc_id={DOC}, replacements=[{"find": "QQ", "replace": "RR"}], tab_ids=[{SECOND}])`
+3. `replace_doc_text(doc_id={DOC}, replacements=[{"find": "QQ", "replace": "RR"}], tab_ids=[{CHILD}])`
+4. `replace_doc_text(doc_id={DOC}, replacements=[{"find": "QQ", "replace": "RR"}])`
+5. `replace_doc_text(doc_id={DOC}, replacements=[{"find": "RR", "replace": "SS"}])`
+
+**Checks**
+- Step 1 returns `{"error": "this doc has no tab with ID t.nope; a tab's ID is the ?tab= value in its URL"}`, and the doc is unchanged.
+- Step 2 reports `occurrences: 1`: `Second` reads `Second RR`, while `Child` still reads `Child QQ`.
+- Step 3 reports `occurrences: 1`: `Child` now reads `Child RR`.
+- Step 4 reports `occurrences: 2`: the body and the header, the only `QQ` left.
+- Step 5 reports `occurrences: 4`, across all three tabs and the header.
+
+**Cleanup:** `delete_file` `{DOC}`
+
+### TC-DOC313: Malformed input is refused before any call (#1204)
+
+**Steps** (any doc ID, e.g. `{DOC_ID}`)
+1. `replace_doc_text(doc_id={DOC_ID}, replacements=[])`
+2. `replace_doc_text(doc_id={DOC_ID}, replacements=[{"find": "", "replace": "x"}])`
+3. `replace_doc_text(doc_id={DOC_ID}, replacements=[{"find": "a", "replace_with": "b"}])`
+4. `replace_doc_text(doc_id={DOC_ID}, replacements=[{"find": "a", "replace": "b"}], tab_ids=[])`
+
+**Checks**
+- Step 1: `{"error": "replacements list is empty"}`
+- Step 2: `{"error": "replacements[0]: 'find' must be non-empty text"}` (Docs itself answers an empty find with a 400)
+- Step 3: `{"error": "replacements[0] has unknown key(s) replace_with; each pair takes only 'find' and 'replace'"}`
+- Step 4: `{"error": "tab_ids is empty; omit it to replace in every tab"}` (Docs reads an empty `tabIds` as no tab and silently changes nothing)
+- The doc is unchanged after all four.

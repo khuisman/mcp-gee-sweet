@@ -18,6 +18,16 @@ them to the body's end as they stand after every insertion, and sends the batch 
 `writeControl.targetRevisionId` set to the read's revision, so an edit made since is
 transformed against it instead of leaving the range stale (#1439).
 
+`replace_doc_text` (#1204) sends one `replaceAllText` per pair, in the caller's order, in
+one `batchUpdate`, and reads each pair's count from its reply's `occurrencesChanged`,
+which Docs leaves out when nothing matched (checked live), so a missing count is 0. It
+refuses an empty `find` before any call (Docs answers it with a 400) and an empty
+`tab_ids` (Docs reads `tabIds: []` as no tab and changes nothing, answering 200). Each
+`tab_ids` entry is checked against the doc's tabs, child tabs included, before the
+write, because Docs answers an unknown tab ID with a bare 500. A child tab's ID is only
+reachable with `includeTabsContent=True`, read field-masked to tab IDs alone
+(`_TAB_IDS_FIELDS`).
+
 History: docs/design/module-history.md#toolsdocseditingpy
 """
 
@@ -53,6 +63,57 @@ _TRAILING_PARAGRAPH_FIELDS = (
     "revisionId,body/content(startIndex,endIndex,table/rows,"
     "paragraph/paragraphStyle(lineSpacing,spaceAbove,spaceBelow))"
 )
+
+
+def _tab_ids_fields(depth: int) -> str:
+    """A field mask that reads only tab IDs, `depth` levels of child tabs deep."""
+    inner = "tabProperties(tabId)"
+    for _ in range(depth):
+        inner = f"tabProperties(tabId),childTabs({inner})"
+    return f"tabs({inner})"
+
+
+# Docs nests child tabs a few levels deep; reading well past that costs nothing, since
+# a mask over levels a doc doesn't have returns nothing for them.
+_TAB_IDS_FIELDS = _tab_ids_fields(10)
+
+
+def _doc_tab_ids(doc: dict) -> set[str]:
+    """Every tab ID in a `documents.get(includeTabsContent=True)` response, child tabs
+    included."""
+    found: set[str] = set()
+    stack = list(doc.get("tabs") or [])
+    while stack:
+        tab = stack.pop()
+        tab_id = (tab.get("tabProperties") or {}).get("tabId")
+        if tab_id:
+            found.add(tab_id)
+        stack.extend(tab.get("childTabs") or [])
+    return found
+
+
+_REPLACEMENT_KEYS = frozenset({"find", "replace"})
+
+
+def _replacements_error(replacements: list[dict]) -> str | None:
+    """Why `replace_doc_text`'s `replacements` can't be sent, or None."""
+    if not replacements:
+        return "replacements list is empty"
+    for i, pair in enumerate(replacements):
+        if not isinstance(pair, dict):
+            return f"replacements[{i}] must be an object with 'find' and 'replace'"
+        unknown = sorted(set(pair) - _REPLACEMENT_KEYS)
+        if unknown:
+            return (
+                f"replacements[{i}] has unknown key(s) {', '.join(unknown)}; "
+                "each pair takes only 'find' and 'replace'"
+            )
+        find = pair.get("find")
+        if not isinstance(find, str) or not find:
+            return f"replacements[{i}]: 'find' must be non-empty text"
+        if not isinstance(pair.get("replace"), str):
+            return f"replacements[{i}]: 'replace' must be text ('' deletes the match)"
+    return None
 
 
 def _in_body(op: dict) -> bool:
@@ -242,6 +303,101 @@ def register(tool):
             return {"error": str(e)}
         logger.debug("delete_doc_range: %d deletions in doc %s", len(requests), doc_id)
         return {"docId": doc_id, "deletions": len(requests)}
+
+    @tool(annotations=ToolAnnotations(title="Replace Document Text", destructive_hint=True))
+    async def replace_doc_text(
+        doc_id: str,
+        replacements: list[dict],
+        case_sensitive: bool = True,
+        tab_ids: list[str] | None = None,
+        ctx: ToolContext = INJECTED,
+    ) -> dict[str, Any]:
+        """
+        Find and replace text everywhere it occurs in a Google Doc, for one or more
+        find/replace pairs in a single call. Fills a template in one call: copy_file
+        the template doc, then pass one pair per placeholder, e.g.
+        [{"find": "{{name}}", "replace": "Ada"}, {"find": "{{date}}", "replace": "May 1"}].
+
+        Matching is literal text, not a regular expression. It covers the body,
+        table cells, headers, footers and footnotes, in every tab of the doc unless
+        tab_ids limits it. The replacement takes the formatting of the text it
+        replaces (bold, links, font), so a template's styling survives. A "\\n" in
+        replace starts a new paragraph.
+
+        The pairs apply in the order given, all in one edit: a later pair also sees
+        the text an earlier one wrote, so a replace value that contains a later
+        pair's find text is replaced again. To swap two strings, go through a
+        placeholder that occurs nowhere else. If any pair fails, none is applied.
+
+        Args:
+            doc_id: The Google Doc file ID.
+            replacements: List of {"find": str, "replace": str}. find is the text to
+                match (non-empty); replace is its replacement ("" deletes each match).
+            case_sensitive: Whether find must match case exactly (default True).
+                False matches any mix of upper and lower case.
+            tab_ids: Optional list of tab IDs to limit the replacement to, e.g. the
+                "t.abc123" in a doc URL's ?tab=t.abc123. A tab ID covers that tab
+                only, not its child tabs. Omit to replace in every tab.
+
+        Returns:
+            {docId, replacements: [{find, occurrences}, ...] in the order given,
+            total_occurrences}. A pair with no match reports 0 occurrences and isn't
+            an error. Returns {"error": ...} for an empty or malformed pair, an empty
+            tab_ids, a tab ID the doc doesn't have, or a failed Docs API call.
+        """
+        problem = _replacements_error(replacements)
+        if problem:
+            return {"error": problem}
+        if tab_ids is not None:
+            if not tab_ids:
+                return {"error": "tab_ids is empty; omit it to replace in every tab"}
+            if not all(isinstance(t, str) and t for t in tab_ids):
+                return {"error": "every tab_ids entry must be a non-empty tab ID"}
+        lc = ctx.request_context.lifespan_context
+        try:
+            if tab_ids is not None:
+                doc = await execute_in_thread(
+                    lc.docs_service.documents()
+                    .get(documentId=doc_id, includeTabsContent=True, fields=_TAB_IDS_FIELDS)
+                    .execute,
+                    lc.docs_service,
+                )
+                missing = [t for t in dict.fromkeys(tab_ids) if t not in _doc_tab_ids(doc)]
+                if missing:
+                    return {
+                        "error": f"this doc has no tab with ID {', '.join(missing)}; "
+                        "a tab's ID is the ?tab= value in its URL"
+                    }
+            requests = []
+            for pair in replacements:
+                request: dict[str, Any] = {
+                    "containsText": {"text": pair["find"], "matchCase": case_sensitive},
+                    "replaceText": pair["replace"],
+                }
+                if tab_ids is not None:
+                    request["tabsCriteria"] = {"tabIds": list(tab_ids)}
+                requests.append({"replaceAllText": request})
+            with doc_invalidating(lc.doc_cache, doc_id):
+                response = await execute_in_thread(
+                    lc.docs_service.documents()
+                    .batchUpdate(documentId=doc_id, body={"requests": requests})
+                    .execute,
+                    lc.docs_service,
+                )
+        except Exception as e:
+            return {"error": str(e)}
+        replies = response.get("replies") or []
+        counts = []
+        for i, pair in enumerate(replacements):
+            reply = replies[i] if i < len(replies) else {}
+            # Docs leaves occurrencesChanged out when nothing matched.
+            occurrences = (reply.get("replaceAllText") or {}).get("occurrencesChanged", 0)
+            counts.append({"find": pair["find"], "occurrences": occurrences})
+        total = sum(c["occurrences"] for c in counts)
+        logger.debug(
+            "replace_doc_text: %d pairs, %d occurrences in doc %s", len(counts), total, doc_id
+        )
+        return {"docId": doc_id, "replacements": counts, "total_occurrences": total}
 
     @tool(annotations=ToolAnnotations(title="Insert Page Break", destructive_hint=True))
     async def insert_page_break(
