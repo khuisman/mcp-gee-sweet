@@ -2,6 +2,7 @@ import contextlib
 import json
 import logging
 import os
+import pathlib
 import sqlite3
 import stat
 import sys
@@ -249,28 +250,53 @@ def _connect(path: str) -> sqlite3.Connection:
 
 def _connect_retrying(db_path: str) -> sqlite3.Connection:
     """_connect, retrying briefly while the failure reads transient — a disk I/O
-    error or a lock, the signature of another process maintaining the shared DB
-    under this open (#1882). Raises the last error past the deadline."""
+    error, the signature of another process maintaining the shared DB
+    under this open (#1882). A lock isn't retried here: _connect already
+    waits locks out (busy_timeout, _enable_wal's own retry), and stacking
+    another retry on top could hold the event loop for ~20 s (#1891).
+    Raises the last error past the deadline."""
     deadline = time.monotonic() + _OPEN_RETRY_SECONDS
     while True:
         try:
             return _connect(db_path)
         except sqlite3.OperationalError as e:
-            message = str(e)
-            if "disk I/O error" not in message and "locked" not in message:
+            if "disk I/O error" not in str(e):
                 raise
             if time.monotonic() >= deadline:
                 raise
             time.sleep(0.01)
 
 
+def _file_identity(path: str) -> tuple[int, int] | None:
+    """(st_dev, st_ino) of `path`, or None when it can't be stated. _open
+    rechecks this just before deleting a corrupt cache file, so one another
+    process deleted and recreated in between is left alone (#1891)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def _read_only_uri(path: str) -> str:
+    """A file: URI that opens `path` read-only (mode=ro), so the corruption
+    check can never create the file or write to it (#1891)."""
+    return pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro"
+
+
 def _file_reads_corrupt(db_path: str) -> bool:
     """Whether a fresh connection opens the file and reads it as corrupt — the
     only condition under which _open deletes the shared file (#1882). A check
     that fails with a lock or an I/O error doesn't count: that failure may
-    belong to another process's live connection, not to the file."""
+    belong to another process's live connection, not to the file.
+
+    The check opens read-only (mode=ro) and skips a path that has become a
+    symlink, so it can never create a file or follow into one _prepare
+    hasn't vetted (#1891)."""
+    if os.path.islink(db_path):
+        return False
     try:
-        conn = sqlite3.connect(db_path)
+        conn = sqlite3.connect(_read_only_uri(db_path), uri=True)
     except sqlite3.OperationalError:
         return False
     except sqlite3.Error:
@@ -316,18 +342,43 @@ def _open(db_path: str) -> sqlite3.Connection:
         else:
             try:
                 return _connect_retrying(db_path)
-            except (OSError, sqlite3.Error) as retry_exc:
+            except OSError as retry_exc:
+                # The file became one _prepare refuses (another user's, a
+                # symlink) between the failed open and the retry. It isn't
+                # ours to check or delete — never reach the corruption gate
+                # with it (#1891).
+                logger.warning(
+                    "Cache file not usable on retry (%s), falling back to :memory:",
+                    retry_exc,
+                )
+                return _connect(":memory:")
+            except sqlite3.Error as retry_exc:
                 exc = retry_exc
+            was = _file_identity(db_path)
             if _file_reads_corrupt(db_path):
-                for suffix in ("", "-shm", "-wal"):
-                    path = db_path + suffix
-                    with contextlib.suppress(OSError):
-                        os.remove(path)
-                logger.warning("Cache file corrupt (%s), deleted and retrying: %s", exc, db_path)
-                try:
-                    return _connect(db_path)
-                except (OSError, sqlite3.Error) as exc2:
-                    logger.warning("Cache file still unusable (%s), falling back to :memory:", exc2)
+                if _file_identity(db_path) != was:
+                    # Another process deleted the corrupt file and recreated
+                    # it while this process read it — the new file isn't
+                    # corrupt and must survive (#1891).
+                    logger.warning(
+                        "Cache file was replaced by another process while it read "
+                        "as corrupt, not deleting the new file, falling back to :memory: %s",
+                        db_path,
+                    )
+                else:
+                    for suffix in ("", "-shm", "-wal"):
+                        path = db_path + suffix
+                        with contextlib.suppress(OSError):
+                            os.remove(path)
+                    logger.warning(
+                        "Cache file corrupt (%s), deleted and retrying: %s", exc, db_path
+                    )
+                    try:
+                        return _connect(db_path)
+                    except (OSError, sqlite3.Error) as exc2:
+                        logger.warning(
+                            "Cache file still unusable (%s), falling back to :memory:", exc2
+                        )
             else:
                 logger.warning(
                     "Cache open failed (%s), the file passes quick_check, not deleting it, "
