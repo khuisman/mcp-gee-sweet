@@ -1,3 +1,22 @@
+"""Calendar API tools.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Calendar API tools. `respond_to_event` (#1207) changes only the signed-in account's own
+attendee entry: the one marked `self` whose address is the id of the account's `primary`
+calendar (`_get_cached_calendar`, shared with `get_calendar`). `self` marks the entry of
+the calendar the event was read from, so on a calendar shared with the account it's the
+owner's, which is refused, never answered for them. The write sends that one entry with
+`attendeesOmitted: true`, which leaves every other guest's entry alone, even for an
+organizer (checked live). It sends the entry whole, changed only in `responseStatus` and
+`comment`, since Google drops a field the entry leaves out (`optional`, `comment`;
+checked live), and conditionally on the read's etag (`If-Match`), so a stale copy can't
+undo a change made since; a 412 re-reads, up to `_RESPOND_ATTEMPTS`. Never patch
+`attendees` without `attendeesOmitted`: that replaces the whole guest list.
+"""
+
 import asyncio
 import logging
 import os

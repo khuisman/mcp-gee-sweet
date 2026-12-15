@@ -1,3 +1,28 @@
+"""Sheets structure tools: tabs, rows and columns, formatting, validation, charts.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Sheet structure (`list_sheets`, `copy_sheet`, `rename_sheet`, `create_sheet`,
+`delete_sheet`, `add_rows_or_columns`, `delete_rows_or_columns`, `hide_rows_or_columns`,
+`resize_rows_or_columns`, `format_cells`, `update_borders`, `add_data_validation`,
+`get_data_validation`, `clear_data_validation`, `merge_cells`, `unmerge_cells`,
+`freeze`, `update_sheet_properties`, `sort_range`, `add_chart`). `copy_sheet` with no
+`destination_spreadsheet_id`, or with `spreadsheet_id` as its destination, goes through
+`_duplicate_sheet`; one with another destination goes through `_copy_sheet_to`, whose
+`copyTo` always appends, so a `new_name` or `insert_index` the copy didn't get is set in
+one `updateSheetProperties` after it. Both paths return `_new_sheet_result`'s `{sheetId,
+title, index, spreadsheetId}`. The copy lands before that update can be refused, so
+`_copy_sheet_to` checks first whatever would refuse it: a negative `insert_index`, and a
+`new_name` the destination already has (compared through `_tab_name_key`, ignoring case,
+as Sheets does). An `insert_index` at or past the end leaves the copy last instead of
+moving it, since a move past the end is refused. If the update fails anyway,
+`_delete_orphan_copy` deletes the copy before the error is raised, so a failed call
+leaves no tab behind (#1526, `docs/design/tool-reduction.md`
+(docs/design/tool-reduction.md#implementation-notes-1526)).
+"""
+
 import logging
 import textwrap
 from contextlib import nullcontext
