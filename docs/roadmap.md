@@ -709,7 +709,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 **Feature set**
 
 - [ ] Docs: read every tab of a multi-tab document, and let writes target a tab ([#1203](https://github.com/khuisman/mcp-gee-sweet/issues/1203))
-- [ ] Docs: find and replace text (`replace_doc_text`), including multi-placeholder replacement ([#1204](https://github.com/khuisman/mcp-gee-sweet/issues/1204))
+- [ ] Docs: find and replace text (`replace_doc_text`), including multi-placeholder replacement. Lane A (maintainer, 2026-12-15) ([#1204](https://github.com/khuisman/mcp-gee-sweet/issues/1204))
 - [x] Gmail: forward a message (`forward_message`) ([#1206](https://github.com/khuisman/mcp-gee-sweet/issues/1206)) (PR #1873)
 - [x] Calendar: respond to an invitation (`respond_to_event`) ([#1207](https://github.com/khuisman/mcp-gee-sweet/issues/1207)) (PR #1894)
 - [ ] Calendar: conference data, auto-create a Google Meet link on events. Moved from Tier 3 (`v1.0`) 2026-10-24 ([#161](https://github.com/khuisman/mcp-gee-sweet/issues/161))
