@@ -6,6 +6,7 @@ import weakref
 from datetime import UTC, datetime
 from typing import Any
 
+from googleapiclient.errors import HttpError
 from mcp.types import ToolAnnotations
 
 from ..auth import INJECTED, ToolContext, execute_in_thread
@@ -209,6 +210,60 @@ async def _get_cached_calendar_list(lc) -> list[dict[str, Any]]:
     return calendars
 
 
+async def _get_cached_calendar(lc, calendar_id: str) -> dict[str, Any]:
+    """Cache-first calendarList().get(), shaped for callers.
+
+    Shared by get_calendar and respond_to_event, which reads the signed-in
+    account's own address as the id of `primary`. Propagates any fetch error
+    to the caller."""
+    cache = lc.calendar_cache
+    cached = cache.get(calendar_id)
+    if cached is not None:
+        return cached
+
+    epoch = cache.snapshot_epoch()
+    c = await execute_in_thread(
+        lc.calendar_service.calendarList().get(calendarId=calendar_id).execute,
+        lc.calendar_service,
+    )
+    result = {
+        "id": c["id"],
+        "summary": c.get("summary", ""),
+        "description": c.get("description"),
+        "time_zone": c.get("timeZone"),
+        "access_role": c.get("accessRole"),
+        "primary": c.get("primary", False),
+    }
+    cache.store(calendar_id, result, epoch=epoch)
+    return result
+
+
+# respond_to_event's answers and send_updates values, as the API spells them.
+_EVENT_RESPONSES = ("accepted", "declined", "tentative")
+_SEND_UPDATES = ("all", "externalOnly", "none")
+
+# How many times respond_to_event re-reads the event after a 412: the event
+# changed between its read and its write, so the write carried a stale copy of
+# the attendee entry and was refused.
+_RESPOND_ATTEMPTS = 3
+
+
+def _not_attendee_error(event: dict[str, Any], calendar_id: str) -> str:
+    """respond_to_event's message for an event with no attendee entry for the
+    calendar it was read from. An organizer with no entry of their own gets
+    their own message, since they sent the invitation rather than received it."""
+    if (event.get("organizer") or {}).get("self"):
+        return (
+            f"You organize this event on calendar '{calendar_id}' but aren't on its "
+            "guest list, so there's no invitation to answer. Nothing was changed."
+        )
+    return (
+        f"You aren't a guest of this event on calendar '{calendar_id}', so there's no "
+        "invitation to answer. respond_to_event doesn't add you as a guest. "
+        "Nothing was changed."
+    )
+
+
 def _summary_by_id(calendars: list[dict[str, Any]]) -> dict[str, str]:
     """Map calendar id to summary for a shaped calendar list (from
     _get_cached_calendar_list). Shared by find_free_slots and list_all_events so
@@ -310,31 +365,10 @@ def register(tool):
             Calendar metadata: id, summary, description, time_zone, access_role, primary.
         """
         lc = ctx.request_context.lifespan_context
-        cache = lc.calendar_cache
-
-        cached = cache.get(calendar_id)
-        if cached is not None:
-            return cached
-
-        epoch = cache.snapshot_epoch()
         try:
-            c = await execute_in_thread(
-                lc.calendar_service.calendarList().get(calendarId=calendar_id).execute,
-                lc.calendar_service,
-            )
+            return await _get_cached_calendar(lc, calendar_id)
         except Exception as e:
             return {"error": str(e)}
-
-        result = {
-            "id": c["id"],
-            "summary": c.get("summary", ""),
-            "description": c.get("description"),
-            "time_zone": c.get("timeZone"),
-            "access_role": c.get("accessRole"),
-            "primary": c.get("primary", False),
-        }
-        cache.store(calendar_id, result, epoch=epoch)
-        return result
 
     @tool(annotations=ToolAnnotations(title="Create Calendar", destructive_hint=True))
     async def create_calendar(
@@ -991,6 +1025,147 @@ def register(tool):
 
         logger.debug("Deleted event %s from calendar %s", event_id, calendar_id)
         return {"calendar_id": calendar_id, "event_id": event_id, "action": "deleted"}
+
+    @tool(
+        annotations=ToolAnnotations(
+            title="Respond To Event", destructive_hint=False, idempotent_hint=True
+        )
+    )
+    async def respond_to_event(
+        calendar_id: str,
+        event_id: str,
+        response: str,
+        comment: NullableText = None,
+        send_updates: NullableRef = None,
+        ctx: ToolContext = INJECTED,
+    ) -> dict[str, Any]:
+        """
+        Answer an invitation: accept, decline or mark tentative. Only the signed-in
+        account's own guest entry changes; every other guest's entry and response
+        is left exactly as it was.
+
+        **Recurring events** — pass an instance event ID (e.g.
+        "base_id_20260601T100000Z", from list_events) to answer that one
+        occurrence, or the recurring event's own ID (from
+        list_events(expand_recurring=False)) to answer the whole series.
+        Answering the series also replaces an answer given to one occurrence.
+
+        Args:
+            calendar_id: The calendar the invitation is on, usually 'primary'. It
+                         must be the signed-in account's own: an event read from
+                         someone else's calendar can't be answered for them.
+            event_id: The event ID (an instance ID for one occurrence of a
+                      recurring event, the recurring event's ID for the series).
+            response: 'accepted', 'declined' or 'tentative'.
+            comment: Optional note sent with the answer. Pass "" to clear a
+                     note given before; omit it to keep it.
+            send_updates: Who Google emails about the answer: 'all',
+                          'externalOnly' or 'none'. Omit it for Google's own
+                          default.
+
+        Returns:
+            calendar_id, event_id, summary, start, end, attendee_email (the guest
+            entry answered), response, comment, html_link. An event the signed-in
+            account isn't a guest of returns {"error": ...} and changes nothing;
+            the account is never added as a guest.
+        """
+        lc = ctx.request_context.lifespan_context
+
+        if response not in _EVENT_RESPONSES:
+            return {
+                "error": f"Invalid response '{response}'. "
+                f"Must be one of: {', '.join(_EVENT_RESPONSES)}"
+            }
+        if send_updates is not None and send_updates not in _SEND_UPDATES:
+            return {
+                "error": f"Invalid send_updates '{send_updates}'. "
+                f"Must be one of: {', '.join(_SEND_UPDATES)}"
+            }
+
+        try:
+            own_address = (await _get_cached_calendar(lc, "primary"))["id"]
+        except Exception as e:
+            return {
+                "error": "Couldn't read the signed-in account's own address "
+                f"(its 'primary' calendar), so nothing was answered: {e!s}"
+            }
+
+        patch_kwargs: dict[str, Any] = {"calendarId": calendar_id, "eventId": event_id}
+        if send_updates is not None:
+            patch_kwargs["sendUpdates"] = send_updates
+
+        # No cache invalidation: calendar_cache holds no event data (#1265).
+        for _ in range(_RESPOND_ATTEMPTS):
+            try:
+                event = await execute_in_thread(
+                    lc.calendar_service.events()
+                    .get(calendarId=calendar_id, eventId=event_id)
+                    .execute,
+                    lc.calendar_service,
+                )
+            except Exception as e:
+                return {"error": str(e)}
+
+            own = next((a for a in event.get("attendees") or [] if a.get("self")), None)
+            if own is None:
+                return {"error": _not_attendee_error(event, calendar_id)}
+            if (own.get("email") or "").lower() != own_address.lower():
+                return {
+                    "error": f"On calendar '{calendar_id}' this event's invitation is "
+                    f"addressed to {own.get('email')}, not to the signed-in account "
+                    f"({own_address}). respond_to_event only answers as the signed-in "
+                    "account. Nothing was changed."
+                }
+
+            # The whole entry goes back, changed only in the answer: Google drops
+            # any field of the entry the write leaves out (checked live). With
+            # attendeesOmitted, the other guests' entries aren't part of the write.
+            entry = dict(own)
+            entry["responseStatus"] = response
+            if comment is not None:
+                entry["comment"] = comment
+            request = lc.calendar_service.events().patch(
+                **patch_kwargs, body={"attendeesOmitted": True, "attendees": [entry]}
+            )
+            # The entry is a copy of what was just read, so the write must land on
+            # that same version of the event, or it would undo a change made since.
+            if etag := event.get("etag"):
+                request.headers["If-Match"] = etag
+            try:
+                updated = await execute_in_thread(request.execute, lc.calendar_service)
+            except HttpError as e:
+                if e.resp.status == 412:
+                    continue
+                return {"error": str(e)}
+            except Exception as e:
+                return {"error": str(e)}
+            break
+        else:
+            return {
+                "error": f"The event kept changing while it was being answered "
+                f"({_RESPOND_ATTEMPTS} attempts), so nothing was changed. Try again."
+            }
+
+        answered = next((a for a in updated.get("attendees") or [] if a.get("self")), {})
+        if answered.get("responseStatus") != response:
+            return {
+                "error": f"Google accepted the write but the response reads "
+                f"'{answered.get('responseStatus')}', not '{response}'.",
+                "response": answered.get("responseStatus"),
+            }
+
+        logger.debug("Answered event %s in calendar %s: %s", event_id, calendar_id, response)
+        return {
+            "calendar_id": calendar_id,
+            "event_id": updated.get("id", event_id),
+            "summary": updated.get("summary", ""),
+            "start": _event_time(updated, "start"),
+            "end": _event_time(updated, "end"),
+            "attendee_email": answered.get("email"),
+            "response": answered.get("responseStatus"),
+            "comment": answered.get("comment"),
+            "html_link": updated.get("htmlLink"),
+        }
 
     @tool(annotations=ToolAnnotations(title="Find Free Slots", read_only_hint=True), default=True)
     async def find_free_slots(
