@@ -9043,6 +9043,8 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 
 **Cleanup:** `delete_file` `{DOC}` and `{TEMPLATE}`
 
+**Result (2026-12-15) ✅ PASS — Sky, PR #1901 round 1 (`65742b08`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`; `{TEMPLATE}` and `{DOC}` in the fixture folder. Step 1 returned exactly the listed result in one call: counts 2, 1, 1, 5, 0, `total_occurrences: 9`, no `error`. Step 2 read `Dear Ada,` / `Your order ships on **May 1**. Track it [here for Ada](https://example.com/track).` / `bar bar bar bar bar` / `Regards, The Shop`, with no `{{` left. Step 3: the template was unchanged. Visual (account check passed on the fixture doc's title; capture URL-verified on `{DOC}`): `May 1` bold, `here for Ada` one blue underlined link. Both docs trashed.
+
 ### TC-DOC311: Case-sensitive by default; `case_sensitive=False` matches any mix of case; pairs apply in order (#1204) ⚠️ destructive
 
 **Steps**
@@ -9059,6 +9061,8 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 - Step 5 reads `fish bird bird bird`.
 
 **Cleanup:** `delete_file` `{DOC}`
+
+**Result (2026-12-15) ✅ PASS — Sky, PR #1901 round 1 (`65742b08`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`. Step 2: `occurrences: 1`. Step 3: `occurrences: 3`. Step 4: `1` and `1`. Step 5 read `fish bird bird bird`. Before cleanup, an extra probe of two docstring claims no case covers: `[{"find": "fish ", "replace": "fish\n"}, {"find": "bird ", "replace": ""}]` reported 1 and 2, and the doc then read `fish` and `bird` as two paragraphs, so a `"\n"` starts a paragraph and `""` deletes each match. Every read after a write showed the new text (the doc cache was invalidated). Doc trashed.
 
 ### TC-DOC312: Headers, footers and every tab by default; `tab_ids` limits to the tabs named, not their child tabs; an unknown tab ID is refused (#1204) ⚠️ destructive
 
@@ -9085,6 +9089,8 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 
 **Cleanup:** `delete_file` `{DOC}`
 
+**Result (2026-12-15) ✅ PASS — Sky, PR #1901 round 1 (`65742b08`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`. Setup step 3 ran from a fresh interpreter (`auth._oauth_creds()`): `addDocumentTab` for `Second`, then `Child` with `parentTabId` set to `Second`, then `insertText` into each. After each step, every tab was read from that interpreter with `documents.get(includeTabsContent=True)`, since `get_doc_as_markdown` reads only the first tab. Step 1 returned the listed error. Step 2: `occurrences: 1`; the read showed `Second RR`, `Child QQ`, `Body QQ`, `Header QQ` (so step 1 had changed nothing). Step 3: `1`. Step 4: `2`. Step 5: `4`; the read showed `Body SS`, `Header SS`, `Second SS`, `Child SS`. Doc trashed.
+
 ### TC-DOC313: Malformed input is refused before any call (#1204)
 
 **Steps** (any doc ID, e.g. `{DOC_ID}`)
@@ -9099,3 +9105,5 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 - Step 3: `{"error": "replacements[0] has unknown key(s) replace_with; each pair takes only 'find' and 'replace'"}`
 - Step 4: `{"error": "tab_ids is empty; omit it to replace in every tab"}` (Docs reads an empty `tabIds` as no tab and silently changes nothing)
 - The doc is unchanged after all four.
+
+**Result (2026-12-15) ✅ PASS — Sky, PR #1901 round 1 (`65742b08`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, on the fixture doc. Each of the four steps returned exactly the error the case lists, with no Docs call made (every check runs before the service is touched).
