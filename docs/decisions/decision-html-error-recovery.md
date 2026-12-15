@@ -98,7 +98,7 @@ Pillow, `decision-pillow-image-dependency.md`). justhtml avoids a compiled depen
 young.
 
 **Pros:** correct by construction; deletes most of the hand-written state. Many of
-`html_parser.py`'s invariants in `CLAUDE.md` exist only because the parser sees tags one at
+`html_parser.py`'s invariants (its module docstring) exist only because the parser sees tags one at
 a time (resumed segments, `_block_stack` frames, stale frames matched by list ids, the
 inline-tag-depth bare-text rule) and become plain tree structure.
 **Cons:** a rewrite of a ~1,400-line module with a long incident history. Output on
