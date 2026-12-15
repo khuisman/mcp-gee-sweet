@@ -45,8 +45,6 @@ _version_logger.addHandler(_version_handler)
 _O_NOFOLLOW: int = getattr(os, "O_NOFOLLOW", 0)
 _O_NONBLOCK: int = getattr(os, "O_NONBLOCK", 0)
 _STDOUT_FD, _STDERR_FD = 1, 2
-# How many times _open_log retries a create that lost a race to another creator.
-_CREATE_ATTEMPTS = 3
 
 
 def _std_streams() -> dict[int, os.stat_result]:
@@ -75,29 +73,6 @@ def _std_stream_blocking() -> dict[int, bool]:
     return modes
 
 
-def _open_log(path: str) -> int:
-    """Open ``path`` for appending without creating anything through a link:
-    an existing file is opened without ``O_CREAT``, and a missing one is
-    created ``O_CREAT | O_EXCL``, which never follows a link at the path. A
-    create that finds the file already there (another creator won the race)
-    tries the plain open again."""
-    flags = os.O_WRONLY | os.O_APPEND | _O_NONBLOCK | _O_NOFOLLOW
-    for _ in range(_CREATE_ATTEMPTS):
-        try:
-            return os.open(path, flags)
-        except FileNotFoundError:
-            pass
-        try:
-            return os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            # A dangling link is there but not openable (Windows, which has
-            # no O_NOFOLLOW to report it as ELOOP): name it.
-            if os.path.islink(path):
-                raise OSError(errno.ELOOP, "the path is a symlink") from None
-            continue
-    raise OSError(errno.EEXIST, "the file kept being replaced while it was opened")
-
-
 def _log_stream(path: str, name: str) -> TextIO:
     """Open a ``LOG_FILE``/``ACCESS_LOG_FILE`` path for appending, refusing
     anything but this user's own regular file, a character device, or the
@@ -116,10 +91,12 @@ def _log_stream(path: str, name: str) -> TextIO:
       (macOS's ``/tmp`` is itself one), documented in known-limitations.md.
       Windows has no ``O_NOFOLLOW``, so there the path is lstat-checked before
       the open and again after it, and the opened file must be the one the
-      path names (``samestat``), so a link swapped in between is refused.
-    - Nothing is created through a link (``_open_log``): a missing file is
-      created ``O_CREAT | O_EXCL``, which fails on any link at the path, so a
-      link swapped in on Windows can't leave its target behind.
+      path names (``samestat``), so a link swapped in between is refused
+      before anything is written. A dangling link swapped in there still
+      leaves an empty file at its target: Windows' create follows a link, and
+      so does its ``O_EXCL`` (PR #1900 round 2, Windows CI). That is
+      documented in known-limitations.md, not undone, since deleting it would
+      race a second swap.
     - A new file is created ``0600`` (#1874): the documented
       ``/tmp/mcp-gee-sweet.log`` came out ``0644``, readable by every local
       user. An existing one with group or other bits is set to ``0600`` too,
@@ -169,7 +146,11 @@ def _log_stream(path: str, name: str) -> TextIO:
     fd = None
     try:
         try:
-            fd = _open_log(path)
+            fd = os.open(
+                path,
+                os.O_WRONLY | os.O_CREAT | os.O_APPEND | _O_NONBLOCK | _O_NOFOLLOW,
+                0o600,
+            )
         except OSError as e:
             if e.errno != errno.ELOOP or not _O_NOFOLLOW:
                 raise

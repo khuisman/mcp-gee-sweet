@@ -2180,11 +2180,13 @@ class TestLogStream:
             _log_stream(str(log), "LOG_FILE")
         assert real.read_text() == "before\n"
 
-    def test_without_nofollow_a_dangling_link_swapped_in_creates_nothing(
+    def test_without_nofollow_a_dangling_link_swapped_in_gets_no_log_text(
         self, tmp_path, monkeypatch
     ):
-        # The O_CREAT open used to create the link's target before the
-        # post-open check refused it (PR #1900 round 1).
+        # The create follows the link (on Windows with O_EXCL too: PR #1900
+        # round 2), leaving an empty file at its target, a documented known
+        # limitation. What the post-open check guarantees is the refusal
+        # before anything is written.
         monkeypatch.setattr(server, "_O_NOFOLLOW", 0)
         target = tmp_path / "elsewhere.txt"
         log = tmp_path / "app.log"
@@ -2200,7 +2202,7 @@ class TestLogStream:
         monkeypatch.setattr(os, "open", swapping_open)
         with pytest.raises(SystemExit, match="the path is a symlink"):
             _log_stream(str(log), "LOG_FILE")
-        assert not target.exists()
+        assert not target.exists() or target.read_bytes() == b""
 
     def test_a_dangling_symlink_is_refused_as_a_symlink(self, tmp_path):
         target = tmp_path / "elsewhere.txt"
