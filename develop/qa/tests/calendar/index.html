@@ -2489,6 +2489,78 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#respond_to_event" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        respond_to_event
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="respond_to_event">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#tc-cal89-accept-decline-and-tentative-change-only-the-accounts-own-entry-the-comment-is-saved-kept-and-cleared-1207-destructive-requires-oauth" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-CAL89: Accept, decline and tentative change only the account's own entry; the comment is saved, kept and cleared (#1207) ⚠️ destructive ⚠️ requires-oauth
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tc-cal90-one-occurrence-of-a-recurring-event-is-answered-alone-the-series-id-answers-the-series-1207-destructive-requires-oauth" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-CAL90: One occurrence of a recurring event is answered alone; the series ID answers the series (#1207) ⚠️ destructive ⚠️ requires-oauth
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tc-cal91-an-event-the-account-isnt-a-guest-of-or-invalid-arguments-return-an-error-and-change-nothing-1207-destructive-requires-oauth" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-CAL91: An event the account isn't a guest of, or invalid arguments, return an error and change nothing (#1207) ⚠️ destructive ⚠️ requires-oauth
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tc-cal92-answering-a-real-invitation-from-another-account-keeps-the-organizers-and-the-other-guests-responses-1207-destructive-requires-oauth-cross-mailbox" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-CAL92: Answering a real invitation from another account keeps the organizer's and the other guests' responses (#1207) ⚠️ destructive ⚠️ requires-oauth ⚠️ cross-mailbox
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tc-cal93-respond_to_events-request-handling-1207-unit-test" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-CAL93: respond_to_event's request handling (#1207) (unit test)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -4348,6 +4420,98 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 <p><strong>Result (2026-12-08) ✅ PASS — PR #1819 QA round 1 (Sky) @ 3febc604, <code>mcp-gee-sweet-sky</code> (OAuth)</strong> — every step as written. Step 2: busy <code>21:00:00Z</code>–<code>22:00:00Z</code>, free slots <code>09:00-07:00</code>–<code>14:00-07:00</code> and <code>15:00-07:00</code>–<code>17:00-07:00</code> (the 15:00–17:00 slot #1791 dropped is back). Step 3: busy <code>14:00-07:00</code>–<code>15:00-07:00</code>, same two slots. Step 4: <code>16:00Z</code>–<code>21:00Z</code> and <code>22:00Z</code>–<code>2030-04-02T00:00Z</code>, all ending <code>Z</code>. Step 5: <code>{"error": "not an RFC 3339 date-time: '2030-04-01T09:00:00'. Use RFC 3339 with an offset, ..."}</code>, no <code>busy</code>. Event deleted. Also run outside the steps: an impossible date in <code>time_max</code> (<code>2030-02-30T17:00:00-07:00</code>) returned <code>{"error": "day is out of range for month. Use RFC 3339 with an offset, ..."}</code>. That message names neither bound and tells the caller to add an offset they already gave (sent back in round 1).</p>
 <p><strong>Result (2026-12-08) ✅ PASS — PR #1819 QA round 2 (Sky) @ 10d14280, <code>mcp-gee-sweet-sky</code> (OAuth)</strong> — every step as written. Steps 2–4: the same busy periods and free slots as round 1. Step 5: <code>{"error": "time_min: not an RFC 3339 date-time: '2030-04-01T09:00:00'. Use RFC 3339 with an offset, ..."}</code>. Step 6: exactly <code>{"error": "time_max: day is out of range for month: '2030-02-30T17:00:00-07:00'"}</code>, with no format hint. Also run outside the steps: <code>time_min="2030-04-01T25:00:00-07:00"</code> returned <code>time_min: hour must be in 0..23: '…'</code>, and <code>time_max="…T17:00:00+24:00"</code> returned <code>time_max: offset must be a timedelta strictly between …: '…'</code>. Both name the bound and the value. Event deleted.</p>
 <hr />
+<h2 id="respond_to_event"><code>respond_to_event</code><a class="headerlink" href="#respond_to_event" title="Permanent link">&para;</a></h2>
+<p>Every case here runs on the OAuth server: a service account can't be invited (<code>forbiddenForServiceAccounts</code>) and has no primary calendar. <code>{QA}</code> is <code>TEST_GMAIL_ADDRESS</code>, the OAuth account itself, and <code>{SENDER}</code> is <code>TEST_GMAIL_SENDER_ADDRESS</code> (see <code>gmail.md</code>). The <code>@example.com</code> guests are never emailed: <code>create_event</code> sends no invitations, and every <code>respond_to_event</code> call below passes <code>send_updates="none"</code>.</p>
+<h3 id="tc-cal89-accept-decline-and-tentative-change-only-the-accounts-own-entry-the-comment-is-saved-kept-and-cleared-1207-destructive-requires-oauth">TC-CAL89: Accept, decline and tentative change only the account's own entry; the comment is saved, kept and cleared (#1207) ⚠️ destructive ⚠️ requires-oauth<a class="headerlink" href="#tc-cal89-accept-decline-and-tentative-change-only-the-accounts-own-entry-the-comment-is-saved-kept-and-cleared-1207-destructive-requires-oauth" title="Permanent link">&para;</a></h3>
+<p><strong>Prompt</strong></p>
+<blockquote>
+<p>(none: the steps below are tool calls)</p>
+</blockquote>
+<p><strong>Steps</strong>
+1. <code>create_event(calendar_id="primary", summary="TC-CAL89 invite", start="2030-05-01T10:00:00Z", end="2030-05-01T10:30:00Z", attendees=[{QA}, "tc-cal89-a@example.com", "tc-cal89-b@example.com"])</code>. Record its <code>id</code> as <code>{EVENT_A}</code>
+2. <code>get_event(calendar_id="primary", event_id={EVENT_A})</code>. Record every attendee's <code>response</code>
+3. <code>respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="accepted", send_updates="none")</code>
+4. <code>respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="declined", comment="TC-CAL89 note", send_updates="none")</code>
+5. <code>respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="tentative", send_updates="none")</code>
+6. <code>respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="tentative", comment="", send_updates="none")</code>
+7. <code>get_event(calendar_id="primary", event_id={EVENT_A})</code></p>
+<p><strong>Checks</strong>
+- Step 3: <code>response: "accepted"</code>, <code>attendee_email</code> is <code>{QA}</code>, <code>event_id</code> is <code>{EVENT_A}</code>
+- Step 4: <code>response: "declined"</code>, <code>comment: "TC-CAL89 note"</code>
+- Step 5: <code>response: "tentative"</code>, and <code>comment</code> is still <code>"TC-CAL89 note"</code> (omitting <code>comment</code> keeps it)
+- Step 6: <code>comment</code> is <code>null</code> (<code>""</code> clears it)
+- Step 7: <code>{QA}</code>'s <code>response</code> is <code>tentative</code>; both <code>@example.com</code> guests are still listed, with the same <code>response</code> as in step 2; no attendee was added or dropped</p>
+<p><strong>Cleanup:</strong> <code>delete_event</code> for <code>{EVENT_A}</code>.</p>
+<p><strong>Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6, <code>mcp-gee-sweet-kit</code> (OAuth)</strong> — every step as written. Step 2: all three guests <code>needsAction</code>. Steps 3–6 returned <code>accepted</code> (comment <code>null</code>), <code>declined</code> with <code>"TC-CAL89 note"</code>, <code>tentative</code> still carrying <code>"TC-CAL89 note"</code>, then <code>tentative</code> with comment <code>null</code>; <code>attendee_email</code> was <code>{QA}</code> each time. Step 7: <code>{QA}</code> <code>tentative</code>, both <code>@example.com</code> guests <code>needsAction</code>, three attendees as created. Every write's response carried the <code>self</code> entry. Also run outside the steps: an event on primary whose only <code>{QA}</code>-side guest was <code>{QA}</code>'s own plus-address (<code>{QA+tc-cal89}</code>) returned the organizer error: Google doesn't mark an organizer's own plus-address <code>self</code>. Event deleted.</p>
+<hr />
+<h3 id="tc-cal90-one-occurrence-of-a-recurring-event-is-answered-alone-the-series-id-answers-the-series-1207-destructive-requires-oauth">TC-CAL90: One occurrence of a recurring event is answered alone; the series ID answers the series (#1207) ⚠️ destructive ⚠️ requires-oauth<a class="headerlink" href="#tc-cal90-one-occurrence-of-a-recurring-event-is-answered-alone-the-series-id-answers-the-series-1207-destructive-requires-oauth" title="Permanent link">&para;</a></h3>
+<p><strong>Prompt</strong></p>
+<blockquote>
+<p>(none: the steps below are tool calls)</p>
+</blockquote>
+<p><strong>Steps</strong>
+1. <code>create_event(calendar_id="primary", summary="TC-CAL90 series", start="2030-05-06T10:00:00Z", end="2030-05-06T10:30:00Z", timezone="UTC", recurrence=["RRULE:FREQ=DAILY;COUNT=3"], attendees=[{QA}, "tc-cal90-a@example.com", "tc-cal90-b@example.com"])</code>. Record its <code>id</code> as <code>{SERIES}</code>
+2. <code>list_events(calendar_id="primary", time_min="2030-05-06T00:00:00Z", time_max="2030-05-09T00:00:00Z", query="TC-CAL90")</code>. Record the second occurrence's <code>id</code> (ending <code>_20300507T100000Z</code>) as <code>{INSTANCE}</code>
+3. <code>respond_to_event(calendar_id="primary", event_id={INSTANCE}, response="declined", comment="only the 7th", send_updates="none")</code>
+4. Repeat step 2's <code>list_events</code>
+5. <code>respond_to_event(calendar_id="primary", event_id={SERIES}, response="accepted", send_updates="none")</code>
+6. Repeat step 2's <code>list_events</code></p>
+<p><strong>Checks</strong>
+- Step 3: <code>response: "declined"</code>, <code>event_id</code> is <code>{INSTANCE}</code>
+- Step 4: on the 7th, <code>{QA}</code> is <code>declined</code>; on the 6th and 8th, <code>{QA}</code> is still <code>needsAction</code>; the <code>@example.com</code> guests are <code>needsAction</code> on all three
+- Step 5: <code>response: "accepted"</code>, <code>event_id</code> is <code>{SERIES}</code>
+- Step 6: <code>{QA}</code> is <code>accepted</code> on all three occurrences, the 7th included (answering the series replaces an answer given to one occurrence, as the docstring says); the other guests are unchanged</p>
+<p><strong>Cleanup:</strong> <code>delete_event</code> for <code>{SERIES}</code>.</p>
+<p><strong>Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6, <code>mcp-gee-sweet-kit</code> (OAuth)</strong> — every step as written. Step 3: <code>declined</code>, <code>comment: "only the 7th"</code>, <code>event_id</code> the <code>_20300507T100000Z</code> instance. Step 4: <code>{QA}</code> <code>declined</code> on the 7th only, <code>needsAction</code> on the 6th and 8th; both <code>@example.com</code> guests <code>needsAction</code> on all three. Step 5: <code>accepted</code>, <code>event_id</code> the series ID. Step 6: <code>{QA}</code> <code>accepted</code> on all three, the 7th included; other guests unchanged. Series deleted.</p>
+<hr />
+<h3 id="tc-cal91-an-event-the-account-isnt-a-guest-of-or-invalid-arguments-return-an-error-and-change-nothing-1207-destructive-requires-oauth">TC-CAL91: An event the account isn't a guest of, or invalid arguments, return an error and change nothing (#1207) ⚠️ destructive ⚠️ requires-oauth<a class="headerlink" href="#tc-cal91-an-event-the-account-isnt-a-guest-of-or-invalid-arguments-return-an-error-and-change-nothing-1207-destructive-requires-oauth" title="Permanent link">&para;</a></h3>
+<p><strong>Prompt</strong></p>
+<blockquote>
+<p>(none: the steps below are tool calls)</p>
+</blockquote>
+<p><strong>Steps</strong>
+1. <code>create_event(calendar_id="primary", summary="TC-CAL91 not a guest", start="2030-05-12T10:00:00Z", end="2030-05-12T10:30:00Z", attendees=["tc-cal91-a@example.com", "tc-cal91-b@example.com"])</code>. Record its <code>id</code> as <code>{EVENT_A}</code>
+2. <code>respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="accepted", send_updates="none")</code>
+3. <code>create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL91 no guests", start="2030-05-12T11:00:00Z", end="2030-05-12T11:30:00Z")</code>. Record its <code>id</code> as <code>{EVENT_B}</code>
+4. <code>respond_to_event(calendar_id={CALENDAR_ID}, event_id={EVENT_B}, response="accepted", send_updates="none")</code>
+5. <code>respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="maybe")</code>
+6. <code>respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="accepted", send_updates="true")</code>
+7. <code>get_event(calendar_id="primary", event_id={EVENT_A})</code></p>
+<p><strong>Checks</strong>
+- Step 2: <code>{"error"}</code> saying the account organizes the event but isn't on its guest list, ending "Nothing was changed."
+- Step 4: <code>{"error"}</code> (either the organizer message or "You aren't a guest of this event"), ending "Nothing was changed."
+- Step 5: <code>{"error": "Invalid response 'maybe'. Must be one of: accepted, declined, tentative"}</code>
+- Step 6: <code>{"error": "Invalid send_updates 'true'. Must be one of: all, externalOnly, none"}</code>
+- Step 7: exactly the two <code>@example.com</code> guests, both <code>needsAction</code>; <code>{QA}</code> wasn't added</p>
+<p><strong>Cleanup:</strong> <code>delete_event</code> for <code>{EVENT_A}</code> and <code>{EVENT_B}</code>.</p>
+<p><strong>Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6, <code>mcp-gee-sweet-kit</code> (OAuth)</strong> — every step as written. Step 2: "You organize this event on calendar 'primary' but aren't on its guest list, so there's no invitation to answer. Nothing was changed." Step 4: the same organizer message, naming <code>{CALENDAR_ID}</code>. Steps 5 and 6: exactly the expected messages. Step 7: the two <code>@example.com</code> guests, both <code>needsAction</code>; <code>{QA}</code> not added. Both events deleted.</p>
+<hr />
+<h3 id="tc-cal92-answering-a-real-invitation-from-another-account-keeps-the-organizers-and-the-other-guests-responses-1207-destructive-requires-oauth-cross-mailbox">TC-CAL92: Answering a real invitation from another account keeps the organizer's and the other guests' responses (#1207) ⚠️ destructive ⚠️ requires-oauth ⚠️ cross-mailbox<a class="headerlink" href="#tc-cal92-answering-a-real-invitation-from-another-account-keeps-the-organizers-and-the-other-guests-responses-1207-destructive-requires-oauth-cross-mailbox" title="Permanent link">&para;</a></h3>
+<p><strong>Setup (by hand, as <code>{SENDER}</code>):</strong> in Google Calendar signed in as <code>{SENDER}</code>, create "TC-CAL92 invite" on 2030-05-20, 10:00–10:30 UTC, with guests <code>{QA}</code>, <code>tc-cal92-a@example.com</code> and <code>tc-cal92-b@example.com</code>, and send the invitation. <code>{SENDER}</code>, the organizer, is <code>accepted</code>. No tool can make this event: the QA account would be its organizer, not a guest.</p>
+<p><strong>Prompt</strong></p>
+<blockquote>
+<p>(none: the steps below are tool calls)</p>
+</blockquote>
+<p><strong>Steps</strong>
+1. <code>list_events(calendar_id="primary", time_min="2030-05-20T00:00:00Z", time_max="2030-05-21T00:00:00Z", query="TC-CAL92")</code>. Record the event's <code>id</code> as <code>{EVENT_A}</code> and every attendee's <code>response</code>
+2. <code>respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="accepted", comment="TC-CAL92 yes", send_updates="none")</code>
+3. Repeat step 1's <code>list_events</code>
+4. <code>respond_to_event(calendar_id="primary", event_id={EVENT_A}, response="declined", send_updates="none")</code>
+5. Repeat step 1's <code>list_events</code></p>
+<p><strong>Checks</strong>
+- Step 2: <code>response: "accepted"</code>, <code>comment: "TC-CAL92 yes"</code>, <code>attendee_email</code> is <code>{QA}</code>
+- Step 3: <code>{QA}</code> is <code>accepted</code>; <code>{SENDER}</code> is still <code>accepted</code> and both <code>@example.com</code> guests keep their step-1 responses; no attendee was added or dropped
+- Step 4: <code>response: "declined"</code>, <code>comment</code> still <code>"TC-CAL92 yes"</code>
+- Step 5: <code>{QA}</code> is <code>declined</code>; every other attendee as in step 1
+- By hand as <code>{SENDER}</code>: the organizer's copy of the event shows <code>{QA}</code> as declined, with the note <code>TC-CAL92 yes</code> (the answer reached the organizer, not only the guest's own copy)</p>
+<p><strong>Cleanup:</strong> as <code>{SENDER}</code>, delete the event (without notifying guests).</p>
+<p><strong>Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6, <code>mcp-gee-sweet-kit</code> (OAuth)</strong> — setup sent by the maintainer as <code>{SENDER}</code>; every step as written. Step 1: <code>{QA}</code> and both <code>@example.com</code> guests <code>needsAction</code>, <code>{SENDER}</code> <code>accepted</code>. Step 2: <code>accepted</code>, <code>comment: "TC-CAL92 yes"</code>, <code>attendee_email</code> <code>{QA}</code>. Step 3: <code>{QA}</code> <code>accepted</code>, every other attendee as in step 1, four attendees. Step 4: <code>declined</code>, comment still <code>"TC-CAL92 yes"</code>. Step 5: <code>{QA}</code> <code>declined</code>, every other attendee as in step 1. By hand as <code>{SENDER}</code> (screenshot): the organizer's copy shows <code>{QA}</code> declined with the note "TC-CAL92 yes", "1 yes, 1 no, 2 awaiting". Also run outside the steps: <code>{SENDER}</code> sent a second invitation to <code>{QA+tc-cal92}</code> alone. The invitation email reached <code>{QA}</code>'s mailbox, but Calendar never put the event on <code>{QA}</code>'s primary calendar (<code>list_events</code> over its day, no query, returned nothing), so a plus-address invitation never reaches <code>respond_to_event</code>. A Workspace alias (a second address on the account) wasn't tested.</p>
+<hr />
+<h3 id="tc-cal93-respond_to_events-request-handling-1207-unit-test">TC-CAL93: <code>respond_to_event</code>'s request handling (#1207) (unit test)<a class="headerlink" href="#tc-cal93-respond_to_events-request-handling-1207-unit-test" title="Permanent link">&para;</a></h3>
+<p><strong>Run:</strong> <code>uv run python -m pytest tests/test_calendar.py -k "TestRespondToEvent or TestGetCalendar" -q</code></p>
+<p><strong>Checks</strong>
+- All pass. They cover: only the account's own entry is sent, whole, with <code>attendeesOmitted: true</code>; the write carries the read's etag as <code>If-Match</code>, and a 412 re-reads and retries, giving up with an error after <code>_RESPOND_ATTEMPTS</code>; <code>send_updates</code> is passed through as <code>sendUpdates</code> and omitted when not given; an entry addressed to anyone but the signed-in account (a calendar shared with it) is refused; a write Google didn't keep is reported as an error</p>
+<p><strong>Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6</strong> — 27 passed, 121 deselected.</p>
 
 
 
