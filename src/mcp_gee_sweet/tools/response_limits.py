@@ -1,3 +1,22 @@
+"""The shared response-size cap for tool results.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Shared response-size safety net (`enforce_response_size_cap`,
+`write_capped_result_to_disk`, and `finish_list_page`, the shared `next_page_token` +
+cap tail of every list tool that pages, #329; `tests/test_response_limits.py`'s hint
+collector reads a `finish_list_page` call's `page_param` as its hint); imported
+cross-package the same way `tools/drive/__init__.py`'s `_quota_error_text` is. Cap
+configured via `MAX_TOOL_RESPONSE_CHARS` (see `docs/configuration.md` for the current
+default — raised in issue #519 after live-testing found the client-connection-death
+failure mode it defends against no longer reproduces at the old default's scale, kept as
+defense-in-depth for other/untested MCP clients); see
+`docs/decisions/decision-response-size-cap-generalization.md` and
+`docs/decisions/decision-response-size-cap-reevaluation-519.md`
+"""
+
 import asyncio
 import json
 import os

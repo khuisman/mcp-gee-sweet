@@ -1,3 +1,16 @@
+"""A1-notation and range helpers shared by the Sheets tools.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+A1 notation helpers (`_parse_a1_notation`, `_column_index_to_letter`, etc.).
+`_quote_sheet_name` quotes every tab name, never only one with non-word characters:
+Sheets reads a bare range shaped like a cell reference (`Q1`, `S28`, `R1C1`) as that
+cell of the first sheet, so a whole-tab read or clear of such a tab hit another tab's
+cell (#1792, checked live). Build every range that names a tab through it.
+"""
+
 import re
 from typing import TYPE_CHECKING, Any, Literal
 
