@@ -98,12 +98,13 @@ HTML→AST.
   still drops an empty result. A fresh `<p>` (only `<p>`, not `<li>` or headings, and
   not resumed) keeps whitespace-only runs, since `&nbsp;` lines are deliberate spacers.
   A list item's first `<p>` is transparent (#1111): when only formatting whitespace
-  precedes it in a fresh, unresumed `<li>` segment, it has no `data-style`, and it's the
-  segment's first such `<p>` (`_li_had_transparent_p`), it opens no block and its runs
+  precedes it in a fresh, unresumed `<li>` segment, its `data-style` names no title or
+  subtitle style (`_NAMED_BLOCK_STYLES`; any other value, `heading_1` included, is
+  ignored), and it's the segment's first such `<p>` (`_li_had_transparent_p`), it opens no block and its runs
   are the item's own. The `<li>` rule then applies, not the fresh-`<p>` one, so
   `<ul><li><p>&nbsp;</p></li></ul>` is one empty bullet (#1075). Every other `<p>` in an
   item opens its own block inside the item (#1094): a second one, one after the item's
-  own text, a `data-style` one, or one after the item resumed from a nested list, quote,
+  own text, a title or subtitle one, or one after the item resumed from a nested list, quote,
   code block or paragraph. A fresh `<li>` always emits its `BulletItem`, with `runs=[]` when it has no text
   (#1075): a Markdown bare `-`, `<li>&nbsp;</li>`, and an `<li>` wrapping only a nested
   list or block are empty bullets, as a browser shows their markers — except an `<li>`
