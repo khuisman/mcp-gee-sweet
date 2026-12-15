@@ -204,7 +204,7 @@ For every PR:
   - **Refactor** — existing unit tests and QA test cases for the touched code still pass; note explicitly if behavior is unchanged.
   - **New tool** — QA test cases and a checklist entry, see [Adding a new tool](#adding-a-new-tool). PRs without them will be asked to add them.
   - **Docs only** — no tests required, but run `make lint` and let pre-commit hooks pass.
-- Don't edit `CLAUDE.md` or anything under `.claude/`. Those files are instructions for the maintainer's own agents, and a change there gets a separate review. If your change alters a rule a module documents, update the "Invariants" section of that module's docstring instead, and the guard test that checks the rule, if there is one (`tests/**/*invariant_guards.py`). The reviewer checks those with your code.
+- Don't edit `CLAUDE.md` or anything under `.claude/`. Those files are instructions for the maintainer's own agents, and a change there gets a separate review. If your change alters a rule a module documents, update the "Invariants" section of that module's docstring instead, and the guard test that checks the rule, if there is one (`tests/**/*invariant_guards.py`). An "Invariants" section states what the module's code does or must keep doing, and holds no instructions for agents. The reviewer checks those with your code.
 - Update `docs/design.md` if your change affects scope, tool inclusion criteria, or testing approach.
 - If your change warrants a new ADR, add it to `docs/decisions/` following the existing format.
 - Review turnaround is best-effort — there's no guaranteed response time.
