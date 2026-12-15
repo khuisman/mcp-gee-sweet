@@ -1,3 +1,75 @@
+"""Drive file and folder tools, and the CSV import into Sheets.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+File/folder operations (`create_spreadsheet`, `import_csv_to_sheet`, `list_files`,
+`search_files`, `create_folder`, `create_shortcut`, `copy_file`, `move_file`,
+`rename_file`, `star_file`, `delete_file`, `restore_file`, `empty_trash`,
+`get_storage_quota`, etc.). `search_files` is the one Drive finder (#1528).
+`search_files` returns `{"files", "exhaustive"}`, where `exhaustive` is false on a
+`nextPageToken` or `incompleteSearch` (#1202), and never falls back to
+`DRIVE_FOLDER_ID`. `rename_file` and `star_file` mark the file's parent folder(s) dirty
+in `drive_folder_cache`, so a later `list_files` reflects the change without a manual
+`refresh_cache` (TC-D202/203/260 in `docs/qa/tests/drive_files.md`).
+`get_file_metadata`/`list_files`/`search_files` surface `starred`;
+`list_files`/`get_file_metadata` surface `md5_checksum` (`None` for Workspace files,
+which have no fixed bytes) so callers can detect real content drift instead of trusting
+`modifiedTime`. Every `files().list` passes
+`includeItemsFromAllDrives`/`supportsAllDrives`. One with no `in parents` clause also
+passes `_corpora_kwargs(None)` (`corpora="allDrives"`): Drive's default `user` corpus
+leaves out Shared Drive files the caller never opened, so a service account's unscoped
+search missed most of them (#1127). Folder-scoped calls keep the default corpus, and so
+does `search_files(shared_with_me=True)`, since `sharedWithMe=true` is its scope and the
+`user` corpus already holds files shared directly with the caller. `import_csv_to_sheet`
+sizes the grid to exactly the data's rows and columns, never padded to the default
+1000x26, since padding counts against the workbook's 20M-cell limit (#1573). A file over
+that limit or Sheets' 18,278 columns (both inclusive, checked live) returns `{"error"}`
+from `_csv_grid_limit_error` before the spreadsheet is created. A failure before any row
+can have landed (the sheet read, the rename-and-resize, or every chunk refused with a
+4xx, `is_rejection`) removes the spreadsheet through `_discard_new_spreadsheet` and
+returns `{"error"}` alone (#1574): deleted, or trashed when the create's
+`capabilities.canDelete` is false (a Content manager on a Shared Drive). The removal is
+retried on a 5xx or 429 (`_CLEANUP_RETRIES`, as `markdown_export._discard_temp_doc`),
+and a 404 on the delete counts as deleted only when `canDelete` is true, since Drive
+answers an unpermitted delete with a 404 too (#876). That 404 is caught inside the
+`invalidating` block, which skips its callback on a 4xx that leaves it, so the folder is
+still marked dirty. Once any chunk succeeded or failed another way (a 5xx, a timeout: it
+may have landed), the import keeps the spreadsheet and returns `failed_ranges`. Never
+raise a setup error bare. `_grid_resize_requests` sends the column change before the row
+change, as separate requests: Sheets checks a row change against the sheet's current
+column count even within one request. Rows go in chunks from `_csv_chunks`, never a
+fixed row count: a chunk closes before a row would take it past `_CSV_CHUNK_MAX_CELLS`
+cells or `_CSV_CHUNK_MAX_BYTES` of the `values` array counted as googleapiclient encodes
+it (ASCII-escaped; `_row_json_bytes` counts arithmetically unless `_JSON_ESCAPED`,
+json's own escape set, matches), and a row is never split (#1577). The O(rows) steps —
+the width scan, the row padding (a module-level `_pad_rows`, so the off-loop test can
+wrap it) and the chunk planning — run off the event loop via `asyncio.to_thread`, like
+the read: pure-Python work that still holds the GIL, so other connections are slowed
+rather than stopped, where on the loop they stalled outright (#1623, #1638). The
+grid-limit refusal stays ahead of the padding, without the planning progress message,
+and a cancelled caller doesn't stop the padding thread — it runs to completion, as the
+read's always has. A chunk of several rows refused with a 400 (one cell over 50,000
+characters refuses the whole request, writing nothing) is split in half and resent until
+the refused rows stand alone, within `_CSV_SPLIT_MAX_WRITES` extra writes per import; no
+other status splits. Both budgets are needed, since cells cost Sheets time apart from
+bytes; they were measured live with `_CSV_WRITE_CONCURRENCY` writes in flight, so change
+either only by re-measuring (`docs/design/csv-import-grid-and-quota.md`
+(docs/design/csv-import-grid-and-quota.md#chunks-sized-by-cells-and-bytes-1577-2026-11-24)).
+Every Sheets write it makes, the rename-and-resize `batchUpdate` included, goes through
+one `_RateLimitPause.send()` per import, which resends a 429 only (Sheets' 60 writes a
+minute per user; nothing was applied) and pauses every write, never a per-chunk backoff,
+which would spend the quota window on refusals; a 5xx is never resent, since the write
+may have landed. `send()` holds one of `_CSV_WRITE_CONCURRENCY` slots across the wait
+and the request, below the default executor's size, so a write isn't queued for a thread
+and sent during a later pause; a reply to a request sent before the current pause
+neither extends it nor resets its delay (`docs/design/csv-import-grid-and-quota.md`
+(docs/design/csv-import-grid-and-quota.md)).
+
+History: docs/design/module-history.md#toolsdrivefilespy
+"""
+
 import asyncio
 import csv
 import functools

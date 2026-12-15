@@ -1,3 +1,27 @@
+"""Drive permission tools.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Permissions (`share_file`, `list_permissions`, `update_permission`, `remove_permission`,
+`transfer_ownership`). `transfer_ownership` requires OAuth — service accounts have no
+personal Drive identity to transfer ownership to/from, so Drive's API rejects the
+transfer. Its `send_notification` is `Literal[True]` and the request always sends
+`sendNotificationEmail=True`: Drive refuses a transfer with the notification disabled
+(#1055, #1181). It returns `{"error"}` for the two refusals whose Drive text misleads
+(#1181, checked live): a shared drive item (`ownerOnTeamDriveItemNotSupported`) and a
+transfer Drive makes only once the new owner accepts a request
+(`consentRequiredForOwnershipTransfer`, seen between two gmail.com accounts), a request
+this tool doesn't send. Each message is worded from its reason alone, since the rewrite
+applies to every account pair Drive sends it for. Every other error raises, including
+the cross-organization 400 ("ownership can only be transferred to another user in the
+same organization as the current owner"), whose own text is clear and which has come
+back under more than one reason. The live results and the consumer `pendingOwner` flow:
+`docs/decisions/decision-transfer-ownership-refusals.md`
+(docs/decisions/decision-transfer-ownership-refusals.md).
+"""
+
 import asyncio
 import json
 import logging
