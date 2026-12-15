@@ -267,15 +267,18 @@ def _connect_retrying(db_path: str) -> sqlite3.Connection:
             time.sleep(0.01)
 
 
-def _file_identity(path: str) -> tuple[int, int] | None:
-    """(st_dev, st_ino) of `path`, or None when it can't be stated. _open
-    rechecks this just before deleting a corrupt cache file, so one another
-    process deleted and recreated in between is left alone (#1891)."""
+def _file_identity(path: str) -> tuple[int, int, int, int, int] | None:
+    """(st_dev, st_ino, st_ctime_ns, st_mtime_ns, st_size) of `path`, or None
+    when it can't be stated. _open rechecks this just before deleting a corrupt
+    cache file, so one another process deleted and recreated in between is
+    left alone (#1891). The ctime/mtime/size legs matter where Linux reuses
+    the inode number of a just-deleted file for its replacement: the numbers
+    repeat, the creation time does not (#1895)."""
     try:
         st = os.stat(path)
     except OSError:
         return None
-    return (st.st_dev, st.st_ino)
+    return (st.st_dev, st.st_ino, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
 
 
 def _read_only_uri(path: str) -> str:
@@ -339,6 +342,11 @@ def _open(db_path: str) -> sqlite3.Connection:
         # file left alone.
         if db_path == ":memory:":
             logger.warning("In-memory cache failed to initialise (%s)", exc)
+        elif "database is locked" in str(exc):
+            # The first _connect already waited out the busy timeout once, and
+            # _connect_retrying would pay it again only to land back here —
+            # skip straight to the corruption check / :memory: (#1895).
+            pass
         else:
             try:
                 return _connect_retrying(db_path)

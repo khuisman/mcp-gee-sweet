@@ -987,7 +987,7 @@ class TestOpenDeletesOnlyAnUnusableFile:
         try:
             fallback = _open(db)
         finally:
-            assert attempts["n"] == 2, "the locked open was retried past _connect's own waits"
+            assert attempts["n"] == 1, "the locked open was retried past _connect's own waits"
         try:
             assert fallback.execute("PRAGMA database_list").fetchone()[2] == ""
         finally:
