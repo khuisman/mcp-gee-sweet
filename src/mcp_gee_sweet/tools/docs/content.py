@@ -305,8 +305,15 @@ def _conversion_error_text(e: Exception, outcome: str) -> str:
     return f"Couldn't convert the content, so {outcome}: {detail}"
 
 
-# Each regex search holds a thread and a child process, so a core, for up to its time limit.
+# Each regex search, and the long literal searches that join it (#1867), holds a thread
+# and a child process, so a core, for up to its time limit.
 _MAX_REGEX_SEARCHES = 2
+
+# A literal search scans the same worst case a regex does, query length times text
+# length (#1867), so find_in_doc reads lazily until this much scan work is behind it
+# and hands the rest to the child process; the in-process part stays within a few
+# hundredths of a second (5e7 work measured 0.17 s in #1867).
+_LITERAL_SEARCH_WORK_LIMIT = 10_000_000
 
 
 @cache
@@ -2549,8 +2556,10 @@ def register(tool):
             text in the document body, including table cells; headers,
             footers, and footnotes are not searched. A zero-length regex match
             (e.g. "x*" with no "x" present) is skipped. Returns {"error": ...}
-            if query is an invalid regex or one that takes over 5 seconds to
-            run, or if the Docs API call itself fails (e.g. doc_id doesn't
+            if query is an invalid regex, or a regex or long literal search that
+            takes over 5 seconds to run — a long literal query or a large document
+            runs the search off the event loop, in the process a regex runs in —
+            or if the Docs API call itself fails (e.g. doc_id doesn't
             exist). max_results bounds match count, not
             response size — matched context can still be large. Raises
             ValueError if the response exceeds a safety cap (set by the server's
@@ -2596,7 +2605,41 @@ def register(tool):
             except RegexSearchError as e:
                 return {"error": str(e)}
         else:
-            spans = find_spans(re.compile(re.escape(query), flags), paragraph_texts(), max_results)
+            # A literal search scans the same worst case a regex does — query length times
+            # text length on repetitive text (#1867) — so it reads lazily, as before, while
+            # the scan work stays under _LITERAL_SEARCH_WORK_LIMIT, and hands the rest to
+            # the child process a regex runs in (#1847): a match holds the GIL, so a thread
+            # alone would still stop the loop.
+            pattern = re.compile(re.escape(query), flags)
+            spans: list[tuple[int, int, int]] = []
+            work = 0
+            texts = paragraph_texts()
+            for i, text in enumerate(texts):
+                if len(spans) >= max_results:
+                    break
+                work += len(query) * len(text)
+                if work >= _LITERAL_SEARCH_WORK_LIMIT:
+                    rest = [text, *texts]
+                    try:
+                        spans.extend(
+                            (i + j, start, end)
+                            for j, start, end in await anyio.to_thread.run_sync(
+                                search_regex,
+                                query,
+                                int(flags),
+                                rest,
+                                max_results - len(spans),
+                                True,
+                                limiter=_regex_limiter(),
+                            )
+                        )
+                    except RegexSearchError as e:
+                        return {"error": str(e)}
+                    break
+                spans.extend(
+                    (i, start, end)
+                    for _, start, end in find_spans(pattern, [text], max_results - len(spans))
+                )
 
         results: list[dict[str, Any]] = []
         for para, start_char, end_char in spans:
