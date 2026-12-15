@@ -1596,7 +1596,7 @@ input. selectolax is the fast, maintained choice; it adds a compiled dependency 
 Pillow, <code>decision-pillow-image-dependency.md</code>). justhtml avoids a compiled dependency but is
 young.</p>
 <p><strong>Pros:</strong> correct by construction; deletes most of the hand-written state. Many of
-<code>html_parser.py</code>'s invariants in <code>CLAUDE.md</code> exist only because the parser sees tags one at
+<code>html_parser.py</code>'s invariants (its module docstring) exist only because the parser sees tags one at
 a time (resumed segments, <code>_block_stack</code> frames, stale frames matched by list ids, the
 inline-tag-depth bare-text rule) and become plain tree structure.
 <strong>Cons:</strong> a rewrite of a ~1,400-line module with a long incident history. Output on

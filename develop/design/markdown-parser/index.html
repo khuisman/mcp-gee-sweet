@@ -1780,8 +1780,8 @@ longer a <code>&lt;script&gt;</code> block. The IPv6 change in <code>normalizeLi
 <code>&lt;script&gt;</code> or <code>&lt;style&gt;</code>) right after an item's text leaves a stray empty bullet under the item
 (#1619). It happens under both versions.</p>
 <h2 id="review-history">Review history<a class="headerlink" href="#review-history" title="Permanent link">&para;</a></h2>
-<p>PR #1228's QA rounds, and what each changed. The invariants they produced are in <code>CLAUDE.md</code>'s
-<code>docs/md_to_html.py</code> entry.</p>
+<p>PR #1228's QA rounds, and what each changed. The invariants they produced are in
+<code>md_to_html.py</code>'s module docstring.</p>
 <ul>
 <li><strong>Round 1 (8 findings).</strong> The two pre-passes tracked fences by hand, so they missed a fence
   opened on a list-marker line and every raw HTML block, and rewrote code inside them. Replaced
