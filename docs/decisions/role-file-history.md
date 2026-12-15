@@ -680,3 +680,15 @@ This retires the 2026-07-18 direct-push-to-`develop` grant previously in `dev.md
 
 - **Why it existed (2026-10-13, PR #1016).** `CLAUDE.md`'s `## Architecture` section held each module's invariants, so most code PRs changed it, and routing every such hunk through Bob cost a round per PR. The carve-out let QA clear a hunk that met a three-part definition.
 - **Why it went.** By 2026-12-14 `CLAUDE.md` was 149 KB, and 17 of 99 community PRs had changed it (#1893's count that day), almost none because a ticket or review asked. Each Architecture entry listed functions and edge cases as invariants, so nearly any behavior fix made a sentence false, and a careful contributor's agent fixed it. Under the carve-out those edits became instructions every session loads, with only code QA on them. #1893 moved every module's own invariants into its module docstring (PRs #1897, #1899, #1902), with guard tests for the rules a test can check, and left `CLAUDE.md` a map plus the rules that span modules (39 KB). With no per-module entries left, the carve-out had nothing to cover, so every `CLAUDE.md` change needs `prompt-qa-approved` again, and the contributor docs send rule changes to the docstrings.
+
+### Retiring a rule means tracing what leaned on it (#1905, 2026-12-15)
+
+- **What happened:** #1905 retired the code-doc-hunk carve-out. Bob deleted every sentence `git grep code-doc` found and changed the files that held them. Rio's QA round 1 still sent back seven findings, none of them naming the carve-out. `dev.md` and `qa.md` now read as sending a code PR's `CLAUDE.md` change to a `doc/` branch while `merge-pr.md` and `kai.md` kept it on the code PR. `bob.md` step 4 and `kai.md` both claimed the merge of a PR needing both labels. No one routed such a PR to Bob. `merge-pr.md`'s rule sat under the lane-branch bullet, so a community PR never reached it. `CLAUDE.md`-edit tickets stayed open to contributors who were now told not to edit it. Bob's own self-review had already found an eighth: the carve-out's condition (c), "no instruction about how agents work", had no other home once docstrings took its place.
+- **Why it matters:** an exception shapes the rules around it. While it existed, the case it covered was rare, so the rules next to it never had to agree on that case. Deleting it makes the case common.
+- **Rule:** `bob.md` Retro: list every rule that depended on a retired one, and write the list into the self-review before the first push.
+
+### A guard test passed its author's mutations and missed the incident (#1902, 2026-12-15)
+
+- **What happened:** #1902's guard for "no regex in `_html_body_content`" was mutation-tested by adding `re.` calls to today's function. It passed PR #1873's first version, which used a module-level `_HTML_BODY_RE.search(html)`, the very code the rule was written against. Rio caught it by running the guard on that commit.
+- **Rule:** `bob.md` and `dev.md` Retro: the author runs a new guard on the incident's own code before opening the PR. `qa.md` (PR #1906) has QA's side.
+
