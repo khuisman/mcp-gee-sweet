@@ -19,7 +19,11 @@ Anything a release note would mention gets a changelog fragment —
 CONTRIBUTING.md's "For every PR"). That number arrives only once the PR is
 open — add or rename the fragment then, before the merge (`0.<type>.md` is the
 draft-name convention). CHANGELOG.md itself is compiled at release time,
-so PRs don't edit it (#1497). -->
+so PRs don't edit it (#1497).
+
+Don't edit `CLAUDE.md` or anything under `.claude/`. If your change alters a rule a
+module documents, update the "Invariants" section of that module's docstring instead
+(see CONTRIBUTING.md's "For every PR"). -->
 
 ## Testing done
 
