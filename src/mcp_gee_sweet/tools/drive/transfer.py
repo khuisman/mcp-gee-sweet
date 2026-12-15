@@ -1,3 +1,170 @@
+"""Drive upload, download, folder sync, export and revision tools.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Upload/download/sync/export/revisions.
+
+- **A Drive-supplied name reaches a local path only through `_safe_local_dest`
+  (GHSA-hx2f-x3v8-jq2v, CWE-22).** Whoever shares a file controls its name, and a raw
+  `local_path / name` join let `download_file`, `download_folder`, and `sync_folder`
+  write outside `local_path`. Build every local file or directory this module writes for
+  a Drive entry with `_safe_local_dest`: it refuses an unsafe name and backstops with a
+  containment check against the resolved base. Check the name actually written locally
+  (with its export suffix, or a converted Doc's source name read from `properties`), not
+  only `f["name"]`. `sync_folder` also screens names while planning, reporting a refused
+  one as an `unsafe_name` step.
+
+- `_upload_local_file` (the core of `upload_local_file`) stays module-level:
+  `docs/images.py` imports it cross-package, the same way `docs/content.py` imports
+  `_quota_error_text` from `tools/drive/__init__.py`. Every `storageQuotaExceeded` site
+  renders `_quota_error_text(drive_service)`, which picks `_SA_QUOTA_ERROR` or
+  `_USER_QUOTA_ERROR` from the service's own credentials (#1009). Never return either
+  constant directly: the service-account text misleads a user identity.
+
+- **Two conversion mechanisms; don't conflate them.** Drive *native import conversion*
+  uploads with the source mimeType and sets the target Workspace mimeType in metadata
+  (`_CONVERT_MIME`: CSV/XLSX→Sheets, DOCX/MD/HTML→Docs, PPTX→Slides). It backs
+  `upload_local_file(convert=)`, `upload_local_folder(convert=)`,
+  `sync_folder(convert_markdown=)`, and `upload_file(convert_to_doc=)` for an `html` or
+  `text` source (raw content, always a Doc; shares `_GOOGLE_DOC_MIME`).
+  `docs/content.py`'s `create_doc_from_file` is different: it parses locally and
+  rebuilds via Docs API requests, and so does `upload_file` for a `markdown` source,
+  through `_create_doc_with_content` (#1102). Every native-import `.md` upload builds
+  its body with `_upload_media(convert_md=True)`, which sends the file without its YAML
+  front matter (D3, #1173) and reads a file in full only when it starts with `---`;
+  every other upload sends the file's own bytes. `_sync_level` builds the body only
+  after every check that can return early, right before its `create()`/`update()`, and
+  reports a converted `.md`'s `size_bytes` as the bytes sent (`media.size()`).
+
+- **Converted `.md` Docs** keep the `.md` name in Drive, unless
+  `upload_local_file(name=)` gave one a title, and are recognized on every later sync by
+  a Drive `properties` marker stamped at creation through `_convert_properties` (by both
+  `_sync_level` and `_upload_local_file(convert=True)`), regardless of the current
+  call's flags. The marker names the local file, never a title: `_resolve_conversion`
+  reads a `name=` with no known extension (`mime_types.is_known_extension`, so "Q3 v1.2
+  report" too, #1412) as a title and records `local_path`'s own name (#1463); a `name=`
+  with an extension is recorded as given. Values must fit Drive's 124-byte per-property
+  cap: `_CONVERT_MARKDOWN_SOURCE_PROP` holds the raw name when it fits, else
+  `_CONVERT_SOURCE_PROP` holds a `sha256:` digest (a digest-marked Doc stops matching if
+  renamed; see `docs/known-limitations.md`). Classify through
+  `_converted_md_source_name`/`_is_converted_md_entry`, recomputed from the resource
+  each time; never cache the classification on a `drive_map` entry. There is no reverse
+  conversion: a drive-only or Drive-edited converted Doc is a `conflict` (message via
+  `_NO_REVERSE_CONVERSION_CLAUSE`), except `direction='upload'`, which reports a plain
+  `skip`.
+
+- **Name collisions** in `drive_map` (any duplicate name, any type) go through the plan
+  as a `"collision"` action: `conflict` under `dry_run`, a `failed` entry (`kind:
+  "collision_fail"`) on execution. Never write to `failed` from the `drive_map`-building
+  loop.
+
+- **Every `files().list()` here reads all pages, through `_list_all_files` (#1165).**
+  Each listing decides what to upload, download, or skip, so acting on a truncated first
+  page duplicates or drops files. An error on a later page propagates; never fall back
+  to the pages already read. It keeps each file `id` once, since a folder changing
+  mid-listing can return a file on two pages, which would read as a name collision;
+  every caller's `file_fields` must include `id`.
+
+- **Local directories are created at the first local write, never up front (#1012).**
+  `download_file` validates `export_format` and fetches an export before its mkdir.
+  `download_folder` creates `local_path` only once it has a file to download.
+  `sync_folder` creates it at a file download (`_run_one`) or a Drive-only subfolder's
+  creation, so a `dry_run`, an upload-only sync, or a call that fails before writing
+  leaves nothing; a missing `local_path` plans as empty. A media download needs its
+  directory before it streams, so a failed one keeps it. Never add an `rmdir` rollback:
+  it can race another call writing into the same new directory (PR #1023).
+
+- **`dry_run`** never reports failures and never hashes. It leaves
+  `uploaded`/`downloaded`/`skipped`/`conflicts`/`failed` empty; `actions` alone is the
+  complete preview (duplicating it tripped the response cap).
+
+- **`modifiedTime` stamping.** Every upload stamps `modifiedTime` from the local mtime
+  in `create()`. A converted upload also needs a metadata-only `update()` afterward,
+  because Drive's asynchronous conversion overwrites the create-time value (the doubled
+  latency is accepted). That restamp goes through `_restamp_modified_time`, which first
+  waits (`_await_import_write`, bounded) until the file's `version` passes the one
+  `create()` returned, so every converting `create()` asks for `version`: the import's
+  own write at that version moved `modifiedTime` over a restamp sent earlier, on every
+  conversion type (#1415, `docs/design/converted-upload-restamp.md`
+  (docs/design/converted-upload-restamp.md)). A transient poll failure
+  (`cache._is_transient`: 5xx, 429, transport) or Drive's rate-limit 403
+  (`http_errors.is_rate_limit_403`) keeps polling; any other failed poll, no version, or
+  the bound running out restamps at once, never skips it. The wait and the restamp run
+  shielded, with a checkpoint after, since the file already exists and a cancel mid-wait
+  would drop its restamp. If that restamp fails after `create()` succeeded, report the
+  created file's ID via `_restamp_failure_result` (`{"error", "fileId"}`);
+  `_sync_level`, `upload_local_file`, and `upload_local_folder` must carry `fileId` into
+  `failed` and treat that result as cache-dirtying. `_upload_local_file` returns a
+  failed `create()` as `{"error": ...}` for its per-file callers (`upload_local_folder`,
+  `docs/images.py`); the `upload_local_file` tool passes `raise_http_errors=True`, so an
+  `HttpError` there raises like every Drive tool's (#1340), and has no try/except of its
+  own. For a converted `.md` Doc the restamp is cosmetic, not load-bearing: the Docs
+  backend updates `modifiedTime` asynchronously, minutes behind, and can overwrite it
+  (#814).
+
+- **`sync_folder` comparison** for a name on both sides: mtime diff first, against
+  `_SYNC_MTIME_TOLERANCE`. Within tolerance but a different `size` (non-Workspace files
+  only) is a `conflict` for every direction: recency is unknown, so never auto-transfer.
+  `use_checksum=True` hashes every both-sides pair that has a Drive `md5Checksum` (after
+  the plan loop, concurrently, capped by `_SYNC_HASH_CONCURRENCY`, filling placeholder
+  steps from `_mtime_step`): a match is in sync, a within-tolerance mismatch is a
+  `conflict` (`_diverged_same_mtime_step`), and a mismatch outside tolerance falls
+  through to the mtime logic. Under `dry_run` those reasons end in `(checksum not
+  verified in dry_run)`. A local file that can't be read or stat'd becomes a
+  `"local_read_fail"` plan action, never an uncaught raise. Workspace and converted
+  files have no `md5Checksum`/`size` and compare by mtime alone, except a converted
+  `.md` Doc carrying `_CONVERTED_MD_SOURCE_MTIME_PROP` (next bullet).
+
+- **Converted `.md` change detection (#814).** A converted `.md` Doc carrying
+  `_CONVERTED_MD_SOURCE_MTIME_PROP` never consults `modifiedTime`. Its local side
+  compares against that stamp, and its Drive side against revision history
+  (`_converted_md_drive_state`/`_converted_md_step`, fetched after the plan loop, during
+  `dry_run` too). A Drive edit to such a Doc is always a `conflict`, even when the local
+  file changed too, until a call names it in `sync_folder(resolve=)` (next bullet). A
+  revision-read failure is a `"drive_read_fail"` plan action. Every converted-`.md`
+  upload must stamp through `_converted_md_upload_properties` (source mtime + upload
+  time; with `reupload=True` it also records the baseline revision, read before the
+  `update()`, and clears the import revision). A Doc without the stamp (converted before
+  #814) stays on the mtime path until its next re-upload or a `resolve='keep_drive'`.
+
+- **`sync_folder(resolve=)` (#860)** turns a converted-`.md` `conflict` into
+  `keep_drive` or `keep_local` without changing the Doc's file ID
+  (`docs/decisions/decision-converted-doc-change-detection.md`). Eligible: a `conflict`
+  on a convert_markdown Doc with a matching local `.md`, whichever detection reported it
+  (pre-#814 Docs included). Every key is checked first against a read-only `dry_run`
+  pass of the whole tree, because a real run executes each level before planning the
+  next. Any ineligible key makes the whole call return `{"error": ...}` with nothing
+  written, so `dry_run` must never write, not even an import revision. A key that turns
+  ineligible by the real pass lands in `failed` and never falls back to its step's
+  planned action. `keep_local` reuses the re-upload path. `keep_drive` records the
+  latest revision as the import revision and stamps the *planned* local mtime, not a
+  fresh stat. If Drive's latest revision moved since planning, it reports `conflict` and
+  changes nothing.
+
+- **`upload_local_folder`** routes each file through
+  `_upload_local_file(skip_if_exists=False)` but keeps its own single bulk `list()` for
+  `skip_if_exists` (name match; name plus target mimeType when `convert=True`), so
+  existence is checked once. An unsupported extension under `convert` lands in `failed`,
+  never uploads as-is. Every skip is decided from that listing before any upload starts;
+  the uploads then run concurrently in an anyio task group, never `asyncio.gather`
+  (whose native `task.cancel()` gets past an anyio shield, so a cancelled call could
+  skip a converted file's restamp; PR #1800 QA round 1), at most
+  `_UPLOAD_FOLDER_CONCURRENCY` at once, kept below the default executor's smallest
+  thread count as `_CSV_WRITE_CONCURRENCY` is, each reporting progress (done of the
+  files to upload) as it finishes and logging a failure as a warning, since a client
+  that times out never sees `failed` (#1416). Results keep the sorted file order.
+
+- **`sync_folder(result_local_path=)`** is its response-cap bypass (`local_path` already
+  means the sync directory). It's rejected with `ValueError` before any API call if it
+  resolves inside `local_path`, where the manifest would be synced up.
+  `enforce_response_size_cap(local_path_param=...)` names the right parameter in the cap
+  error.
+
+History: docs/design/module-history.md#toolsdrivetransferpy
+"""
+
 import asyncio
 import base64
 import codecs

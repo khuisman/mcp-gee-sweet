@@ -5,6 +5,45 @@ and other files), so nothing here is Docs-specific. The shape follows
 `docs/design/tool-reduction.md`, "Comments: a smaller shape": resolving and
 reopening are replies with an action, so they go through `reply_to_comment`, and
 editing or deleting a reply is `update_comment`/`delete_comment` with `reply_id` (#664).
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Comments on any Drive file through the Drive `comments`/`replies` resource, which takes
+any `fileId` (#663): `list_file_comments`, `add_file_comment`, `reply_to_comment`,
+`get_file_comment`, `update_comment`, `delete_comment` (#664). `get_file_comment` reads
+the comment without its replies and the replies through every page of `replies.list`
+(`_list_all_replies`), since Drive documents no limit on the inline ones; a later page's
+error propagates. `update_comment` and `delete_comment` take an optional `reply_id` that
+moves them from the comment to that reply. Drive answers an edit of a deleted comment
+with a bare 500 and of a deleted reply with a 400 (checked live), so after either
+`update_comment` reads the target back with `includeDeleted` (`_deleted_edit_target`)
+and returns `{"error": ...}` only when it's deleted; otherwise, or when the read fails,
+Drive's own error is raised. Drive also ignores an edit by anyone but the author and
+answers 200 with the old text (checked live both ways between a user and a service
+account), so `update_comment` compares the text Drive returns with what it sent, both
+trimmed by `_trim`, since Drive trims every character up to U+0020 from the ends (as
+Java's `String.trim()` does), control characters included, which `str.strip()` keeps,
+and returns `{"error", "content"}` when they differ; never report an edit from the
+request alone. Resolving and reopening are replies with an action, so
+`reply_to_comment(action=)` does both, and a reply with neither `content` nor `action`
+returns `{"error": ...}` before any call (`docs/design/tool-reduction.md`, "Comments: a
+smaller shape"). Content that is only whitespace or control characters counts as none,
+through `_has_text` (which trims with `_trim`), in that guard, in `_create_reply`, which
+never sends it, and in `update_comment`'s: Drive stores it as an empty reply. Every
+optional text parameter of these tools is `tools/params.OptionalText = ""`, never `str |
+None` or a bare `str`: mcp's `pre_parse_json` runs `json.loads` on a string argument
+unless its field annotation is exactly `str`, which turned an anchor's JSON, or text
+such as `null` or `[1, 2]`, into another type (PR #1563 round 2), and a bare `str`
+refuses an explicit null, which every other optional parameter accepts (round 3).
+`OptionalText` is `Annotated[str, BeforeValidator(...)]`: pydantic keeps the validator
+in the field's metadata, so the annotation stays `str`, and null validates as `""`.
+`add_file_comment`'s `anchor` goes to Drive as given and its echo is returned; the
+Google editors ignore any anchor (`decision-comments-first-class.md`, Decision 5), so
+its docstring and `quoted_text`'s must never imply a comment can be pinned in a Doc,
+Sheet or Slides deck. `docs/markdown_export.py`'s `include_comments` maps comments
+through this module's `_map_comment` and `_COMMENT_FIELDS`, so both return one shape.
 """
 
 import html
