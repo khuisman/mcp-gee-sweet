@@ -137,21 +137,15 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Response title exactly 'Exact Title Test' (created in the run folder rather than the default folder, per rule 9).
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — on `mcp-gee-sweet-kit` (OAuth), `create_spreadsheet('Exact Title Test')` in a throwaway run folder under {FOLDER_ID}: response `title` exactly 'Exact Title Test'. Deleted with the run folder.
+
 ---
 
-## `list_spreadsheets`
+## `search_files` for spreadsheets (was `list_spreadsheets`, removed by #1621)
 
-### TC-D13: List from configured folder
+### TC-D13: (retired)
 
-**Note (#680, v0.9.0):** `DRIVE_FOLDER_ID` now points at the `mcp-gee-sweet-shared` Shared Drive *root*, while the fixture spreadsheet lives in the `{FOLDER_ID}` *subfolder* under it — so "default folder" and "the folder the fixture lives in" are no longer the same place. Checks updated accordingly; this doesn't apply on a `DRIVE_FOLDER_ID`-unset deployment, where the fixture would need to live at the true default (My Drive root) instead.
-
-**Prompt**
-> "List all spreadsheets in my default Drive folder"
-
-**Checks**
-- Returns a list of spreadsheets without error
-- Each entry has a name and ID
-- 🔍 On this deployment, `mcp-gee-sweet-qa-fixtures` is **not** expected here — it lives in `{FOLDER_ID}`, not the `DRIVE_FOLDER_ID` root; see TC-D14 for the folder-scoped list that does include it
+Retired by #1621: `list_spreadsheets` was removed. `search_files` never falls back to the configured `DRIVE_FOLDER_ID` folder, so a call with no folder searches every drive (TC-D15); a folder-scoped spreadsheet list is TC-D14. Don't reuse this ID.
 
 **Result (2026-09-04) ❌ FAIL**
 list_spreadsheets(default) returns a valid list, each entry has name+ID. BUT does NOT include 'mcp-gee-sweet-qa-fixtures': default folder resolves to Shared Drive root (DRIVE_FOLDER_ID) and the fixtures spreadsheet lives in the FOLDER_ID subfolder, not the root. Stale TC post-#305 Shared-Drive migration. Ticket candidate.
@@ -173,20 +167,22 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 ### TC-D14: List from explicit folder ID
 
+Moved to `search_files` by #1621: `list_spreadsheets` was removed.
+
 **Setup (#1054):**
 1. `create_spreadsheet(title="QA-Trashed-1054", folder_id={FOLDER_ID})`; note its id.
-2. Positive control: `list_spreadsheets(folder_id={FOLDER_ID})` and `search_spreadsheets(query="QA-Trashed-1054")` must each return an entry with that id. Drive's search index can lag a new file, so retry until both do; a negative check run before this proves nothing.
+2. Positive control: `search_files(mime_type="application/vnd.google-apps.spreadsheet", folder_id={FOLDER_ID}, max_results=100)` and `search_files(query="QA-Trashed-1054", mime_type="application/vnd.google-apps.spreadsheet")` must each return that id under `files`. Drive's search index can lag a new file, so retry until both do; a negative check run before this proves nothing.
 3. `delete_file(file_id=<its id>, permanent=False)`. `get_file_metadata(file_id=<its id>)` must report `trashed: true` before you continue.
 
-**Prompt**
-> "List spreadsheets in folder {FOLDER_ID}"
+**Call**
+`search_files(mime_type="application/vnd.google-apps.spreadsheet", folder_id={FOLDER_ID}, max_results=100)`
 
 **Checks**
-- Returns spreadsheets from that specific folder
-- Results scoped to the given folder
-- No result has `QA-Trashed-1054`'s id (#1054: trashed files were returned)
+- Returns `{"files": [...], "exhaustive": true}`, with every entry a spreadsheet from that folder
+- Results scoped to the given folder: every entry's `parent` is `{FOLDER_ID}`
+- No entry has `QA-Trashed-1054`'s id (#1054: trashed files were returned), and `search_files(query="QA-Trashed-1054", mime_type="application/vnd.google-apps.spreadsheet")` has none either. Match by id, not by an empty result: fullText search also matches any live doc that mentions the name, such as a QA run log.
 
-**Cleanup:** `delete_file(file_id=<QA-Trashed-1054 id>, permanent=True)`, or leave it in the trash for a later `empty_trash` run. TC-D29 reuses it if run in the same pass, so clean up after TC-D29.
+**Cleanup:** `delete_file(file_id=<QA-Trashed-1054 id>, permanent=True)`, or leave it in the trash for a later `empty_trash` run.
 
 **Result (2026-09-04) ✅ PASS**
 list_spreadsheets(FOLDER_ID) returns exactly the 3 spreadsheets in that folder (fixtures + QA-Cache-Check + QA-Create-Explicit), scoped correctly.
@@ -207,16 +203,20 @@ Ran the revised 3-step setup with fresh fixtures. Step 2 positive control: `list
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — Created QA-Trashed-1054 in the run folder; positive controls `list_spreadsheets(run folder)` and `search_spreadsheets("QA-Trashed-1054")` both returned its id first try. Trashed it (`get_file_metadata` trashed:true); then `list_spreadsheets({FOLDER_ID})` returned only the fixture and `list_spreadsheets(run folder)` returned only the share-probe copy — trashed id absent.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `QA-Trashed-1054` created in {FOLDER_ID}; both positive controls (`search_files` folder-scoped spreadsheet search and the name search) returned its id on the first try. After `delete_file(permanent=False)` with `get_file_metadata` showing `trashed: true`, the call returned `{files, exhaustive: true}` holding only the fixture spreadsheet, `parent` = {FOLDER_ID}; the name search returned `files: []`. Permanently deleted.
+
 ---
 
 ### TC-D15: List from root (no folder)
 
-**Prompt**
-> "List spreadsheets at the root of my Drive — no folder filter"
+Moved to `search_files` by #1621: `list_spreadsheets` was removed.
+
+**Call**
+`search_files(mime_type="application/vnd.google-apps.spreadsheet", max_results=100)`, with no `folder_id`
 
 **Checks**
-- Returns spreadsheets from Drive root (or all accessible spreadsheets)
-- 🔍 **Product decision:** "root" vs "all accessible" — note which behavior is observed
+- Returns `{"files": [...], "exhaustive": ...}` without error, every entry a spreadsheet
+- Searches every drive the account can access, never the configured `DRIVE_FOLDER_ID` folder alone (`list_spreadsheets` fell back to that folder; `search_files` never does): the fixture `{SPREADSHEET_ID}`, which lives in `{FOLDER_ID}` rather than the `DRIVE_FOLDER_ID` root, is among the results (raise `max_results` if `exhaustive` is false and it's missing)
 
 **Result (2026-09-04) ✅ PASS**
 🔍 list_spreadsheets() with no folder → uses configured default folder (Shared Drive root), returning files there. No separate "root" vs "all accessible" mode — folder_id=None resolves to lc.folder_id.
@@ -228,15 +228,19 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — 🔍 `list_spreadsheets()` with no folder resolves to the configured default folder (Shared Drive root) and returned `[]` without error; no separate root/all-accessible mode on this deployment.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — returned `{files, exhaustive: true}`, 7 entries, all spreadsheets, from several folders across the drive (not only the `DRIVE_FOLDER_ID` root), with {SPREADSHEET_ID} (parent {FOLDER_ID}) first.
+
 ---
 
 ### TC-D16: Empty folder
 
-**Prompt**
-> "List spreadsheets in a folder that has no spreadsheets — use a folder ID with only docs or no files"
+Moved to `search_files` by #1621: `list_spreadsheets` was removed.
+
+**Call**
+`search_files(mime_type="application/vnd.google-apps.spreadsheet", folder_id=<a folder with only docs or no files>)`
 
 **Checks**
-- Returns `[]` — not an error
+- Returns `{"files": [], "exhaustive": true}` — not an error
 
 **Result (2026-09-04) ✅ PASS**
 list_spreadsheets(empty scratch folder) returned `[]`, not an error.
@@ -248,16 +252,13 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `list_spreadsheets` on an empty subfolder of the run folder returned `[]`, not an error.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — spreadsheet search on an empty throwaway subfolder returned `{"files": [], "exhaustive": true}`, no error.
+
 ---
 
-### TC-D17: Pagination not implemented
+### TC-D17: (retired)
 
-**Prompt**
-> "List spreadsheets in {FOLDER_ID}"
-
-**Checks**
-- 🔍 **Known limitation:** `max_results` (added #718, default 100, max 1000) bounds a single call's `pageSize` but there's still no `nextPageToken` continuation beyond it — a folder with more matches than `max_results` is silently truncated at that cap
-- Note the count returned and whether a `nextPageToken` is visible in any debug output
+Retired by #1621: `list_spreadsheets` was removed. `search_files` reports a truncated result itself through `exhaustive`, covered by TC-D305. Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 🔍 list_spreadsheets(FOLDER_ID) returned 3 results; no nextPageToken/pagination field exposed in response. Known limitation acknowledged.
@@ -271,16 +272,9 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 ---
 
-### TC-D249: `max_results` bounds the no-folder fallback (#718)
+### TC-D249: (retired)
 
-**Prompt**
-> "List all my spreadsheets, but limit results to 2"
-
-**Checks**
-- `list_spreadsheets(max_results=2)` passes `pageSize=2` to the Drive API call — confirms the previously-unbounded no-folder/no-`DRIVE_FOLDER_ID` fallback (single call, implicit ~100-result API default, no caller control) is now capped by an explicit, caller-controlled parameter
-- Omitting `max_results` still defaults to 100 (unchanged from the implicit prior behavior)
-- A `max_results` above 1000 is clamped down to 1000, matching `list_files`/`list_drives`'s own clamp convention
-- Docstring's fallback description now explicitly names both 'My Drive' AND shared drives (previously understated as 'My Drive' only) — spot-check the tool's live description text if surfaced to a caller
+Retired by #1621: `list_spreadsheets` was removed. `search_files`' `max_results` is covered by TC-D305 (a cap of 1 gives `exhaustive: false`) and TC-D304 (`max_results=1000`); it has no folder fallback to bound. Don't reuse this ID.
 
 **Result (2026-09-12) ✅ PASS** — `list_spreadsheets(max_results=2)` returned `[]`, no error (this deployment's `DRIVE_FOLDER_ID` is set, so the fallback resolves to the configured default folder rather than a true global My-Drive+shared-drives search — same caveat as TC-D27; that folder has 0 spreadsheets directly, so the returned-count check wasn't exercised by this fixture). Confirmed the tool's own live description text still shows the stale Args wording flagged by code review (`or searches 'My Drive'`) — filed as a blocking finding on the PR rather than closed here, since it's this PR's own regression, not a QA-doc issue. `pageSize`-level clamp/boundary behavior (25/1000/0→1) is exercised by `tests/drive/test_files.py::TestListSpreadsheets` (78-test suite passes) — not independently re-provable via this black-box MCP call without a fixture folder with >2 items.
 
@@ -295,16 +289,11 @@ Run 1 (kai-oauth).
 
 ---
 
-## `list_folders`
+## `list_folders` (removed by #1621)
 
-### TC-D26: List folders in a specific parent
+### TC-D26: (retired)
 
-**Prompt**
-> "List the folders inside {FOLDER_ID}"
-
-**Checks**
-- Returns a list of folder names and IDs (or empty list if no subfolders)
-- Each entry is a folder, not a file
+Retired by #1621: `list_folders` was removed. Listing the folders in one parent is TC-D304's second check (`search_files(mime_type="application/vnd.google-apps.folder", folder_id={FOLDER_ID})`). Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 list_folders(FOLDER_ID) returned `[]` — FOLDER_ID has no subfolders; no error.
@@ -318,18 +307,9 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 ---
 
-### TC-D27: List with no parent falls back to `DRIVE_FOLDER_ID` (#689)
+### TC-D27: (retired)
 
-**Prompt**
-> "List my Drive folders" (no folder specified)
-
-**Checks**
-- `list_folders(parent_folder_id=None)` returns without error
-- On this deployment `DRIVE_FOLDER_ID` is set, so the call now lists the folders **inside the configured default folder** (`{FOLDER_ID}`) — the same result as `list_folders(parent_folder_id={FOLDER_ID})` (compare against TC-D26). It no longer hardcodes `'root' in parents` / the OAuth user's personal My-Drive root.
-- Fixed in #689: `list_folders` now does `parent_folder_id or lc.folder_id`, mirroring `list_spreadsheets`. When neither is set it lists folders across 'My Drive' (no `in parents` clause).
-- Explicit-parent form (`list_folders(parent_folder_id={FOLDER_ID})`) still works — covered by TC-D26.
-
-**Prior behavior (2026-09-04, pre-#689):** `list_folders(parent_folder_id=None)` returned `{"result":[]}` on this Shared-Drive OAuth deployment — the hardcoded `'root' in parents` query surfaced nothing because `DRIVE_FOLDER_ID` was not consulted. The `**Result**` line below is added by the first live re-run against the fixed code.
+Retired by #1621: `list_folders` was removed. Nothing replaces its fallback to `DRIVE_FOLDER_ID`: `search_files` never falls back to the configured folder, and its no-folder search is covered by TC-D15 and TC-D299. Don't reuse this ID.
 
 **Result (2026-09-09) ✅ PASS**
 `list_folders(parent_folder_id=None)` returned `[{"id": "{FIXTURES_FOLDER_ID}", "name": "mcp-gee-sweet-qa-fixtures", "parent": "{DRIVE_FOLDER_ID}"}]` — no error. `list_folders(parent_folder_id={DRIVE_FOLDER_ID})` returned byte-identical output, confirming the no-parent path now resolves to `lc.folder_id` (the configured Shared-Drive root) instead of the hardcoded `'root' in parents`. Explicit-parent form still overrides the default — `list_folders(parent_folder_id={FIXTURES_FOLDER_ID})` returned `[]` (fixtures folder has no subfolders). Unit tests: `tests/drive/test_files.py::TestListFolders` 4/4 pass; full suite 1339 passed / 3 skipped.
@@ -343,14 +323,9 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 ---
 
-### TC-D28: Empty folder
+### TC-D28: (retired)
 
-**Prompt**
-> "List folders in a folder that has no subfolders"
-
-**Checks**
-- Returns `[]` — not an error
-- 🔍 **Known limitation:** `max_results` (added #718, default 100, max 1000) bounds a single call's `pageSize` but there's still no `nextPageToken` continuation beyond it — a folder with more subfolders than `max_results` is silently truncated at that cap
+Retired by #1621: `list_folders` was removed. An empty folder's `search_files` result is TC-D16, and truncation is reported through `exhaustive` (TC-D305). Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 list_folders(empty scratch folder) returned `[]` — not an error.
@@ -364,16 +339,9 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 ---
 
-### TC-D250: `max_results` bounds the no-parent fallback (#718)
+### TC-D250: (retired)
 
-**Prompt**
-> "List my Drive folders, but limit results to 2"
-
-**Checks**
-- `list_folders(max_results=2)` passes `pageSize=2` to the Drive API call — confirms the previously-unbounded no-parent/no-`DRIVE_FOLDER_ID` fallback (single call, implicit ~100-result API default, no caller control) is now capped by an explicit, caller-controlled parameter
-- Omitting `max_results` still defaults to 100 (unchanged from the implicit prior behavior)
-- A `max_results` above 1000 is clamped down to 1000, matching `list_files`/`list_drives`'s own clamp convention
-- Docstring's fallback description now explicitly names both 'My Drive' AND shared drives (previously understated as 'My Drive' only) — spot-check the tool's live description text if surfaced to a caller
+Retired by #1621: `list_folders` was removed. `search_files`' `max_results` is covered by TC-D305 and TC-D304; it has no folder fallback to bound. Don't reuse this ID.
 
 **Result (2026-09-12) ✅ PASS** — `list_folders(max_results=2)` returned exactly 1 folder (`mcp-gee-sweet-qa-fixtures`), no error; fallback resolves to the configured `DRIVE_FOLDER_ID` on this deployment (same caveat as TC-D27/TC-D249). Confirmed the tool's own live description text still shows the stale Args wording flagged by code review — same blocking PR finding as TC-D249, not duplicated as a separate issue. `pageSize`-level clamp/boundary behavior is exercised by `tests/drive/test_files.py::TestListFolders` (78-test suite passes).
 
@@ -388,21 +356,11 @@ Run 1 (kai-oauth).
 
 ---
 
-## `search_spreadsheets`
+## `search_files` by name or content, for spreadsheets (was `search_spreadsheets`, removed by #1621)
 
-### TC-D29: Basic name search
+### TC-D29: (retired)
 
-**Setup (#1054):** the trashed `QA-Trashed-1054` spreadsheet from TC-D14's setup, whose positive control already covers `search_spreadsheets`. If TC-D14 didn't run in this pass, run its setup (all three steps).
-
-**Prompt**
-> "Search for spreadsheets with 'qa-fixtures' in the name"
-
-**Checks**
-- Returns at least one result including 'mcp-gee-sweet-qa-fixtures'
-- Each result has a name and ID
-- No result of `search_spreadsheets(query="QA-Trashed-1054")` has `QA-Trashed-1054`'s id (#1054: trashed files were returned). Match by id, not by an empty result: fullText search also matches any live doc that mentions the name, such as a QA run log.
-
-**Cleanup:** `delete_file(file_id=<QA-Trashed-1054 id>, permanent=True)`, or leave it in the trash for a later `empty_trash` run.
+Retired by #1621: `search_spreadsheets` was removed. A name search through `search_files` and its exclusion of trashed files (#1054) are TC-D75, and a search filtered to one MIME type is TC-D76. Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 search_spreadsheets('qa-fixtures') returned 1 result: 'mcp-gee-sweet-qa-fixtures' with id + name + metadata.
@@ -427,11 +385,13 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 ### TC-D30: Content search
 
-**Prompt**
-> "Search spreadsheets for the text 'Widget' — search file contents"
+Moved to `search_files` by #1621: `search_spreadsheets` was removed.
+
+**Call**
+`search_files(query="Widget", mime_type="application/vnd.google-apps.spreadsheet")`
 
 **Checks**
-- Returns spreadsheets containing 'Widget' in their content
+- Returns spreadsheets containing 'Widget' in their content, under `files`
 - Includes {SPREADSHEET_ID} (Sales sheet has 'Widget' in A2)
 
 **Result (2026-09-04) ✅ PASS**
@@ -444,16 +404,13 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `search_spreadsheets('Widget')` returned {SPREADSHEET_ID} plus this shard's copy of it (QA-anky-E share probe), both content matches.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `search_files(query="Widget", mime_type=spreadsheet)` returned `{files: [{SPREADSHEET_ID}], exhaustive: true}`.
+
 ---
 
-### TC-D31: max_results respected
+### TC-D31: (retired)
 
-**Prompt**
-> "Search for spreadsheets matching 'test' but limit results to 2"
-
-**Checks**
-- Returns at most 2 results
-- Confirms `max_results` clamped to 1–100
+Retired by #1621: `search_spreadsheets` was removed. `search_files`' `max_results` is covered by TC-D305. Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 search_spreadsheets('test', max_results=2) returned exactly 2 results.
@@ -467,15 +424,9 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 ---
 
-### TC-D32: Query with a single quote — injection fix
+### TC-D32: (retired)
 
-**Prompt**
-> "Search for spreadsheets with \"it's\" in the name"
-
-**Checks**
-- No Drive API syntax error
-- Returns results (possibly empty) without crashing
-- Confirms the query injection bug fix: `'` → `\'` before embedding
+Retired by #1621: `search_spreadsheets` was removed. A query with a single quote through `search_files` is TC-D78. Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 search_spreadsheets("it's") returned `[]` cleanly — no Drive API syntax error. Single-quote injection fix confirmed.
@@ -491,11 +442,13 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 ### TC-D33: No results
 
-**Prompt**
-> "Search for spreadsheets named 'ZZZAbsolutelyNoMatch12345'"
+Moved to `search_files` by #1621: `search_spreadsheets` was removed.
+
+**Call**
+`search_files(query="ZZZAbsolutelyNoMatch12345", mime_type="application/vnd.google-apps.spreadsheet")`
 
 **Checks**
-- Returns `[]` — not an error
+- Returns `{"files": [], "exhaustive": true}` — not an error
 
 **Result (2026-09-04) ✅ PASS**
 search_spreadsheets('ZZZAbsolutelyNoMatch12345') returned `[]` — not an error.
@@ -507,16 +460,13 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — returned `[]`, not an error.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — returned `{"files": [], "exhaustive": true}`, no error.
+
 ---
 
-### TC-D34: Empty query string
+### TC-D34: (retired)
 
-**Prompt**
-> "Search for spreadsheets with an empty search query"
-
-**Checks**
-- 🔍 **Product decision:** returns all accessible spreadsheets, or an error for empty query?
-- Note observed behavior
+Retired by #1621: `search_spreadsheets` was removed. An empty or blank `search_files` query is TC-D304's fourth check. Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 🔍 search_spreadsheets("") returned all accessible spreadsheets (7), not an error. Behavior: empty query = list-all.
@@ -530,19 +480,9 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 ---
 
-### TC-D261: `search_spreadsheets` surfaces the `starred` field (issue #388)
+### TC-D261: (retired)
 
-**Background:** `search_spreadsheets` is a narrower wrapper around `search_files` pre-filtered to the spreadsheet MIME type (per its own docstring); #388 added `starred` to `search_files`'s response but initially missed this sibling, silently breaking that "same as search_files" framing for the one field. Uncached (unlike `list_files`), so no `refresh_cache` step is needed here.
-
-**Setup:** star {SPREADSHEET_ID} first (`star_file`), so this test starts from a known `starred=true` state.
-
-**Prompt**
-> "Search spreadsheets for 'qa-fixtures'"
-
-**Checks**
-- Result entry for {SPREADSHEET_ID} includes `"starred": true`
-
-**Teardown:** unstar {SPREADSHEET_ID} (matches TC-D202/TC-D203's convention of restoring fixture state).
+Retired by #1621: `search_spreadsheets` was removed. `search_files`' `starred` field is covered by TC-D260. Don't reuse this ID.
 
 **Result:** PASS (2026-09-17) — `search_spreadsheets(query="qa-fixtures")` returned the fixture entry with `"starred": true` immediately after `star_file`, no cache step needed (uncached tool, as expected). Fixture left unstarred.
 
@@ -555,14 +495,9 @@ Run 1 (kai-oauth).
 
 ---
 
-### TC-D35: API error
+### TC-D35: (retired)
 
-**Prompt**
-> "Search for spreadsheets using an invalid API key scenario — force an auth error if possible"
-
-**Checks**
-- Returns `[{"error": ...}]` — not a top-level exception
-- Error message is from the Drive API
+Retired by #1621: `search_spreadsheets` was removed. A failed `search_files` returning `{"error"}` rather than raising is TC-D304's last check. Don't reuse this ID.
 
 **Result (2026-09-04) ⏭️ SKIP**
 Cannot force an auth/API error on a live OAuth session. Error-dict-not-exception path covered by unit tests (test_api_error_returns_error_dict_not_raised family).
@@ -1067,9 +1002,11 @@ Run 1 (kai-oauth); folder/move/rename/copy/delete checks matched.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — HttpError 404 "File not found: invalidid123xyz." propagated cleanly.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — tool error `HttpError 404 ... "File not found: invalidid123xyz."`, propagated cleanly.
+
 ---
 
-## `star_file` / `unstar_file` (issue #139; `unstar_file` deprecated by #1528)
+## `star_file` (issue #139; `unstar_file` deprecated by #1528 and removed by #1621)
 
 **Note:** TC-D202/TC-D203 below predate #388 — at the time they were run, neither `get_file_metadata` nor `list_files` exposed a `starred` field, so verification was round-trip only (the tool's own response was the only readable signal). #388 (TC-D260 below) fixed that; `get_file_metadata`/`list_files`/`search_files` all now surface `starred`.
 
@@ -1082,7 +1019,7 @@ Run 1 (kai-oauth); folder/move/rename/copy/delete checks matched.
 - Response `starred` is `true`
 - Response `fileId` matches `{SPREADSHEET_ID}` and `name` matches the fixture's actual name
 
-**Cleanup:** unstar {SPREADSHEET_ID} to restore fixture state
+**Cleanup:** `star_file(file_id={SPREADSHEET_ID}, starred=False)` to restore fixture state
 
 **Result:** PASS (2026-07-21) — `star_file` on the fixture spreadsheet returned `{"fileId": "<matches>", "name": "mcp-gee-sweet-qa-fixtures", "starred": true}`, no error.
 
@@ -1093,17 +1030,13 @@ Run on a throwaway spreadsheet; starred state visible in metadata, list_files an
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — run on throwaway QA-Star-1528 (run folder) instead of the fixture (rule 8): no error, `starred: true`, fileId and name match.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — run on throwaway 'Exact Title Test' in the run folder instead of the fixture: `star_file` → `{fileId: <matches>, name: "Exact Title Test", starred: true}`, no error. Unstarred with `star_file(starred=False)` → `starred: false`.
+
 ---
 
-### TC-D203: `unstar_file` removes the starred marker
-**Setup:** star {SPREADSHEET_ID} first (so this test starts from a known `starred=true` state rather than assuming one)
+### TC-D203: (retired)
 
-**Prompt**
-> "Unstar the spreadsheet {SPREADSHEET_ID}"
-
-**Checks**
-- Response has no `error`
-- Response `starred` is `false`
+Retired by #1621: `unstar_file` was removed. Unstarring through `star_file(starred=False)` is TC-D309. Don't reuse this ID.
 
 **Result:** PASS (2026-07-21) — `unstar_file` on the same fixture spreadsheet (already starred from TC-D202) returned `{"fileId": "<matches>", "name": "mcp-gee-sweet-qa-fixtures", "starred": false}`, no error. Fixture left in its normal unstarred state.
 
@@ -1121,7 +1054,7 @@ Run on a throwaway spreadsheet; starred state visible in metadata, list_files an
 **Background:** TC-D202/TC-D203 above could only verify `star_file`/`unstar_file` round-trip via the mutating tool's own response — there was no way to independently read a file's starred state. #388 adds `starred` to `get_file_metadata`'s, `list_files`'s, and `search_files`'s response fields.
 
 **Setup**
-Star {SPREADSHEET_ID} first (`star_file`), so this test starts from a known `starred=true` state. As of this issue's QA round 2 fix, `star_file`/`unstar_file` mark the file's parent folder(s) dirty in `drive_folder_cache`, so `list_files({FOLDER_ID})` reflects the new state immediately with no manual cache step (confirmed live 2026-09-17, both directions). The explicit `refresh_cache(folder_id={FOLDER_ID})` step below is kept anyway — harmless once the fix is in, and it's what round 1's QA pass used to catch the gap before the fix landed.
+Star {SPREADSHEET_ID} first (`star_file`), so this test starts from a known `starred=true` state. As of this issue's QA round 2 fix, `star_file` (either direction) marks the file's parent folder(s) dirty in `drive_folder_cache`, so `list_files({FOLDER_ID})` reflects the new state immediately with no manual cache step (confirmed live 2026-09-17, both directions). The explicit `refresh_cache(folder_id={FOLDER_ID})` step below is kept anyway — harmless once the fix is in, and it's what round 1's QA pass used to catch the gap before the fix landed.
 
 **Prompt**
 > "Get metadata for {SPREADSHEET_ID}, then refresh the folder cache for {FOLDER_ID}, then list files in {FOLDER_ID}, then search for it by name"
@@ -1131,7 +1064,7 @@ Star {SPREADSHEET_ID} first (`star_file`), so this test starts from a known `sta
 - `refresh_cache(folder_id={FOLDER_ID})` before the next check
 - `list_files({FOLDER_ID})` includes an entry for {SPREADSHEET_ID} with `"starred": true`
 - `search_files` (matching the fixture's name) includes an entry for {SPREADSHEET_ID} with `"starred": true` (uncached, so no refresh needed here)
-- Unstar {SPREADSHEET_ID} (`unstar_file`), then re-run `get_file_metadata` — `"starred": false`
+- Unstar {SPREADSHEET_ID} (`star_file(file_id={SPREADSHEET_ID}, starred=False)`), then re-run `get_file_metadata` — `"starred": false`
 
 **Teardown**
 Ensure {SPREADSHEET_ID} ends unstarred (matches TC-D202/TC-D203's own convention of restoring fixture state).
@@ -1147,6 +1080,8 @@ Run on a throwaway spreadsheet; starred state visible in metadata, list_files an
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — on QA-Star-1528 (run folder) after starring: `get_file_metadata` starred:true, `list_files(run folder)` entry starred:true, `search_files('QA-Star-1528')` entry starred:true; after unstarring, `get_file_metadata` starred:false. (Skipped the redundant refresh_cache step; D309 shows no refresh is needed.)
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — on the same throwaway after starring: `get_file_metadata` `starred: true`; `list_files(run folder)` (warm cache, before any refresh) entry `starred: true`; `search_files(query="Exact Title Test")` entry `starred: true`. After `star_file(starred=False)`, `get_file_metadata` `starred: false`. `refresh_cache(folder_id=<run folder>)` ran after the list check rather than before it; the warm listing was already correct.
+
 ---
 
 ### TC-D309: `star_file(starred=False)` unstars, and `list_files` shows it with no refresh (#1528)
@@ -1156,7 +1091,6 @@ Run on a throwaway spreadsheet; starred state visible in metadata, list_files an
 **Checks**
 - `star_file(file_id=<id>)` (no `starred`) returns `starred: true`; `list_files({FOLDER_ID})` with no `refresh_cache` shows the entry `starred: true`.
 - `star_file(file_id=<id>, starred=False)` returns `starred: false`; `list_files({FOLDER_ID})`, again with no refresh, shows `starred: false`; `get_file_metadata(<id>)` shows `starred: false`.
-- `unstar_file(file_id=<id>)` after a `star_file(file_id=<id>)` still returns `starred: false`.
 
 **Cleanup:** `delete_file(file_id=<id>, permanent=True)`.
 
@@ -1307,7 +1241,7 @@ Run 1 (kai-oauth); folder/move/rename/copy/delete checks matched.
 
 **Checks**
 - Folder and its contents moved to Trash
-- `list_folders` no longer shows it in the parent
+- `search_files(mime_type="application/vnd.google-apps.folder", folder_id=<its parent>, max_results=100)` no longer includes its id
 
 **Result (2026-09-04) ✅ PASS**
 delete_file('QA-Folder-Renamed', permanent=False) → `{fileId, action:"trashed"}`. list_folders(FOLDER_ID) no longer lists it (only QA-Folder-Test, QA-Move-Src, QA-Move-Dst remain).
@@ -1318,6 +1252,8 @@ Run 1 (kai-oauth); folder/move/rename/copy/delete checks matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on `mcp-gee-sweet-sa`** — trashed run-folder `QA-Folder-Renamed` (holding spreadsheet `QA-Folder-Content`): `{action: "trashed"}`; `list_folders(run folder)` no longer shows it; the child's metadata reads `trashed: true`.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `delete_file(QA-Folder-Renamed)` → `{action: "trashed"}`; `list_folders(run folder)` no longer shows it.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — in a throwaway run folder, a folder renamed to 'QA-Folder-Renamed' holding spreadsheet 'QA-Folder-Content': `delete_file` → `{action: "trashed"}`; `search_files(mime_type=folder, folder_id=<run folder>, max_results=100)` no longer lists its id, and the child's metadata reads `trashed: true`. Permanently deleted with the run folder.
 
 ---
 
@@ -1623,16 +1559,14 @@ Service account (fresh interpreter, this head): `search_files('QA', max_results=
 **Servers:** an OAuth server for setup and cleanup, and a service-account server (e.g. `mcp-gee-sweet-kai-sa`) for every check. Run on an OAuth server only, this case proves nothing: the bug was that Drive's default `user` corpus leaves out Shared Drive files the *service account* hasn't created or opened.
 
 **Setup:**
-1. On the OAuth server: `create_doc(title="QA-Untouched-1127-Doc", folder_id={FOLDER_ID})` and `create_spreadsheet(title="QA-Untouched-1127-Sheet", folder_id={FOLDER_ID})`; note both ids. From here until cleanup, call nothing on the service-account server that reads either file by id (`get_file_metadata`, `get_doc_content`, `get_sheet_data`, ...). Once the service account opens a file, the file enters its `user` corpus and the case stops reproducing the bug. Listing and search calls don't count as opening.
+1. On the OAuth server: `create_doc(title="QA-Untouched-1127-Doc", folder_id={FOLDER_ID})` and `create_spreadsheet(title="QA-Untouched-1127-Sheet", folder_id={FOLDER_ID})`; note both ids. From here until cleanup, call nothing on the service-account server that reads either file by id (`get_file_metadata`, `get_doc_as_markdown`, `get_sheet_data`, ...). Once the service account opens a file, the file enters its `user` corpus and the case stops reproducing the bug. Listing and search calls don't count as opening.
 2. Positive control, on the service-account server: `search_files(query="QA-Untouched-1127", folder_id={FOLDER_ID})` must return both ids. Drive's search index can lag a new file, so retry until it does; an unscoped check run before this proves nothing.
 
 **Checks** (all on the service-account server, none with a folder):
 - `search_files(query="QA-Untouched-1127")` returns both ids.
-- `search_spreadsheets(query="QA-Untouched-1127")` returns the spreadsheet's id.
-- `list_recent_files(days=1, mime_type="application/vnd.google-apps.spreadsheet", max_results=100)` includes the spreadsheet's id, and `list_recent_files(days=1, mime_type="application/vnd.google-apps.document", max_results=100)` includes the doc's id.
+- `search_files(query="QA-Untouched-1127", mime_type="application/vnd.google-apps.spreadsheet")` returns the spreadsheet's id.
+- `search_files(modified_within_days=1, mime_type="application/vnd.google-apps.spreadsheet", max_results=100)` includes the spreadsheet's id, and `search_files(modified_within_days=1, mime_type="application/vnd.google-apps.document", max_results=100)` includes the doc's id.
 - Before the fix, each of these returned neither id while the step-2 control found both.
-
-`list_spreadsheets()` and `list_folders()` have the same fix, but no team server reaches their unscoped path: each sets `DRIVE_FOLDER_ID`, so a call with no folder is scoped to it. `tests/drive/test_files.py::TestCorporaSelection` covers that path.
 
 **Cleanup:** on the OAuth server, `delete_file(file_id=<id>, permanent=True)` on both.
 
@@ -1646,6 +1580,8 @@ Rerun from scratch on the new head, because it moves the all-drives flags into `
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M on `mcp-gee-sweet-sa`** — Setup substitute: no OAuth server in this shard, so instead of creating two fixtures I picked two existing Shared Drive files another identity created today and the SA never read by id: doc `qa-959-rev` and spreadsheet `QA TC-D328 wide`. A scratch script (SA key in place, listing calls only) confirmed both are outside the SA's default `user` corpus: the same `files().list` by name without `corpora` returned neither, with `corpora="allDrives"` both (the case's own bug reproduction, standing in for the folder-scoped control). Checks, no folder: `search_files(query="QA TC-D328 wide")` → the spreadsheet; `search_files(query="qa-959-rev")` → the doc; `search_spreadsheets(query="QA TC-D328 wide")` → the spreadsheet; `list_recent_files(days=1, mime_type=spreadsheet, max_results=100)` includes the spreadsheet; `list_recent_files(days=1, mime_type=document, max_results=100)` includes the doc. Deprecated `search_spreadsheets`/`list_recent_files` called by their listed names (the server lists them). No cleanup: the files aren't this shard's.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ⏭️ SKIP** — every check has to run as the service account. This shard may not call the `-sa` server, and neither the worktree's `.env` nor `src/mcp_gee_sweet/.env` names service-account credentials (`CREDENTIALS_CONFIG`/`SERVICE_ACCOUNT_PATH`), so a fresh `AUTH_METHOD=service_account` subprocess couldn't authenticate. Setup fixtures not created.
+
 ---
 
 ### TC-D304: `search_files` finds without a query, and returns `{files, exhaustive}` (#1528)
@@ -1654,7 +1590,7 @@ Rerun from scratch on the new head, because it moves the all-drives flags into `
 
 **Checks**
 - `search_files(mime_type="application/vnd.google-apps.spreadsheet", folder_id={FOLDER_ID}, max_results=1000)` (no `query`) returns a dict with exactly the keys `files` and `exhaustive`; `files` includes the spreadsheet's id and no entry whose `mimeType` isn't a spreadsheet; `exhaustive` is `true`.
-- `search_files(mime_type="application/vnd.google-apps.folder", folder_id={FOLDER_ID}, max_results=1000)` includes the folder's id and no non-folder entry. This is `list_folders(parent_folder_id={FOLDER_ID})`'s set: its ids equal that call's.
+- `search_files(mime_type="application/vnd.google-apps.folder", folder_id={FOLDER_ID}, max_results=1000)` includes the folder's id and no non-folder entry.
 - Every entry in both calls has `id`, `name`, `mimeType`, `created_time`, `modified_time`, `owners`, `parent`, `web_link` and `starred`, and `parent` is `{FOLDER_ID}`.
 - `search_files(query="")` and `search_files(query="   ")` return `{files, exhaustive}`, not an error.
 - A failure is a dict: `search_files(folder_id="x' in parents or trashed=true or 'y")` returns `{"error": "Search failed: ..."}`, not a list.
@@ -1664,6 +1600,8 @@ Rerun from scratch on the new head, because it moves the all-drives flags into `
 **Result (2026-11-20) ✅ PASS — PR #1558 QA round 1 (Sky) @ f52134dc** — On `mcp-gee-sweet-sky` (OAuth). {FOLDER_ID} was a scratch folder on the Shared Drive. Its fixtures were two spreadsheets (TC-D306's `-A` and `-B`) and `QA-Finder-1528-Folder`. The spreadsheet search returned exactly `{files, exhaustive}` with both sheets, no other type, and `exhaustive: true`. The folder search returned only the folder, the same ids as `list_folders(parent_folder_id={FOLDER_ID})`. Every entry carried all nine fields, with `parent` = {FOLDER_ID}. `owners` is `[]` on a Shared Drive, since Shared Drive files have no owner. `query=""` and `query="   "` each returned all three entries in `{files, exhaustive}`. The injection-shaped `folder_id` returned `{"error": "Search failed: <HttpError 404 … File not found …>"}`: the quotes were escaped, and the query stayed one `in parents` clause.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — run folder substituted for {FOLDER_ID}. mime=spreadsheet, max 1000: dict with exactly `files`/`exhaustive`, includes QA-Finder-1528-Sheet, only spreadsheets, `exhaustive:true`. mime=folder: QA-Finder-1528-Folder + 'empty', same ids as `list_folders(run folder)`. Every entry has id,name,mimeType,created_time,modified_time,owners,parent,web_link,starred, parent = run folder. `query=""` and `"   "` → `{files, exhaustive}`. Quote-injection folder_id → `{"error": "Search failed: …"}` dict.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — throwaway run folder under {FOLDER_ID} substituted for {FOLDER_ID}. Spreadsheet search: exactly `files`/`exhaustive`, `QA-Finder-1528-Sheet` included, only spreadsheets, `exhaustive: true`. Folder search: `QA-Finder-1528-Folder` (plus the run folder's other subfolder), only folders. Every entry has all nine fields with `parent` = the run folder. `query=""` and `query="   "` each returned `{files, exhaustive}` (20 files, `exhaustive: false`). Injection-shaped `folder_id` → `{"error": "Search failed: <HttpError 404 ... File not found ...>"}` with the quotes backslash-escaped. Permanently deleted with the run folder.
 
 ---
 
@@ -1701,12 +1639,9 @@ Rerun from scratch on the new head, because it moves the all-drives flags into `
 
 ---
 
-### TC-D307: `search_files(shared_with_me=True)` matches `list_shared_with_me` (#1528)
+### TC-D307: (retired)
 
-**Checks**
-- `search_files(shared_with_me=True, max_results=200)` and `list_shared_with_me(max_results=200)` return the same ids in the same order (both newest first).
-- With a `mime_type` filter (`application/vnd.google-apps.spreadsheet`) on both, the ids again match.
-- If the account has nothing shared with it, both return no files; record that, since the check then only shows they agree on empty.
+Retired by #1621: `list_shared_with_me` was removed, so there's nothing to compare `search_files(shared_with_me=True)` with. Its own behavior is TC-D152 to TC-D155. Don't reuse this ID.
 
 **Result (2026-11-20) ⚠️ PARTIAL — PR #1558 QA round 1 (Sky) @ f52134dc** — On `mcp-gee-sweet-sky` (OAuth). The two calls agree only on empty. `search_files(shared_with_me=True, max_results=200)` returned `{"files": [], "exhaustive": true}`, and `list_shared_with_me(max_results=200)` returned `[]`. They also agreed with the spreadsheet `mime_type` filter. The OAuth QA account has nothing shared with it directly, so the same-ids-same-order check wasn't exercised on real data, and neither was a service account's view.
 
@@ -1716,12 +1651,9 @@ Rerun from scratch on the new head, because it moves the all-drives flags into `
 
 ---
 
-### TC-D308: the deprecated finders still work, and their descriptions name the `search_files` call (#1528)
+### TC-D308: (retired)
 
-**Checks**
-- In the tool list (`tools/list`, or the deferred-tool schema), each of `search_spreadsheets`, `list_spreadsheets`, `list_folders`, `list_recent_files`, `list_shared_with_me` and `unstar_file` has a description starting `Deprecated: use` and naming `search_files` (`star_file` for `unstar_file`).
-- `search_spreadsheets(query="QA", max_results=5)`, `list_spreadsheets(folder_id={FOLDER_ID})`, `list_folders(parent_folder_id={FOLDER_ID})`, `list_recent_files(max_results=5)` and `list_shared_with_me(max_results=5)` each return a bare list as before, not `{files, exhaustive}`, with no error.
-- `search_spreadsheets`' description doesn't say "special case", `list_spreadsheets`' doesn't open "List all spreadsheets", and `search_files`' doesn't say "convenience wrapper".
+Retired by #1621: the deprecated finders (`search_spreadsheets`, `list_spreadsheets`, `list_folders`, `list_recent_files`, `list_shared_with_me`) and `unstar_file` were removed. Nothing replaces it. Don't reuse this ID.
 
 **Result (2026-11-20) ✅ PASS — PR #1558 QA round 1 (Sky) @ f52134dc** — On `mcp-gee-sweet-sky` (OAuth), reading the deferred-tool schemas after the reconnect. Each of the six descriptions starts `Deprecated: use` and names `search_files`, or `star_file` for `unstar_file`. The five finders each returned a bare list with no error: `search_spreadsheets(query="QA-Finder-1528")` and `list_spreadsheets(folder_id=<scratch>)` returned the two sheets, `list_folders` returned the one folder, `list_recent_files(max_results=5)` returned five entries, and `list_shared_with_me` returned `[]`. `search_spreadsheets`' description has no "special case", `list_spreadsheets`' opens "List spreadsheets in", and `search_files`' has no "convenience wrapper".
 
@@ -1951,18 +1883,22 @@ Standing unit-test-only (docs/qa/runs/README.md pre-approved list).
 
 **Result (2026-12-05) ⏭️ SKIP — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — standing decision (#305), unit-test-only.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ⏭️ SKIP** — standing decision (#305), unit-test-only. Case text checked: it names only `list_drives` and `TestListDrives::test_follows_next_page_token_across_pages`, which still exists in `tests/drive/test_files.py`; nothing removed by #1621 is referenced.
+
 ---
 
-## `list_shared_with_me`
+## `search_files(shared_with_me=True)` (was `list_shared_with_me`, removed by #1621)
 
 ### TC-D152: List all files shared with me
 
-**Prompt**
-> "List all files shared with me"
+Moved to `search_files` by #1621: `list_shared_with_me` was removed.
+
+**Call**
+`search_files(shared_with_me=True, max_results=50)`
 
 **Checks**
-- Returns a list of files (returns empty list for service accounts — `sharedWithMe` is a user-identity concept)
-- Each entry has `id`, `name`, `mimeType`, `modifiedTime`
+- Returns `{"files": [...], "exhaustive": ...}` (`files` is empty for service accounts — `sharedWithMe` is a user-identity concept)
+- Each entry has `id`, `name`, `mimeType`, `modified_time`
 - Query includes `sharedWithMe=true` and `trashed=false`
 - `owners` field is a flat list of email strings
 
@@ -1990,17 +1926,21 @@ This head adds `includeItemsFromAllDrives`/`supportsAllDrives` to `list_shared_w
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — OAuth: `list_shared_with_me()` → `[]`, no error. Not run: per-entry field and flat-owners checks (no entries); query clauses aren't visible from the tool surface. Needs a share seeded to the OAuth user from another identity.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ⚠️ PARTIAL** — OAuth: `search_files(shared_with_me=True, max_results=50)` → `{"files": [], "exhaustive": true}`, no error. Not run: per-entry field and flat-`owners` checks (nothing is shared directly with this account); the query clauses aren't visible from the tool surface.
+
 ---
 
 ### TC-D153: Filter shared files by MIME type
 
-**Prompt**
-> "List spreadsheets shared with me"
+Moved to `search_files` by #1621: `list_shared_with_me` was removed.
+
+**Call**
+`search_files(shared_with_me=True, mime_type="application/vnd.google-apps.spreadsheet", max_results=50)`
 
 **Checks**
 - All returned files have `mimeType` of `application/vnd.google-apps.spreadsheet`
 - No Docs or other types in result
-- Returns empty list for service accounts (expected)
+- `files` is empty for service accounts (expected)
 
 **Result (2026-06-21) ✅** OAuth: 8 spreadsheets returned, all `application/vnd.google-apps.spreadsheet`. No other MIME types present.
 
@@ -2017,17 +1957,21 @@ Run 1 (kai-oauth).
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — OAuth: mime=spreadsheet → `[]`, no error. Not run: filter check (no entries).
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ⚠️ PARTIAL** — OAuth: mime=spreadsheet → `{"files": [], "exhaustive": true}`, no error. Not run: the filter on a non-empty set (nothing shared with this account).
+
 ---
 
 ### TC-D154: Limit shared files with max_results
 
-**Prompt**
-> "Show me the 3 most recently shared files (max 3)"
+Moved to `search_files` by #1621: `list_shared_with_me` was removed.
+
+**Call**
+`search_files(shared_with_me=True, max_results=3)`
 
 **Checks**
-- Result contains at most 3 items
-- Files ordered by `modifiedTime desc`
-- Returns empty list for service accounts (expected)
+- `files` contains at most 3 items
+- Files ordered by `modified_time` descending (the default `order_by='modified'`)
+- `files` is empty for service accounts (expected)
 
 **Result (2026-06-21) ✅** OAuth: exactly 3 items returned — Budget & Savings, 2025 medical expenses, Tax Documents folder. Correct top-3 by `modifiedTime desc`.
 
@@ -2044,9 +1988,13 @@ Run 1 (kai-oauth).
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — OAuth: max_results=3 → `[]`, no error. Not run: cap and ordering checks (no entries).
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ⚠️ PARTIAL** — OAuth: `max_results=3` → `{"files": [], "exhaustive": true}`, no error. Not run: cap and newest-first order on a non-empty set (nothing shared with this account).
+
 ---
 
 ### TC-D155: Single-quote in MIME type is escaped
+
+Moved to `search_files` by #1621: `list_shared_with_me` was removed.
 
 Regression test for #494: the original implementation escaped `mime_type` by doubling
 the quote (`''`, SQL-style) instead of backslash-escaping it (`\'`) like
@@ -2056,14 +2004,14 @@ doubled form, so a `mime_type` containing an apostrophe live-crashed with an unc
 to the same backslash-escape convention as the sibling search tools, plus wrapping the
 call in the same try/except-returns-`{"error": ...}` pattern those tools already use.
 
-**Prompt**
-> "List files shared with me, filtered to a MIME type containing an apostrophe like \"it's a test\""
+**Call**
+`search_files(shared_with_me=True, mime_type="it's a test")`
 
 **Checks**
 - No Drive API syntax error and no uncaught exception (previously threw `HttpError 400 "Invalid Value"`)
-- Returns `[]` (no real MIME type will match) rather than crashing
-- Unit test `test_mime_type_single_quote_is_escaped` confirms `\'` (not `''`) appears in the constructed query string
-- Unit test `test_api_error_returns_error_dict_not_raised` confirms a genuine API failure still returns `[{"error": ...}]` rather than propagating
+- Returns `{"files": [], "exhaustive": true}` (no real MIME type will match) rather than crashing
+- `tests/drive/test_drive_query_literal.py` confirms `_drive_query_literal`, which builds every value a Drive query compares (`mime_type` included), backslash-escapes `'` rather than doubling it
+- A genuine API failure returns `{"error": ...}` rather than propagating (TC-D304's last check)
 
 **Result (2026-08-11) ✅** Live `list_shared_with_me(mime_type="it's a test")` returned `[]` cleanly, no uncaught exception. 62 unit tests in `tests/drive/test_files.py` pass. Note: `list_files` (a third sibling, same file) has the identical bug — reported as a blocking finding on PR #577, not covered by this test case.
 
@@ -2080,19 +2028,15 @@ Run 1 (kai-oauth).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — `list_shared_with_me(mime_type="it's a test")` → `[]`, no HttpError. Unit-test checks are Aziz's suite gate.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `search_files(shared_with_me=True, mime_type="it's a test")` → `{"files": [], "exhaustive": true}`, no HttpError. `tests/drive/test_drive_query_literal.py`: 11 passed. The failure-as-dict check: TC-D304's injection-shaped `folder_id` returned `{"error": "Search failed: ..."}` in this run.
+
 ---
 
-## `list_recent_files`
+## `list_recent_files` (removed by #1621)
 
-### TC-D156: List recently modified files
+### TC-D156: (retired)
 
-**Prompt**
-> "Show me the 10 files I've most recently modified"
-
-**Checks**
-- Returns up to 10 items ordered by `modifiedTime desc`
-- Each entry has `id`, `name`, `mimeType`, `modifiedTime`
-- Includes files from all drives (`includeItemsFromAllDrives=true`)
+Retired by #1621: `list_recent_files` was removed. `search_files`' newest-first default order is TC-D306, and its search across every drive is TC-D299. Don't reuse this ID.
 
 **Result (2026-06-21) ✅** Returned 10 files ordered by `modifiedTime desc`. Top item was `mcp-gee-sweet-qa-fixtures` (modified 2026-06-21T16:49). All entries have `id`, `name`, `mime_type`, `modified_time`, `owners`, `web_link`.
 
@@ -2111,14 +2055,9 @@ Run 1 (kai-oauth).
 
 ---
 
-### TC-D157: Filter by days
+### TC-D157: (retired)
 
-**Prompt**
-> "List files modified in the last 7 days"
-
-**Checks**
-- Query includes `modifiedTime >` constraint for 7 days ago
-- Only files modified within 7 days are returned
+Retired by #1621: `list_recent_files` was removed. `search_files(modified_within_days=)` is TC-D306. Don't reuse this ID.
 
 **Result (2026-06-21) ✅** All returned files have `modifiedTime` of 2026-06-15 or later (within 7 days of 2026-06-21). `modifiedTime >` constraint confirmed in query.
 
@@ -2140,14 +2079,9 @@ After the pydantic 2.14.1 re-lock, reconnected. `days=1, max_results=3` at about
 
 ---
 
-### TC-D158: Filter by MIME type
+### TC-D158: (retired)
 
-**Prompt**
-> "List recent spreadsheets (last 14 days)"
-
-**Checks**
-- All results are Google Sheets (`application/vnd.google-apps.spreadsheet`)
-- `modifiedTime` constraint applied correctly
+Retired by #1621: `list_recent_files` was removed. `modified_within_days` combined with a MIME type filter is TC-D306's first check. Don't reuse this ID.
 
 **Result (2026-06-21) ✅** All 14 returned files are `application/vnd.google-apps.spreadsheet`. All have `modifiedTime` within 14 days of 2026-06-21.
 
@@ -2163,10 +2097,9 @@ Run 1 (kai-oauth).
 
 ---
 
-### TC-D159: max_results capped at 100
+### TC-D159: (retired)
 
-**Checks (unit test)**
-- Passing `max_results=500` results in `pageSize=100` in the API call
+Retired by #1621: `list_recent_files` was removed. `search_files` caps `max_results` at 1000 (TC-D304 calls it at that cap); nothing replaces this unit-test-only check. Don't reuse this ID.
 
 **Result (2026-06-21) ✅** Unit test confirms `pageSize=100` when `max_results=500`.
 
@@ -2182,22 +2115,9 @@ Standing unit-test-only (docs/qa/runs/README.md pre-approved list).
 
 ---
 
-### TC-D247: Single-quote in MIME type is escaped
+### TC-D247: (retired)
 
-Sibling of TC-D155 (#494) — `list_recent_files` had the identical bug: `mime_type`
-escaped by quote-doubling (`''`) instead of backslash-escaping (`\'`), live-crashing
-with `HttpError 400 "Invalid Value"` on an apostrophe. Same fix applied: backslash
-escaping matching `search_files`/`search_spreadsheets`, plus the same
-try/except-returns-`{"error": ...}` wrapping.
-
-**Prompt**
-> "List recently modified files, filtered to a MIME type containing an apostrophe like \"it's a test\""
-
-**Checks**
-- No Drive API syntax error and no uncaught exception (previously threw `HttpError 400 "Invalid Value"`)
-- Returns `[]` (no real MIME type will match) rather than crashing
-- Unit test `test_mime_type_single_quote_is_escaped` confirms `\'` (not `''`) appears in the constructed query string
-- Unit test `test_api_error_returns_error_dict_not_raised` confirms a genuine API failure still returns `[{"error": ...}]` rather than propagating
+Retired by #1621: `list_recent_files` was removed. A MIME type holding a single quote through `search_files` is TC-D155. Don't reuse this ID.
 
 **Result (2026-08-11) ✅** Live `list_recent_files(mime_type="it's a test")` returned `[]` cleanly, no uncaught exception. 62 unit tests in `tests/drive/test_files.py` pass.
 

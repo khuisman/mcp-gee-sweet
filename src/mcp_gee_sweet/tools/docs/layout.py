@@ -1,3 +1,13 @@
+"""Docs header and footer tool.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+`create_header_or_footer`, through `_create_header_or_footer` (#1527). The reply is
+keyed by the request's own name (`createHeader`/`createFooter`).
+"""
+
 import logging
 from typing import Any, Literal
 
@@ -5,32 +15,16 @@ from googleapiclient.errors import HttpError
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ...deprecation import deprecated_tool
 from ..params import NullableText
 from .invalidation import doc_invalidating
 
 logger = logging.getLogger(__name__)
 
-# create_header/create_footer are removed in favor of create_header_or_footer
-# (#1527) in the next feature release, per docs/design.md "Renaming or Removing a Tool".
-_HEADER_OR_FOOTER_REMOVED_IN = "the next feature release"
-
-# The Docs API's HeaderFooterType takes only DEFAULT, and no request creates a
-# first-page header or footer: createHeader rejects any other type, and with
-# useFirstPageHeaderFooter set it still makes only the default one (both checked
-# live, #1527).
-_FIRST_PAGE_ERROR = (
-    "A first-page {kind} can't be created through the Docs API, which only creates "
-    "the default {kind}. Add one in the Docs UI (Insert > Headers & footers, "
-    "'Different first page')."
-)
-
 
 async def _create_header_or_footer(
     lc, doc_id: str, kind: str, content: str | None
 ) -> dict[str, Any]:
-    """Shared implementation behind create_header_or_footer and
-    create_header/create_footer, so both send the same requests.
+    """The body of create_header_or_footer.
 
     Returns {"id": <headerId or footerId>}, plus "warning" if the content insert
     failed; {"id": None, "warning": ...} if the ID couldn't be found (no content
@@ -158,98 +152,6 @@ def register(tool):
         if "error" in result:
             return result
         out = {"docId": doc_id, "kind": kind, f"{kind}Id": result["id"]}
-        if "warning" in result:
-            out["warning"] = result["warning"]
-        return out
-
-    @tool(annotations=ToolAnnotations(title="Create Document Header", destructive_hint=True))
-    @deprecated_tool(
-        use=(
-            "`create_header_or_footer` with `kind='header'` (drop `header_type`: "
-            "the new tool has no such parameter and always makes the default header)"
-        ),
-        removed_in=_HEADER_OR_FOOTER_REMOVED_IN,
-    )
-    async def create_header(
-        doc_id: str,
-        header_type: str = "DEFAULT",
-        content: NullableText = None,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Add a page header to a Google Doc.
-
-        Creates a header section and optionally inserts plain text content into it.
-        To add more text later, call insert_doc_text with the returned headerId as an
-        insertion's segment_id; its text starts at index 0 (get_doc_structure reads
-        only the body). style_doc_range can't target a header.
-
-        Args:
-            doc_id: The Google Doc file ID.
-            header_type: "DEFAULT" (all pages, the default). "FIRST_PAGE_HEADER"
-                returns an error: the Docs API can't create a first-page header.
-            content: Optional plain text content to insert into the header.
-
-        Returns:
-            Confirmation with docId and headerId, the segment_id for later
-            insert_doc_text insertions into the header.
-        """
-        if header_type == "FIRST_PAGE_HEADER":
-            return {"error": _FIRST_PAGE_ERROR.format(kind="header")}
-        if header_type != "DEFAULT":
-            return {"error": f"Invalid header_type '{header_type}'. Use DEFAULT"}
-        result = await _create_header_or_footer(
-            ctx.request_context.lifespan_context, doc_id, "header", content
-        )
-        if "error" in result:
-            return result
-        out = {"docId": doc_id, "headerId": result["id"]}
-        if "warning" in result:
-            out["warning"] = result["warning"]
-        return out
-
-    @tool(annotations=ToolAnnotations(title="Create Document Footer", destructive_hint=True))
-    @deprecated_tool(
-        use=(
-            "`create_header_or_footer` with `kind='footer'` (drop `footer_type`: "
-            "the new tool has no such parameter and always makes the default footer)"
-        ),
-        removed_in=_HEADER_OR_FOOTER_REMOVED_IN,
-    )
-    async def create_footer(
-        doc_id: str,
-        footer_type: str = "DEFAULT",
-        content: NullableText = None,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Add a page footer to a Google Doc.
-
-        Creates a footer section and optionally inserts plain text content into it.
-        To add more text later, call insert_doc_text with the returned footerId as an
-        insertion's segment_id; its text starts at index 0 (get_doc_structure reads
-        only the body). style_doc_range can't target a footer.
-
-        Args:
-            doc_id: The Google Doc file ID.
-            footer_type: "DEFAULT" (all pages, the default). "FIRST_PAGE_FOOTER"
-                returns an error: the Docs API can't create a first-page footer.
-            content: Optional plain text content to insert into the footer.
-
-        Returns:
-            Confirmation with docId and footerId, the segment_id for later
-            insert_doc_text insertions into the footer.
-        """
-        if footer_type == "FIRST_PAGE_FOOTER":
-            return {"error": _FIRST_PAGE_ERROR.format(kind="footer")}
-        if footer_type != "DEFAULT":
-            return {"error": f"Invalid footer_type '{footer_type}'. Use DEFAULT"}
-        result = await _create_header_or_footer(
-            ctx.request_context.lifespan_context, doc_id, "footer", content
-        )
-        if "error" in result:
-            return result
-        out = {"docId": doc_id, "footerId": result["id"]}
         if "warning" in result:
             out["warning"] = result["warning"]
         return out

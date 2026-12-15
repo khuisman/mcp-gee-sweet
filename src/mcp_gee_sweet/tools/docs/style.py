@@ -1,3 +1,135 @@
+r"""Docs styling tools: text and table-cell styles, bullets, and themes.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Helpers (`_NAMED_STYLE_TYPES`, `_read_body_styles`, `_read_named_styles`,
+`_build_named_style_requests`, `_text_style_and_fields`, `_add_or_clear_field`) and
+tools (`style_doc_range`, `style_doc_table_cells`, `create_paragraph_bullets`,
+`delete_paragraph_bullets`, `get_doc_theme`, `apply_theme`). `get_doc_theme(source=)`
+reads `_read_body_styles`, `_read_named_styles`, or both (#1527).
+
+- `createParagraphBullets` has no `nestingLevel` field. The API infers each paragraph's
+  level from its leading tabs *relative to the other paragraphs in the same call*, then
+  consumes the tabs, and it is a no-op on a paragraph already in a list. So
+  `create_paragraph_bullets` always `deleteParagraphBullets` first, expands each target
+  to its contiguous same-`listId` neighbors (keeping their levels), and issues one
+  `createParagraphBullets` per contiguous same-preset run.
+
+- The expansion (`_list_reach`) continues past what sits inside one of the list's items,
+  since Docs numbers the items after it by `listId` (#1288): a run of paragraphs, each
+  inside the item before it (`_inside_item`). That's a paragraph of a list nested deeper
+  than the item whose every level one of the two presets remakes exactly
+  (`_exact_preset`; any other list, a checklist say, stops the walk, since it couldn't
+  be put back as it was), or an unlisted block at the text indent of the listed
+  paragraph just before it, at its level or a shallower one, plus its quote, with no
+  leading tab (`_in_item`). Level text indents come from the doc's `lists` map, as
+  `doc_to_ast` reads them. After the run's one call, each nested list goes back out with
+  that preset, parent before child (`_nested_lists`, the same sequence as
+  `emitter._top_list_requests`), then each block loses its bullet and gets its own
+  indents back. A requested paragraph is an item, except one in a reached nested list
+  that the request keeps deeper than its item: it stays in its list, and a
+  `bullet_preset` other than that list's is refused. Only an item's explicit preset sets
+  the run's preset or splits a run. Every request sequence for a run
+  (`_bullet_requests`) leaves every position where it was, so the later steps use the
+  positions read at the start.
+
+- A run right after a listed paragraph always starts a list of its own (#1297):
+  `_bullet_requests(barrier=True)` sends it through the anchor wrap with a barrier, at
+  level 0 too, since `createParagraphBullets` joins a range to the same-preset list just
+  before it.
+
+- A paragraph's quote depth is read from the document as fetched (`_body_paragraphs`),
+  before any request moves its indent (#1090). A quote needs a left border with a width
+  (Docs keeps the key at width 0). A listed paragraph's depth counts from its list
+  level's text indent. An unlisted one counts from the text indent of the list item it
+  follows (`_inside_quote_depth`, `_block_quote_depth`: the text indent of that item's
+  level or a shallower one, the deepest that matches, plus 36pt per quote level, at
+  least the item's own and at least one) only when the list goes on after it, in a list
+  open at that item or a deeper one, as `doc_to_ast._ListItemContext` reads it;
+  otherwise from the margin. `_in_item`, which the walk uses, is the same test, without
+  the look-ahead. After the bullet calls a quoted paragraph's indent is set through
+  `emitter._block_indents`, never touching its border. `delete_paragraph_bullets` reads
+  the doc too: `deleteParagraphBullets` sets 36pt per level whatever a quote added
+  (checked live), so it sets a quoted item to its quote's indent alone, which reads back
+  as the quote it was.
+
+- `deleteParagraphBullets` leaves a level-N item indented 36pt times N, and
+  `createParagraphBullets` reads that indent as depth on top of the tabs. So each run
+  zeroes `indentStart`/`indentFirstLine` between its delete and its tab inserts; without
+  it, re-bulleting a listed paragraph compounds its level (#1069).
+
+- A run's preset comes from the doc's own `lists` map (`glyphType` = numbered,
+  `glyphSymbol` = bulleted) unless the caller passed `bullet_preset`; explicit always
+  wins. Conflicting explicit presets joined by a shared context paragraph return
+  `{"error": ...}` instead of picking one.
+
+- A run with no level-0 paragraph is wrapped with a throwaway 0-tab anchor paragraph
+  (insert `"\n"`, create over the range +1, delete the anchor), the same fix as
+  `emitter.py`; otherwise the whole run collapses to level 0.
+
+- `createParagraphBullets` gives a marker every style its paragraph's whole text shares,
+  so after a run's bullet calls `_marker_restore_requests` puts each remade marker back
+  to its own `bullet.textStyle` (plain for a paragraph that wasn't listed): one
+  `updateTextStyle` over the whole text, then each element's own style over the same
+  fields, an element that is the whole text behind `emitter._marker_guarded` (#1405).
+  `link` is never one of those fields, and neither is one only set to `false` (most
+  plain markers read `underline: false`), unless the paragraph's named style, over
+  NORMAL_TEXT's, sets it (`named_text_style`): there the `false` is what keeps the
+  marker from that style (a Heading 6 item's upright marker turned italic, checked
+  live). `createParagraphBullets` also counts the literal tabs opening a paragraph as
+  depth, so `_bullet_requests` deletes them before inserting the depth-tabs (a neighbour
+  with one went a level deeper, checked live), and a run's ranges after its first call
+  go through `_consumed_tab_map`. Count those tabs only through `_leading_tab_count`,
+  which stops at the first non-tab character or non-text element: a tab after an opening
+  inline image isn't depth (checked live), and counting it deleted the image.
+
+- To clear a nested field such as a link, omit the key from `textStyle` but name it in
+  `fields` (`_add_or_clear_field`); the API rejects `link: {}`. Guard the request on `if
+  fields:`, not `if text_style:`, since a clear-only call has an empty style.
+
+- **An `updateTextStyle` that sets a font over existing text (`style_doc_range`,
+  `insert_softbreak_paragraph`, `apply_theme(overwrite=True)`) goes through
+  `_font_family_requests`, and every font value through `emitter.weighted_font_family`
+  (#1338).** A `weightedFontFamily` update stores weight 400 unless it names one,
+  whether the run's weight was its own or its named style's; it takes away a run's own
+  `bold: true`, and writes `bold: false` over bold from the run's named style (all
+  checked live). So the font request also names `bold`, cleared unless the range sets
+  it. Then each run's own bold, and its weight when it isn't 400 (its own, else its
+  named style's, else NORMAL_TEXT's: `_named_style_weights`), go back after it in the
+  same batch. They're read first through `_RunLooks`, masked to `_RUN_LOOK_FIELDS` and
+  read whole when the mask cut off a table nested deeper (`_has_unread_table`), and the
+  batch is sent with the read's `revisionId` as `requiredRevisionId`. `_RunLooks`
+  follows what earlier requests in the batch change: a `bold`, a cleared font, and a
+  `named_style_type`, which gives the runs of the paragraphs it touches the new style's
+  weight and, only in a paragraph already in that style, drops their own bold and
+  weight; a paragraph changed to another style keeps them (`_RunLooks.set_named_style`,
+  checked live). `insert_softbreak_paragraph` follows the same rule. Two font writes
+  don't go through it. `_build_named_style_requests` (`updateNamedStyle`) sends the
+  style's current weight itself, since a font-only update resets that to 400 too
+  (checked live). The emitter's `_character_text_style` has no document to read, so it
+  only names `bold` with its font, and a code run there shows weight 400 even inside a
+  Light named style. A `font_family` that isn't a non-empty string is refused before any
+  call (`_font_family_error`), since Docs fails the whole batch on an empty one; `null`
+  clears the font where the tool allows it. Element offsets come from
+  `indices.element_spans`, shared with `_collect_doc_paragraphs` and
+  `content._walk_headings_and_anchor_runs`. `insert_softbreak_paragraph`'s probe
+  (`_is_paragraph_start`), `_RunLooks.from_document` and `apply_theme(overwrite=True)`'s
+  pass (table cells included, a table of contents' entries stepped over with
+  `into_toc=False`, #1682) read the body through the same `_walk_body_items`
+  (`indices._collect_doc_paragraphs`, which places an index-less cell paragraph the same
+  way, `content._walk_headings_and_anchor_runs` and `style._has_unread_table` walk the
+  body too): a missing `startIndex` carries the running offset forward, a missing
+  `endIndex` advances it by the item's own content or, for an item with none, its own
+  one-index marker, and the reconstruction matches the layout Docs gives — a table, each
+  of its rows and each cell take one index for their own marker, a table of contents'
+  entries start one past its own and its closing marker follows the last entry (#1636,
+  #1728).
+
+History: docs/design/module-history.md#toolsdocsstylepy
+"""
+
 import logging
 import math
 from collections.abc import Callable
@@ -7,7 +139,6 @@ from typing import Any, Literal
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ...deprecation import deprecated_tool
 from .doc_to_ast import _infer_blockquote_depth, _list_level_indent_start, _quote_bar_wrapped
 from .emitter import (
     _BLOCK_SPACING_PT,
@@ -1871,8 +2002,8 @@ def register(tool):
         logger.debug("style_doc_table_cells: %d requests in doc %s", len(requests), doc_id)
         return {"docId": doc_id, "requests": len(requests)}
 
-    # The Docs API quirks this tool works around (full detail: CLAUDE.md's
-    # docs/style.py entry):
+    # The Docs API quirks this tool works around (full detail: this module's
+    # docstring):
     # - createParagraphBullets is a no-op on a paragraph already in a list, leaving
     #   its leading tabs as literal text, so every paragraph is deleteParagraphBullets'd
     #   first. That keeps a removed item's indent, which createParagraphBullets would
@@ -2327,50 +2458,6 @@ def register(tool):
         if source == "named_styles":
             return _read_named_styles(doc)
         return {"body": _read_body_styles(doc), "named_styles": _read_named_styles(doc)}
-
-    @tool(annotations=ToolAnnotations(title="Get Document Named Styles", read_only_hint=True))
-    @deprecated_tool(
-        use="`get_doc_theme` with `source='named_styles'`",
-        removed_in="the next feature release",
-    )
-    async def get_doc_named_styles(
-        doc_id: str,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, Any]:
-        """
-        Read a Google Doc's named style defaults and return them as a theme dict.
-
-        Named styles are set via Format > Paragraph styles > Update X to match in the
-        Google Docs UI. They define the default appearance for each style type and are
-        inherited by paragraphs that have no explicit overrides.
-
-        Most docs leave named styles at Google's defaults even when paragraphs look
-        custom — because humans usually format text directly without updating named styles.
-        In that case this tool returns Google's defaults (Arial/Roboto etc.), which may
-        not reflect the doc's actual appearance.
-
-        To compare named styles with what the body actually uses, call
-        get_doc_theme(source="both"): if the two agree, named styles are in sync with
-        the content; if they differ, styles were applied directly to paragraphs without
-        updating the named style definitions.
-
-        Args:
-            doc_id: The Google Doc file ID.
-
-        Returns:
-            Theme dict keyed by named style type. Only entries with at least one
-            non-default field are included. Returns an empty dict if named styles
-            are at Google's defaults.
-        """
-        lc = ctx.request_context.lifespan_context
-        try:
-            doc = await execute_in_thread(
-                lc.docs_service.documents().get(documentId=doc_id).execute,
-                lc.docs_service,
-            )
-        except Exception as e:
-            return {"error": str(e)}
-        return _read_named_styles(doc)
 
     @tool(annotations=ToolAnnotations(title="Apply Document Theme", destructive_hint=True))
     async def apply_theme(

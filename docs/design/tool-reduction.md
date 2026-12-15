@@ -67,7 +67,7 @@ Net −15. `get_sheet_formulas` is the only `default` tool here.
 | `list_spreadsheets` | `search_files(mime_type=<spreadsheet>)`, optionally with `folder_id` | It returns `{id, title}` and isn't cached; `search_files` returns richer fields. |
 | `list_folders` | `search_files(mime_type=<folder>, folder_id=...)` | `list_folders` defaults its parent to `DRIVE_FOLDER_ID` and sorts by name; `search_files` doesn't default the folder. The removal either documents that or gives `search_files` the same default for folders. |
 | `list_recent_files` | `search_files(modified_within_days=N)` | Default sort `modified`. |
-| `list_shared_with_me` | `search_files(shared_with_me=True)` | Must keep the `user` corpus for this case, as `list_shared_with_me` does today (CLAUDE.md, `tools/drive/files.py`). |
+| `list_shared_with_me` | `search_files(shared_with_me=True)` | Must keep the `user` corpus for this case, as `list_shared_with_me` does today (`tools/drive/files.py`'s module docstring). |
 
 `list_files` stays: it's cached, folder-scoped, sorted by name, and reports `exhaustive`, which makes it the right tool for "what's in this folder".
 

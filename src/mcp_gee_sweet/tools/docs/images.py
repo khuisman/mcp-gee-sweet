@@ -28,6 +28,50 @@ http(s):// URI is deliberately out of scope — fetching arbitrary external cont
 to validate it, or re-hosting a downscaled copy somewhere Google can fetch it from, is a
 bigger behavior change than this fix warrants; see rewrite_too_large_error for the
 fallback that still applies there.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Tools (`insert_inline_image`, `insert_local_images`) plus the size validation,
+downscaling, and error rewriting shared by every `insertInlineImage` call site. The Docs
+backend fetches an image anonymously, so `insert_inline_image` shares a `drive_file_id`
+`anyone`/`reader` itself for the insert, through the same lifecycle as the Markdown
+path, and revokes it after unless `revoke_sharing=False` (#1183). A failed share there
+doesn't fail the call: the insert is still tried, since a viewer of an already-public
+file can't share it, and `share_error` says why. A share that failed without a 4xx may
+have landed, so `share_image_file` reads the permissions back and returns a new anyone
+grant as the call's own, to revoke. Drive gives every anyone grant the same ID, so a
+pre-existing file an edit shares (a `drive_file_id` or `drive:` source) is held
+process-wide through `ImageShareLifecycle.hold()` from before its permissions are read
+until its revoke has landed; anything between `hold()` and `edit()` must either be
+synchronous or call `release()` on every exit (PR #1679 QA round 1,
+`docs/design/image-share-lifecycle.md`). Google's limits are 25 megapixels, 50MB,
+PNG/JPEG/GIF, and its own error names neither. `check_image_file` checks both limits
+before any upload, share, or embed call, reading only `stat()` and the header (it builds
+Pillow's format plugin directly, since `Image.open`'s decompression-bomb guard would
+skip huge headers); `check_drive_image_metadata` does the same for Drive sources from
+metadata. `auto_downscale` (default `False`) is opt-in: `downscale_drive_file` makes a
+`" (resized)"` copy and never mutates the original, and `prepare_local_image` uploads
+resized bytes for a local path. `downscale_image_bytes` runs via `asyncio.to_thread`,
+declines animated GIFs (returns `None`), and iterates when bytes, not pixels, are over.
+A bare `http(s)://` source is deliberately never fetched to pre-check; it gets
+`rewrite_too_large_error`, which names both limits because it can't tell which one was
+hit. `ImageShareLifecycle` is the one temporary-share lifecycle for an image-embedding
+doc edit, used by `_apply_doc_content`, `insert_local_images` (#908) and
+`insert_inline_image` (#1183); route any new one through it rather than hand-rolling the
+steps (`docs/design/image-share-lifecycle.md`). `resolve()` runs the uploads/shares as a
+shielded gather and marks dirty every folder a result names in `created_in` (a resized
+`drive:` copy lands next to its original, not in the target folder; #666). `async with
+edit():` checkpoints before the first edit request (#904), marks the doc dirty on every
+exit and again when an abandoned request lands (#907), then revokes, shielded, and
+checkpoints again so a cancellation held off by the revoke's shield is still raised and
+logged. So a cancellation can surface after the edit fully landed: `edit_completed`
+tells a caller which, and `_replace_doc_content` passes its own lifecycle
+(`_apply_doc_content(lifecycle=...)`) so that case discards its backup copy instead of
+keeping it.
+
+History: docs/design/module-history.md#toolsdocsimagespy
 """
 
 from __future__ import annotations
@@ -343,6 +387,7 @@ async def share_image_file(
     existing_permission_ids: list[str] | None,
     *,
     created_here: bool,
+    can_share: bool = True,
 ) -> dict[str, Any]:
     """Shares a Drive file anyone:reader so the Docs backend can fetch it — it fetches
     inline images as an anonymous HTTP request regardless of the caller's own access
@@ -365,6 +410,15 @@ async def share_image_file(
     for a freshly uploaded file too, which can inherit a folder's link sharing.
     permissionIds, unlike the permissions field, is populated on Shared Drive items
     (confirmed live, PR #842).
+
+    `can_share` is the file's capabilities.canShare from that same call, False for a
+    caller with only view or comment access, who also gets no permissionIds (both
+    checked live, PR #1889 QA round 1). Drive still accepts such a caller's create of
+    an anyone grant the file already has, as a no-op returning the grant's fixed ID,
+    and refuses one it doesn't have. So a create that succeeds without can_share
+    found a grant someone else made: the result is already_shared, never this call's
+    to revoke (#1680). Revoking it failed with a 403 at best, and the owner's link
+    is not this call's to remove either way.
 
     Returns {"uri", "file_id", "permission_id"} on success, else {"error": ...}. When
     created_here is True — the caller just uploaded this file — the error also carries
@@ -396,12 +450,20 @@ async def share_image_file(
         if not is_rejection(e):
             landed = await _landed_anyone_grant(drive_service, file_id, existing_permission_ids)
             if landed is not None:
+                if not can_share:
+                    # This caller can't have made it: it was there already.
+                    return _already_shared(uri, file_id)
                 return {"uri": uri, "file_id": file_id, "permission_id": landed}
         return {"error": f"sharing failed for Drive file {file_id!r}: {e}", **orphan}
     permission_id = perm.get("id")
-    if permission_id in (existing_permission_ids or []):
-        return {"uri": uri, "file_id": file_id, "permission_id": None, "already_shared": True}
+    if not can_share or permission_id in (existing_permission_ids or []):
+        return _already_shared(uri, file_id)
     return {"uri": uri, "file_id": file_id, "permission_id": permission_id}
+
+
+def _already_shared(uri: str, file_id: str) -> dict[str, Any]:
+    """share_image_file's result for an anyone grant that predates the call."""
+    return {"uri": uri, "file_id": file_id, "permission_id": None, "already_shared": True}
 
 
 async def revoke_image_shares(
@@ -648,6 +710,13 @@ class ImageShareLifecycle:
             raise
 
 
+def can_share_from_metadata(metadata: dict[str, Any]) -> bool:
+    """capabilities.canShare from a pre-existing file's metadata, for
+    share_image_file. A missing value reads as True, the behavior before #1680: only
+    an explicit False says the caller can't have made an anyone grant."""
+    return (metadata.get("capabilities") or {}).get("canShare") is not False
+
+
 def _with_created_in(result: dict[str, Any], folder_id: str | None) -> dict[str, Any]:
     """Tags a result whose file_id this call just created with "created_in", the Drive
     folder the file landed in, so ImageShareLifecycle can mark that folder's listing
@@ -887,7 +956,10 @@ async def _insert_inline_image(
                 lc.drive_service.files()
                 .get(
                     fileId=drive_file_id,
-                    fields="name,parents,webContentLink,imageMediaMetadata,size,permissionIds",
+                    fields=(
+                        "name,parents,webContentLink,imageMediaMetadata,size,"
+                        "permissionIds,capabilities/canShare"
+                    ),
                     supportsAllDrives=True,
                 )
                 .execute,
@@ -913,6 +985,7 @@ async def _insert_inline_image(
                 uri,
                 metadata.get("permissionIds"),
                 created_here=False,
+                can_share=can_share_from_metadata(metadata),
             )
         # Shielded, so a share granted (or a resized copy created) is always
         # recorded for the revoke, and the copy's folder is marked dirty (#666).

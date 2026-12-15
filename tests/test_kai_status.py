@@ -128,19 +128,83 @@ class TestContributorsAndBranches:
         assert kai_status.branch_owner("fix/loose-list-item-bullets-1111") is None
 
 
+class TestExpectedLintAndTestNames:
+    def test_expected_names_come_from_ci_yml(self):
+        names = kai_status.expected_lint_and_test_names()
+        assert "Lint and test (Python 3.11)" in names
+        assert "Lint and test (Windows, Python 3.13)" in names
+
+    def test_matrix_names_expand_once_per_version(self, tmp_path):
+        ci = tmp_path / "ci.yml"
+        ci.write_text(
+            "jobs:\n"
+            "  test:\n"
+            "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            '        python-version: ["3.11", "3.13"]\n'
+            "  windows:\n"
+            "    name: Lint and test (Windows, Python 3.13)\n"
+            "  codeql:\n"
+            "    name: CodeQL\n"
+        )
+        assert kai_status.expected_lint_and_test_names(ci) == [
+            "Lint and test (Python 3.11)",
+            "Lint and test (Python 3.13)",
+            "Lint and test (Windows, Python 3.13)",
+        ]
+
+    def test_an_unreadable_ci_yml_yields_no_expected_names(self, tmp_path):
+        assert kai_status.expected_lint_and_test_names(tmp_path / "missing.yml") == []
+
+
 class TestSummarizeChecks:
     def test_flags_absent_lint_and_test(self):
         """merge-pr.md step 2: a rollup with no failures can still mean the
-        suite never ran."""
+        suite never ran — every expected name is flagged (#1880)."""
         rollup = [{"name": "CodeQL", "conclusion": "SUCCESS"}]
-        assert kai_status.summarize_checks(rollup).endswith("Lint and test ABSENT")
+        summary = kai_status.summarize_checks(rollup)
+        for name in kai_status.expected_lint_and_test_names():
+            assert f"Lint and test ABSENT: {name}" in summary
+
+    def test_one_missing_matrix_job_is_flagged_by_name(self):
+        # #1880: with six `Lint and test` jobs, one GitHub left out of the
+        # rollup once read as all green — a prefix match isn't enough.
+        expected = kai_status.expected_lint_and_test_names()
+        missing = next(n for n in expected if "Windows" not in n)
+        rollup = [{"name": n, "conclusion": "SUCCESS"} for n in expected if n != missing]
+        summary = kai_status.summarize_checks(rollup)
+        assert f"Lint and test ABSENT: {missing}" in summary
+        for n in expected:
+            if n != missing:
+                assert f"Lint and test ABSENT: {n}" not in summary
+
+    def test_the_missing_windows_job_is_flagged_by_name(self):
+        expected = kai_status.expected_lint_and_test_names()
+        windows = [n for n in expected if "Windows" in n]
+        assert windows, "ci.yml defines the Windows job"
+        rollup = [{"name": n, "conclusion": "SUCCESS"} for n in expected if "Windows" not in n]
+        summary = kai_status.summarize_checks(rollup)
+        for n in windows:
+            assert f"Lint and test ABSENT: {n}" in summary
 
     def test_counts_pending_and_success(self):
         rollup = [
             {"name": "Lint and test (Python 3.11)", "conclusion": "SUCCESS"},
             {"name": "Lint and test (Python 3.12)", "conclusion": "", "status": "IN_PROGRESS"},
         ]
-        assert kai_status.summarize_checks(rollup) == "1 pending, 1 success"
+        summary = kai_status.summarize_checks(rollup)
+        assert summary.startswith("1 pending, 1 success")
+        assert "Lint and test ABSENT: Lint and test (Python 3.11)" not in summary
+        assert "Lint and test ABSENT: Lint and test (Python 3.12)" not in summary
+
+    def test_no_expected_names_falls_back_to_the_prefix_verdict(self, tmp_path):
+        # An unreadable ci.yml keeps the old verdict instead of guessing.
+        assert kai_status.expected_lint_and_test_names(tmp_path / "missing.yml") == []
+        rollup = [{"name": "Lint and test (Python 3.11)", "conclusion": "SUCCESS"}]
+        assert kai_status.summarize_checks(rollup, expected=[]) == "1 success"
+        lone = [{"name": "CodeQL", "conclusion": "SUCCESS"}]
+        assert kai_status.summarize_checks(lone, expected=[]) == "1 success; Lint and test ABSENT"
 
 
 def test_age_days():

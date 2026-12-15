@@ -2995,8 +2995,7 @@ class _FakeDocs:
 
 class TestGetDocAsMarkdownCache:
     """get_doc_as_markdown reads through the doc cache (#1527), validated against
-    the Docs API's revisionId (PR #1548 QA round 1), so get_doc_content can be
-    deprecated without losing a cached read."""
+    the Docs API's revisionId (PR #1548 QA round 1)."""
 
     def _setup(self, document=None):
         from mcp_gee_sweet.cache import DocContentCache
@@ -3102,13 +3101,43 @@ class TestGetDocAsMarkdownCache:
         await self._export(ctx)
         assert docs.reads == 2
 
-    async def test_get_doc_content_entry_is_untouched(self, monkeypatch):
-        # The two tools share the namespace under different keys.
+    async def test_refetch_of_an_expired_entry_is_cached(self, monkeypatch):
+        # PR #1264 QA round 1: a lookup that finds a stale row marks it dirty
+        # itself. A snapshot taken before the lookup made every refetch's store a
+        # no-op, so the doc was re-read on every call.
+        import time
+
         monkeypatch.setattr(markdown_export, "CACHE_VALIDATE_MODIFIED_TIME", False)
-        _, _, doc_cache, ctx = self._setup()
-        doc_cache.store("doc1", {"id": "doc1", "content": "plain"})
+        docs, _, doc_cache, ctx = self._setup()
         await self._export(ctx)
-        assert doc_cache.get("doc1") == {"id": "doc1", "content": "plain"}
+        later = time.time() + 61  # past the 60 s TTL
+        monkeypatch.setattr(time, "time", lambda: later)
+        await self._export(ctx)
+        await self._export(ctx)
+        assert docs.reads == 2
+        assert doc_cache.get_document("doc1") is not None
+
+    async def test_refetch_at_a_new_revision_is_cached(self, monkeypatch):
+        monkeypatch.setattr(markdown_export, "CACHE_VALIDATE_MODIFIED_TIME", True)
+        docs, _, doc_cache, ctx = self._setup()
+        await self._export(ctx)
+        docs.document = {**_MD_CACHE_DOC, "revisionId": "rev-2"}
+        await self._export(ctx)
+        await self._export(ctx)
+        assert docs.reads == 2
+        assert doc_cache.get_document("doc1", current_revision_id="rev-2") is not None
+
+    async def test_cached_oversized_result_also_raises(self, monkeypatch):
+        # #242: the cap applies to a result built from a cached document too.
+        from mcp_gee_sweet.tools import response_limits
+
+        monkeypatch.setattr(markdown_export, "CACHE_VALIDATE_MODIFIED_TIME", False)
+        docs, _, _, ctx = self._setup()
+        await self._export(ctx)
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 5)
+        with pytest.raises(ValueError, match="safety cap"):
+            await self._export(ctx)
+        assert docs.reads == 1
 
 
 @pytest.mark.parametrize("text", ["call(`value`)", "`leading", "trailing`", "``nested``"])

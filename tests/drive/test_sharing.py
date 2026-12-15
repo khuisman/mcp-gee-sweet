@@ -1,4 +1,4 @@
-"""Tests for tools/drive/sharing.py (share_spreadsheet, share_file, list_permissions, etc.)."""
+"""Tests for tools/drive/sharing.py (share_file, list_permissions, etc.)."""
 
 import inspect
 import json
@@ -47,241 +47,6 @@ def _http_error_with_raw_content(status: int, content: bytes) -> HttpError:
     resp = MagicMock()
     resp.status = status
     return HttpError(resp=resp, content=content)
-
-
-class TestShareSpreadsheet:
-    """share_spreadsheet validates roles and emails client-side before any API call."""
-
-    def _drive_svc(self, perm_id="perm-123"):
-        mock = MagicMock()
-        mock.permissions.return_value.create.return_value.execute.return_value = {"id": perm_id}
-        return mock
-
-    async def test_invalid_role_routes_to_failures_without_api_call(self):
-        """Unrecognized role is rejected client-side; permissions().create() must not fire."""
-        drive = self._drive_svc()
-        ctx = _make_ctx(drive_service=drive)
-        result = await _sharing_tools["share_spreadsheet"](
-            spreadsheet_id="ss1",
-            recipients=[{"email_address": "bob@example.com", "role": "owner"}],
-            ctx=ctx,
-        )
-        assert len(result["failures"]) == 1
-        assert len(result["successes"]) == 0
-        assert "owner" in result["failures"][0]["error"]
-        drive.permissions.return_value.create.assert_not_called()
-
-    async def test_missing_email_address_routes_to_failures(self):
-        """A recipient dict with no 'email_address' key ends up in failures with email_address=None."""
-        drive = self._drive_svc()
-        ctx = _make_ctx(drive_service=drive)
-        result = await _sharing_tools["share_spreadsheet"](
-            spreadsheet_id="ss1",
-            recipients=[{"role": "reader"}],
-            ctx=ctx,
-        )
-        assert len(result["failures"]) == 1
-        assert result["failures"][0]["email_address"] is None
-        drive.permissions.return_value.create.assert_not_called()
-
-    async def test_success_returns_permission_id_from_api(self):
-        """Successful share must include the permissionId returned by the Drive API."""
-        drive = self._drive_svc(perm_id="perm-abc")
-        ctx = _make_ctx(drive_service=drive)
-        result = await _sharing_tools["share_spreadsheet"](
-            spreadsheet_id="ss1",
-            recipients=[{"email_address": "alice@example.com", "role": "writer"}],
-            ctx=ctx,
-        )
-        assert len(result["successes"]) == 1
-        assert result["successes"][0]["permissionId"] == "perm-abc"
-        assert result["successes"][0]["role"] == "writer"
-
-    async def test_api_http_error_is_caught_and_routed_to_failures(self):
-        """An HttpError from Drive must be caught; the recipient appears in failures."""
-        drive = MagicMock()
-        drive.permissions.return_value.create.return_value.execute.side_effect = _http_error(
-            403, "The caller does not have permission"
-        )
-        ctx = _make_ctx(drive_service=drive)
-        result = await _sharing_tools["share_spreadsheet"](
-            spreadsheet_id="ss1",
-            recipients=[{"email_address": "user@example.com", "role": "reader"}],
-            ctx=ctx,
-        )
-        assert len(result["failures"]) == 1
-        assert len(result["successes"]) == 0
-        assert "Failed to share" in result["failures"][0]["error"]
-
-    async def test_http_error_with_non_dict_json_content_does_not_crash(self):
-        """QA review, PR #758, finding #3: json.loads(e.content) can return valid
-        JSON that isn't a dict (e.g. `null` or a JSON array) — the old
-        `except json.JSONDecodeError` didn't catch the AttributeError that
-        `.get()` then raises on that non-dict value, so the exception escaped
-        _share_one entirely and completed[0]/report_progress were skipped for
-        that item."""
-        drive = MagicMock()
-        drive.permissions.return_value.create.return_value.execute.side_effect = (
-            _http_error_with_raw_content(500, b"null")
-        )
-        ctx = _make_ctx(drive_service=drive)
-        result = await _sharing_tools["share_spreadsheet"](
-            spreadsheet_id="ss1",
-            recipients=[{"email_address": "user@example.com", "role": "reader"}],
-            ctx=ctx,
-        )
-        assert len(result["failures"]) == 1
-        assert "Failed to share" in result["failures"][0]["error"]
-
-    async def test_mixed_batch_produces_independent_successes_and_failures(self):
-        """Valid recipient succeeds and bad-role recipient fails independently."""
-        drive = self._drive_svc()
-        ctx = _make_ctx(drive_service=drive)
-        result = await _sharing_tools["share_spreadsheet"](
-            spreadsheet_id="ss1",
-            recipients=[
-                {"email_address": "good@example.com", "role": "reader"},
-                {"email_address": "bad@example.com", "role": "superuser"},
-            ],
-            ctx=ctx,
-        )
-        assert len(result["successes"]) == 1
-        assert len(result["failures"]) == 1
-        assert result["successes"][0]["email_address"] == "good@example.com"
-        assert result["failures"][0]["email_address"] == "bad@example.com"
-
-    async def test_malformed_non_dict_entry_stays_attributable(self):
-        """A non-dict recipient raises from .get() before any validation return —
-        the failure must still echo the raw entry, not collapse to an anonymous
-        email_address=None result indistinguishable from other bad entries."""
-        drive = self._drive_svc()
-        ctx = _make_ctx(drive_service=drive)
-        result = await _sharing_tools["share_spreadsheet"](
-            spreadsheet_id="ss1",
-            recipients=[
-                {"email_address": "good@example.com", "role": "reader"},
-                "not-a-dict",
-                ["also", "not", "a", "dict"],
-            ],
-            ctx=ctx,
-        )
-        assert len(result["successes"]) == 1
-        assert len(result["failures"]) == 2
-        entries = [f["entry"] for f in result["failures"]]
-        assert "not-a-dict" in entries
-        assert ["also", "not", "a", "dict"] in entries
-
-    async def test_create_call_sets_supports_all_drives(self):
-        """The permissions().create() call must pass supportsAllDrives=True, or
-        sharing fails with 'File not found' on any Shared Drive item — every other
-        permission-mutating call in this module already sets it (issue #687)."""
-        drive = self._drive_svc()
-        ctx = _make_ctx(drive_service=drive)
-        await _sharing_tools["share_spreadsheet"](
-            spreadsheet_id="ss1",
-            recipients=[{"email_address": "alice@example.com", "role": "writer"}],
-            ctx=ctx,
-        )
-        _, kwargs = drive.permissions.return_value.create.call_args
-        assert kwargs["supportsAllDrives"] is True
-
-    async def test_reports_progress_per_recipient(self):
-        """#355: extends #316/#319's per-item ctx.report_progress pattern to
-        share_spreadsheet's concurrent shares."""
-        drive = self._drive_svc()
-        ctx = _make_ctx(drive_service=drive)
-        ctx.report_progress = AsyncMock()
-        await _sharing_tools["share_spreadsheet"](
-            spreadsheet_id="ss1",
-            recipients=[
-                {"email_address": "alice@example.com", "role": "writer"},
-                {"email_address": "bob@example.com", "role": "reader"},
-            ],
-            ctx=ctx,
-        )
-        assert ctx.report_progress.await_count == 2
-        completed_values = sorted(c.args[0] for c in ctx.report_progress.await_args_list)
-        assert completed_values == [1, 2]
-        for c in ctx.report_progress.await_args_list:
-            assert c.args[1] == 2  # total recipients
-            assert ": success" in c.args[2]
-
-    async def test_report_progress_failure_does_not_demote_a_successful_share(self):
-        """PR #351's review established this guard for download_folder/sync_folder:
-        a broken notification channel must not turn an already-successful item into
-        a failure. #355 extends the same pattern here."""
-        drive = self._drive_svc(perm_id="perm-xyz")
-        ctx = _make_ctx(drive_service=drive)
-        ctx.report_progress = AsyncMock(side_effect=RuntimeError("connection dropped"))
-        result = await _sharing_tools["share_spreadsheet"](
-            spreadsheet_id="ss1",
-            recipients=[{"email_address": "alice@example.com", "role": "writer"}],
-            ctx=ctx,
-        )
-        assert len(result["successes"]) == 1
-        assert result["successes"][0]["permissionId"] == "perm-xyz"
-
-
-class TestShareSpreadsheetDeprecation:
-    """#665: share_spreadsheet stays callable for one release, its description
-    opening with the share_file call that replaces it."""
-
-    def test_deprecated_with_share_file_as_replacement(self):
-        from mcp_gee_sweet.deprecation import tool_deprecation
-
-        func = _sharing_tools["share_spreadsheet"]
-        deprecation = tool_deprecation(func)
-        assert deprecation is not None
-        assert deprecation.removed_in == "the next feature release"
-        assert func.__doc__.startswith("Deprecated: use `share_file`")
-
-    def test_note_names_the_role_default_that_differs(self):
-        # share_file defaults a missing `role` to reader, so following the note for
-        # a recipient that omits it must not quietly share read-only what this tool
-        # would have shared as writer.
-        note = _sharing_tools["share_spreadsheet"].__doc__.split("\n\n", 1)[0]
-        assert "'type': 'user'" in note
-        assert "`'role': 'writer'` explicitly" in note
-
-    @pytest.mark.parametrize("tool_name", ["share_file", "list_permissions"])
-    def test_survivors_not_deprecated(self, tool_name):
-        from mcp_gee_sweet.deprecation import tool_deprecation
-
-        assert tool_deprecation(_sharing_tools[tool_name]) is None
-
-    @pytest.mark.parametrize("send_notification", [True, False])
-    async def test_share_file_as_the_note_says_sends_the_same_request(self, send_notification):
-        """The note's share_file call creates the same permission, with the same
-        notification setting, as the share_spreadsheet call it replaces."""
-        calls = {}
-        for tool_name, kwargs in (
-            (
-                "share_spreadsheet",
-                {
-                    "spreadsheet_id": "ss1",
-                    "recipients": [{"email_address": "a@example.com", "role": "commenter"}],
-                },
-            ),
-            (
-                "share_file",
-                {
-                    "file_id": "ss1",
-                    "permissions": [
-                        {"type": "user", "email_address": "a@example.com", "role": "commenter"}
-                    ],
-                },
-            ),
-        ):
-            drive = MagicMock()
-            drive.permissions.return_value.create.return_value.execute.return_value = {"id": "p1"}
-            ctx = _make_ctx(drive_service=drive)
-            ctx.report_progress = AsyncMock()
-            result = await _sharing_tools[tool_name](
-                **kwargs, send_notification=send_notification, ctx=ctx
-            )
-            assert result["failures"] == []
-            calls[tool_name] = drive.permissions.return_value.create.call_args.kwargs
-        assert calls["share_file"] == calls["share_spreadsheet"]
 
 
 class TestListPermissions:
@@ -626,6 +391,82 @@ class TestShareFile:
         assert len(result["failures"]) == 1
         assert "Failed to share" in result["failures"][0]["error"]
 
+    async def test_invalid_role_routes_to_failures_without_api_call(self):
+        """An unrecognized role is rejected client-side; permissions().create() must not fire."""
+        drive = self._drive_svc()
+        ctx = _make_ctx(drive_service=drive)
+        result = await _sharing_tools["share_file"](
+            file_id="file-1",
+            permissions=[{"type": "user", "email_address": "bob@example.com", "role": "owner"}],
+            ctx=ctx,
+        )
+        assert len(result["failures"]) == 1
+        assert len(result["successes"]) == 0
+        assert "owner" in result["failures"][0]["error"]
+        drive.permissions.return_value.create.assert_not_called()
+
+    async def test_success_returns_permission_id_and_role(self):
+        """A successful share includes the permissionId the Drive API returned."""
+        drive = self._drive_svc(perm_id="perm-abc")
+        ctx = _make_ctx(drive_service=drive)
+        result = await _sharing_tools["share_file"](
+            file_id="file-1",
+            permissions=[{"type": "user", "email_address": "alice@example.com", "role": "writer"}],
+            ctx=ctx,
+        )
+        assert len(result["successes"]) == 1
+        success = result["successes"][0]
+        assert success["permissionId"] == "perm-abc"
+        assert success["role"] == "writer"
+        assert success["email_address"] == "alice@example.com"
+
+    async def test_api_http_error_is_caught_and_routed_to_failures(self):
+        """An HttpError from Drive is caught; the entry appears in failures."""
+        drive = MagicMock()
+        drive.permissions.return_value.create.return_value.execute.side_effect = _http_error(
+            403, "The caller does not have permission"
+        )
+        ctx = _make_ctx(drive_service=drive)
+        result = await _sharing_tools["share_file"](
+            file_id="file-1",
+            permissions=[{"type": "user", "email_address": "user@example.com", "role": "reader"}],
+            ctx=ctx,
+        )
+        assert len(result["failures"]) == 1
+        assert len(result["successes"]) == 0
+        assert "Failed to share" in result["failures"][0]["error"]
+
+    async def test_create_call_sets_supports_all_drives(self):
+        """The permissions().create() call must pass supportsAllDrives=True, or
+        sharing fails with 'File not found' on any Shared Drive item (issue #687)."""
+        drive = self._drive_svc()
+        ctx = _make_ctx(drive_service=drive)
+        await _sharing_tools["share_file"](
+            file_id="file-1",
+            permissions=[{"type": "user", "email_address": "alice@example.com", "role": "writer"}],
+            ctx=ctx,
+        )
+        _, kwargs = drive.permissions.return_value.create.call_args
+        assert kwargs["supportsAllDrives"] is True
+
+    @pytest.mark.parametrize("send_notification", [True, False])
+    async def test_user_type_passes_send_notification_through(self, send_notification):
+        drive = self._drive_svc()
+        ctx = _make_ctx(drive_service=drive)
+        await _sharing_tools["share_file"](
+            file_id="file-1",
+            permissions=[{"type": "user", "email_address": "a@example.com", "role": "commenter"}],
+            send_notification=send_notification,
+            ctx=ctx,
+        )
+        kwargs = drive.permissions.return_value.create.call_args.kwargs
+        assert kwargs["sendNotificationEmail"] is send_notification
+        assert kwargs["body"] == {
+            "type": "user",
+            "role": "commenter",
+            "emailAddress": "a@example.com",
+        }
+
     async def test_anyone_type_suppresses_notification_even_when_caller_passes_true(self):
         """type='anyone' must pass sendNotificationEmail=False regardless of send_notification."""
         drive = self._drive_svc()
@@ -743,8 +584,8 @@ class TestShareFile:
         assert result["successes"][0]["permissionId"] == "perm-abc"
 
     async def test_progress_names_each_entry_by_address_or_domain(self):
-        """#665: share_file replaces share_spreadsheet, which named each recipient in
-        its progress message, so entries of one type stay distinguishable. An entry
+        """#665: each entry is named in its progress message, so entries of one type
+        stay distinguishable. An entry
         with neither (`anyone`), and a malformed one, are named by their type."""
         drive = self._drive_svc()
         ctx = _make_ctx(drive_service=drive)

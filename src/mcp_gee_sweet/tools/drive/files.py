@@ -1,3 +1,75 @@
+"""Drive file and folder tools, and the CSV import into Sheets.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+File/folder operations (`create_spreadsheet`, `import_csv_to_sheet`, `list_files`,
+`search_files`, `create_folder`, `create_shortcut`, `copy_file`, `move_file`,
+`rename_file`, `star_file`, `delete_file`, `restore_file`, `empty_trash`,
+`get_storage_quota`, etc.). `search_files` is the one Drive finder (#1528).
+`search_files` returns `{"files", "exhaustive"}`, where `exhaustive` is false on a
+`nextPageToken` or `incompleteSearch` (#1202), and never falls back to
+`DRIVE_FOLDER_ID`. `rename_file` and `star_file` mark the file's parent folder(s) dirty
+in `drive_folder_cache`, so a later `list_files` reflects the change without a manual
+`refresh_cache` (TC-D202/203/260 in `docs/qa/tests/drive_files.md`).
+`get_file_metadata`/`list_files`/`search_files` surface `starred`;
+`list_files`/`get_file_metadata` surface `md5_checksum` (`None` for Workspace files,
+which have no fixed bytes) so callers can detect real content drift instead of trusting
+`modifiedTime`. Every `files().list` passes
+`includeItemsFromAllDrives`/`supportsAllDrives`. One with no `in parents` clause also
+passes `_corpora_kwargs(None)` (`corpora="allDrives"`): Drive's default `user` corpus
+leaves out Shared Drive files the caller never opened, so a service account's unscoped
+search missed most of them (#1127). Folder-scoped calls keep the default corpus, and so
+does `search_files(shared_with_me=True)`, since `sharedWithMe=true` is its scope and the
+`user` corpus already holds files shared directly with the caller. `import_csv_to_sheet`
+sizes the grid to exactly the data's rows and columns, never padded to the default
+1000x26, since padding counts against the workbook's 20M-cell limit (#1573). A file over
+that limit or Sheets' 18,278 columns (both inclusive, checked live) returns `{"error"}`
+from `_csv_grid_limit_error` before the spreadsheet is created. A failure before any row
+can have landed (the sheet read, the rename-and-resize, or every chunk refused with a
+4xx, `is_rejection`) removes the spreadsheet through `_discard_new_spreadsheet` and
+returns `{"error"}` alone (#1574): deleted, or trashed when the create's
+`capabilities.canDelete` is false (a Content manager on a Shared Drive). The removal is
+retried on a 5xx or 429 (`_CLEANUP_RETRIES`, as `markdown_export._discard_temp_doc`),
+and a 404 on the delete counts as deleted only when `canDelete` is true, since Drive
+answers an unpermitted delete with a 404 too (#876). That 404 is caught inside the
+`invalidating` block, which skips its callback on a 4xx that leaves it, so the folder is
+still marked dirty. Once any chunk succeeded or failed another way (a 5xx, a timeout: it
+may have landed), the import keeps the spreadsheet and returns `failed_ranges`. Never
+raise a setup error bare. `_grid_resize_requests` sends the column change before the row
+change, as separate requests: Sheets checks a row change against the sheet's current
+column count even within one request. Rows go in chunks from `_csv_chunks`, never a
+fixed row count: a chunk closes before a row would take it past `_CSV_CHUNK_MAX_CELLS`
+cells or `_CSV_CHUNK_MAX_BYTES` of the `values` array counted as googleapiclient encodes
+it (ASCII-escaped; `_row_json_bytes` counts arithmetically unless `_JSON_ESCAPED`,
+json's own escape set, matches), and a row is never split (#1577). The O(rows) steps —
+the width scan, the row padding (a module-level `_pad_rows`, so the off-loop test can
+wrap it) and the chunk planning — run off the event loop via `asyncio.to_thread`, like
+the read: pure-Python work that still holds the GIL, so other connections are slowed
+rather than stopped, where on the loop they stalled outright (#1623, #1638). The
+grid-limit refusal stays ahead of the padding, without the planning progress message,
+and a cancelled caller doesn't stop the padding thread — it runs to completion, as the
+read's always has. A chunk of several rows refused with a 400 (one cell over 50,000
+characters refuses the whole request, writing nothing) is split in half and resent until
+the refused rows stand alone, within `_CSV_SPLIT_MAX_WRITES` extra writes per import; no
+other status splits. Both budgets are needed, since cells cost Sheets time apart from
+bytes; they were measured live with `_CSV_WRITE_CONCURRENCY` writes in flight, so change
+either only by re-measuring (`docs/design/csv-import-grid-and-quota.md`
+(docs/design/csv-import-grid-and-quota.md#chunks-sized-by-cells-and-bytes-1577-2026-11-24)).
+Every Sheets write it makes, the rename-and-resize `batchUpdate` included, goes through
+one `_RateLimitPause.send()` per import, which resends a 429 only (Sheets' 60 writes a
+minute per user; nothing was applied) and pauses every write, never a per-chunk backoff,
+which would spend the quota window on refusals; a 5xx is never resent, since the write
+may have landed. `send()` holds one of `_CSV_WRITE_CONCURRENCY` slots across the wait
+and the request, below the default executor's size, so a write isn't queued for a thread
+and sent during a later pause; a reply to a request sent before the current pause
+neither extends it nor resets its delay (`docs/design/csv-import-grid-and-quota.md`
+(docs/design/csv-import-grid-and-quota.md)).
+
+History: docs/design/module-history.md#toolsdrivefilespy
+"""
+
 import asyncio
 import csv
 import functools
@@ -16,7 +88,6 @@ from googleapiclient.errors import HttpError
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread, invalidating, is_rejection
-from ...deprecation import deprecated_tool
 from ...local_files import LocalFileAccessError, check_read
 from ..concurrency import gather_with_fallback, report_progress_safe
 from ..pagination import iter_pages
@@ -307,10 +378,6 @@ def _grid_resize_requests(
 # stops a nextPageToken that never goes falsy over empty pages (#615).
 _LIST_DRIVES_MAX_PAGES = 50
 
-# The five Drive finders search_files absorbed, and unstar_file, which star_file
-# absorbed (#1528, docs/design/tool-reduction.md tiers B1 and A).
-_FINDER_REMOVED_IN = "the next feature release"
-
 # search_files' modified_within_days ceiling: 100 years. A larger value overflows
 # the cutoff's datetime arithmetic (PR #1558 QA round 1).
 _MAX_MODIFIED_WITHIN_DAYS = 36500
@@ -335,52 +402,6 @@ def _corpora_kwargs(folder_id: str | None) -> dict[str, str]:
     keeps the default rather than paying for the slower allDrives corpus.
     """
     return {} if folder_id else {"corpora": "allDrives"}
-
-
-async def _list_drive_files(
-    drive_service,
-    q: str,
-    max_results: int,
-    error_prefix: str,
-    extra_kwargs: dict[str, Any] | None = None,
-) -> list[dict[str, Any]]:
-    """Shared execute+map+error-handling body for list_shared_with_me/list_recent_files.
-
-    Both tools query files().list() against the same result field set and shape
-    the response identically; only the query string, page size, and (for
-    list_recent_files) the corpus differ, passed via extra_kwargs. Both include
-    Shared Drive items: without the all-drives flags, Drive leaves out a Shared
-    Drive file even when it was shared directly with the caller.
-    """
-    try:
-        results = await execute_in_thread(
-            drive_service.files()
-            .list(
-                q=q,
-                pageSize=max_results,
-                spaces="drive",
-                includeItemsFromAllDrives=True,
-                supportsAllDrives=True,
-                fields="files(id, name, mimeType, modifiedTime, owners, webViewLink)",
-                orderBy="modifiedTime desc",
-                **(extra_kwargs or {}),
-            )
-            .execute,
-            drive_service,
-        )
-        return [
-            {
-                "id": f["id"],
-                "name": f["name"],
-                "mime_type": f["mimeType"],
-                "modified_time": f.get("modifiedTime"),
-                "owners": [o.get("emailAddress") for o in f.get("owners", [])],
-                "web_link": f.get("webViewLink"),
-            }
-            for f in results.get("files", [])
-        ]
-    except Exception as e:
-        return [{"error": f"{error_prefix} failed: {e!s}"}]
 
 
 def register(tool):
@@ -859,141 +880,6 @@ def register(tool):
             "rows_written": len(rows),
         }
 
-    @tool(
-        annotations=ToolAnnotations(title="List Spreadsheets", read_only_hint=True),
-        groups=("sheets",),
-    )
-    @deprecated_tool(
-        use=(
-            "`search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` "
-            "and `max_results=100` (it never defaults to the configured folder, so pass "
-            "`folder_id` to search one folder; results come back under `files`, with "
-            '`name` in place of `title`; a failed search is `{"error"}` where this tool raised)'
-        ),
-        removed_in=_FINDER_REMOVED_IN,
-    )
-    async def list_spreadsheets(
-        folder_id: NullableRef = None, max_results: int = 100, ctx: ToolContext = INJECTED
-    ) -> list[dict[str, str]]:
-        """
-        List spreadsheets in a Google Drive folder, newest modified first.
-        If no folder is specified, uses the configured default folder; if that's
-        also unset, searches across 'My Drive' AND every shared drive the
-        authenticated account can access (corpora='allDrives') — not just
-        'My Drive'.
-
-        Returns at most max_results (clamped at 1000) from one page, and the
-        list can be incomplete even when it's shorter than max_results.
-
-        Args:
-            folder_id: Optional Google Drive folder ID to search in.
-                      If not provided, uses the configured default folder or searches
-                      'My Drive' and every shared drive the account can access.
-            max_results: Maximum number of results to return (default 100, max 1000).
-
-        Returns:
-            List of spreadsheets with their ID and title. Trashed files are excluded; to find one to restore, use
-            get_file_metadata or restore_file with its file ID.
-        """
-        drive_service = ctx.request_context.lifespan_context.drive_service
-        target_folder_id = folder_id or ctx.request_context.lifespan_context.folder_id
-        max_results = clamp_max_results(max_results, 1000)
-
-        query = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"
-        if target_folder_id:
-            query += f" and {_in_parents_clause(target_folder_id)}"
-            logger.debug("Searching for spreadsheets in folder: %s", target_folder_id)
-        else:
-            logger.debug("Searching for spreadsheets across 'My Drive' and shared drives")
-
-        results = await execute_in_thread(
-            drive_service.files()
-            .list(
-                q=query,
-                spaces="drive",
-                pageSize=max_results,
-                includeItemsFromAllDrives=True,
-                supportsAllDrives=True,
-                **_corpora_kwargs(target_folder_id),
-                fields="files(id, name)",
-                orderBy="modifiedTime desc",
-            )
-            .execute,
-            drive_service,
-        )
-
-        return [{"id": f["id"], "title": f["name"]} for f in results.get("files", [])]
-
-    @tool(annotations=ToolAnnotations(title="List Folders", read_only_hint=True))
-    @deprecated_tool(
-        use=(
-            "`search_files` with `mime_type='application/vnd.google-apps.folder'`, "
-            "`order_by='name'` and `max_results=100` (`parent_folder_id` becomes "
-            "`folder_id`. `search_files` never defaults to the configured folder: to "
-            "repeat a call that gave no parent on a server with DRIVE_FOLDER_ID set, "
-            "pass that folder as `folder_id`; with none set, omit `folder_id` to search "
-            "every drive. Results come back under `files`, with `parent` None where "
-            "this tool gave 'root'; a failed search is `{\"error\"}` where this tool raised)"
-        ),
-        removed_in=_FINDER_REMOVED_IN,
-    )
-    async def list_folders(
-        parent_folder_id: NullableRef = None, max_results: int = 100, ctx: ToolContext = INJECTED
-    ) -> list[dict[str, str]]:
-        """
-        List the folders in a Google Drive folder, sorted by name.
-        If no parent is specified, uses the configured default folder
-        (DRIVE_FOLDER_ID); if that is also unset, searches across 'My Drive' AND
-        every shared drive the authenticated account can access
-        (corpora='allDrives') — not just 'My Drive'.
-
-        Args:
-            parent_folder_id: Optional Google Drive folder ID to search within.
-                             If not provided, uses the configured default folder
-                             or searches 'My Drive' and every shared drive the
-                             account can access.
-            max_results: Maximum number of results to return (default 100, max 1000).
-
-        Returns:
-            List of folders with their ID, name, and parent information
-        """
-        lc = ctx.request_context.lifespan_context
-        drive_service = lc.drive_service
-        target_folder_id = parent_folder_id or lc.folder_id
-        max_results = clamp_max_results(max_results, 1000)
-
-        query = "mimeType='application/vnd.google-apps.folder' and trashed=false"
-        if target_folder_id:
-            query += f" and {_in_parents_clause(target_folder_id)}"
-            logger.debug("Searching for folders in parent folder: %s", target_folder_id)
-        else:
-            logger.debug("Searching for folders across 'My Drive' and shared drives")
-
-        results = await execute_in_thread(
-            drive_service.files()
-            .list(
-                q=query,
-                spaces="drive",
-                pageSize=max_results,
-                includeItemsFromAllDrives=True,
-                supportsAllDrives=True,
-                **_corpora_kwargs(target_folder_id),
-                fields="files(id, name, parents)",
-                orderBy="name",
-            )
-            .execute,
-            drive_service,
-        )
-
-        return [
-            {
-                "id": f["id"],
-                "name": f["name"],
-                "parent": f.get("parents", ["root"])[0] if f.get("parents") else "root",
-            }
-            for f in results.get("files", [])
-        ]
-
     @tool(annotations=ToolAnnotations(title="List Shared Drives", read_only_hint=True))
     async def list_drives(
         query: NullableText = None,
@@ -1305,79 +1191,6 @@ def register(tool):
             "files": files,
             "exhaustive": not results.get("nextPageToken") and not results.get("incompleteSearch"),
         }
-
-    @tool(
-        annotations=ToolAnnotations(
-            title="Search Spreadsheets by Name or Content", read_only_hint=True
-        ),
-        groups=("sheets",),
-    )
-    @deprecated_tool(
-        use=(
-            "`search_files` with `mime_type='application/vnd.google-apps.spreadsheet'` "
-            "(results come back under `files`, each also carrying `mimeType` and "
-            '`parent`; a failed search is `{"error"}` rather than a list holding one)'
-        ),
-        removed_in=_FINDER_REMOVED_IN,
-    )
-    async def search_spreadsheets(
-        query: str, max_results: int = 20, ctx: ToolContext = INJECTED
-    ) -> list[dict[str, Any]]:
-        """
-        Search for spreadsheets in Google Drive by name or content, across
-        'My Drive' AND every shared drive the authenticated account can access
-        (corpora='allDrives').
-
-        Args:
-            query: Search query string. Searches in file name and content.
-                   Examples: "budget 2024", "sales report", "project tracker"
-            max_results: Maximum number of results to return (default 20, max 100)
-
-        Returns:
-            List of matching spreadsheets with their ID, name, metadata, and
-            starred status. Trashed files are excluded; to find one to restore, use
-            get_file_metadata or restore_file with its file ID.
-        """
-        drive_service = ctx.request_context.lifespan_context.drive_service
-        max_results = clamp_max_results(max_results, 100)
-
-        term = _drive_query_literal(query)
-        search_query = (
-            f"mimeType='application/vnd.google-apps.spreadsheet' and trashed=false and "
-            f"(name contains {term} or fullText contains {term})"
-        )
-
-        try:
-            results = await execute_in_thread(
-                drive_service.files()
-                .list(
-                    q=search_query,
-                    pageSize=max_results,
-                    spaces="drive",
-                    includeItemsFromAllDrives=True,
-                    supportsAllDrives=True,
-                    **_corpora_kwargs(None),
-                    fields="files(id, name, createdTime, modifiedTime, owners, webViewLink, starred)",
-                    orderBy="modifiedTime desc",
-                )
-                .execute,
-                drive_service,
-            )
-
-            return [
-                {
-                    "id": f["id"],
-                    "name": f["name"],
-                    "created_time": f.get("createdTime"),
-                    "modified_time": f.get("modifiedTime"),
-                    "owners": [owner.get("emailAddress") for owner in f.get("owners", [])],
-                    "web_link": f.get("webViewLink"),
-                    "starred": f.get("starred", False),
-                }
-                for f in results.get("files", [])
-            ]
-        except Exception as e:
-            return [{"error": f"Search failed: {e!s}"}]
 
     @tool(annotations=ToolAnnotations(title="Get File Metadata", read_only_hint=True), default=True)
     async def get_file_metadata(file_id: str, ctx: ToolContext = INJECTED) -> dict[str, Any]:
@@ -1739,108 +1552,6 @@ def register(tool):
             fileId, name, and the resulting starred state.
         """
         return await _set_starred(ctx.request_context.lifespan_context, file_id, starred)
-
-    @tool(annotations=ToolAnnotations(title="Unstar File"))
-    @deprecated_tool(use="`star_file` with `starred=False`", removed_in=_FINDER_REMOVED_IN)
-    async def unstar_file(file_id: str, ctx: ToolContext = INJECTED) -> dict[str, Any]:
-        """
-        Remove a file or folder's starred marker in Google Drive.
-
-        Args:
-            file_id: The ID of the file or folder to unstar.
-
-        Returns:
-            fileId, name, and the resulting starred state.
-        """
-        return await _set_starred(ctx.request_context.lifespan_context, file_id, False)
-
-    @tool(annotations=ToolAnnotations(title="List Shared With Me", read_only_hint=True))
-    @deprecated_tool(
-        use=(
-            "`search_files` with `shared_with_me=True` and this tool's default "
-            "`max_results=50` (results come back under `files`, whose entries carry "
-            '`mimeType`, not `mime_type`; a failed search is `{"error"}` rather than a list holding one)'
-        ),
-        removed_in=_FINDER_REMOVED_IN,
-    )
-    async def list_shared_with_me(
-        mime_type: NullableRef = None,
-        max_results: int = 50,
-        ctx: ToolContext = INJECTED,
-    ) -> list[dict[str, Any]]:
-        """
-        List files explicitly shared with the authenticated user, including
-        shared drive files shared with them directly.
-
-        Args:
-            mime_type: Optional MIME type filter, e.g.
-                       'application/vnd.google-apps.spreadsheet'.
-            max_results: Maximum number of files to return (default 50, max 200).
-
-        Returns:
-            List of shared files with id, name, mime_type, modified_time, owners,
-            and web_link, ordered by modification time descending.
-            Note: With service account auth, returns files shared with the service
-            account email, not files shared with a personal user.
-        """
-        drive_service = ctx.request_context.lifespan_context.drive_service
-        max_results = clamp_max_results(max_results, 200)
-
-        parts = ["sharedWithMe=true", "trashed=false"]
-        if mime_type:
-            parts.append(f"mimeType={_drive_query_literal(mime_type)}")
-
-        return await _list_drive_files(
-            drive_service, " and ".join(parts), max_results, "List shared with me"
-        )
-
-    @tool(annotations=ToolAnnotations(title="List Recent Files", read_only_hint=True))
-    @deprecated_tool(
-        use=(
-            "`search_files` with `modified_within_days` (`days` becomes "
-            "`modified_within_days`, which must be 1 or more: where this tool took "
-            "`days=0` as no filter, omit it. Newest first by default; results come "
-            'back under `files`, whose entries carry `mimeType`, not `mime_type`; a failed search is `{"error"}` rather than a list holding one)'
-        ),
-        removed_in=_FINDER_REMOVED_IN,
-    )
-    async def list_recent_files(
-        max_results: int = 20,
-        days: int | None = None,
-        mime_type: NullableRef = None,
-        ctx: ToolContext = INJECTED,
-    ) -> list[dict[str, Any]]:
-        """
-        List recently modified files in Drive, newest first, across 'My Drive'
-        AND every shared drive the authenticated account can access
-        (corpora='allDrives').
-
-        Args:
-            max_results: Maximum number of files to return (default 20, max 100).
-            days: If provided, only return files modified within the last N days.
-            mime_type: Optional MIME type filter.
-
-        Returns:
-            List of files with id, name, mime_type, modified_time, owners, and web_link,
-            ordered by modification time descending.
-        """
-        drive_service = ctx.request_context.lifespan_context.drive_service
-        max_results = clamp_max_results(max_results, 100)
-
-        parts = ["trashed=false"]
-        if days is not None and days > 0:
-            cutoff = (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
-            parts.append(f"modifiedTime > {_drive_query_literal(cutoff)}")
-        if mime_type:
-            parts.append(f"mimeType={_drive_query_literal(mime_type)}")
-
-        return await _list_drive_files(
-            drive_service,
-            " and ".join(parts),
-            max_results,
-            "List recent files",
-            extra_kwargs=_corpora_kwargs(None),
-        )
 
     @tool(annotations=ToolAnnotations(title="Get Storage Quota", read_only_hint=True))
     async def get_storage_quota(ctx: ToolContext = INJECTED) -> dict[str, Any]:

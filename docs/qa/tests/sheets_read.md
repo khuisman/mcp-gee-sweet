@@ -349,18 +349,15 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `sheet="DoesNotExist", include_grid_data=True`, no range: `{"error": …}` whose URL is the values probe (`/values/DoesNotExist`), so the includeGridData call never ran.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `get_sheet_data(sheet="DoesNotExist", include_grid_data=True)` with no range → `{"error": …}` whose URL is the values probe (`/values/'DoesNotExist'`), so the includeGridData call never ran.
+
 ---
 
-## `get_sheet_formulas`
+## `get_sheet_data` with `value_render="formula"`
 
-### TC-R08: Sheet with formulas — returns formula strings
+### TC-R08: (retired)
 
-**Prompt**
-> "Show me the formulas in the Sales sheet of {SPREADSHEET_ID}"
-
-**Checks**
-- Row 6 B–D cells show formula strings: `=SUM(B2:B5)`, `=SUM(C2:C5)`, `=SUM(D2:D5)`
-- Data rows return literal values (100, 200, etc.), not formula strings
+Retired by #1621: `get_sheet_formulas` was removed. Formula strings in Sales row 6 beside literal data rows are TC-R45 step 4 (`get_sheet_data(value_render="formula")`). Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 Row 6 → =SUM(B2:B5)/=SUM(C2:C5)/=SUM(D2:D5); data rows literal ints
@@ -382,11 +379,13 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 ### TC-R09: Sheet with no formulas
 
+Moved to `get_sheet_data` by #1621: `get_sheet_formulas` was removed.
+
 **Prompt**
-> "Show me the formulas in the Empty sheet of {SPREADSHEET_ID}"
+> "Call `get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Empty\", value_render=\"formula\")` and report the raw result"
 
 **Checks**
-- Returns empty result or empty values — not an error
+- Returns `{"spreadsheetId": ..., "valueRanges": [{"range": ..., "values": []}]}` — empty values, not an error
 
 **Result (2026-09-04) ✅ PASS**
 Empty sheet formulas → []
@@ -398,17 +397,13 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `get_sheet_formulas(Empty)` returned `[]`, no error.
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `get_sheet_data(sheet="Empty", value_render="formula")` → `{"spreadsheetId":…, "valueRanges":[{"range":"Empty!A1:Z1000","values":[]}]}`, no error.
+
 ---
 
-### TC-R10: Mixed cells — formulas and literals
+### TC-R10: (retired)
 
-**Prompt**
-> "Get formulas from the Notes & Misc sheet of {SPREADSHEET_ID}"
-
-**Checks**
-- A2 returns `=TODAY()` (formula string) — Notes & Misc is laid out Date (col A) / Note (col B)
-- B2 ("Setup complete") returns a literal string, not a formula
-- No cell returns a computed value where a formula exists
+Retired by #1621: `get_sheet_formulas` was removed. Notes & Misc's `=TODAY()` in A2 beside the literal `Setup complete` in B2 is TC-R45 step 3. Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 A2 → "=TODAY()"; B2 → "Setup complete" literal
@@ -422,15 +417,9 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 ---
 
-### TC-R11: No range provided — fetches entire sheet
+### TC-R11: (retired)
 
-**Prompt**
-> "Get all formulas from the Sales sheet of {SPREADSHEET_ID} — no range filter"
-
-**Checks**
-- All 6 rows returned
-- Formula cells in row 6 show formula strings
-- Equivalent to TC-R08 — confirms default behavior with no range arg
+Retired by #1621: `get_sheet_formulas` was removed. Formulas for the whole sheet with no `range` are TC-R45 step 4. Don't reuse this ID.
 
 **Result (2026-09-04) ✅ PASS**
 No range → all 6 rows, row 6 formula strings; matches TC-R08
@@ -446,10 +435,12 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 ### TC-R42: Malformed range returns a clean error, not a raw exception (issue #757)
 
-**Background:** `get_sheet_formulas` had the same gap as TC-R04/TC-R41 — no local validation on the raw caller-supplied `range` string before handing it to `values().get(..., valueRenderOption="FORMULA")`.
+Moved to `get_sheet_data` by #1621: `get_sheet_formulas` was removed.
+
+**Background:** `get_sheet_formulas` had the same gap as TC-R04/TC-R41 — no local validation on the raw caller-supplied `range` string before handing it to `values().get(..., valueRenderOption="FORMULA")`. `get_sheet_data(value_render="formula")` sends that request now.
 
 **Prompt**
-> "Get formulas from the Sales sheet of {SPREADSHEET_ID}, range '!!!BadRange!!!'"
+> "Call `get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", range=\"!!!BadRange!!!\", value_render=\"formula\")` and report the raw result"
 
 **Checks**
 - Returns `{"error": "<HttpError text>"}` — not a raw exception propagating to the client
@@ -464,6 +455,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Returned `{"result": {"error": "<HttpError 400 … Unable to parse range: Sales!!!!BadRange!!! …>"}}`, not a raw exception. The error dict sits under `result` because the tool's return type is wrapped.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Returned `{"result": {"error": "<HttpError 400 … valueRenderOption=FORMULA … Unable to parse range: Sales!!!!BadRange!!!>"}}`, not a raw exception.
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `get_sheet_data(sheet="Sales", range="!!!BadRange!!!", value_render="formula")` → `{"error":"<HttpError 400 … ?valueRenderOption=FORMULA … Unable to parse range: 'Sales'!!!!BadRange!!!>"}`, not a raw exception.
 
 ---
 
@@ -1215,32 +1208,35 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 - 1: A2 is today's date as displayed (a string such as `11/17/2026`), B2 is `Setup complete`
 - 2: A2 is a number, today's date as a serial number (above 46000), B2 is `Setup complete`
 - 3: A2 is `=TODAY()`, B2 is `Setup complete`
-- 4: row 6 B–D are `=SUM(B2:B5)`, `=SUM(C2:C5)`, `=SUM(D2:D5)`; the data rows are literal values (100, 200, …), the same values `get_sheet_formulas(sheet="Sales")` returns as a bare list
+- 4: row 6 B–D are `=SUM(B2:B5)`, `=SUM(C2:C5)`, `=SUM(D2:D5)`; the data rows are literal values (100, 200, …)
 
 **Result (2026-11-18) ✅ PASS — PR #1544 round 1, Sky on `mcp-gee-sweet-sky` @ a6bdcfaa** — Each returned `{spreadsheetId, valueRanges}`. 1: `["11/19/2026", "Setup complete"]` (the sheet's time zone is `Etc/GMT`, so its TODAY() can be a day ahead of local time). 2: `[46345, "Setup complete"]`. 3: `["=TODAY()", "Setup complete"]`. 4: row 6 `=SUM(B2:B5)`, `=SUM(C2:C5)`, `=SUM(D2:D5)`, data rows as numbers, identical to `get_sheet_formulas(sheet="Sales")`'s bare list.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — All four returned `{spreadsheetId, valueRanges}`. 1: `["12/5/2026","Setup complete"]`; 2: `[46361,"Setup complete"]`; 3: `["=TODAY()","Setup complete"]`; 4: row 6 `=SUM(B2:B5)`/`=SUM(C2:C5)`/`=SUM(D2:D5)`, data rows numeric, same as `get_sheet_formulas(Sales)`'s bare list (TC-R08).
 
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — All four returned `{spreadsheetId, valueRanges}`. 1: `["12/13/2026","Setup complete"]`; 2: `[46369,"Setup complete"]`; 3: `["=TODAY()","Setup complete"]`; 4: row 6 `=SUM(B2:B5)`/`=SUM(C2:C5)`/`=SUM(D2:D5)`, data rows numeric (100, 200, …).
+
 ---
 
-### TC-R46: value_render is validated, ignored with include_grid_data, and get_sheet_formulas is deprecated (#1526)
+### TC-R46: value_render is validated, and ignored with include_grid_data (#1526)
+
+The deprecation checks on `get_sheet_formulas` were dropped by #1621, which removed it.
 
 **Prompt**
-> "Read the tool descriptions this server serves for `get_sheet_formulas` and `get_sheet_data`. Then call these and report each raw result:
+> "Read the tool description this server serves for `get_sheet_data`. Then call these and report each raw result:
 > 1. `get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", range=\"B6\", value_render=\"FORMULA\")`
-> 2. `get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", range=\"B6\", include_grid_data=True, value_render=\"formula\")`
-> 3. `get_sheet_formulas(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", range=\"B6\")`"
+> 2. `get_sheet_data(spreadsheet_id={SPREADSHEET_ID}, sheet=\"Sales\", range=\"B6\", include_grid_data=True, value_render=\"formula\")`"
 
 **Checks**
-- `get_sheet_formulas`' description begins ``Deprecated: use `get_sheet_data` with `value_render='formula'` instead. Removed in the next feature release.``; `get_sheet_data`'s doesn't begin with `Deprecated`, and documents `value_render`
+- `get_sheet_data`'s description doesn't begin with `Deprecated`, and documents `value_render`
 - 1 is rejected by the tool's input schema (`value_render` must be `formatted`, `unformatted` or `formula`)
 - 2 returns grid data whose B6 cell carries `userEnteredValue.formulaValue` `=SUM(B2:B5)` and its computed `effectiveValue`, the same as without `value_render`
-- 3 still returns the bare list `[["=SUM(B2:B5)"]]`
-- `get_sheet_formulas` isn't in the `default` group: `docs/tools.md` lists it under `sheets` only
 
 **Result (2026-11-18) ✅ PASS — PR #1544 round 1, Sky on `mcp-gee-sweet-sky` @ a6bdcfaa** — Descriptions as stated. 1 rejected: `Input should be 'formatted', 'unformatted' or 'formula'`. 2: B6 `userEnteredValue.formulaValue` `=SUM(B2:B5)`, `effectiveValue.numberValue` 650. 3: `[["=SUM(B2:B5)"]]`. `docs/tools.md` lists `get_sheet_formulas` with group `sheets` only.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `get_sheet_formulas` description begins "Deprecated: use `get_sheet_data` with `value_render='formula'` … Removed in the next feature release."; `get_sheet_data`'s doesn't, and documents value_render. 1 rejected by schema: "Input should be 'formatted', 'unformatted' or 'formula'". 2: B6 `userEnteredValue.formulaValue` `=SUM(B2:B5)`, `effectiveValue.numberValue` 650. 3: `[["=SUM(B2:B5)"]]`. `docs/tools.md` lists it with group `sheets` only. (Stale wording: the description now has a parenthetical "(it returns `{spreadsheetId, valueRanges…}` …)" between `'formula'` and "instead", so the check's exact-prefix string no longer matches verbatim; behavior is correct.)
+
+**Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — The served `get_sheet_data` description (ToolSearch) begins "Get data from a specific sheet…", not `Deprecated`, and documents `value_render`. 1 rejected by the schema: `Input should be 'formatted', 'unformatted' or 'formula'`. 2: B6 `userEnteredValue.formulaValue` `=SUM(B2:B5)`, `effectiveValue.numberValue` 650, identical to the same call without `value_render`.
 
 ---
 

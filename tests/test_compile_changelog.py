@@ -148,6 +148,24 @@ class TestCompileChangelog:
 """
         )
 
+    def test_a_removed_fragment_opens_removed_between_deprecated_and_bug_fixes(self):
+        # docs/design.md "Renaming or Removing a Tool" asks for a `### Removed`
+        # heading in the release that removes a tool (#1621).
+        compiled = compile_changelog(
+            _changelog(),
+            "0.9.8",
+            "2026-12-20",
+            {
+                "Bug fixes": ["A fix — #1728"],
+                "Removed": ["A tool — #1621"],
+                "Deprecated": ["Another tool — #1729"],
+            },
+        )
+        section = compiled.split("## [0.9.8] — 2026-12-20")[1].split("## [0.9.6]")[0]
+        assert section.index("### Deprecated") < section.index("### Removed")
+        assert section.index("### Removed") < section.index("### Bug fixes")
+        assert "### Removed\n\n- A tool — #1621\n" in section
+
     def test_wraps_a_multiline_fragment_like_the_files_own_entries(self):
         compiled = compile_changelog(
             _changelog("### Bug fixes"),
@@ -404,6 +422,10 @@ class TestParseFragments:
             "New features": ["A feature — #1729"],
             "Bug fixes": ["First — #1728", "Second — #1730"],
         }
+
+    def test_a_removed_fragment_feeds_the_removed_heading(self, tmp_path):
+        fragments = self._dir(tmp_path, **{"1621.removed.md": "A tool — #1621"})
+        assert parse_fragments(fragments) == {"Removed": ["A tool — #1621"]}
 
     def test_the_fragment_readme_and_dotfiles_are_not_fragments(self, tmp_path):
         fragments = self._dir(

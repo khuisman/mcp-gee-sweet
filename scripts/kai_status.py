@@ -222,20 +222,64 @@ def user_reach(invert_tree: str) -> str:
     return f"dev-only (group: {', '.join(groups)})"
 
 
-def summarize_checks(rollup: list[dict]) -> str:
+def expected_lint_and_test_names(ci_path: Path | None = None) -> list[str]:
+    """Every `Lint and test` check name ci.yml defines: the matrix job's
+    `name:` expanded once per python-version, plus each other job's that
+    starts the same way — the same set merge-pr.md step 2 counts, each name
+    checked (#1879, #1880). An unreadable workflow yields []: the caller
+    falls back to the old any-prefix verdict rather than guessing."""
+    try:
+        # Lazy: PyYAML rides in with mkdocs's dev sync, which the script's own
+        # `uv run` docstring already assumes, and the import stays off the
+        # module-import path (#1871's shown_path precedent).
+        import yaml
+    except ImportError:
+        return []
+    try:
+        workflow = yaml.safe_load(
+            (ci_path or ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        )
+    except (OSError, yaml.YAMLError):
+        return []
+    names: list[str] = []
+    for job in (workflow or {}).get("jobs", {}).values():
+        name = job.get("name") or ""
+        if not name.startswith("Lint and test"):
+            continue
+        matrix = (job.get("strategy") or {}).get("matrix") or {}
+        versions = matrix.get("python-version")
+        if isinstance(versions, list):
+            names.extend(name.replace("${{ matrix.python-version }}", v) for v in versions)
+        else:
+            names.append(name)
+    return names
+
+
+def summarize_checks(rollup: list[dict], expected: list[str] | None = None) -> str:
     """One-line CI summary that also flags a missing `Lint and test` entry,
-    which merge-pr.md step 2 treats as not-run, not as passing."""
+    which merge-pr.md step 2 treats as not-run, not as passing. The expected
+    names come from ci.yml and each is checked by name (#1880): with six
+    `Lint and test` jobs, one GitHub left out of the rollup once read as all
+    green."""
+    if expected is None:
+        expected = expected_lint_and_test_names()
     counts: dict[str, int] = {}
-    has_lint = False
+    present: set[str] = set()
     for check in rollup or []:
         name = check.get("name") or check.get("context") or ""
-        has_lint |= name.startswith("Lint and test")
+        if name.startswith("Lint and test"):
+            present.add(name)
         # A CheckRun has a conclusion once it completes; a StatusContext has a state.
         state = (check.get("conclusion") or check.get("state") or "PENDING").upper()
         counts[state] = counts.get(state, 0) + 1
     parts = [f"{n} {s.lower()}" for s, n in sorted(counts.items())]
     summary = ", ".join(parts) or "no checks"
-    return summary if has_lint else f"{summary}; Lint and test ABSENT"
+    if not expected:
+        # Nothing to check against: keep the old prefix verdict.
+        return summary if present else f"{summary}; Lint and test ABSENT"
+    return summary + "".join(
+        f"; Lint and test ABSENT: {name}" for name in expected if name not in present
+    )
 
 
 def solo_only_conflict(rfd: list[dict]) -> bool:

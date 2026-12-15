@@ -1,3 +1,27 @@
+"""Drive permission tools.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Permissions (`share_file`, `list_permissions`, `update_permission`, `remove_permission`,
+`transfer_ownership`). `transfer_ownership` requires OAuth — service accounts have no
+personal Drive identity to transfer ownership to/from, so Drive's API rejects the
+transfer. Its `send_notification` is `Literal[True]` and the request always sends
+`sendNotificationEmail=True`: Drive refuses a transfer with the notification disabled
+(#1055, #1181). It returns `{"error"}` for the two refusals whose Drive text misleads
+(#1181, checked live): a shared drive item (`ownerOnTeamDriveItemNotSupported`) and a
+transfer Drive makes only once the new owner accepts a request
+(`consentRequiredForOwnershipTransfer`, seen between two gmail.com accounts), a request
+this tool doesn't send. Each message is worded from its reason alone, since the rewrite
+applies to every account pair Drive sends it for. Every other error raises, including
+the cross-organization 400 ("ownership can only be transferred to another user in the
+same organization as the current owner"), whose own text is clear and which has come
+back under more than one reason. The live results and the consumer `pendingOwner` flow:
+`docs/decisions/decision-transfer-ownership-refusals.md`
+(docs/decisions/decision-transfer-ownership-refusals.md).
+"""
+
 import asyncio
 import json
 import logging
@@ -7,7 +31,6 @@ from googleapiclient.errors import HttpError
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ...deprecation import deprecated_tool
 from ..concurrency import report_progress_safe
 from ..http_errors import http_error_has_reason
 from . import _user_fields
@@ -28,149 +51,6 @@ def _entry_principal(perm: Any, perm_type: str | None) -> str:
 
 
 def register(tool):
-    @tool(
-        annotations=ToolAnnotations(title="Share Spreadsheet", destructive_hint=True),
-        groups=("sheets",),
-    )
-    @deprecated_tool(
-        use=(
-            "`share_file` (`spreadsheet_id` becomes `file_id`, `recipients` becomes "
-            "`permissions`) with each recipient as "
-            "`{'type': 'user', 'email_address': ..., 'role': ...}`, setting this tool's "
-            "default `'role': 'writer'` explicitly (`share_file` defaults to 'reader'; "
-            "its failure entries have no `email_address` of their own, the recipient "
-            "is under `entry.email_address`)"
-        ),
-        removed_in="the next feature release",
-    )
-    async def share_spreadsheet(
-        spreadsheet_id: str,
-        recipients: list[dict[str, str]],
-        send_notification: bool = True,
-        ctx: ToolContext = INJECTED,
-    ) -> dict[str, list[dict[str, Any]]]:
-        """
-        Share a Google Spreadsheet with multiple users via email, assigning specific roles.
-
-        Recipients share concurrently rather than one at a time. If the caller
-        supplied a progressToken, a `notifications/progress` update is sent as each
-        share finishes.
-
-        Args:
-            spreadsheet_id: The ID of the spreadsheet to share.
-            recipients: A list of dictionaries, each containing 'email_address' and 'role'.
-                        The role should be one of: 'reader', 'commenter', 'writer'.
-                        Example: [
-                            {'email_address': 'user1@example.com', 'role': 'writer'},
-                            {'email_address': 'user2@example.com', 'role': 'reader'}
-                        ]
-            send_notification: Whether to send a notification email to the users. Defaults to True.
-
-        Returns:
-            A dictionary containing lists of 'successes' and 'failures'.
-            Each item in the lists includes the email address and the outcome.
-        """
-        drive_service = ctx.request_context.lifespan_context.drive_service
-
-        total = len(recipients)
-        completed = [0]
-
-        async def _share_one(recipient: dict[str, str]) -> dict[str, Any]:
-            # The whole body (including the recipient.get() calls) runs inside this
-            # try/except — a malformed entry (e.g. not a dict) raises from those very
-            # first attribute accesses, before reaching any of the validation-failure
-            # returns below. Catching it here too, with `entry` echoing the raw input,
-            # keeps that failure attributable instead of collapsing to an anonymous
-            # email_address=None result indistinguishable from any other bad entry.
-            email_address = None
-            try:
-                email_address = recipient.get("email_address")
-                role = recipient.get("role", "writer")
-
-                if not email_address:
-                    item_result = {
-                        "_kind": "failure",
-                        "email_address": None,
-                        "entry": recipient,
-                        "error": "Missing email_address in recipient entry.",
-                    }
-                elif role not in ["reader", "commenter", "writer"]:
-                    item_result = {
-                        "_kind": "failure",
-                        "email_address": email_address,
-                        "entry": recipient,
-                        "error": f"Invalid role '{role}'. Must be 'reader', 'commenter', or 'writer'.",
-                    }
-                else:
-                    api_result = await execute_in_thread(
-                        drive_service.permissions()
-                        .create(
-                            fileId=spreadsheet_id,
-                            body={"type": "user", "role": role, "emailAddress": email_address},
-                            sendNotificationEmail=send_notification,
-                            supportsAllDrives=True,
-                            fields="id",
-                        )
-                        .execute,
-                        drive_service,
-                    )
-                    item_result = {
-                        "_kind": "success",
-                        "email_address": email_address,
-                        "role": role,
-                        "permissionId": api_result.get("id"),
-                    }
-            except Exception as e:
-                error_details = str(e)
-                if hasattr(e, "content"):
-                    try:
-                        # hasattr above; pyright doesn't narrow an Exception by it.
-                        error_content = json.loads(e.content)  # pyright: ignore[reportAttributeAccessIssue]
-                        error_details = error_content.get("error", {}).get("message", error_details)
-                    except (json.JSONDecodeError, AttributeError, TypeError):
-                        # AttributeError/TypeError: e.content parsed as valid JSON
-                        # that isn't a dict (e.g. `null` or a JSON array), so .get()
-                        # itself raises — this except must not let that escape
-                        # _share_one uncaught (QA review, PR #758, finding #3).
-                        pass
-                item_result = {
-                    "_kind": "failure",
-                    "email_address": email_address,
-                    "entry": recipient,
-                    "error": f"Failed to share: {error_details}",
-                }
-
-            # Reported here, inside the per-item coroutine, so updates stream in as
-            # each concurrent share finishes rather than arriving in one burst after
-            # asyncio.gather resolves — see #316/#319's original rationale, extended
-            # to this tool by #355.
-            completed[0] += 1
-            await report_progress_safe(
-                ctx,
-                completed[0],
-                total,
-                f"{email_address}: {item_result['_kind']}",
-                str(email_address),
-            )
-            return item_result
-
-        # return_exceptions=True: _share_one already catches its own errors, but this
-        # also lets every in-flight share finish before surfacing an unexpected
-        # exception, instead of orphaning in-flight tasks. Relative order within
-        # successes/failures now reflects completion order, not input order — each
-        # entry still carries its own email_address so identity isn't lost.
-        raw = await asyncio.gather(*(_share_one(r) for r in recipients), return_exceptions=True)
-        successes = []
-        failures = []
-        for r in raw:
-            if isinstance(r, BaseException):
-                failures.append({"email_address": None, "entry": None, "error": str(r)})
-                continue
-            kind = r.pop("_kind")
-            (successes if kind == "success" else failures).append(r)
-
-        return {"successes": successes, "failures": failures}
-
     @tool(annotations=ToolAnnotations(title="List File Permissions", read_only_hint=True))
     async def list_permissions(file_id: str, ctx: ToolContext = INJECTED) -> list[dict[str, Any]]:
         """
@@ -379,8 +259,7 @@ def register(tool):
     @tool(
         annotations=ToolAnnotations(title="Share File", destructive_hint=True),
         default=True,
-        # share_spreadsheet's replacement (#665), so `sheets` keeps a sharing tool
-        # once it's removed.
+        # share_spreadsheet's replacement (#665), so `sheets` keeps a sharing tool.
         groups=("sheets",),
     )
     async def share_file(
@@ -521,8 +400,8 @@ def register(tool):
             # asyncio.gather resolves — see #316/#319's original rationale, extended
             # to this tool by #355.
             completed[0] += 1
-            # Named by its address or domain where it has one, as share_spreadsheet
-            # names each recipient, so entries of one type can be told apart.
+            # Named by its address or domain where it has one, so entries of one
+            # type can be told apart.
             principal = _entry_principal(perm, perm_type)
             await report_progress_safe(
                 ctx, completed[0], total, f"{principal}: {item_result['_kind']}", principal

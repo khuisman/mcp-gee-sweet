@@ -107,6 +107,7 @@ _DOC = {
 _DOC_TOOL_CALLS = {
     "insert_doc_text": {"insertions": [{"index": 1, "text": "x"}]},
     "delete_doc_range": {"deletions": [{"start_index": 1, "end_index": 2}]},
+    "replace_doc_text": {"replacements": [{"find": "Item", "replace": "Entry"}]},
     "insert_page_break": {"index": 1},
     "insert_softbreak_paragraph": {"index": 1, "lines": [{"text": "a"}, {"text": "b"}]},
     "style_doc_range": {"ranges": [{"start_index": 1, "end_index": 5, "bold": True}]},
@@ -125,18 +126,11 @@ _DOC_TOOL_CALLS = {
     "delete_paragraph_bullets": {"ranges": [{"start_index": 1, "end_index": 10}]},
     "apply_theme": {"theme": {"HEADING_1": {"font_family": "Georgia"}}},
     "insert_doc_table": {"index": 1, "rows": 1, "columns": 1},
-    "insert_table_row": {"table_start_index": 5, "row_index": 0},
-    "delete_table_row": {"table_start_index": 5, "row_index": 0},
-    "insert_table_column": {"table_start_index": 5, "column_index": 0},
-    "delete_table_column": {"table_start_index": 5, "column_index": 0},
     "insert_table_row_or_column": {"dimension": "row", "table_start_index": 5, "index": 0},
     "delete_table_row_or_column": {"dimension": "column", "table_start_index": 5, "index": 0},
     "merge_table_cells": {"table_start_index": 5, "row_index": 0, "column_index": 0},
-    "create_header": {"content": "Header"},
-    "create_footer": {"content": "Footer"},
     "create_header_or_footer": {"kind": "header", "content": "Header"},
     "create_named_range": {"name": "r", "start_index": 1, "end_index": 3},
-    "create_bookmark": {"name": "b", "index": 1},
 }
 
 
@@ -266,7 +260,7 @@ def _drive_tool_calls(tmp_path):
         "move_file": ({"file_id": "x", "destination_folder_id": "f1"}, {"f1", "old-parent"}),
         "rename_file": ({"file_id": "x", "new_name": "y"}, None),
         "star_file": ({"file_id": "x"}, None),
-        "unstar_file": ({"file_id": "x"}, None),
+        "unstar_file": ({"file_id": "x", "starred": False}, None),
         "delete_file": ({"file_id": "x"}, {"old-parent"}),
         "delete_file_permanently": ({"file_id": "x", "permanent": True}, {"old-parent"}),
         "restore_file": ({"file_id": "x"}, None),
@@ -300,7 +294,11 @@ _DRIVE_TOOL_CASES = [
 ]
 
 # A case that exercises a second path through one tool.
-_CASE_TOOL = {"copy_file_in_place": "copy_file", "delete_file_permanently": "delete_file"}
+_CASE_TOOL = {
+    "copy_file_in_place": "copy_file",
+    "delete_file_permanently": "delete_file",
+    "unstar_file": "star_file",
+}
 
 
 def _tool_for(case: str):
@@ -549,26 +547,12 @@ _SHEET_TOOL_CALLS = {
         {"spreadsheet_id": "sid", "sheet": "Sheet1", "insert_index": 1},
         {("structure", "sid")},
     ),
-    "duplicate_sheet": (
-        {"spreadsheet_id": "sid", "sheet": "Sheet1", "insert_index": 1},
-        {("structure", "sid")},
-    ),
     "rename_sheet": (
         {"spreadsheet": "sid", "sheet": "Sheet1", "new_name": "n"},
         {("structure", "sid")},
     ),
     "create_sheet": ({"spreadsheet_id": "sid", "title": "t"}, {("structure", "sid")}),
     "delete_sheet": ({"spreadsheet_id": "sid", "sheet": "Sheet1"}, {("structure", "sid")}),
-    "add_rows": ({"spreadsheet_id": "sid", "sheet": "Sheet1", "count": 1}, {("data", "sid")}),
-    "add_columns": ({"spreadsheet_id": "sid", "sheet": "Sheet1", "count": 1}, {("data", "sid")}),
-    "delete_rows": (
-        {"spreadsheet_id": "sid", "sheet": "Sheet1", "start_row": 0},
-        {("data", "sid")},
-    ),
-    "delete_columns": (
-        {"spreadsheet_id": "sid", "sheet": "Sheet1", "start_column": 0},
-        {("data", "sid")},
-    ),
     "add_rows_or_columns": (
         {"spreadsheet_id": "sid", "sheet": "Sheet1", "dimension": "rows", "count": 1},
         {("data", "sid")},
@@ -613,7 +597,7 @@ sheets_data_module.register(_sheets_tool)
 sheets_structure_module.register(_sheets_tool)
 
 # Every response a sheets write can need: the new sheet's properties for
-# copy_sheet in place, duplicate_sheet and create_sheet, and copy_sheet's new
+# copy_sheet in place and create_sheet, and copy_sheet's new
 # sheetId across spreadsheets.
 _SHEET_WRITE_RESPONSE = {
     "sheetId": 7,
@@ -663,14 +647,9 @@ def test_every_sheets_write_is_covered():
         "batch_update_cells",
         "batch_update",
         "copy_sheet",
-        "duplicate_sheet",
         "rename_sheet",
         "create_sheet",
         "delete_sheet",
-        "add_rows",
-        "add_columns",
-        "delete_rows",
-        "delete_columns",
         "add_rows_or_columns",
         "delete_rows_or_columns",
         "sort_range",
@@ -845,6 +824,7 @@ _CAL_EVENT_CALLS = {
     },
     "update_event": {"calendar_id": "cal1", "event_id": "ev1", "summary": "e"},
     "delete_event": {"calendar_id": "cal1", "event_id": "ev1"},
+    "respond_to_event": {"calendar_id": "cal1", "event_id": "ev1", "response": "accepted"},
 }
 
 
@@ -861,7 +841,14 @@ def _calendar_ctx(execute):
             chain.execute.side_effect = execute
     ctx = MagicMock()
     lc = ctx.request_context.lifespan_context
+    # respond_to_event reads the account's own address and the event before
+    # its patch, so its write is what the outcomes below reach.
+    cal_svc.events.return_value.get.return_value.execute.return_value = {
+        "id": "ev1",
+        "attendees": [{"email": "me@example.com", "self": True}],
+    }
     lc.calendar_service = cal_svc
+    lc.calendar_cache.get.return_value = {"id": "me@example.com"}
     seen: list = []
     lc.calendar_cache.mark_dirty.side_effect = lambda cid: seen.append(cid)
     lc.calendar_cache.mark_all_dirty.side_effect = lambda: seen.append("all")

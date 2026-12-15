@@ -2263,3 +2263,347 @@ class TestCreateUpdateEventNullTimes:
 
         assert result["start"] is None
         assert result["end"] == "2026-06-16"
+
+
+def _http_error(status):
+    resp = MagicMock()
+    resp.status = status
+    resp.reason = f"status {status}"
+    return HttpError(resp=resp, content=b"{}")
+
+
+class TestGetCalendar:
+    """get_calendar reads through _get_cached_calendar, which respond_to_event shares."""
+
+    async def test_cache_hit_skips_the_api(self):
+        cal_svc = MagicMock()
+        cache = MagicMock()
+        cache.get.return_value = {"id": "me@example.com"}
+        ctx = _make_ctx(calendar_service=cal_svc, calendar_cache=cache)
+
+        result = await _cal_tools["get_calendar"](calendar_id="primary", ctx=ctx)
+
+        assert result == {"id": "me@example.com"}
+        cal_svc.calendarList.return_value.get.assert_not_called()
+
+    async def test_cache_miss_fetches_shapes_and_stores_under_the_callers_spelling(self):
+        cal_svc = MagicMock()
+        cal_svc.calendarList.return_value.get.return_value.execute.return_value = {
+            "id": "me@example.com",
+            "summary": "Me",
+            "timeZone": "UTC",
+            "accessRole": "owner",
+            "primary": True,
+        }
+        cache = MagicMock()
+        cache.get.return_value = None
+        ctx = _make_ctx(calendar_service=cal_svc, calendar_cache=cache)
+
+        result = await _cal_tools["get_calendar"](calendar_id="primary", ctx=ctx)
+
+        assert result == {
+            "id": "me@example.com",
+            "summary": "Me",
+            "description": None,
+            "time_zone": "UTC",
+            "access_role": "owner",
+            "primary": True,
+        }
+        cache.store.assert_called_once_with(
+            "primary", result, epoch=cache.snapshot_epoch.return_value
+        )
+
+    async def test_fetch_error_returns_error_dict(self):
+        cal_svc = MagicMock()
+        cal_svc.calendarList.return_value.get.return_value.execute.side_effect = _rejection(
+            "Not Found"
+        )
+        cache = MagicMock()
+        cache.get.return_value = None
+        ctx = _make_ctx(calendar_service=cal_svc, calendar_cache=cache)
+
+        result = await _cal_tools["get_calendar"](calendar_id="nope", ctx=ctx)
+
+        assert "error" in result
+        cache.store.assert_not_called()
+
+
+class TestRespondToEvent:
+    """respond_to_event changes only the signed-in account's own attendee entry (#1207)."""
+
+    ME = "me@example.com"
+
+    def _event(self, own=None, others=None, organizer_self=False, etag='"etag-1"'):
+        own_entry = (
+            own
+            if own is not None
+            else {
+                "email": self.ME,
+                "self": True,
+                "responseStatus": "needsAction",
+                "optional": True,
+                "additionalGuests": 1,
+                "comment": "old note",
+            }
+        )
+        attendees = list(others or [{"email": "a@example.com", "responseStatus": "accepted"}])
+        if own_entry:
+            attendees.insert(1, own_entry)
+        event = {
+            "id": "evt-1",
+            "summary": "Sync",
+            "start": {"dateTime": "2027-01-20T10:00:00Z"},
+            "end": {"dateTime": "2027-01-20T10:30:00Z"},
+            "htmlLink": "https://calendar.example/evt-1",
+            "organizer": {"email": "org@example.com", "self": organizer_self},
+            "attendees": attendees,
+        }
+        if etag:
+            event["etag"] = etag
+        return event
+
+    def _setup(self, event=None, patch_results=None, own_address=ME):
+        """A service whose get returns `event` and whose patch requests run
+        `patch_results` in turn (an exception raises; a dict is the reply; None
+        echoes the body's answer onto the event)."""
+        event = event if event is not None else self._event()
+        cal_svc = MagicMock()
+        cal_svc.events.return_value.get.return_value.execute.return_value = event
+        requests = []
+        results = list(patch_results or [None])
+
+        def patch(**kwargs):
+            request = MagicMock()
+            request.headers = {}
+            request.kwargs = kwargs
+            outcome = results.pop(0) if results else None
+
+            def execute(**_):
+                if isinstance(outcome, BaseException):
+                    raise outcome
+                if outcome is not None:
+                    return outcome
+                sent = kwargs["body"]["attendees"][0]
+                return dict(
+                    event,
+                    attendees=[
+                        dict(sent) if a.get("self") else a for a in event.get("attendees", [])
+                    ],
+                )
+
+            request.execute = execute
+            requests.append(request)
+            return request
+
+        cal_svc.events.return_value.patch.side_effect = patch
+        cache = MagicMock()
+        cache.get.return_value = {"id": own_address}
+        ctx = _make_ctx(calendar_service=cal_svc, calendar_cache=cache)
+        return ctx, cal_svc, requests
+
+    async def _respond(self, ctx, **kwargs):
+        args = {"calendar_id": "primary", "event_id": "evt-1", "response": "accepted"}
+        args.update(kwargs)
+        return await _cal_tools["respond_to_event"](**args, ctx=ctx)
+
+    async def test_sends_only_the_own_entry_whole_with_attendees_omitted(self):
+        ctx, _, requests = self._setup()
+
+        result = await self._respond(ctx)
+
+        assert len(requests) == 1
+        body = requests[0].kwargs["body"]
+        assert body["attendeesOmitted"] is True
+        assert body["attendees"] == [
+            {
+                "email": self.ME,
+                "self": True,
+                "responseStatus": "accepted",
+                "optional": True,
+                "additionalGuests": 1,
+                "comment": "old note",
+            }
+        ]
+        assert requests[0].kwargs["calendarId"] == "primary"
+        assert requests[0].kwargs["eventId"] == "evt-1"
+        assert "sendUpdates" not in requests[0].kwargs
+        assert result == {
+            "calendar_id": "primary",
+            "event_id": "evt-1",
+            "summary": "Sync",
+            "start": "2027-01-20T10:00:00Z",
+            "end": "2027-01-20T10:30:00Z",
+            "attendee_email": self.ME,
+            "response": "accepted",
+            "comment": "old note",
+            "html_link": "https://calendar.example/evt-1",
+        }
+
+    async def test_the_write_is_conditional_on_the_etag_it_read(self):
+        ctx, _, requests = self._setup()
+
+        await self._respond(ctx)
+
+        assert requests[0].headers == {"If-Match": '"etag-1"'}
+
+    async def test_no_etag_sends_no_precondition(self):
+        ctx, _, requests = self._setup(event=self._event(etag=None))
+
+        await self._respond(ctx)
+
+        assert "If-Match" not in requests[0].headers
+
+    @pytest.mark.parametrize("response", ["accepted", "declined", "tentative"])
+    async def test_each_response_is_sent(self, response):
+        ctx, _, requests = self._setup()
+
+        result = await self._respond(ctx, response=response)
+
+        assert requests[0].kwargs["body"]["attendees"][0]["responseStatus"] == response
+        assert result["response"] == response
+
+    async def test_comment_sets_the_note(self):
+        ctx, _, requests = self._setup()
+
+        result = await self._respond(ctx, response="declined", comment="out sick")
+
+        assert requests[0].kwargs["body"]["attendees"][0]["comment"] == "out sick"
+        assert result["comment"] == "out sick"
+
+    async def test_empty_comment_clears_the_note(self):
+        ctx, _, requests = self._setup()
+
+        await self._respond(ctx, comment="")
+
+        assert requests[0].kwargs["body"]["attendees"][0]["comment"] == ""
+
+    @pytest.mark.parametrize("send_updates", ["all", "externalOnly", "none"])
+    async def test_send_updates_is_passed_through(self, send_updates):
+        ctx, _, requests = self._setup()
+
+        await self._respond(ctx, send_updates=send_updates)
+
+        assert requests[0].kwargs["sendUpdates"] == send_updates
+
+    async def test_invalid_response_is_refused_before_any_call(self):
+        ctx, cal_svc, requests = self._setup()
+
+        result = await self._respond(ctx, response="needsAction")
+
+        assert "Invalid response" in result["error"]
+        cal_svc.events.return_value.get.assert_not_called()
+        assert requests == []
+
+    async def test_invalid_send_updates_is_refused_before_any_call(self):
+        ctx, cal_svc, requests = self._setup()
+
+        result = await self._respond(ctx, send_updates="true")
+
+        assert "Invalid send_updates" in result["error"]
+        cal_svc.events.return_value.get.assert_not_called()
+        assert requests == []
+
+    async def test_event_with_no_attendees_is_refused_and_unchanged(self):
+        event = self._event(own={}, others=[])
+        del event["attendees"]
+        ctx, _, requests = self._setup(event=event)
+
+        result = await self._respond(ctx)
+
+        assert "aren't a guest" in result["error"]
+        assert "Nothing was changed" in result["error"]
+        assert requests == []
+
+    async def test_event_where_the_account_isnt_a_guest_is_refused(self):
+        ctx, _, requests = self._setup(event=self._event(own={}))
+
+        result = await self._respond(ctx)
+
+        assert "aren't a guest" in result["error"]
+        assert requests == []
+
+    async def test_organizer_not_on_the_guest_list_gets_its_own_message(self):
+        ctx, _, requests = self._setup(event=self._event(own={}, organizer_self=True))
+
+        result = await self._respond(ctx)
+
+        assert "organize this event" in result["error"]
+        assert requests == []
+
+    async def test_an_entry_for_someone_elses_calendar_is_refused(self):
+        """The `self` entry is the calendar's own: on a calendar shared with the
+        account, it's the owner's, which this tool never answers for."""
+        own = {"email": "boss@example.com", "self": True, "responseStatus": "needsAction"}
+        ctx, _, requests = self._setup(event=self._event(own=own))
+
+        result = await self._respond(ctx, calendar_id="boss@example.com")
+
+        assert "boss@example.com" in result["error"]
+        assert "only answers as the signed-in account" in result["error"]
+        assert requests == []
+
+    async def test_own_address_matches_ignoring_case(self):
+        ctx, _, requests = self._setup(own_address="Me@Example.com")
+
+        result = await self._respond(ctx)
+
+        assert "error" not in result
+        assert len(requests) == 1
+
+    async def test_unreadable_own_address_answers_nothing(self):
+        ctx, cal_svc, requests = self._setup()
+        cache = ctx.request_context.lifespan_context.calendar_cache
+        cache.get.return_value = None
+        cal_svc.calendarList.return_value.get.return_value.execute.side_effect = _rejection(
+            "Not Found"
+        )
+
+        result = await self._respond(ctx)
+
+        assert "signed-in account's own address" in result["error"]
+        cal_svc.events.return_value.get.assert_not_called()
+        assert requests == []
+
+    async def test_event_read_error_returns_error_dict(self):
+        ctx, cal_svc, requests = self._setup()
+        cal_svc.events.return_value.get.return_value.execute.side_effect = _rejection("Not Found")
+
+        result = await self._respond(ctx)
+
+        assert "error" in result
+        assert requests == []
+
+    async def test_a_412_rereads_the_event_and_retries(self):
+        ctx, cal_svc, requests = self._setup(patch_results=[_http_error(412), None])
+
+        result = await self._respond(ctx)
+
+        assert result["response"] == "accepted"
+        assert len(requests) == 2
+        assert cal_svc.events.return_value.get.return_value.execute.call_count == 2
+
+    async def test_412_on_every_attempt_gives_up_without_changing_anything(self):
+        attempts = calendar_module._RESPOND_ATTEMPTS
+        ctx, _, requests = self._setup(patch_results=[_http_error(412)] * attempts)
+
+        result = await self._respond(ctx)
+
+        assert "kept changing" in result["error"]
+        assert len(requests) == attempts
+
+    async def test_another_http_error_is_returned_without_retrying(self):
+        ctx, _, requests = self._setup(patch_results=[_http_error(403)])
+
+        result = await self._respond(ctx)
+
+        assert "error" in result
+        assert len(requests) == 1
+
+    async def test_an_answer_google_didnt_keep_is_reported(self):
+        ignored = self._event()
+        ctx, _, _ = self._setup(patch_results=[ignored])
+
+        result = await self._respond(ctx)
+
+        assert "reads 'needsAction'" in result["error"]
+        assert result["response"] == "needsAction"

@@ -1,3 +1,106 @@
+"""Docs content tools: create or replace a doc from Markdown/HTML, read its structure, find text.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Helpers (`_to_doc_requests`, `_html_to_doc_requests`) and tools (`create_doc`,
+`write_doc_content`, `create_doc_from_file`, `update_doc_from_file`,
+`get_doc_structure`, `find_in_doc`). `_apply_doc_content` is shared by
+`create_doc`/`create_doc_from_file`/`write_doc_content`, and `create_doc`'s body,
+`_create_doc_with_content`, by `upload_file`'s Markdown Doc (imported lazily, since this
+module imports `drive/transfer.py`); `_replace_doc_content` (clear, then insert, as
+separate `batchUpdate` calls because of the same-batch `insertText` style-inheritance
+quirk) by `write_doc_content`/`update_doc_from_file`. Every caller converts first
+(#1240): `_convert_doc_content` (Markdown → HTML → AST → phase-1 requests, one
+`asyncio.to_thread` call) runs before the doc is created, read, copied, or cleared, so a
+conversion that raises or is cancelled leaves it as it was; `_apply_doc_content` takes
+that `ConvertedContent`. Never move a conversion step back after the create or the
+clear. Every image's request is built with a placeholder URI. An image that isn't
+embedded, because it failed to resolve or Docs couldn't fetch it (an SVG badge), is
+written as its alt text, keeping its link (`emitter.image_fallback_requests`, #1099):
+its insert is replaced in place, never popped, and its own style requests go
+(`emitter.drop_image_style_requests`). An insert takes the character before it's style
+(#1334), so an image's style request and its fallback text's name every field in
+`_IMAGE_TEXT_STYLE_FIELDS`, setting the style of the image's own span (`Image`'s style
+fields, from `html_parser._character_style`, or `_bare_character_style` for a bare
+top-level `<img>`, #1475) and clearing the rest. A linked one leaves `underline` out
+unless its span underlines it (`_LINKED_IMAGE_TEXT_STYLE_FIELDS`), since Docs underlines
+what a link sets and clearing it took that away (#1504). In a list item's text a styled
+one goes behind the marker guard (`emitter._marker_guarded`,
+`ConvertedContent.list_item_image_ids`), or it restyles the bullet (#1383). That's safe
+because the insert sits in the descending-position tail, and
+`_positional_insert_tail_start` must count the fallback requests (`fallback_ids`) or the
+K≥2 split degrades to whole-list retries. Every fallback goes through the edit's one
+`emitter.ImageFallbacks`, shared by the body retry and `CellImages`; its `images` entry
+gets `fallback_text` only once the batch carrying it has landed
+(`ImageFallbacks.applied`). Never write fallback text in a heading
+(`ConvertedContent.heading_image_ids`, any named style but `NORMAL_TEXT`): it changes
+the heading's slug, and a `#slug` link to it is stripped. Classify an `Image.src` only
+through `ast.image_source_kind` (URL, `drive:`, `data:`, local path); a `data:` URI is
+never a local path, and a protocol-relative `//host/...` is a URL fetched over https
+(`ast.image_url`). The `src` is stripped once, where `html_parser._image_src` builds the
+`Image`; never classify an unstripped one. `find_in_doc` returns UTF-16 offsets usable
+directly with `style_doc_range`. It runs a caller's regex, compile included, only
+through `regex_search.search_regex`, a child process killed at `REGEX_TIMEOUT_SECONDS`
+(#1847): never on the loop or in a thread, since a match holds the GIL. The wait for the
+child is in an anyio thread, at most `_MAX_REGEX_SEARCHES` at once, never in the default
+executor Google API calls use. `regex_search.py` is run by path, isolated (`-I`), so it
+imports only the standard library. `get_doc_structure` surfaces each paragraph's
+`headingId` and `bullet` (`{listId, nestingLevel}`, a top-level item's absent level
+normalized to `0`). Its runs, a table cell's included (`_structure_cell_runs`), are one
+per paragraph element (`_structure_runs`), each with a `type`, its own indices from
+`element_spans` (the paragraph's own start, a body item's or a cell's, worked out by
+`_structure_item_spans`/`_structure_cells` through `_walk_body_items` when it has none,
+never 0), and its own `textStyle` read through `_structure_run_style`, whatever the
+element's kind: an image's or chip's style is what text inserted beside it takes (#1657,
+#1154), so never hard-code a non-text element's style or skip one. After conversion,
+`_has_pending_anchor_links(content_requests, tables)` gates `_resolve_heading_anchors`,
+which rewrites a `#slug` link to `.../edit?tab=t.0#heading=<headingId>` or strips it
+when no heading matches confidently: a link to the wrong section is worse than no link
+(`docs/design/heading-anchor-resolution.md`). Its walker,
+`_walk_headings_and_anchor_runs`, must recurse into table cells and carry the offset
+forward when an element has no `startIndex` (the doc's first element often doesn't). A
+link written as plain text is reported, never silent (#1180): `_apply_doc_content`
+returns an `AppliedContent` whose `response_fields()` every caller merges, adding
+`dropped_links` (`{"url", "reason"}`) for each target `links.storable_link_url` refuses
+(`emitter.unstorable_links`, with `links.link_refusal`'s `no_scheme` or `unsafe_scheme`)
+and each anchor the anchor pass strips (`no_matching_heading`). Text can land before a
+failure, so `DocEditError` carries the `AppliedContent` built so far and
+`_doc_edit_failure_result` merges the same `response_fields()`; the anchor pass fills
+its `stripped_out` list before it sends its write, so a write that raises after landing
+still reports its anchors. A link target is tested stripped everywhere, since the
+emitter stores it stripped. A scheme-less target that names a host (`//host/x` with a
+host starting with a letter or digit; a `www.` host passing
+`md_to_html.valid_gfm_domain`, the autolinker's own check) isn't dropped:
+`storable_link_url` rewrites it to `https://`, never `http://`, and checks the `www.`
+rule before the scheme match, since `www.host:8443` looks like a scheme. Markdown/HTML
+images go through `_resolve_image_source`: a local path (uploaded), `drive:<file_id>`,
+or a public `http(s)://` URL. A relative local path from a file
+(`create_doc_from_file`/`update_doc_from_file`) is joined to that file's own folder as
+the caller spelled it (`source_dir`, `_local_image_path`, #1121), then checked with
+`check_read`; `_find_local_image` tries it as written, then percent-decoded. A local
+image is uploaded to `folder_id`, else the server's default folder, else the doc's own
+folder (`_image_folder`, #1139); `_replace_doc_content` reads the doc's parents only
+when the content has a local image this server would upload (`_uploadable_local_image`:
+readable under the access policy, and a file) and no folder was given, and refuses with
+`{"error", "docId"}` before the backup and the clear when none is known or the lookup
+fails; it never raises for that lookup, and a 404 or non-rate-limit 403 there means the
+doc is unreachable, not that its folder is unknown (`_doc_unreachable`).
+`create_doc_from_file` goes through `_create_doc_with_content` (with `source_dir`),
+never a copy of it. Local and `drive:` sources are shared `anyone:reader` and revoked
+after embedding unless `revoke_sharing=False`, through `images.ImageShareLifecycle`
+(below). A `drive:` file's metadata read asks for `capabilities/canShare`, and
+`share_image_file(can_share=False)` reads a create that succeeds as `already_shared`,
+never revoked: Drive accepts a viewer's create of an anyone grant the file already has
+as a no-op, and a viewer sees no `permissionIds` (#1680, checked live). One unfetchable
+`insertInlineImage` fails the whole `batchUpdate`, so `_apply_doc_content` retries with
+that request stripped (its index parsed from Google's error); see
+`docs/design/image-conversion.md`.
+
+History: docs/design/module-history.md#toolsdocscontentpy
+"""
+
 import asyncio
 import codecs
 import logging
@@ -23,8 +126,6 @@ from ...auth import (
     invalidating,
 )
 from ...auth import is_rejection as _was_rejected
-from ...cache import CACHE_VALIDATE_MODIFIED_TIME
-from ...deprecation import deprecated_tool
 from ...local_files import LocalFileAccessError, check_read, check_write, shown_path
 from ..drive import _FolderInvalidation, _quota_error_text
 from ..drive.transfer import _GOOGLE_DOC_MIME
@@ -60,6 +161,7 @@ from .emitter import (
 from .html_parser import TableTooLargeError, html_to_ast
 from .images import (
     ImageShareLifecycle,
+    can_share_from_metadata,
     check_drive_image_metadata,
     downscale_drive_file,
     record_image_outcome,
@@ -414,7 +516,10 @@ async def _resolve_image_source(
                 drive_service.files()
                 .get(
                     fileId=file_id,
-                    fields="name,parents,imageMediaMetadata,size,webContentLink,permissionIds",
+                    fields=(
+                        "name,parents,imageMediaMetadata,size,webContentLink,"
+                        "permissionIds,capabilities/canShare"
+                    ),
                     supportsAllDrives=True,
                 )
                 .execute,
@@ -438,6 +543,7 @@ async def _resolve_image_source(
             drive_metadata.get("webContentLink"),
             drive_metadata.get("permissionIds"),
             created_here=False,
+            can_share=can_share_from_metadata(drive_metadata),
         )
     else:
         path, not_found = _find_local_image(src, source_dir)
@@ -2057,108 +2163,6 @@ def register(tool):
             auto_downscale=auto_downscale,
             source_dir=Path(local_path).parent,
         )
-
-    @tool(annotations=ToolAnnotations(title="Get Document Content", read_only_hint=True))
-    @deprecated_tool(
-        use="`get_doc_as_markdown` for the Doc's content (with `local_path` for a large "
-        "Doc); `export_file` with `export_format='txt'` for plain text, or "
-        "`download_file` with `export_format='txt'` to write it to disk; and "
-        "`get_file_metadata` for its name, modified time and web link",
-        removed_in="the next feature release",
-    )
-    async def get_doc_content(
-        file_id: str, local_path: NullableRef = None, ctx: ToolContext = INJECTED
-    ) -> dict[str, Any]:
-        """
-        Get the plain text content of a Google Doc.
-
-        Args:
-            file_id: The Google Drive file ID of the document.
-            local_path: Optional local filesystem path (file or directory) to write the
-                result to instead of returning it inline. Bypasses the response-size cap.
-                A path ending in '/' is a directory, created if missing. A file in place
-                of a parent directory, or at a path ending in '/', raises ValueError; an
-                existing file at a plain file path is replaced.
-                Same caveat as download_file/download_folder: this path is resolved on the
-                *server's* filesystem, not the caller's.
-
-        Returns:
-            Dictionary with the document's text content and metadata. Results are
-            cached; call refresh_cache(doc_id=file_id) to invalidate, or
-            refresh_cache() to clear all caches. Raises ValueError if the response
-            exceeds a safety cap (set by the server's MAX_TOOL_RESPONSE_CHARS) and local_path is not
-            set. If local_path is set, returns
-            {local_path, id, bytes_written} instead.
-        """
-        if local_path:
-            # Before any fetch, so a refused destination costs no API call (#796).
-            check_write(local_path)
-        lc = ctx.request_context.lifespan_context
-        drive_service = lc.drive_service
-        doc_cache = lc.doc_cache
-
-        # When validation is on, fetch full metadata (not just modifiedTime) up
-        # front: it's the same call cost as the lightweight helper, and reusing it
-        # on a cache miss avoids a second, redundant files().get() for the same
-        # fields.
-        metadata = None
-        current_mtime = None
-        if CACHE_VALIDATE_MODIFIED_TIME:
-            metadata = await execute_in_thread(
-                drive_service.files()
-                .get(
-                    fileId=file_id,
-                    fields="id, name, modifiedTime, webViewLink",
-                    supportsAllDrives=True,
-                )
-                .execute,
-                drive_service,
-            )
-            current_mtime = metadata.get("modifiedTime")
-
-        result = doc_cache.get(file_id, current_modified_time=current_mtime)
-        if result is None:
-            # After the cache read, not before it: get() marks a stale row dirty
-            # itself, which would also cancel this call's own store. Before the
-            # export, so an edit's mark_dirty landing during it stops the
-            # pre-edit text being stored over it (#1032).
-            epoch = doc_cache.snapshot_epoch()
-            if metadata is None:
-                metadata = await execute_in_thread(
-                    drive_service.files()
-                    .get(
-                        fileId=file_id,
-                        fields="id, name, modifiedTime, webViewLink",
-                        supportsAllDrives=True,
-                    )
-                    .execute,
-                    drive_service,
-                )
-
-            content = await execute_in_thread(
-                drive_service.files().export(fileId=file_id, mimeType="text/plain").execute,
-                drive_service,
-            )
-
-            result = {
-                "id": metadata["id"],
-                "name": metadata["name"],
-                "modified_time": metadata.get("modifiedTime"),
-                "web_link": metadata.get("webViewLink"),
-                "content": content.decode("utf-8") if isinstance(content, bytes) else content,
-            }
-            doc_cache.store(file_id, result, epoch=epoch)
-
-        if local_path:
-            return await write_capped_result_to_disk(
-                result,
-                local_path,
-                default_filename=f"{file_id}_content.json",
-                manifest_extra={"id": file_id},
-            )
-
-        enforce_response_size_cap(result, tool_name="get_doc_content")
-        return result
 
     @tool(
         annotations=ToolAnnotations(title="Write Document Content", destructive_hint=True),
