@@ -107,6 +107,7 @@ _DOC = {
 _DOC_TOOL_CALLS = {
     "insert_doc_text": {"insertions": [{"index": 1, "text": "x"}]},
     "delete_doc_range": {"deletions": [{"start_index": 1, "end_index": 2}]},
+    "replace_doc_text": {"replacements": [{"find": "Item", "replace": "Entry"}]},
     "insert_page_break": {"index": 1},
     "insert_softbreak_paragraph": {"index": 1, "lines": [{"text": "a"}, {"text": "b"}]},
     "style_doc_range": {"ranges": [{"start_index": 1, "end_index": 5, "bold": True}]},
