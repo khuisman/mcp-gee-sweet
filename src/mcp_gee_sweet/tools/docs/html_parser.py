@@ -1,4 +1,264 @@
-"""HTML string → Document AST."""
+r"""HTML string → Document AST.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+HTML→AST.
+
+- A block with no node of its own (#1391): `_CONTAINER_TAGS` is the HTML spec's
+  display:block elements the parser doesn't build a node for (`div`, `section`, `dl`,
+  `dd`, `body`, ...), an allowlist, so an inline tag with no block around it opens no
+  block of its own. An inline formatting tag there (`_INLINE_CHARACTER_STYLES`, unless
+  `_resets_own_style`) records its formatting on its open element instead
+  (`_record_bare_formatting`, #1404), kept as a running union of the open elements'
+  styles, which every run flushed while it stays open takes, never inside a table
+  (`_run_style`); an end tag flushes the buffered text before its pop only when the pop
+  changes that union, and a bare-side close lowers no live counter
+  (`_OpenElement.bare_side`). A bare `<a href>` pushes a bare link instead
+  (`_bare_link_url`), and any other inline tag there stays a no-op. Content directly
+  inside one, or a `<blockquote>`, opens an anonymous paragraph (`_ANONYMOUS_BLOCK`,
+  `_can_open_anonymous_block`): for text, a `<br>`, or an inline tag, before that tag's
+  own handling so `<div><b>x</b></div>` stays bold. Any container boundary ends it, a
+  `</blockquote>`, `</ul>` or `</ol>` included (`_end_anonymous_block`, which
+  `_resume_interrupted_block` calls first). A container inside a table cell is still an
+  unrecognized tag there, whose text the cell already keeps. Inside an open block it
+  breaks the block's text onto its own line wherever the block has text beside it
+  (#1403: `_tail_kind`, `_OpenElement.container_in_block`, a (mark, segment epoch)
+  pair): a break goes in only beside text, never doubling a `<br>` or another
+  container's boundary break, never for a container holding the block's only text (PR
+  #1400's transparency holds), never for an empty one, and never inside `<pre>`, where
+  the text is literal; a nested block inside it already broke the line, so its end tag's
+  break lands only when its own content ended the segment. A block tag inside such a
+  container, after text, stays local to its stretch (#1551) and so does its end tag
+  (`_OpenElement.local_block`), ahead of every end-tag branch that matches by tag, or a
+  same-tag outer block closes at it (#1699); an `<li>` in an item's container is never
+  local: before its element is pushed it closes the open item through the end-tag path,
+  popping the container with it, as a browser's `<li>` does, so the container's own end
+  tag later closes nothing. A container closes the `<p>` whose block is open
+  (`_block_p_element`, never a local `<p>`, which opened no block), and that `<p>` is
+  counted in `_p_splits_open` until its element pops, whichever end tag pops it, never a
+  flag (#1699), and a block's end tag resumes a `_block_stack` frame only when its own
+  start tag pushed one (`_OpenElement.pushed_frame`).
+
+- Open elements (#1391): every non-void start tag goes on `_open_elements`, and
+  `handle_endtag` pops the element its tag names plus everything opened inside it,
+  running `_close_element` for each, innermost first, so an unclosed `<b>`, `<p>`, list
+  or hidden element ends with its ancestor, as in a browser. An end tag naming nothing
+  open is ignored, and one outside the table structure never closes past an open table
+  or cell (`_TABLE_SCOPE_TAGS`). `</ol>` and `</ul>` match either list type
+  (`_end_key`), since the list handling resolves a mismatch by depth (#382, #450).
+  `_tag_depth`, `_container_depth` and `_hidden_depth` count flags on the stack's
+  entries: only the start tag that sets a flag raises its count, and only
+  `_push_element` or `_pop_elements` lowers one. A `<td>`/`<th>` start tag closes the
+  cell open in the same table, and a `<tr>` or table section the open row
+  (`_close_implied_table_parts`). Lookups go through `_open_index` and
+  `_scope_boundaries`, so each stays O(1). Nothing inside a hidden element
+  (`_is_hidden`: `_HIDDEN_TAGS`, the `hidden` attribute, `display:none` resolved as CSS
+  does through `_css_value`, an unopened `<dialog>`) does anything but go on the stack
+  as `inert`: no text, node, image or #401 boundary. `<head>` isn't hidden, since its
+  end tag is optional, and neither are `<video>`, `<audio>`, `<canvas>` or `<object>`,
+  whose fallback is all a Doc can show of them. `listing`, `xmp` and `plaintext` are
+  parsed as `<pre>` (`_PRE_ALIASES`).
+
+- Top-level content with no block of its own gets a paragraph of the parser's own
+  (`_open_top_level_paragraph`): tagless text the implicit one, which keeps its source
+  lines; text inside only inline tags (`<b>Note:</b> rest`, #1795) the anonymous one a
+  container's text gets, which collapses them and drops the edges' formatting
+  whitespace, since it's HTML; and tagged text in the implicit one is collapsed as it's
+  buffered (`_collapse_tagged_soft_breaks`). A resumed top-level segment
+  (`_BlockFrame.top_level`) reopens as the implicit one whatever its first segment was
+  and settles its kind at its own first text (`_settle_top_level_kind`), so the opener
+  before a block never decides how the text after it reads; a dropped box alone in it
+  adds nothing (`_block_top_level` in the start-tag fallthrough). It opens at text that
+  isn't only formatting whitespace (an `&nbsp;` is text), a `<br>`, or an `<img>` with a
+  src, which joins the text after it, never at an inline tag's start, so an empty inline
+  tag adds nothing; the tag's style reaches the run and the image through its
+  element-recorded formatting (#1404), and a `<hr>` there is a rule (PR #1802 QA round
+  1). `_tag_depth` counts open elements that took the generic inline path
+  (`_OpenElement.counted`; a void tag is never pushed, since stdlib `HTMLParser` never
+  closes one written without a slash); only an `<hr>` in an open block reads it now,
+  which interrupts the block with an inline tag open only in the implicit or anonymous
+  paragraph and only while `_block_side_inline_open()` is false (every open tag's style
+  then lives on its element, which the boundary doesn't reset; a #1551 split
+  continuation can hold a live-counter tag). `_finalize()` flushes the block still open
+  at end of input. A tag reaching the start-tag fallthrough counts as dropped content
+  (`_block_had_unsupported_content`, #401's empty-paragraph boundary) in a fresh block
+  always (Google Docs' HTML export writes a blank line as a `<p>` holding an empty
+  `<span>`), and in a resumed segment only when it draws something of its own
+  (`_draws_its_own_box`: the spec's embedded content, `<hr>`, a visible form control):
+  there a `<span>`, `<div>` or `<wbr>` drops nothing, and counting one kept a resumed
+  segment as an empty paragraph (#1795). A dropped `<hr>` beside text leaves a `"\v"`
+  (outside `<pre>`), so the text on either side keeps its own line. `<select>`
+  (`_HIDDEN_CONTENT_CONTROLS`) and SVG/MathML's `desc`, `metadata` and `annotation`s are
+  hidden, since a browser never draws their text as text.
+
+- `_emit_block_node(preserve_if_empty)`: a block's own first close keeps an empty node
+  (`runs=[]`) as a paragraph boundary; a resumed frame's re-close (`_block_resumed`)
+  still drops an empty result. A fresh `<p>` (only `<p>`, not `<li>` or headings, and
+  not resumed) keeps whitespace-only runs, since `&nbsp;` lines are deliberate spacers.
+  A list item's first `<p>` is transparent (#1111): when only formatting whitespace
+  precedes it in a fresh, unresumed `<li>` segment, its `data-style` names no title or
+  subtitle style (`_NAMED_BLOCK_STYLES`; any other value, `heading_1` included, is
+  ignored), and it's the segment's first such `<p>` (`_li_had_transparent_p`), it opens no block and its runs
+  are the item's own. The `<li>` rule then applies, not the fresh-`<p>` one, so
+  `<ul><li><p>&nbsp;</p></li></ul>` is one empty bullet (#1075). Every other `<p>` in an
+  item opens its own block inside the item (#1094): a second one, one after the item's
+  own text, a title or subtitle one, or one after the item resumed from a nested list, quote,
+  code block or paragraph. A fresh `<li>` always emits its `BulletItem`, with `runs=[]` when it has no text
+  (#1075): a Markdown bare `-`, `<li>&nbsp;</li>`, and an `<li>` wrapping only a nested
+  list or block are empty bullets, as a browser shows their markers — except an `<li>`
+  that is the first item of a `<ul>` whose only content is a named-style block, with no
+  `&nbsp;` before it, which is that block, indented under the list with no bullet
+  (#1414). A bare `<hr>` appends a rule, an empty `Paragraph` with `rule=True` (#1096).
+  `<pre>` builds its node directly and applies the same fresh-vs-resumed rule itself,
+  keeping a fresh `<pre>`'s whitespace.
+
+- `<ol start>`, `<ol reversed>` and `<li value>` number a list as a browser does
+  (`_html_integer`, `_OrderedList`, assigned in `_finalize` since `reversed` needs the
+  item count). An item's `BulletItem.number` is set only in a list a browser wouldn't
+  number 1, 2, 3, so a set `number` on the write side means exactly that (#1118).
+
+- Any `</ol>` or `</ul>` pops `_list_ordered` by count, whatever type opened it, and
+  must run *before* `_resume_interrupted_block`. List frames match by `list_depth`, not
+  tag: the frame is popped once its depth is reached, but the outer block is resumed
+  only on an exact tag match.
+
+- `_resume_interrupted_block` flushes whatever block is open, unconditionally, before
+  anything else.
+
+- Every leaf-node construction (`Heading`, `Paragraph`, `BulletItem`, `NamedBlock`) must
+  pass `**self._blockquote_fields()`, which sets `blockquote_depth` and
+  `blockquote_path` from the open-`<blockquote>` id stack
+  (`docs/design/blockquote-representation.md`). Without the path, two adjacent quotes
+  are indistinguishable (#1098). A top-level `Table` gets both at `</table>` (#1097,
+  #1122). `_make_bullet_item` clamps depth to `>= 0` for an orphan `<li>`.
+
+- A block inside a list item (#1094) is that block's own node with
+  `list_depth`/`list_path` naming the item, from `_list_item_fields`, which every
+  non-item leaf construction (and a top-level `Table`, at `</table>`) must pass. The
+  item is the one whose later segment is open, else the innermost `<li>` frame on
+  `_block_stack` whose list ids are exactly the ones open now (each `_BlockFrame`
+  records the interrupted block's `_block_lists`), so a block loose in a list nested in
+  the item isn't the item's. "Open now" is the open block's own `_block_lists`, not the
+  live `_list_ids`, since a block left open until its list's `</ul>` is flushed after
+  the pop (PR #1301 QA round 1). The walk skips a non-matching `<li>` frame instead of
+  stopping at it: an unclosed item in a nested list leaves its frame behind after the
+  `</ul>` (PR #1301 QA round 2). Match by ids, never by depth: a stale frame from a
+  closed list has the depth of a later list (PR #1301 QA round 3). A resumed `<li>`
+  segment (text after a nested list, quote, code block, paragraph or rule) is therefore
+  a `Paragraph` inside the item, never a new `BulletItem`. A heading that opens an
+  `<li>` (`- # Title`) is the item's own text: `BulletItem.heading_level`, the item
+  emitted at the heading's close and its later segment resumed. Its tag stays on
+  `_li_heading_tags` until that `</hN>`, so the end tag is consumed even when a nested
+  block interrupted the item first; never let it reach the inline end-tag path, which
+  would decrement `_tag_depth` for a start tag that never incremented it.
+
+- In a table cell, a whitespace run holding a line break is dropped at a segment's start
+  (the cell's start, or just after a nested table). Text resuming after a nested table
+  starts on the line that follows that block, so its leading source spacing collapses
+  there whether or not it holds a line break — but only when the nested table actually
+  built a node into the cell, so an empty `<table></table>` leaves the source spacing
+  between the texts on either side as it was (`_cell_after_table`, #1418); a cell's own
+  first line keeps its leading spacing, which is #1221's open question. At the end of
+  the text so far it's held as runs with their own style and link (`_cell_held_runs`),
+  and written only if content follows in the same segment, which ends at a nested
+  `<table>` or `</td>` (#1073). Nothing inside a cell's `<pre>` is trimmed
+  (`_cell_pre_depth`) but the line break a browser's parser ignores right after its
+  start tag (`_pre_fresh`, below). Everything else in a cell parses as it did before;
+  collapsing every source line break merged a cell's `<p>`s and `<pre>` lines (PR #1215
+  QA round 2), and whether a newline in cell text should collapse is #1221
+  (`docs/design/image-conversion.md`).
+
+- `_interrupt_open_block` drops trailing whitespace holding a line break from the
+  outgoing segment's unflushed source text: markdown-it writes `<li>a\n<ul>` for every
+  nested block, and the `\n` would become an empty paragraph (#1116). A `<br>` goes into
+  the run buffer as `_LineBreak`, never bare source text, so that trim leaves it. A
+  resumed segment likewise drops the line break at its start (`handle_data`), keeping an
+  authored `&nbsp;`. Neither trim runs in `<pre>` (`_in_pre`), where the break and
+  indentation are the code's. An `<hr>` in any open block, outside `<pre>` and inline
+  tags, interrupts and resumes it: after text, in a resumed segment, in a fresh `<li>`
+  (an empty bullet, #1075), and in a fresh block with no text, whose empty first segment
+  emits nothing, so `<p><hr></p>` is the rule alone (#1096).
+
+- `html_to_ast` makes every CRLF and lone CR in its input an LF before parsing, as a
+  browser's input preprocessing does, so a line break is `"\n"` everywhere below (PR
+  #1799 QA round 2). A `&#13;` reference decodes after that, to a CR, which
+  `handle_data` makes a space on every path, `<pre>` included, as a browser draws it:
+  the Docs API drops a CR, so the words beside it joined and every later request
+  position was off by one, which failed the batch (round 3). So no CR reaches a run's
+  text. Attribute values don't go through `handle_data`, so a `&#13;` in an `alt` or
+  `href` keeps its CR: the emitter collapses an alt's whitespace before writing it as
+  fallback text, and a browser strips a CR from a URL as it parses one.
+
+- A line break maps onto the AST once, in `_emit_block_node` (#1230). A `<br>` is `"\v"`
+  (`_LineBreak`), which the Docs API keeps inside one paragraph; inside `<pre>`, in the
+  body or a cell, it's `"\n"`, the code's own break. `_collapse_soft_breaks` then writes
+  each run of ASCII whitespace holding a source `"\n"` (a Markdown soft break, an HTML
+  source line break) as one space, or as nothing next to a `"\v"`. Only a `"\n"` inside
+  the text: `<pre>` and table-cell text never go through it (#1221). A segment's edges
+  go after the collapse and the final-`<br>` drop (#1229): `_without_line_break_edges`
+  drops the formatting whitespace at either end of a block's text when it holds a line
+  break, read across runs, so pretty-printed `<p>\n  Hello\n</p>` and `<li>a\n</li>` add
+  no empty paragraph or bullet; bare text's edges go too (`<p>x</p>\nhello`, a final
+  `"\n"`), though not its inner lines, and its leading edge only through its last line
+  break (`keep_indent`), so its first line keeps its indentation as the others do; an
+  edge with no line break, an `&nbsp;` and a `"\v"` stay, it runs after a fresh `<li>`'s
+  task-marker read (`[ ] \n` is still an empty task), and a fresh `<p>` whose text was
+  only such whitespace is still a spacer, as one empty paragraph. A `<pre>` or
+  `<listing>` (`_SKIPS_FIRST_NEWLINE`), in the body, a cell or a caption, drops one line
+  break (`_without_first_line_break`) when it is the very next token after the start tag
+  (`_pre_fresh`, cleared by every tag, comment, processing instruction and declaration
+  handler and consumed at the top of `handle_data`), as a browser's parser does, and
+  keeps every other. `<xmp>` and `<plaintext>` parse as `<pre>` (`_PRE_ALIASES`) but
+  keep it, as a browser does. It returns new `Run`s, the space in the run where the
+  whitespace starts, and an `Image` counts as content; it stays linear in the text and
+  the run count (`_soft_break_spans`, no regex). Bare top-level text (`_block_implicit`,
+  carried across an interruption on `_BlockFrame.implicit`) skips the collapse, so
+  tagless text keeps its lines as paragraphs. A segment whose last content is a `<br>`
+  (`_ends_with_line_break`, never an authored `"\v"` character, which is content, PR
+  #772) loses that one final `"\v"` (`_drop_final_line_break`), since a browser draws no
+  line for a `<br>` that ends a segment's text (at a block's end or right before a
+  nested block) and Docs draws an empty line. A segment that held a `<br>`
+  (`_segment_had_line_break`) is never discarded, whatever its tag and whether it's
+  fresh or resumed: a browser draws k lines for k `<br>`s alone (Chromium-measured, PR
+  #1356 QA round 3). Left with nothing but formatting whitespace after the drop, it's
+  one empty node (`<p><br></p>`, `<h2><br></h2>`, `<li>a<ul>…</ul><br></li>`'s empty
+  paragraph in the item); left with `"\v"`s, it keeps them. Test emptiness with
+  `_has_content`, which counts `"\v"` as content, never with `str.strip()`, which strips
+  it (PR #1356 QA rounds 2 and 3). In bare text a `<br>` right before a kept source line
+  break ends a paragraph, so `handle_data` drops it the same way. Any new leaf
+  construction that carries non-`<pre>` text goes through `_emit_block_node` or calls
+  `_collapse_soft_breaks` itself, or its soft breaks reach the Docs API as paragraph
+  breaks.
+
+- Inline tags map to `Run` fields: `<s>`/`<strike>`/`<del>` (and GFM `~~x~~`, which
+  markdown-it writes as `<s>`) to `strikethrough`, `<sub>`/`<sup>` to `baseline_offset`
+  (innermost open one wins; a close pops only its own kind), `<mark>` to a yellow
+  `background_color` (#1231). Every such tag is one entry in `_INLINE_CHARACTER_STYLES`,
+  which the tag sets are derived from and which a bare top-level `<img>` reads its style
+  from (`_bare_character_style`, #1475), so add a tag there
+  (`TestOneInlineStyleMapping`). Each new tag shares `<s>`'s open/close/reset sites, so
+  on malformed input it behaves exactly as `<s>` does
+  (`TestNewInlineTagsMatchStrikeOnMalformedInput`). Making that match a browser is
+  #1329; don't special-case one tag ahead of it.
+
+- Known gap: a resumed block's genuine trailing `&nbsp;` is dropped (#444).
+
+- A table is placed on its grid when it's built (`_grid_rows`, #1858), as a browser's
+  table model places it: a rowspan stops at the table's last row, a colspan stops at a
+  slot an earlier row's rowspan covers, and every row is padded with empty 1x1 cells to
+  the widest row's width, so the emitter's phantom-set mapping (which reads the table's
+  width as its widest row's colspans) reaches a cell for every Docs cell. A grid over
+  `_MAX_GRID_CELLS` raises `TableTooLargeError`, for one table or for all of a
+  conversion's tables together, nested ones included (`_GridBudget`, one per
+  `_AstParser`, shared by every `_TableBuilder.build`: a per-table limit let many tables
+  just under it add up to the same work, PR #1876 QA round 1), counted as cells are
+  placed so the refused work stays bounded; `content._conversion_error_text` returns its
+  message as the error, without logging it as a bug.
+
+History: docs/design/module-history.md#toolsdocshtml_parserpy
+"""
 
 from __future__ import annotations
 

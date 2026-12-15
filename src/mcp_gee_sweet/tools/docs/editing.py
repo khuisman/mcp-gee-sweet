@@ -1,3 +1,26 @@
+r"""Docs text-range editing tools.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Text-range editing tools (`insert_doc_text`, `delete_doc_range`, `insert_page_break`,
+`insert_softbreak_paragraph`). `insert_softbreak_paragraph` joins lines with `"\v"` in a
+single `insertText` (the API keeps it one paragraph, like Shift+Enter) and sets
+`namedStyleType` explicitly over the inserted span. `insert_doc_text` reads the body
+first (fields-masked, with `revisionId`) whenever it has a body insertion (one with no
+truthy `segment_id`: Docs reads an empty or null one as the body). When one lands in the
+collapsed paragraphs after a final table (`emitter.collapsed_trailing_paragraph`: every
+paragraph from the table to the end carries the collapse signature, recognized by it,
+never by being empty) it ends the batch with an `updateParagraphStyle` naming
+`lineSpacing,spaceAbove,spaceBelow` with no values, which clears them, from the first of
+them to the body's end as they stand after every insertion, and sends the batch with
+`writeControl.targetRevisionId` set to the read's revision, so an edit made since is
+transformed against it instead of leaving the range stale (#1439).
+
+History: docs/design/module-history.md#toolsdocseditingpy
+"""
+
 import logging
 from dataclasses import replace
 from typing import Any

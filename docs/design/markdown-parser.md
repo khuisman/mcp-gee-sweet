@@ -292,8 +292,8 @@ While running the live checks, a separate older defect showed up: a raw HTML blo
 
 ## Review history
 
-PR #1228's QA rounds, and what each changed. The invariants they produced are in `CLAUDE.md`'s
-`docs/md_to_html.py` entry.
+PR #1228's QA rounds, and what each changed. The invariants they produced are in
+`md_to_html.py`'s module docstring.
 
 - **Round 1 (8 findings).** The two pre-passes tracked fences by hand, so they missed a fence
   opened on a list-marker line and every raw HTML block, and rewrote code inside them. Replaced

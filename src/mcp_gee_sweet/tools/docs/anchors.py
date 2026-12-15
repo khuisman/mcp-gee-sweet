@@ -10,6 +10,24 @@ slugification algorithm produced it, which isn't recorded anywhere — so this
 tries the known common schemes against the doc's own heading list and accepts
 whichever produces an exact match, falling back to normalized word-token
 comparison when no scheme matches confidently.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+`resolve_heading_anchor`, the slug matching behind the anchor pass. It tries GitHub's
+non-collapsing hyphen scheme (hand-rolled, stripping by character category the way
+github-slugger's generated regex does, #1482) and GitLab's collapsing one
+(python-markdown's `toc` `slugify`), with duplicate-heading suffixes that keep
+incrementing until the slug is free (github-slugger's `BananaSlug` behaviour, #1482),
+against the doc's full heading list; an anchor whose literal form exact-matches nothing
+is retried percent-decoded at the exact scheme match, each form lowercased too, before
+the literal form's fuzzy fallback runs; the decoded form never reaches the fuzzy match
+(#1553, #1579). The fuzzy fallback (`_fuzzy_match`) tries the anchor's literal tokens at
+occurrence 0 first, and only then treats a trailing `-<digits>` as an occurrence index.
+A requested occurrence that doesn't exist returns `None`, never the nearest candidate.
+
+History: docs/design/module-history.md#toolsdocsanchorspy
 """
 
 import re
