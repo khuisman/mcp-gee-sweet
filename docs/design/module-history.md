@@ -1,8 +1,8 @@
 # Module implementation history
 
-Per-PR history behind the rules in the root [`CLAUDE.md`](../../CLAUDE.md) and, for the `tools/docs/` and `tools/drive/` packages, in their module docstrings (moved there from `CLAUDE.md` in #1893): review rounds, reversed approaches, live-QA findings, and the incident behind each rule. It was moved here verbatim from `CLAUDE.md` in #849 so that file could hold only the lasting rules and invariants, which cost every session ~24k tokens at its old size.
+Per-PR history behind the rules in the root [`CLAUDE.md`](../../CLAUDE.md) and in the module docstrings that hold each module's own invariants (moved there from `CLAUDE.md` in #1893): review rounds, reversed approaches, live-QA findings, and the incident behind each rule. It was moved here verbatim from `CLAUDE.md` in #849 so that file could hold only the lasting rules and invariants, which cost every session ~24k tokens at its old size.
 
-Each section below is the full original text of one `CLAUDE.md` entry, under the name `CLAUDE.md` uses for it. Entries short enough to have no history stayed in `CLAUDE.md` unchanged and aren't repeated here. Read the section for a module before changing that module's behavior: the invariants in `CLAUDE.md`, or in a `tools/docs/` or `tools/drive/` module's docstring, are the summary, and the reasoning and edge cases are here.
+Each section below is the full original text of one `CLAUDE.md` entry, under the name `CLAUDE.md` uses for it. Entries short enough to have no history stayed in `CLAUDE.md` unchanged and aren't repeated here. Read the section for a module before changing that module's behavior: the invariants in `CLAUDE.md`, or in a module's docstring, are the summary, and the reasoning and edge cases are here.
 
 Issue and PR numbers are as they were at the move (2026-09-29). Later history belongs in the module's own design or decision doc, not appended here.
 

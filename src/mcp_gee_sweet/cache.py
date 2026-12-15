@@ -1,3 +1,62 @@
+"""The five SQLite caches behind the Sheets, Drive, Docs and Calendar reads.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+The five SQLite caches (GHSA-8jqx-w7j8-6xwm).
+
+- Every read and store filters on the instance's fixed `principal` (the Google identity,
+  bound by `auth.ensure_cache_principal` from `reauth.before_call` and
+  `_build_context`); unbound, reads miss and stores do nothing. Invalidation
+  (`mark_dirty`, `_mark_dirty_prefix`, `mark_all_dirty`) deliberately doesn't filter, so
+  a change reaches every identity's copy; only TTL expiry marks just the own row.
+  Rebinding replaces all five instances (`auth._bind_caches`), never mutates one, so an
+  in-flight fetch stores under the identity it fetched as. The replacement shares the
+  old instance's `_Invalidations`, so #698's epoch guard spans the rebind; keep
+  invalidation state on that object, never on the instance. A new read or write goes
+  through `_fetch_row`/`_replace`/`_store_if_fresh`.
+
+- A cache's connection opens at first use (the `_conn` property), not at construction. A
+  context's default (unbound) instances are replaced by bound ones once the identity
+  resolves, so they open the DB only if it never does (their `mark_dirty` still writes).
+  A replaced instance is left for its in-flight fetch and closes its connection in
+  `__del__`. No `chmod(follow_symlinks=False)`: it raises `NotImplementedError` on glibc
+  < 2.32; check with `lstat`, then a plain `chmod` (`_chmod_own_file`).
+
+- Under `CACHE_VALIDATE_MODIFIED_TIME` a sheet-structure or sheet-data entry is served
+  only while the spreadsheet's head Drive revision (`revisions.get(revisionId="head")`,
+  as `rev:<id>@<modifiedTime>`) matches the one it was stored at, not Drive's
+  `modifiedTime` or `version`, which lag a Sheets edit by one to three minutes (#1790,
+  checked live), except for an identity that can't read revisions (below). Every lookup
+  goes through `check_source`, whose `SourceCheck` says what may be served and stored. A
+  refused head read (Drive answers a viewer or commenter 404) falls back to
+  `modifiedTime` (`mtime:<time>`), as before #1790, never to reading live on every call
+  (PR #1820 QA round 1). A read Google didn't answer (`_is_transient` or a rate-limit
+  403) serves by TTL, as `fetch_sheets`' stale fallback does. Only a refusal of both
+  reads serves nothing. A fetch is stored only under a version the check read
+  (`storable`): an unversioned entry never matches a version (`_check_source_version`),
+  so storing one would overwrite a good entry with one no lookup can serve. An
+  unversioned entry's miss logs its own line, never `Source modified since cache`, which
+  QA reads as an edit detected.
+
+- `fetch_sheets` serves a stale entry only on a transient error (`_is_transient`: 5xx,
+  429, transport). A 403/404 is Google's answer and must propagate; a `RefreshError`
+  must reach #873's path.
+
+- `DocContentCache` holds one entry per doc: `get_doc_as_markdown`'s document under
+  `<file_id>:document` (#1527). `mark_dirty(file_id)` marks by the `<file_id>:` prefix,
+  so any entry keyed `<file_id>:...` is covered. It also marks the bare `<file_id>` key,
+  where the removed `get_doc_content` cached a doc, since an older server sharing the DB
+  still reads it; that goes one feature release after #1621.
+
+- The default DB is in the user's own cache directory (`default_db_path`, pure at
+  import); `_prepare` creates it `0700` and the files `0600`, and refuses another user's
+  or a symlinked one (`_CacheFileRefused`, which `_open` answers with `:memory:`, never
+  by deleting). A schema change bumps `_SCHEMA_VERSION`, which drops and recreates the
+  table.
+"""
+
 import contextlib
 import json
 import logging
