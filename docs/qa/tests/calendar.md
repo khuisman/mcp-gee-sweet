@@ -2264,6 +2264,8 @@ Every case here runs on the OAuth server: a service account can't be invited (`f
 
 **Cleanup:** `delete_event` for `{EVENT_A}`.
 
+**Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6, `mcp-gee-sweet-kit` (OAuth)** — every step as written. Step 2: all three guests `needsAction`. Steps 3–6 returned `accepted` (comment `null`), `declined` with `"TC-CAL89 note"`, `tentative` still carrying `"TC-CAL89 note"`, then `tentative` with comment `null`; `attendee_email` was `{QA}` each time. Step 7: `{QA}` `tentative`, both `@example.com` guests `needsAction`, three attendees as created. Every write's response carried the `self` entry. Also run outside the steps: an event on primary whose only `{QA}`-side guest was `{QA}`'s own plus-address (`{QA+tc-cal89}`) returned the organizer error: Google doesn't mark an organizer's own plus-address `self`. Event deleted.
+
 ---
 
 ### TC-CAL90: One occurrence of a recurring event is answered alone; the series ID answers the series (#1207) ⚠️ destructive ⚠️ requires-oauth
@@ -2286,6 +2288,8 @@ Every case here runs on the OAuth server: a service account can't be invited (`f
 - Step 6: `{QA}` is `accepted` on all three occurrences, the 7th included (answering the series replaces an answer given to one occurrence, as the docstring says); the other guests are unchanged
 
 **Cleanup:** `delete_event` for `{SERIES}`.
+
+**Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6, `mcp-gee-sweet-kit` (OAuth)** — every step as written. Step 3: `declined`, `comment: "only the 7th"`, `event_id` the `_20300507T100000Z` instance. Step 4: `{QA}` `declined` on the 7th only, `needsAction` on the 6th and 8th; both `@example.com` guests `needsAction` on all three. Step 5: `accepted`, `event_id` the series ID. Step 6: `{QA}` `accepted` on all three, the 7th included; other guests unchanged. Series deleted.
 
 ---
 
@@ -2312,6 +2316,8 @@ Every case here runs on the OAuth server: a service account can't be invited (`f
 
 **Cleanup:** `delete_event` for `{EVENT_A}` and `{EVENT_B}`.
 
+**Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6, `mcp-gee-sweet-kit` (OAuth)** — every step as written. Step 2: "You organize this event on calendar 'primary' but aren't on its guest list, so there's no invitation to answer. Nothing was changed." Step 4: the same organizer message, naming `{CALENDAR_ID}`. Steps 5 and 6: exactly the expected messages. Step 7: the two `@example.com` guests, both `needsAction`; `{QA}` not added. Both events deleted.
+
 ---
 
 ### TC-CAL92: Answering a real invitation from another account keeps the organizer's and the other guests' responses (#1207) ⚠️ destructive ⚠️ requires-oauth ⚠️ cross-mailbox
@@ -2337,6 +2343,8 @@ Every case here runs on the OAuth server: a service account can't be invited (`f
 
 **Cleanup:** as `{SENDER}`, delete the event (without notifying guests).
 
+**Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6, `mcp-gee-sweet-kit` (OAuth)** — setup sent by the maintainer as `{SENDER}`; every step as written. Step 1: `{QA}` and both `@example.com` guests `needsAction`, `{SENDER}` `accepted`. Step 2: `accepted`, `comment: "TC-CAL92 yes"`, `attendee_email` `{QA}`. Step 3: `{QA}` `accepted`, every other attendee as in step 1, four attendees. Step 4: `declined`, comment still `"TC-CAL92 yes"`. Step 5: `{QA}` `declined`, every other attendee as in step 1. By hand as `{SENDER}` (screenshot): the organizer's copy shows `{QA}` declined with the note "TC-CAL92 yes", "1 yes, 1 no, 2 awaiting". Also run outside the steps: `{SENDER}` sent a second invitation to `{QA+tc-cal92}` alone. The invitation email reached `{QA}`'s mailbox, but Calendar never put the event on `{QA}`'s primary calendar (`list_events` over its day, no query, returned nothing), so a plus-address invitation never reaches `respond_to_event`. A Workspace alias (a second address on the account) wasn't tested.
+
 ---
 
 ### TC-CAL93: `respond_to_event`'s request handling (#1207) (unit test)
@@ -2345,3 +2353,5 @@ Every case here runs on the OAuth server: a service account can't be invited (`f
 
 **Checks**
 - All pass. They cover: only the account's own entry is sent, whole, with `attendeesOmitted: true`; the write carries the read's etag as `If-Match`, and a 412 re-reads and retries, giving up with an error after `_RESPOND_ATTEMPTS`; `send_updates` is passed through as `sendUpdates` and omitted when not given; an entry addressed to anyone but the signed-in account (a calendar shared with it) is refused; a write Google didn't keep is reported as an error
+
+**Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6** — 27 passed, 121 deselected.
