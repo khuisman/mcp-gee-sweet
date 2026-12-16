@@ -32,21 +32,34 @@ edits the default tab, which is the silent wrong-tab write this exists to preven
 `tests/test_docs_tabs.py` checks the classification against the Docs discovery
 document. A `tab_id` of None never builds a scoped service, so a call without one is
 byte-for-byte the request it was before. `thread_http` unwraps a `ServiceView` to its
-base service, so a scoped service shares the base's per-thread transport.
+base service, so a scoped service shares the base's per-thread transport. Every tab ID
+parameter is typed `TabId`/`OptionalTabId`, which refuse a blank one at validation:
+Docs reads `tabId: ""` as no tab and edits the first one (PR #1916 QA round 1).
 """
 
 import copy
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from ...auth import INJECTED, SpreadsheetContext, ToolContext, execute_in_thread
 from ...http_transport import ServiceView
-from ..params import NullableRef, NullableText
+from ..params import NullableText, nullable
 from .invalidation import doc_invalidating
 
 logger = logging.getLogger(__name__)
+
+# A tab ID parameter. A blank one is refused at validation: Docs reads `tabId: ""` as
+# no tab and edits the first one (PR #1916 QA round 1).
+if TYPE_CHECKING:
+    TabId = str
+    OptionalTabId = str | None
+else:
+    TabId = Annotated[str, Field(pattern=r"\S")]
+    # The text "null" is None, as with params.NullableRef.
+    OptionalTabId = nullable(TabId, null_text_is_none=True)
 
 # Docs nests tabs three levels deep; the field masks allow more, as editing.py's does.
 _MAX_TAB_DEPTH = 10
@@ -372,6 +385,9 @@ def tab_scoped_context(lc: SpreadsheetContext, tab_id: str | None) -> Spreadshee
     Every other field is shared with `lc`."""
     if tab_id is None:
         return lc
+    if not tab_id.strip():
+        # Never reached through a tool, whose OptionalTabId refuses it first.
+        raise ValueError("tab_id is blank; omit it to use the document's default tab")
     scoped = copy.copy(lc)
     scoped.docs_service = TabScopedDocs(lc.docs_service, tab_id)
     return scoped
@@ -396,7 +412,7 @@ def register(tool):
     async def add_doc_tab(
         doc_id: str,
         title: NullableText = None,
-        parent_tab_id: NullableRef = None,
+        parent_tab_id: OptionalTabId = None,
         index: int | None = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
@@ -449,7 +465,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Rename Document Tab", idempotent_hint=True))
     async def rename_doc_tab(
         doc_id: str,
-        tab_id: str,
+        tab_id: TabId,
         title: str,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
@@ -485,7 +501,7 @@ def register(tool):
     @tool(annotations=ToolAnnotations(title="Delete Document Tab", destructive_hint=True))
     async def delete_doc_tab(
         doc_id: str,
-        tab_id: str,
+        tab_id: TabId,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """

@@ -9228,3 +9228,25 @@ Shared setup for TC-DOC314–TC-DOC318 (each case says when it needs a fresh doc
 **Cleanup:** `delete_file` `{ONE}`
 
 **Result (2026-12-16) ✅ PASS — Sky, PR #1916 round 1 (`a960dfea`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, docs created in the Shared Drive. Keys exactly as listed for steps 2–4; step 5 Markdown `Hi Solo needle\n\n` (expectation corrected: the trailing empty paragraph predates tabs).
+
+### TC-DOC319: A blank tab_id is refused before any call (PR #1916 QA round 1)
+
+Docs reads `tabId: ""` as no tab and edits the first tab, so a blank `tab_id` must never reach a request. Before the fix, `delete_doc_range(tab_id="")` deleted text from the first tab and returned success.
+
+**Setup**
+1. `create_doc(title="QA-BlankTab", folder_id={FOLDER_ID}, content_format="markdown", content="Alpha needle")`. Record `docId` as `{DOC}`.
+2. `add_doc_tab(doc_id={DOC}, title="Second")`
+
+**Steps**
+1. `delete_doc_range(doc_id={DOC}, tab_id="", deletions=[{"start_index": 1, "end_index": 7}])`
+2. `insert_page_break(doc_id={DOC}, tab_id=" ", index=1)`
+3. `get_doc_as_markdown(doc_id={DOC}, tab_id="")`
+4. `add_doc_tab(doc_id={DOC}, parent_tab_id="")`
+5. `delete_doc_tab(doc_id={DOC}, tab_id="")`
+6. `get_doc_as_markdown(doc_id={DOC})` and `get_doc_structure(doc_id={DOC})`
+
+**Checks**
+- Steps 1–5 each fail argument validation (a tool error naming `tab_id` or `parent_tab_id` and the pattern `\S`), with no Docs call.
+- Step 6: the Markdown still reads `Alpha needle`, and `tabs` still lists exactly two tabs.
+
+**Cleanup:** `delete_file` `{DOC}`

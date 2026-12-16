@@ -106,7 +106,7 @@ from ..drive.transfer import _upload_local_file
 from ..http_errors import is_storage_quota_error
 from ..params import NullableRef
 from .indices import _collect_doc_paragraphs, utf16_len
-from .tabs import tab_scoped_context
+from .tabs import OptionalTabId, tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -1084,7 +1084,7 @@ def register(tool):
         height: float | None = None,
         auto_downscale: bool = False,
         revoke_sharing: bool = True,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -1186,7 +1186,7 @@ def register(tool):
         folder_id: NullableRef = None,
         revoke_sharing: bool = True,
         auto_downscale: bool = False,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """

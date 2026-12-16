@@ -485,6 +485,21 @@ class TestParseFragments:
         else:
             raise AssertionError("an empty fragment parsed")
 
+    def test_a_fragment_still_on_its_draft_name_is_refused(self, tmp_path):
+        # #1875: `0.<type>.md` is the draft name a first commit can carry; a
+        # forgotten rename must fail here, in its own PR, not fold in as its
+        # heading's first bullet, out of PR order.
+        fragments = self._dir(
+            tmp_path, **{"0.fix.md": "A fix — #1875", "1728.fix.md": "A fix — #1728"}
+        )
+        try:
+            parse_fragments(fragments)
+        except CompileError as error:
+            assert "0.fix.md" in str(error)
+            assert "rename" in str(error)
+        else:
+            raise AssertionError("a draft-named fragment parsed")
+
 
 class TestMain:
     def _run(self, tmp_path, changelog_text, **files: str):

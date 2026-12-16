@@ -15,9 +15,9 @@ from googleapiclient.errors import HttpError
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ..params import NullableRef, NullableText
+from ..params import NullableText
 from .invalidation import doc_invalidating
-from .tabs import tab_scoped_context
+from .tabs import OptionalTabId, tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +123,7 @@ def register(tool):
         doc_id: str,
         kind: Literal["header", "footer"],
         content: NullableText = None,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """

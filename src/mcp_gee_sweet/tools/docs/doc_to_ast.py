@@ -662,8 +662,10 @@ def _link_url(ts: dict, document: dict) -> str | None:
     no `url` (confirmed live for a heading: `{"headingId": "h.x"}`, #951). It's
     rebuilt as the same-document URL the Docs UI uses, the form
     get_doc_structure's docstring documents for heading links. The newer
-    `heading`/`bookmark` objects carry a `tabId`; the deprecated flat fields
-    don't, so they fall back to the first tab, the only one this walker reads.
+    `heading`/`bookmark` objects carry a `tabId`, and a read with
+    includeTabsContent reports them (checked live for a heading in a second tab,
+    #1203); the deprecated flat fields don't carry one, and come only from a read
+    without it, which is the first tab's, so they fall back to `t.0`.
 
     A stored javascript:, vbscript: or data: target (links.is_script_link) reads as
     no link, so its text renders plain, as Google's HTML export shows it (#1237):

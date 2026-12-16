@@ -65,6 +65,16 @@ _TEXT_FIELDS = _nullable_fields(params._null_is_none)
 _REF_FIELDS = _nullable_fields(params._null_or_null_text_is_none)
 
 
+def _own_string(info) -> TypeAdapter:
+    """The field's string with its own constraints, without the null check."""
+    own = [
+        m
+        for m in info.metadata
+        if not isinstance(m, WrapValidator) and not params.accepts_null([m])
+    ]
+    return TypeAdapter(Annotated[(str, *own)] if own else str)
+
+
 def _parse(tool, field, info, value):
     """Through mcp's own pre-parse, then the field's own validation."""
     pre_parsed = tool.fn_metadata.pre_parse_json({field: value})[field]
@@ -145,7 +155,15 @@ class _NullableFieldChecks:
     def test_null_is_none(self, tool, field, info):
         assert _parse(tool, field, info, None) is None
 
-    def test_empty_string_stays_a_value(self, tool, field, info):
+    def test_empty_string_is_what_its_own_constraints_say(self, tool, field, info):
+        # A value, unless the field's own constraints refuse it, as a tab ID's do
+        # (#1203): then it's refused, never read as null.
+        try:
+            _own_string(info).validate_python("")
+        except ValidationError:
+            with pytest.raises(ValidationError):
+                _parse(tool, field, info, "")
+            return
         assert _parse(tool, field, info, "") == ""
 
     def test_omitted_is_none(self, tool, field, info):
@@ -153,7 +171,8 @@ class _NullableFieldChecks:
 
     def test_schema_still_allows_null(self, tool, field, info):
         prop = tool.parameters["properties"][field]
-        assert prop["anyOf"] == [{"type": "string"}, {"type": "null"}]
+        # The string's own schema, constraints included, beside a null branch.
+        assert prop["anyOf"] == [_own_string(info).json_schema(), {"type": "null"}]
         assert prop["default"] is None
 
 

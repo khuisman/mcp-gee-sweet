@@ -16,9 +16,8 @@ from typing import Any
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ..params import NullableRef
 from .invalidation import doc_invalidating
-from .tabs import tab_scoped_context
+from .tabs import OptionalTabId, tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +78,7 @@ def register(tool):
         name: str,
         start_index: int,
         end_index: int | None = None,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """

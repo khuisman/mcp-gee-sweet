@@ -180,7 +180,15 @@ from .markdown_export import _discard_temp_doc
 from .md_to_html import _md_to_html
 from .regex_search import RegexSearchError, find_spans, search_regex
 from .style import _add_or_clear_field, _own_paragraph_spacing_fields, _walk_body_items
-from .tabs import TabScopedDocs, iter_tabs, select_tab, tab_report, tab_scoped_context, tab_summary
+from .tabs import (
+    OptionalTabId,
+    TabScopedDocs,
+    iter_tabs,
+    select_tab,
+    tab_report,
+    tab_scoped_context,
+    tab_summary,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -2190,7 +2198,7 @@ def register(tool):
         auto_downscale: bool = False,
         allow_no_backup: bool = False,
         folder_id: NullableRef = None,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2285,7 +2293,7 @@ def register(tool):
         auto_downscale: bool = False,
         allow_no_backup: bool = False,
         folder_id: NullableRef = None,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2381,7 +2389,7 @@ def register(tool):
         default=True,
     )
     async def get_doc_structure(
-        doc_id: str, tab_id: NullableRef = None, ctx: ToolContext = INJECTED
+        doc_id: str, tab_id: OptionalTabId = None, ctx: ToolContext = INJECTED
     ) -> dict[str, Any]:
         """
         Return the full structural map of a Google Doc body with element indices.
@@ -2559,7 +2567,7 @@ def register(tool):
         case_sensitive: bool = False,
         max_results: int = 50,
         local_path: NullableRef = None,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
@@ -2572,6 +2580,13 @@ def register(tool):
         style_doc_range with link_url per match. The trailing negative
         lookbehind keeps a URL followed by sentence punctuation (or an
         unmatched closing paren) from swallowing it into the link.
+
+        It searches the body of every tab (or the one tab_id names), table cells
+        included. Headers, footers and footnotes aren't searched. So a preview here can
+        show fewer matches than replace_doc_text (if it isn't listed, through
+        run_tool where available) changes, since that tool covers all of them. The
+        two also differ on case: this search ignores it by default, and that tool
+        matches it unless case_sensitive=False.
 
         Args:
             doc_id: The Google Doc file ID.
@@ -2597,21 +2612,20 @@ def register(tool):
             more than one tab, or when tab_id is passed, each match also has
             tab_id and tab_title: offsets count from the start of that tab, so
             pass the same tab_id to style_doc_range. Matches come in tab order,
-            child tabs right after their parent. Searches paragraph
-            text in the document body, including table cells; headers,
-            footers, and footnotes are not searched. A zero-length regex match
-            (e.g. "x*" with no "x" present) is skipped. Returns {"error": ...}
-            if tab_id names no tab of the document, if query is an invalid regex, or a regex or long literal search that
-            takes over 5 seconds to run — a long literal query or a large document
-            runs the search off the event loop, in the process a regex runs in —
-            or if the Docs API call itself fails (e.g. doc_id doesn't
-            exist). max_results bounds match count, not
-            response size — matched context can still be large. Raises
-            ValueError if the response exceeds a safety cap (set by the server's
-            MAX_TOOL_RESPONSE_CHARS) and local_path is not set — lower max_results, or pass
-            local_path. If
+            child tabs right after their parent. A zero-length regex match (e.g.
+            "x*" with no "x" present) is skipped. max_results bounds the match
+            count, not the response size: matched context can still be large. If
             local_path is set, returns {local_path, doc_id, query, match_count,
             bytes_written} instead.
+
+            Returns {"error": ...} when tab_id names no tab of the document, when
+            query is an invalid regex, when the Docs API call fails (e.g. doc_id
+            doesn't exist), or when the search runs longer than 5 seconds. The
+            time limit covers every regex search, and a literal search with a
+            long query or a large document. Raises
+            ValueError if the response exceeds a safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS) and local_path is not set: lower
+            max_results, or pass local_path.
         """
         if local_path:
             # Before any fetch, so a refused destination costs no API call (#796).

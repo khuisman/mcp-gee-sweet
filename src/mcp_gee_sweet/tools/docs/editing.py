@@ -54,7 +54,7 @@ from .style import (
     _text_style_and_fields,
     _write_error,
 )
-from .tabs import tab_scoped_context
+from .tabs import OptionalTabId, tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +178,7 @@ def register(tool):
     async def insert_doc_text(
         doc_id: str,
         insertions: list[dict],
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -250,7 +250,7 @@ def register(tool):
     async def delete_doc_range(
         doc_id: str,
         deletions: list[dict],
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -342,6 +342,10 @@ def register(tool):
         pair's find text is replaced again. To swap two strings, go through a
         placeholder that occurs nowhere else. If any pair fails, none is applied.
 
+        find_in_doc searches less of a doc: each tab's body, without headers,
+        footers or footnotes, ignoring case by default. A find_in_doc preview can show fewer matches than this
+        tool replaces, so read the occurrence counts it returns.
+
         Args:
             doc_id: The Google Doc file ID.
             replacements: List of {"find": str, "replace": str}. find is the text to
@@ -416,7 +420,7 @@ def register(tool):
     async def insert_page_break(
         doc_id: str,
         index: int,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -461,7 +465,7 @@ def register(tool):
         index: int,
         lines: list[dict],
         named_style_type: NullableRef = None,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """

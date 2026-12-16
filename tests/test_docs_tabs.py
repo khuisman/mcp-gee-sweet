@@ -858,3 +858,77 @@ class TestDeleteDocTab:
 
     def test_is_marked_destructive(self):
         assert _docs_annotations["delete_doc_tab"].destructive_hint is True
+
+
+# ---------------------------------------------------------------------------
+# A blank tab ID (PR #1916 QA round 1)
+# ---------------------------------------------------------------------------
+
+_TAB_PARAMS = ("tab_id", "parent_tab_id")
+
+
+def _registered_tab_fields():
+    """Every tab-ID field of a registered Docs tool, through the server's own registry
+    and mcp's argument model, as a client call is validated."""
+    from mcp_gee_sweet import server
+
+    for name, tool in sorted(server.mcp._tool_manager._tools.items()):
+        if name not in _docs_tools:
+            continue
+        for field in tool.fn_metadata.arg_model.model_fields:
+            if field in _TAB_PARAMS:
+                yield name, field, tool
+
+
+class TestBlankTabIdIsRefused:
+    """Docs reads `tabId: ""` as no tab and edits the first one: a blank tab ID never
+    reaches a request (confirmed live with delete_doc_range before the fix)."""
+
+    def test_every_docs_tab_id_field_is_covered(self):
+        names = {name for name, _field, _tool in _registered_tab_fields()}
+        expected = {
+            name
+            for name, func in _docs_tools.items()
+            if any(p in inspect.signature(func).parameters for p in _TAB_PARAMS)
+        }
+        assert names == expected and len(names) >= 25
+
+    @pytest.mark.parametrize("value", ["", " ", "\t\n"])
+    def test_blank_is_refused_at_validation(self, value):
+        from pydantic import ValidationError
+
+        for _name, field, tool in _registered_tab_fields():
+            with pytest.raises(ValidationError):
+                tool.fn_metadata.arg_model.model_validate({"doc_id": "d", field: value})
+
+    def test_a_real_id_and_null_pass(self):
+        for name, field, tool in _registered_tab_fields():
+            model = tool.fn_metadata.arg_model
+            field_info = model.model_fields[field]
+            if field_info.is_required():
+                continue
+            for value, expected in (("t.0", "t.0"), (None, None), ("null", None)):
+                adapter_value = model.__pydantic_validator__.validate_assignment(
+                    model.model_construct(), field, value
+                )
+                assert getattr(adapter_value, field) == expected, (name, field, value)
+
+    def test_blank_tab_id_in_delete_doc_range_sends_nothing(self):
+        """Through mcp's argument validation, as a client's call goes."""
+        from mcp_gee_sweet import server
+
+        tool = server.mcp._tool_manager._tools["delete_doc_range"]
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            tool.fn_metadata.validate_arguments(
+                {
+                    "doc_id": "doc1",
+                    "tab_id": "",
+                    "deletions": [{"start_index": 1, "end_index": 7}],
+                }
+            )
+
+    def test_tab_scoped_context_refuses_blank(self):
+        with pytest.raises(ValueError, match="blank"):
+            tab_scoped_context(MagicMock(), "  ")

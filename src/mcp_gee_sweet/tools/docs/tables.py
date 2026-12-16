@@ -4,9 +4,8 @@ from typing import Any, Literal
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ..params import NullableRef
 from .invalidation import doc_invalidating
-from .tabs import tab_scoped_context
+from .tabs import OptionalTabId, tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +101,7 @@ def register(tool):
         index: int,
         rows: int,
         columns: int,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -220,7 +219,7 @@ def register(tool):
         table_start_index: int,
         index: int,
         after: bool = True,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -268,7 +267,7 @@ def register(tool):
         dimension: Literal["row", "column"],
         table_start_index: int,
         index: int,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -315,7 +314,7 @@ def register(tool):
         column_index: int,
         row_span: int = 1,
         column_span: int = 1,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """

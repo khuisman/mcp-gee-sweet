@@ -65,7 +65,7 @@ from .anchors import _github_style_slugify, _slugs_with_dedup
 from .ast import BulletItem, Heading, NamedBlock, Run
 from .ast_to_markdown import ast_to_markdown
 from .doc_to_ast import _paragraph_to_node, document_to_ast
-from .tabs import iter_tabs, select_tab, tab_report
+from .tabs import OptionalTabId, iter_tabs, select_tab, tab_report
 
 logger = logging.getLogger(__name__)
 
@@ -400,7 +400,7 @@ def register(tool):
         doc_id: str,
         include_comments: bool = False,
         local_path: NullableRef = None,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """

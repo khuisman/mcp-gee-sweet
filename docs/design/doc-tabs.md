@@ -69,7 +69,10 @@ in it, raises instead of going out unstamped. `thread_http` unwraps the view to 
 so a per-call view doesn't create a transport per call.
 
 `tab_id=None` never builds the view: a call without a tab sends byte-for-byte the requests it sent
-before.
+before. A blank `tab_id` is refused when the arguments are validated (every tab ID parameter is
+typed `TabId`/`OptionalTabId`, pattern `\S`), because Docs reads `tabId: ""` as no tab and edits
+the first one: QA reproduced `delete_doc_range(tab_id="")` deleting from the first tab (PR #1916
+round 1).
 
 One fix fell out of this: a `#slug` link resolved to a heading link always named `tab=t.0`. It now
 names the edited tab, or the default tab's own ID, which is `t.0` only until that tab is deleted

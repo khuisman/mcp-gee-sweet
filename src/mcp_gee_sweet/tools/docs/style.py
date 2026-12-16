@@ -139,7 +139,6 @@ from typing import Any, Literal
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ..params import NullableRef
 from .doc_to_ast import _infer_blockquote_depth, _list_level_indent_start, _quote_bar_wrapped
 from .emitter import (
     _BLOCK_SPACING_PT,
@@ -159,7 +158,7 @@ from .indices import (
 )
 from .invalidation import doc_invalidating
 from .links import REASON_UNSAFE_SCHEME, link_refusal, storable_link_url
-from .tabs import tab_scoped_context
+from .tabs import OptionalTabId, tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -1711,7 +1710,7 @@ def register(tool):
     async def style_doc_range(
         doc_id: str,
         ranges: list[dict],
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -1882,7 +1881,7 @@ def register(tool):
         doc_id: str,
         table_start_index: int,
         cells: list[dict],
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2036,7 +2035,7 @@ def register(tool):
     async def create_paragraph_bullets(
         doc_id: str,
         ranges: list[dict],
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2332,7 +2331,7 @@ def register(tool):
     async def delete_paragraph_bullets(
         doc_id: str,
         ranges: list[dict],
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2419,7 +2418,7 @@ def register(tool):
     async def get_doc_theme(
         doc_id: str,
         source: Literal["body", "named_styles", "both"] = "body",
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2494,7 +2493,7 @@ def register(tool):
         doc_id: str,
         theme: dict,
         overwrite: bool = False,
-        tab_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
