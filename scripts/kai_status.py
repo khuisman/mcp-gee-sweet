@@ -14,7 +14,8 @@ The judgment calls stay in kai.md: community intake labeling, lane collisions,
 which ticket to queue next, and every merge. This script just lays out the
 state those rules act on. A section that fails for any reason prints
 `ERROR:` and the report carries on, so one missing permission (e.g.
-advisories) or missing tool doesn't hide the rest.
+advisories) or missing tool doesn't hide the rest — and the exit code still
+reports the failure.
 
 `gh` infers the repo from the git remote (and `gh api` fills `{owner}/{repo}`
 from it), so the repo slug isn't hardcoded. The maintainer logins, lane map,
@@ -54,6 +55,17 @@ PROJECT_NAME = "mcp-gee-sweet"
 
 class CommandError(RuntimeError):
     pass
+
+
+class SectionFailed(Exception):
+    """A section's failure that must not drop the lines it already drew
+    (#1863): `main()` prints the partial lines instead of a bare `ERROR:` and
+    still fails the report, so the Dependabot section can keep its MALWARE:
+    lines while returning exit code 1 again (#1843)."""
+
+    def __init__(self, lines: list[str], error: BaseException) -> None:
+        super().__init__(f"{type(error).__name__}: {error}")
+        self.lines = lines
 
 
 def run(cmd: list[str], cwd: Path = ROOT) -> str:
@@ -891,7 +903,7 @@ def _malware_line(a: dict) -> str:
     return line
 
 
-def section_dependabot(prs: list[dict]) -> list[str]:
+def section_dependabot(fetch_prs: Callable[[], list[dict]]) -> list[str]:
     # A malware alert's response is the user's call (remove the package, pin away
     # from the affected versions, or upgrade), so each one prints on its own line
     # ahead of the vulnerability rows and never counts toward "no open alerts" — and
@@ -901,12 +913,18 @@ def section_dependabot(prs: list[dict]) -> list[str]:
 
     # Everything after the malware query is best-effort: main()'s per-section
     # ERROR contract would drop the MALWARE: lines on any later failure, so
-    # this section reports its own error after them instead (#1843).
+    # this section reports its own error after them instead (#1843) — and the
+    # failure still fails the report: SectionFailed carries the lines and
+    # main() exits 1 (#1863). The PR list is fetched here, inside the same
+    # best-effort window and after the malware query, so its failure costs
+    # the vulnerability rows, not the MALWARE: lines (#1863).
     try:
-        return _dependabot_vulnerability_lines(_dependabot_alerts("general"), prs, lines, malware)
+        return _dependabot_vulnerability_lines(
+            _dependabot_alerts("general"), fetch_prs(), lines, malware
+        )
     except Exception as e:
         lines.append(f"ERROR: {type(e).__name__}: {e}")
-        return lines
+        raise SectionFailed(lines, e) from e
 
 
 def _dependabot_vulnerability_lines(
@@ -918,7 +936,15 @@ def _dependabot_vulnerability_lines(
 
     # #1843: a package with an open malware alert still gets its version-bump
     # row below; the marker keeps that row from reading as the fix for it.
-    malware_names = {canonicalize_name(a["dependency"]["package"]["name"]) for a in malware}
+    # The match carries the ecosystem, so an npm malware alert can't mark a
+    # same-named pip package (#1863).
+    malware_keys = {
+        (
+            a["dependency"]["package"]["ecosystem"],
+            canonicalize_name(a["dependency"]["package"]["name"]),
+        )
+        for a in malware
+    }
 
     pip = [a for a in alerts if a["dependency"]["package"]["ecosystem"] == "pip"]
     other = [a for a in alerts if a["dependency"]["package"]["ecosystem"] != "pip"]
@@ -958,7 +984,7 @@ def _dependabot_vulnerability_lines(
                 )
                 lines.append(f"{pkg}: {len(pkg_alerts)} alert(s) ({_severity_text(pkg_alerts)})")
                 lines.append(f"      status: {status}")
-                if pkg in malware_names:
+                if ("pip", pkg) in malware_keys:
                     lines.append(
                         "      malware: this package also has an open malware alert — "
                         "a version bump alone is not the fix"
@@ -976,6 +1002,14 @@ def _dependabot_vulnerability_lines(
             f"{pkg['ecosystem']} {pkg['name']}: alert #{a['number']} "
             f"({a['security_advisory']['severity']}), fix {_alert_fix(a) or 'none'}"
         )
+        # #1863: a non-pip package (a GitHub Action, say) with both alert
+        # types used to print a plain fix version; it gets the same marker
+        # its pip row would.
+        if (pkg["ecosystem"], canonicalize_name(pkg["name"])) in malware_keys:
+            lines.append(
+                "      malware: this package also has an open malware alert — "
+                "a version bump alone is not the fix"
+            )
     return lines
 
 
@@ -1032,13 +1066,18 @@ def main(argv: list[str] | None = None) -> int:
         ("Ready for development", lambda: section_rfd(rfd())),
         ("Community intake", lambda: section_community(prs(), issues(), now)),
         ("Private vulnerability reports (triage)", lambda: section_advisories(now)),
-        ("Dependabot alerts", lambda: section_dependabot(prs())),
+        ("Dependabot alerts", lambda: section_dependabot(prs)),
     ]
     failed = False
     for title, build in sections:
         print(f"== {title} ==")
         try:
             body = build()
+        except SectionFailed as e:
+            # a section that kept its own partial lines (#1863): they print,
+            # and the report still fails
+            failed = True
+            body = e.lines
         except Exception as e:  # the contract: one section's failure never ends the report
             failed = True
             body = [f"ERROR: {type(e).__name__}: {e}"]
