@@ -811,6 +811,7 @@ Queued after _velociraptor_ (maintainer, 2026-12-07): the HTML-input cluster hea
 - [ ] Delete uploaded images after the embed in folder-scoped converter calls. Independent of #1829 ([#1830](https://github.com/khuisman/mcp-gee-sweet/issues/1830))
 - [ ] Route `.md` conversions in `upload_local_file`/`upload_local_folder`/`sync_folder` through our converter. Needs #1829 and #1830 ([#1831](https://github.com/khuisman/mcp-gee-sweet/issues/1831))
 - [ ] QA: Markdown upload paths through our converter. Lands with or after #1831 ([#1832](https://github.com/khuisman/mcp-gee-sweet/issues/1832))
+- [ ] Interaction-log middleware for tool calls — structured, append-only JSONL log per call (inputs, duration, cache hit, error), opt-in ID redaction, swappable backend. Fill candidate, moved from Tier 3 (maintainer, 2026-12-16); Joy re-scopes the design first: what `input` may record, and opening the log through `_log_stream` ([#646](https://github.com/khuisman/mcp-gee-sweet/issues/646))
 
 ### Tier 3 — Advanced / occasionally needed _(label [`tier-3`](https://github.com/khuisman/mcp-gee-sweet/issues?q=is%3Aissue+label%3Atier-3); no assigned version)_
 
@@ -848,7 +849,6 @@ Queued after _velociraptor_ (maintainer, 2026-12-07): the HTML-input cluster hea
 
 **Moved out of velociraptor, 2026-12-07** _(maintainer: no version; #1499 is a review follow-up and carries no tier label)_
 
-- [ ] Interaction-log middleware for tool calls — structured, append-only JSONL log per call (inputs, duration, cache hit, error), opt-in ID redaction, swappable backend ([#646](https://github.com/khuisman/mcp-gee-sweet/issues/646))
 - [ ] `update_doc_from_file`: opt-in incremental (`mode="patch"`) update that diffs block by block and rewrites only changed blocks, so comment anchors and revision history survive — lane A, after #878 (same write-path files) ([#957](https://github.com/khuisman/mcp-gee-sweet/issues/957))
 - [ ] `create_spreadsheet`/`import_csv_to_sheet` response has no web link, unlike sibling create/copy tools — enhancement or fix TC-D01's expectation instead, still open. Found in the v0.9.0 QA pass ([#693](https://github.com/khuisman/mcp-gee-sweet/issues/693))
 - [ ] **Bundle:** Calendar follow-ups from PR #912, one PR closing [#915](https://github.com/khuisman/mcp-gee-sweet/issues/915), [#918](https://github.com/khuisman/mcp-gee-sweet/issues/918) — lane B, after #892 ([#985](https://github.com/khuisman/mcp-gee-sweet/issues/985))
