@@ -14,7 +14,10 @@ fails before the replace changes nothing and keeps every fragment (#1816). A
 version the changelog already carries is refused, so a rerun can't date a
 release twice; a run whose deletes fail after the replace names the fragments
 left to delete by hand. Two PRs then never write the same file, so their
-entries can't conflict (#1497).
+entries can't conflict (#1497). A fragment still named `0.<type>.md` — the
+draft name a first commit can carry — is refused, so a forgotten rename
+fails its PR's own CI instead of folding in as its heading's first bullet,
+out of PR order (#1875).
 
 Usage: python3 scripts/compile_changelog.py <X.Y.Z> <YYYY-MM-DD>
        [--changelog PATH] [--fragments DIR]
@@ -106,6 +109,14 @@ def read_fragments(fragments_dir: Path) -> tuple[dict[str, list[str]], list[Path
                 f"1728.fix.md (types: {', '.join(sorted(FRAGMENT_TYPES))})"
             )
         pr_number, fragment_type = int(match.group(1)), match.group(2)
+        if pr_number == 0:
+            # `0.<type>.md` is the draft name a first commit can carry
+            # (#1870); a forgotten rename must fail its PR's own CI here,
+            # not fold in as its heading's first bullet, out of PR order
+            raise CompileError(
+                f"{path.name}: 0 is the draft name, not a PR number — "
+                "rename the fragment to the PR number before the merge"
+            )
         heading = FRAGMENT_TYPES.get(fragment_type)
         if heading is None:
             raise CompileError(
