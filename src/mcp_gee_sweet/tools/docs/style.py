@@ -139,6 +139,7 @@ from typing import Any, Literal
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
+from ..params import NullableRef
 from .doc_to_ast import _infer_blockquote_depth, _list_level_indent_start, _quote_bar_wrapped
 from .emitter import (
     _BLOCK_SPACING_PT,
@@ -158,6 +159,7 @@ from .indices import (
 )
 from .invalidation import doc_invalidating
 from .links import REASON_UNSAFE_SCHEME, link_refusal, storable_link_url
+from .tabs import tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -837,8 +839,8 @@ def _link_url_error(value: Any) -> str | None:
         # (checked live, PR #1692 QA round 1).
         return (
             f"link_url {value!r} is a #heading anchor, which this tool doesn't resolve; "
-            "link to the heading's URL instead (…/edit?tab=t.0#heading=<headingId>, "
-            "with the headingId from get_doc_structure)"
+            "link to the heading's URL instead (…/edit?tab=<tabId>#heading=<headingId>, "
+            "with the tab and headingId from get_doc_structure; t.0 when it reports no tabId)"
         )
     reason = link_refusal(value)
     if reason == REASON_UNSAFE_SCHEME:
@@ -1709,6 +1711,7 @@ def register(tool):
     async def style_doc_range(
         doc_id: str,
         ranges: list[dict],
+        tab_id: NullableRef = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -1750,6 +1753,11 @@ def register(tool):
                       link the heading's URL), or a javascript:, vbscript: or data:
                       one returns {"error"} and changes nothing; "//host/x" and
                       "www.host" are linked over https.
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent. A call
@@ -1764,7 +1772,7 @@ def register(tool):
             in the same range dict are applied after the named style, so they
             stick.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         if not ranges:
             return {"error": "ranges list is empty"}
 
@@ -1874,6 +1882,7 @@ def register(tool):
         doc_id: str,
         table_start_index: int,
         cells: list[dict],
+        tab_id: NullableRef = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -1908,6 +1917,11 @@ def register(tool):
                     request.
                 row_span (int): default 1
                 column_span (int): default 1
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent.
@@ -1934,7 +1948,7 @@ def register(tool):
         padding_right, padding_bottom and padding_left all 0, on every cell of a
         table from insert_doc_table.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         if not cells:
             return {"error": "cells list is empty"}
 
@@ -2022,6 +2036,7 @@ def register(tool):
     async def create_paragraph_bullets(
         doc_id: str,
         ranges: list[dict],
+        tab_id: NullableRef = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2069,6 +2084,11 @@ def register(tool):
                     ranges with different presets become separate lists.
                 nesting_level (int, optional): 0 = top-level (default), 1 =
                     one level indented, etc. Must be >= 0.
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent.
@@ -2078,7 +2098,7 @@ def register(tool):
             by a range without a preset), a paragraph that stays in a nested list
             is given another preset, or the Docs API call fails.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         if not ranges:
             return {"error": "ranges list is empty"}
         for r in ranges:
@@ -2312,6 +2332,7 @@ def register(tool):
     async def delete_paragraph_bullets(
         doc_id: str,
         ranges: list[dict],
+        tab_id: NullableRef = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2324,13 +2345,18 @@ def register(tool):
             doc_id: The Google Doc file ID.
             ranges: List of range dicts, each with start_index and end_index
                 (from get_doc_structure).
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent.
             {"error": ...} if ranges is empty, a range lacks start_index or
             end_index, or reading or updating the doc fails.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         if not ranges:
             return {"error": "ranges list is empty"}
         # Checked before any call: the request list below indexes both keys, and a
@@ -2393,6 +2419,7 @@ def register(tool):
     async def get_doc_theme(
         doc_id: str,
         source: Literal["body", "named_styles", "both"] = "body",
+        tab_id: NullableRef = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2437,6 +2464,9 @@ def register(tool):
         Args:
             doc_id: The Google Doc file ID.
             source: "body" (default), "named_styles", or "both".
+            tab_id: Optional ID of the document tab to read the theme of (each tab
+                has its own named styles), e.g. "t.abc123" from a tab URL's
+                ?tab=t.abc123. Default: the document's default (first) tab.
 
         Returns:
             For "body" or "named_styles", a theme dict keyed by named style type, empty
@@ -2445,7 +2475,7 @@ def register(tool):
         """
         if source not in ("body", "named_styles", "both"):
             return {"error": f"source must be 'body', 'named_styles' or 'both', got {source!r}"}
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         try:
             doc = await execute_in_thread(
                 lc.docs_service.documents().get(documentId=doc_id).execute,
@@ -2464,6 +2494,7 @@ def register(tool):
         doc_id: str,
         theme: dict,
         overwrite: bool = False,
+        tab_id: NullableRef = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2529,11 +2560,14 @@ def register(tool):
             overwrite: If True, also apply styles directly to every body paragraph,
                 table cells included, overwriting individual per-paragraph style
                 overrides.
+            tab_id: Optional ID of the document tab to restyle (each tab has its
+                own named styles and page style), e.g. "t.abc123" from a tab
+                URL's ?tab=t.abc123. Default: the document's default (first) tab.
 
         Returns:
             Confirmation with docId and count of batchUpdate requests sent.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
 
         named_style_keys = {k: v for k, v in theme.items() if k in _NAMED_STYLE_TYPES}
         table_style = theme.get("table")

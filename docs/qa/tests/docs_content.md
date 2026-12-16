@@ -9107,3 +9107,114 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 - The doc is unchanged after all four.
 
 **Result (2026-12-15) ✅ PASS — Sky, PR #1901 round 1 (`65742b08`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, on the fixture doc. Each of the four steps returned exactly the error the case lists, with no Docs call made (every check runs before the service is touched).
+
+---
+
+## Document tabs (#1203)
+
+Source: `src/mcp_gee_sweet/tools/docs/tabs.py` (`add_doc_tab`, `rename_doc_tab`, `delete_doc_tab`, and the tab scoping every Docs tool's `tab_id` goes through), plus the `tab_id` handling in `get_doc_structure`, `find_in_doc` (`content.py`) and `get_doc_as_markdown` (`markdown_export.py`).
+
+Shared setup for TC-DOC314–TC-DOC318 (each case says when it needs a fresh doc):
+1. `create_doc(title="QA-Tabs", folder_id={FOLDER_ID}, content_format="markdown", content="Alpha needle")`. Record `docId` as `{DOC}`.
+2. `add_doc_tab(doc_id={DOC}, title="Second")`. Record `tabId` as `{SECOND}`.
+3. `add_doc_tab(doc_id={DOC}, title="Child", parent_tab_id={SECOND})`. Record `tabId` as `{CHILD}`.
+4. `write_doc_content(doc_id={DOC}, tab_id={SECOND}, content_format="markdown", content="Beta needle")`
+5. `write_doc_content(doc_id={DOC}, tab_id={CHILD}, content_format="markdown", content="Gamma needle")`
+6. `get_doc_structure(doc_id={DOC})`. Record the first tab's `tabId` (from `tabs[0]`) as `{FIRST}`.
+
+### TC-DOC314: Reads without tab_id never drop tabs silently (#1203) ⚠️ requires-oauth
+
+**Steps** (shared setup)
+1. `get_doc_as_markdown(doc_id={DOC})`
+2. `get_doc_structure(doc_id={DOC})`
+3. `find_in_doc(doc_id={DOC}, query="needle")`
+4. `find_in_doc(doc_id={DOC}, query="\\w+a needle", regex=True)`
+
+**Checks**
+- Step 1: `markdown` is `Alpha needle\n`; `tab_id` is `{FIRST}`; `tabs` lists three tabs in order — `{FIRST}` (`parentTabId: null`, `nestingLevel: 0`), `Second` (`parentTabId: null`, `nestingLevel: 0`), `Child` (`parentTabId: {SECOND}`, `nestingLevel: 1`); `note` says only the default tab was read and names `"Second" ({SECOND})` and `"Child" ({CHILD})`.
+- Step 2: the paragraph text is `Alpha needle\n`; `tabId`, `tabs` and `note` match step 1's (`tabId`, not `tab_id`).
+- Step 3: three matches, in order, with `tab_id`/`tab_title` `{FIRST}`/the first tab's title, `{SECOND}`/`Second`, `{CHILD}`/`Child`; each `context` is that tab's line.
+- Step 4: the same three tabs, in the same order.
+
+**Cleanup:** keep `{DOC}` for TC-DOC315–TC-DOC317.
+
+### TC-DOC315: Reads with tab_id read only that tab; an unknown one is an error (#1203) ⚠️ requires-oauth
+
+**Steps** (shared setup)
+1. `get_doc_as_markdown(doc_id={DOC}, tab_id={CHILD})`
+2. `get_doc_structure(doc_id={DOC}, tab_id={SECOND})`
+3. `find_in_doc(doc_id={DOC}, query="needle", tab_id={CHILD})`
+4. `get_doc_as_markdown(doc_id={DOC}, tab_id="t.nope")`
+5. `get_doc_structure(doc_id={DOC}, tab_id="t.nope")`
+6. `find_in_doc(doc_id={DOC}, query="needle", tab_id="t.nope")`
+7. `get_doc_as_markdown(doc_id={DOC}, tab_id={CHILD}, local_path="<scratch dir>/")`
+
+**Checks**
+- Step 1: `markdown` is `Gamma needle\n`, `tab_id` is `{CHILD}`, `tabs` lists all three, and there's no `note`.
+- Step 2: the paragraph text is `Beta needle\n`, `tabId` is `{SECOND}`, no `note`.
+- Step 3: one match, `tab_id: {CHILD}`, `tab_title: Child`, `context: Gamma needle`.
+- Steps 4–6: each returns `{"error"}` naming `'t.nope'` and listing the three tabs (`Its tabs: …`).
+- Step 7: the file written is `<scratch dir>/{DOC}_{CHILD}.md`, holding `Gamma needle`, and the manifest carries `tab_id` and `tabs`.
+
+**Cleanup:** delete the scratch file; keep `{DOC}`.
+
+### TC-DOC316: Edits with tab_id change only that tab (#1203) ⚠️ requires-oauth
+
+**Steps** (shared setup)
+1. `get_doc_structure(doc_id={DOC}, tab_id={FIRST})` and `get_doc_structure(doc_id={DOC}, tab_id={CHILD})`. Keep both results.
+2. `insert_doc_text(doc_id={DOC}, tab_id={SECOND}, insertions=[{"index": 1, "text": "Inserted "}])`
+3. `style_doc_range(doc_id={DOC}, tab_id={SECOND}, ranges=[{"start_index": 1, "end_index": 9, "bold": true}])`
+4. `insert_doc_table(doc_id={DOC}, tab_id={SECOND}, index=1, rows=2, columns=2)`
+5. `apply_theme(doc_id={DOC}, tab_id={SECOND}, theme={"NORMAL_TEXT": {"font_family": "Georgia"}})`
+6. `write_doc_content(doc_id={DOC}, tab_id={SECOND}, content_format="markdown", content="# Intro\n\nReplaced. [jump](#intro)")`
+7. Repeat step 1's two calls.
+8. `get_doc_structure(doc_id={DOC}, tab_id={SECOND})`
+9. `get_doc_theme(doc_id={DOC}, tab_id={SECOND}, source="named_styles")` and `get_doc_theme(doc_id={DOC}, source="named_styles")`
+
+**Checks**
+- Steps 2–6 each succeed.
+- Step 7's two results equal step 1's, field for field: the first tab and the child tab are untouched.
+- Step 8 shows the `Intro` heading and `Replaced. jump`, and the `jump` run's `link_url` is `https://docs.google.com/document/d/{DOC}/edit?tab={SECOND}#heading=<the Intro paragraph's headingId>`: the link names the edited tab, not `t.0`.
+- Step 9: the `{SECOND}` tab's `NORMAL_TEXT` `font_family` is `Georgia`; the default tab's isn't.
+
+**Cleanup:** keep `{DOC}` for TC-DOC317.
+
+### TC-DOC317: Add, rename and delete tabs, child tabs included (#1203) ⚠️ requires-oauth
+
+**Steps** (shared setup)
+1. `add_doc_tab(doc_id={DOC}, title="Grandchild", parent_tab_id={CHILD})`. Record `tabId` as `{GRAND}`.
+2. `rename_doc_tab(doc_id={DOC}, tab_id={CHILD}, title="Child renamed")`
+3. `add_doc_tab(doc_id={DOC}, title="Front", index=0)`. Record `tabId` as `{FRONT}`.
+4. `get_doc_structure(doc_id={DOC})`
+5. `add_doc_tab(doc_id={DOC}, parent_tab_id="t.nope")`
+6. `rename_doc_tab(doc_id={DOC}, tab_id="t.nope", title="x")`
+7. `delete_doc_tab(doc_id={DOC}, tab_id="t.nope")`
+8. `delete_doc_tab(doc_id={DOC}, tab_id={SECOND})`
+9. `get_doc_structure(doc_id={DOC})`
+
+**Checks**
+- Step 1: `parentTabId: {CHILD}`, `nestingLevel: 2`.
+- Step 2 returns `{docId, tabId: {CHILD}, title: "Child renamed"}`.
+- Step 4: `tabs[0]` is `{FRONT}` and `tabId` is `{FRONT}`: a top-level tab added at index 0 is the new default tab, so the elements are `Front`'s (empty) and the `note` names `Alpha`'s tab as unread. `Child renamed` appears under that title.
+- Steps 5–7 each return `{"error"}` naming `t.nope`; step 7 lists the document's tabs and makes no change.
+- Step 8: `deletedTabIds` is `[{SECOND}, {CHILD}, {GRAND}]`, and `tabs` is `{FRONT}` and `{FIRST}`.
+- Step 9's `tabs` matches step 8's.
+
+**Cleanup:** `delete_file` `{DOC}`
+
+### TC-DOC318: A one-tab document reads exactly as before (#1203) ⚠️ requires-oauth
+
+**Steps**
+1. `create_doc(title="QA-OneTab", folder_id={FOLDER_ID}, content_format="markdown", content="Solo needle")`. Record `docId` as `{ONE}`.
+2. `get_doc_as_markdown(doc_id={ONE})`
+3. `get_doc_structure(doc_id={ONE})`
+4. `find_in_doc(doc_id={ONE}, query="needle")`
+5. `insert_doc_text(doc_id={ONE}, insertions=[{"index": 1, "text": "Hi "}])`, then `get_doc_as_markdown(doc_id={ONE})`
+
+**Checks**
+- Step 2's keys are exactly `doc_id`, `title`, `markdown`.
+- Step 3's keys are exactly `docId`, `title`, `elements`.
+- Step 4's match has exactly `start_index`, `end_index`, `matched_text`, `context`.
+- Step 5's Markdown is `Hi Solo needle`.
+
+**Cleanup:** `delete_file` `{ONE}`

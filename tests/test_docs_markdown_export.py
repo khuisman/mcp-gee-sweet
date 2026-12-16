@@ -2980,7 +2980,7 @@ class _FakeDocs:
         self.service = MagicMock()
         self.service.documents.return_value.get.side_effect = self.get
 
-    def get(self, documentId, fields=None):
+    def get(self, documentId, fields=None, includeTabsContent=False):
         def execute(**_):
             if fields == "revisionId":
                 self.probes += 1

@@ -15,8 +15,9 @@ from googleapiclient.errors import HttpError
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from ..params import NullableText
+from ..params import NullableRef, NullableText
 from .invalidation import doc_invalidating
+from .tabs import tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +123,7 @@ def register(tool):
         doc_id: str,
         kind: Literal["header", "footer"],
         content: NullableText = None,
+        tab_id: NullableRef = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -138,6 +140,9 @@ def register(tool):
             doc_id: The Google Doc file ID.
             kind: "header" or "footer".
             content: Optional plain text content to insert into it.
+            tab_id: Optional ID of the document tab to add it to (each tab has
+                its own headers and footers), e.g. "t.abc123" from a tab URL's
+                ?tab=t.abc123. Default: the document's default (first) tab.
 
         Returns:
             Confirmation with docId, kind, and headerId (for a header) or footerId
@@ -147,7 +152,7 @@ def register(tool):
             read (the ID is then null and no content was inserted).
         """
         result = await _create_header_or_footer(
-            ctx.request_context.lifespan_context, doc_id, kind, content
+            tab_scoped_context(ctx.request_context.lifespan_context, tab_id), doc_id, kind, content
         )
         if "error" in result:
             return result

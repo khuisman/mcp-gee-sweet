@@ -344,6 +344,20 @@ class _RefreshTrackingHttp(AuthorizedHttp):
             raise
 
 
+class ServiceView:
+    """A wrapper around a built Google API service that changes some of its requests
+    (docs/tabs.TabScopedDocs scopes every Docs request to one tab). Anything it
+    doesn't override is the base service's, and `thread_http` gives it the base's
+    per-thread transport: a view is built per tool call, so a transport cached under
+    the view's own id() would never be reused."""
+
+    def __init__(self, base: Any):
+        self.base_service = base
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.base_service, name)
+
+
 def thread_http(service: Any) -> AuthorizedHttp:
     """Per-thread HTTP transport for concurrent .execute() calls against `service`.
 
@@ -357,6 +371,8 @@ def thread_http(service: Any) -> AuthorizedHttp:
     re-authorizing rebuilds the services (#873), and a new service can reuse a freed
     one's id().
     """
+    while isinstance(service, ServiceView):
+        service = service.base_service
     cache = getattr(_thread_local, "http_by_service", None)
     if cache is None:
         cache = {}

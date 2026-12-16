@@ -6,8 +6,9 @@ document structure into the same node types the write pipeline (html_parser.py
 can reuse exactly the mapping markdown-support.md documents for the write
 direction, just run backwards.
 
-Only the document's default tab is read (matches get_doc_structure's existing
-scope) — multi-tab documents (includeTabsContent) are out of scope here too.
+It walks one tab: markdown_export.py reads every tab (includeTabsContent) and hands
+this module the one tab it picked, projected onto the document's top level by
+tabs.select_tab (#1203), so the walk sees the same shape a one-tab read returns.
 
 Invariants
 ----------
