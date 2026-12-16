@@ -62,7 +62,9 @@
         {
           "name": "TOOL_SEARCH",
           "description": "auto (default): when ENABLED_TOOLS hides any tool, also register search_tools, run_read_tool and run_tool so the model can find and run hidden tools. off: never register them.",
-          "isRequired": false
+          "isRequired": false,
+          "default": "auto",
+          "choices": ["auto", "off"]
         }
       ]
     }

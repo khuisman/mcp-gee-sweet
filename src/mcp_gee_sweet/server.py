@@ -2,6 +2,23 @@
 """
 Google Spreadsheet MCP Server
 A Model Context Protocol (MCP) server built with MCPServer for interacting with Google Sheets.
+
+Invariants:
+
+- A tool that can create a Drive file names `sa_limitation="no_drive_storage_quota"`
+  at its own `@tool()` (`transfer_ownership` names `no_personal_drive_identity`; a
+  Gmail tool gets `no_user_mailbox` from its module), and server://auth-status's
+  lists are built from those, never kept by hand (#517). Every Drive, Docs or Sheets
+  `create`/`copy` call in `src/` is held to a decision in
+  `tests/test_sa_limitations.py`'s `CREATE_SITES`, so a new one fails CI until it's
+  tagged or given the reason it limits nothing.
+- `_auth_status_json` reports `is_service_account_identity` as passed and raises on
+  `auth_method == "service_account"` without it, never correcting it (#614).
+- `_timed` logs a returned top-level `{"error": ...}` as 500, as it does a raised
+  error, and returns the result unchanged (#579).
+- server://auth-status is a static resource with no request context, so anything it
+  says about the reading client comes from `client_views.ClientNameMiddleware`, which
+  runs for every request whatever ENABLED_TOOLS says (#1753).
 """
 
 import argparse
@@ -15,7 +32,7 @@ import os
 import stat
 import sys
 import time
-from typing import TextIO
+from typing import Any, TextIO
 
 logging.basicConfig(
     level=logging.WARNING,  # keeps third-party HTTP response bodies out of logs
@@ -471,7 +488,24 @@ async def _run_tracking_reauth(func, args, kwargs):
         return result
 
 
+def _is_error_result(result) -> bool:
+    """Whether a tool's result is its own `{"error": ...}` report of a failure: a dict
+    with a top-level `error` that isn't empty. A per-item `error` inside a list or a
+    nested dict (`get_multiple_spreadsheet_summary`'s `"error": None`) isn't one."""
+    return isinstance(result, dict) and bool(result.get("error"))
+
+
 def _timed(func):
+    """Wrap a tool so each call writes one `mcp_gee_sweet.access` line and its errors
+    reach the client with their text.
+
+    The logged status: 200 for a result; 202 for an `InputRequiredResult`; 401 for a
+    call that needs re-authorization (an offer, or a missing scope); 500 for a raised
+    error, and for a returned top-level `{"error": ...}` (#579). Many tools report a
+    failure, a Google API outage included, by returning that dict instead of raising,
+    so without the 500 an access log watched for non-200 lines would miss them. The
+    result itself is returned unchanged."""
+
     @functools.wraps(func)
     async def wrapper(*args, **kwargs):
         start = time.perf_counter()
@@ -486,6 +520,8 @@ def _timed(func):
                 # A 2026-07-28 round that asks the user and is re-sent with the
                 # answer (#1235): logged 202, so a confirmed send reads as one 200.
                 status = 202
+            elif _is_error_result(result):
+                status = 500
             return result
         except UrlElicitationRequiredError:
             # A protocol error, not a tool result: mcp sends it as-is (#873).
@@ -564,6 +600,89 @@ _default_view_tools: set[str] = set()
 # and auth-status (#1209).
 _deprecated_tools: dict[str, deprecation.ToolDeprecation] = {}
 
+# Why a tool fails for a service identity, by category, for server://auth-status.
+# Each category has its own reason and alternatives (issue #447: transfer_ownership
+# fails for a missing Drive *identity*, not the storage quota the creating tools
+# share). A tool names its category at its own decorator (`tool(sa_limitation=...)`),
+# and every Gmail tool is in `no_user_mailbox` through its service group, so the tool
+# lists are built from the tools themselves and can't drift from a list kept here
+# (#517). `tests/test_sa_limitations.py` holds every Drive create or copy call in
+# `src/` to a decision about which tools it limits.
+_SWITCH_TO_OAUTH = "Switch to OAuth (CREDENTIALS_PATH)"
+SA_NO_STORAGE = "no_drive_storage_quota"
+SA_NO_IDENTITY = "no_personal_drive_identity"
+SA_NO_MAILBOX = "no_user_mailbox"
+_SA_LIMITATION_TEXT: dict[str, dict[str, str]] = {
+    SA_NO_STORAGE: {
+        "reason": (
+            "Service accounts have no Drive storage quota and cannot create or copy "
+            "files in personal Drive. These tools return an error unless the file goes "
+            "to a Shared Drive (a Shared Drive folder_id, or DRIVE_FOLDER_ID). For "
+            "sync_folder, this only applies to its upload and bidirectional directions. "
+            "For export_revision, it applies only to a Google Doc's revision, which is "
+            "exported through a temporary Doc; a spreadsheet's revision needs no "
+            "storage. Three more tools upload an image to Drive for some inputs, and "
+            "that image fails the same way while the rest of the call still runs: "
+            "write_doc_content and update_doc_from_file for a local image in their "
+            "content, and insert_inline_image when auto_downscale resizes an image "
+            "(as it can for any Docs tool that takes auto_downscale)."
+        ),
+        "alternatives": f"{_SWITCH_TO_OAUTH} or ADC for full tool coverage.",
+    },
+    SA_NO_IDENTITY: {
+        "reason": (
+            "Service accounts have no personal Drive identity to transfer file "
+            "ownership to/from, so Drive's API rejects the transfer."
+        ),
+        # Deliberately doesn't offer ADC here: ADC may itself resolve to a
+        # service-account-backed credential (metadata service, or
+        # GOOGLE_APPLICATION_CREDENTIALS pointed at a key file) with the exact same
+        # identity limitation, which auth.py's is_service_account_identity flag
+        # (#506) now detects and folds into this same limited branch — but "switch
+        # to ADC" still isn't a *fix* on its own, since a caller would have to
+        # additionally know to point ADC at a real user credential specifically.
+        "alternatives": f"{_SWITCH_TO_OAUTH} for full tool coverage.",
+    },
+    SA_NO_MAILBOX: {
+        "reason": (
+            "Service accounts have no Gmail mailbox of their own, and acting on a "
+            "user's mailbox via domain-wide delegation isn't wired up yet, so every "
+            "Gmail tool fails."
+        ),
+        # Same reasoning as no_personal_drive_identity above for not offering ADC.
+        "alternatives": f"{_SWITCH_TO_OAUTH} to use the Gmail tools.",
+    },
+}
+# The quota category's alternatives for an ADC session that resolved to a service
+# identity (#506): "switch to ADC" would be circular there.
+_SA_STORAGE_ALTERNATIVES_ADC = (
+    f"{_SWITCH_TO_OAUTH}, or point ADC at a real user credential (e.g. `gcloud auth "
+    "application-default login`) instead of a service-account-backed one."
+)
+# Every tool the decorator saw, registered or not, by the category it's limited in.
+_sa_limited_tools: dict[str, list[str]] = {category: [] for category in _SA_LIMITATION_TEXT}
+
+
+def _sa_limitation_of(
+    tool_name: str, member_of: frozenset[str], sa_limitation: str | None
+) -> str | None:
+    """The service-account limitation category of a tool, from its decorator: its own
+    `sa_limitation`, or `no_user_mailbox` for a Gmail tool. An unknown category, or
+    one on a Gmail tool, is a ValueError at import, as an unknown group is."""
+    if sa_limitation is not None and sa_limitation not in _SA_LIMITATION_TEXT:
+        raise ValueError(
+            f"{tool_name}: unknown sa_limitation {sa_limitation!r}; "
+            f"use one of {', '.join(sorted(_SA_LIMITATION_TEXT))}"
+        )
+    if "gmail" in member_of:
+        if sa_limitation is not None:
+            raise ValueError(
+                f"{tool_name}: a Gmail tool is limited by its service group "
+                f"({SA_NO_MAILBOX}); drop sa_limitation"
+            )
+        return SA_NO_MAILBOX
+    return sa_limitation
+
 
 def _alias_of(func, old_name: str, renamed: tool_groups.Renamed):
     """A callable alias of the tool `func` under its old name (#1209)."""
@@ -596,6 +715,7 @@ def tool(
     local_only: bool = False,
     default: bool = False,
     groups: tuple[str, ...] = (),
+    sa_limitation: str | None = None,
 ):
     """Register a tool when ENABLED_TOOLS selects it, by name or through a group.
 
@@ -606,7 +726,9 @@ def tool(
     ENABLED_TOOLS is unset (#1751; set, a tool registers only when selected); `groups`
     names any other group
     (tool_groups.DECLARED_GROUPS, or a second service group, #1511). Its own service
-    group comes from its module (#1364)."""
+    group comes from its module (#1364). `sa_limitation` names the category
+    server://auth-status lists it under for a service identity (#517), one of
+    `_SA_LIMITATION_TEXT`'s; a Gmail tool gets `no_user_mailbox` from its module."""
 
     def decorator(func):
         tool_name = func.__name__
@@ -614,6 +736,8 @@ def tool(
             func.__module__, default=default, local_only=local_only, groups=groups
         )
         _known_tools[tool_name] = member_of
+        if category := _sa_limitation_of(tool_name, member_of, sa_limitation):
+            _sa_limited_tools[category].append(tool_name)
         deprecated = deprecation.tool_deprecation(func)
         if deprecated and (
             old_names := sorted(o for o, r in SELECTION.renamed_items if r.new == tool_name)
@@ -720,6 +844,8 @@ def _client_views() -> client_views.ClientViews | None:
 
 
 CLIENT_VIEWS = _client_views()
+# Whatever ENABLED_TOOLS says: server://auth-status reports the client name (#1753).
+mcp.middleware.append(client_views.ClientNameMiddleware())
 if CLIENT_VIEWS is not None:
     # Logged through the always-on startup logger, which DEBUG_LEVEL doesn't gate.
     mcp.middleware.append(client_views.ClientViewMiddleware(CLIENT_VIEWS, _version_logger))
@@ -835,10 +961,19 @@ def _tool_selection_status() -> dict:
 
     With ENABLED_TOOLS unset, `registered_tools` is every tool the process registered,
     `hidden_tools` the ones hidden from the default view, and `per_client_views` what
-    each view lists (#1751). Which view this connection got is #1753's."""
-    status = {
+    each view lists (#1751).
+
+    `default_source` says where this connection's list came from (#1753): `explicit`
+    (ENABLED_TOOLS set), `per_client_all` (a lazy-loading client, listing every tool)
+    or `per_client_default` (any other client, or none). `client_name` is the
+    `clientInfo.name` the reading request carries, or None. Only `per_client_default`
+    gets `hint`, on how to reach the tools its list leaves out."""
+    name = client_views.current_client_name()
+    status: dict[str, Any] = {
         "entries": list(SELECTION.entries),
         "configured": SELECTION.configured,
+        "default_source": "explicit",
+        "client_name": name,
         "registered_tools": len(_registered_tools),
         "deprecated_aliases": sorted(_registered_aliases),
         "deprecated_tools": sorted(_deprecated_tools),
@@ -852,101 +987,60 @@ def _tool_selection_status() -> dict:
             "every_tool": len(CLIENT_VIEWS.every_tool.tools),
             "default": len(CLIENT_VIEWS.default.tools),
         }
+        if CLIENT_VIEWS.for_client(name).kind == client_views.EVERY_TOOL:
+            status["default_source"] = "per_client_all"
+        else:
+            status["default_source"] = "per_client_default"
+            status["hint"] = _default_view_hint(name)
     return status
 
 
-# Service-account restrictions fall into distinct failure classes with their own
-# reason/alternatives text — bolting a new tool onto one class's reason string is
-# wrong when its actual failure mode differs (issue #447: transfer_ownership fails
-# because a service account has no personal Drive *identity*, not the storage-quota
-# problem every other entry here shares).
-_SA_LIMITATIONS = [
-    {
-        "category": "no_drive_storage_quota",
-        "tools": [
-            "create_spreadsheet",
-            "create_doc",
-            "copy_file",
-            "upload_file",
-            "upload_local_file",
-            "upload_local_folder",
-            "sync_folder",
-        ],
-        "reason": (
-            "Service accounts have no Drive storage quota and cannot create "
-            "or copy files in personal Drive. These tools will return an error "
-            "unless a Shared Drive destination is used. For sync_folder, this "
-            "only applies to its upload and bidirectional directions."
-        ),
-        "alternatives": "Switch to OAuth (CREDENTIALS_PATH) or ADC for full tool coverage.",
-    },
-    {
-        "category": "no_personal_drive_identity",
-        "tools": ["transfer_ownership"],
-        "reason": (
-            "Service accounts have no personal Drive identity to transfer file "
-            "ownership to/from, so Drive's API rejects the transfer."
-        ),
-        # Deliberately doesn't offer ADC here: ADC may itself resolve to a
-        # service-account-backed credential (metadata service, or
-        # GOOGLE_APPLICATION_CREDENTIALS pointed at a key file) with the exact same
-        # identity limitation, which auth.py's is_service_account_identity flag
-        # (#506) now detects and folds into this same limited branch — but "switch
-        # to ADC" still isn't a *fix* on its own, since a caller would have to
-        # additionally know to point ADC at a real user credential specifically.
-        "alternatives": "Switch to OAuth (CREDENTIALS_PATH) for full tool coverage.",
-    },
-    {
-        "category": "no_user_mailbox",
-        "tools": [
-            "list_messages",
-            "get_message",
-            "list_threads",
-            "get_thread",
-            "list_labels",
-            "send_message",
-            "create_draft",
-            "send_draft",
-            "list_drafts",
-            "get_draft",
-            "update_draft",
-            "delete_draft",
-            "reply_to_message",
-            "forward_message",
-            "modify_labels",
-            "trash_message",
-        ],
-        "reason": (
-            "Service accounts have no Gmail mailbox of their own, and acting on a "
-            "user's mailbox via domain-wide delegation isn't wired up yet, so every "
-            "Gmail tool fails."
-        ),
-        # Same reasoning as no_personal_drive_identity above for not offering ADC.
-        "alternatives": "Switch to OAuth (CREDENTIALS_PATH) to use the Gmail tools.",
-    },
-]
+def _default_view_hint(name: str | None) -> str:
+    """Why this connection lists `default`, and how to reach the rest (#1753)."""
+    who = f"Client {name!r} isn't" if name is not None else "This client sent no name, so it isn't"
+    hint = (
+        f"{who} on the lazy-loading list ({', '.join(sorted(client_views.LAZY_LOADING_CLIENTS))}), "
+        f"so it lists the default tool group. Set ENABLED_TOOLS=all and restart to list "
+        "every tool."
+    )
+    if TOOL_SEARCH_REGISTERED:
+        hint += (
+            " Until then, search_tools finds the others, and run_read_tool or run_tool runs them."
+        )
+    return hint
+
+
+def _build_sa_limitations(*, adc: bool) -> list[dict]:
+    """One entry per category, with the tools whose decorators name it (#517). With
+    `adc`, the quota category's alternatives don't suggest switching to ADC, which the
+    caller is already on (#506)."""
+    limitations = []
+    for category, text in _SA_LIMITATION_TEXT.items():
+        alternatives = text["alternatives"]
+        if adc and category == SA_NO_STORAGE:
+            alternatives = _SA_STORAGE_ALTERNATIVES_ADC
+        limitations.append(
+            {
+                "category": category,
+                "tools": sorted(_sa_limited_tools[category]),
+                "reason": text["reason"],
+                "alternatives": alternatives,
+            }
+        )
+    return limitations
+
+
+# Built once, after register_all() has run every decorator: the tool lists are fixed
+# for the process, so a resource read doesn't rebuild or re-flatten them (#517).
+_SA_LIMITATIONS = _build_sa_limitations(adc=False)
+_SA_LIMITATIONS_ADC = _build_sa_limitations(adc=True)
+_SA_LIMITED_TOOLS = [t for lim in _SA_LIMITATIONS for t in lim["tools"]]
 
 
 def _sa_limitations_for(auth_method: str) -> list[dict]:
-    """`_SA_LIMITATIONS`, with the quota category's `alternatives` adjusted when the
-    caller is already on ADC (issue #506): telling an ADC session backed by a
-    service account to "switch to ADC" is circular, since it's already there.
-    """
-    if auth_method != "adc":
-        return _SA_LIMITATIONS
-    adjusted = []
-    for lim in _SA_LIMITATIONS:
-        if lim["category"] == "no_drive_storage_quota":
-            lim = {
-                **lim,
-                "alternatives": (
-                    "Switch to OAuth (CREDENTIALS_PATH), or point ADC at a real "
-                    "user credential (e.g. `gcloud auth application-default "
-                    "login`) instead of a service-account-backed one."
-                ),
-            }
-        adjusted.append(lim)
-    return adjusted
+    """The service-identity limitations for `auth_method`: on ADC, the quota
+    category's `alternatives` don't say "switch to ADC" (issue #506)."""
+    return _SA_LIMITATIONS_ADC if auth_method == "adc" else _SA_LIMITATIONS
 
 
 def _local_file_access_status() -> dict:
@@ -984,15 +1078,23 @@ def _auth_status_json(
     service-account-backed credential (GCE/Cloud Run/GKE metadata identity, or
     `GOOGLE_APPLICATION_CREDENTIALS` pointed at a key file) — the latter has the
     exact same Drive limitations as `auth_method == "service_account"`, even though
-    the auth *method* used to reach it was ADC.
+    the auth *method* used to reach it was ADC. It's reported as passed, never
+    re-derived from `auth_method` (#614): `auth_method == "service_account"` with it
+    False is a contradiction (auth.py sets it from the credential itself), so that
+    raises instead of being quietly corrected.
     """
+    if auth_method == "service_account" and not is_service_account_identity:
+        raise ValueError(
+            "auth_method 'service_account' with is_service_account_identity False: "
+            "a service account credential is always a service identity"
+        )
     local_file_access = _local_file_access_status()
     tool_selection = _tool_selection_status()
     if oauth_unauthorized:
         return json.dumps(
             {
                 "auth_method": auth_method,
-                "is_service_account_identity": False,
+                "is_service_account_identity": is_service_account_identity,
                 "can_create_in_personal_drive": False,
                 "local_file_access": local_file_access,
                 "tool_selection": tool_selection,
@@ -1010,27 +1112,25 @@ def _auth_status_json(
             },
             indent=2,
         )
-    if auth_method == "service_account" or is_service_account_identity:
-        limitations = _sa_limitations_for(auth_method)
+    if is_service_account_identity:
         return json.dumps(
             {
                 "auth_method": auth_method,
-                "is_service_account_identity": True,
+                "is_service_account_identity": is_service_account_identity,
                 "can_create_in_personal_drive": False,
                 "local_file_access": local_file_access,
                 "tool_selection": tool_selection,
-                "limited_tools": [t for lim in limitations for t in lim["tools"]],
-                "limitations": limitations,
+                "limited_tools": _SA_LIMITED_TOOLS,
+                "limitations": _sa_limitations_for(auth_method),
             },
             indent=2,
         )
     limitations = []
     if gmail_unauthorized:
-        mailbox = next(lim for lim in _SA_LIMITATIONS if lim["category"] == "no_user_mailbox")
         limitations.append(
             {
                 "category": "gmail_not_authorized",
-                "tools": mailbox["tools"],
+                "tools": sorted(_sa_limited_tools[SA_NO_MAILBOX]),
                 "reason": gmail_unauthorized,
                 "alternatives": f"{reauthorize_instructions()} Or leave the Gmail tools "
                 "out of ENABLED_TOOLS.",
@@ -1039,7 +1139,7 @@ def _auth_status_json(
     return json.dumps(
         {
             "auth_method": auth_method,
-            "is_service_account_identity": False,
+            "is_service_account_identity": is_service_account_identity,
             "can_create_in_personal_drive": True,
             "local_file_access": local_file_access,
             "tool_selection": tool_selection,
@@ -1061,7 +1161,9 @@ def get_auth_status() -> str:
     was set explicitly, the allowed directories in roots mode, and the local-only
     tools off mode kept out of a caller's reach. `tool_selection` gives the ENABLED_TOOLS
     entries in effect (`default` when it's unset), whether it was set, and how many
-    tools (aliases aside) and which deprecated aliases are registered.
+    tools (aliases aside) and which deprecated aliases are registered. It also says
+    which client is reading (`client_name`) and where its tool list came from
+    (`default_source`), with a `hint` when it lists only the default group.
     """
     # mcp v2 dropped get_context() with no replacement for a static (non-templated)
     # resource — Context injection isn't supported there at all (confirmed live

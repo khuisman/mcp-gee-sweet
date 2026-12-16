@@ -29,7 +29,7 @@ Best for headless or automated environments. Credentials don't expire.
    - `SERVICE_ACCOUNT_PATH` — path to the JSON key file
    - `DRIVE_FOLDER_ID` — ID of the shared Drive folder
 
-**Limitation:** service accounts cannot create files in a user's personal Drive (no quota). Use OAuth or a Shared Drive when you need to create files. Service accounts also have no personal Drive identity, so `transfer_ownership` always fails — that one requires OAuth, with no Shared Drive workaround. **Gmail tools require OAuth** — service-account / domain-wide delegation is not wired yet. See `server://auth-status` to check your active auth method and affected tools (Gmail's are listed under the `no_user_mailbox` category).
+**Limitation:** service accounts cannot create files in a user's personal Drive (no quota). Use OAuth or a Shared Drive when you need to create files: that covers creating, copying, importing, uploading and syncing files, `export_revision` on a Google Doc, and `insert_local_images`. Service accounts also have no personal Drive identity, so `transfer_ownership` always fails — that one requires OAuth, with no Shared Drive workaround. **Gmail tools require OAuth** — service-account / domain-wide delegation is not wired yet. See `server://auth-status` to check your active auth method and affected tools (Gmail's are listed under the `no_user_mailbox` category).
 
 ## Method B: OAuth 2.0 (personal use / local dev)
 
@@ -91,14 +91,14 @@ Either way, run the `auth` command (see step 6 above) and restart the server to 
 
 ## Method C: Base64 credential injection
 
-Useful in Docker/Kubernetes where file mounts are inconvenient. Encode your service account or OAuth JSON as Base64 and pass it via environment variable.
+Useful in Docker/Kubernetes where file mounts are inconvenient. Encode your service account JSON key as Base64 and pass it via environment variable.
 
 ```bash
 # macOS / Linux
 base64 -i service_account.json | tr -d '\n'
 ```
 
-Set the output as `CREDENTIALS_CONFIG`. The server detects the credential type automatically.
+Set the output as `CREDENTIALS_CONFIG`. The server reads it as a service account key, and it takes priority over `SERVICE_ACCOUNT_PATH`. It can't carry an OAuth client ID: that file goes in `CREDENTIALS_PATH`.
 
 ## Method D: Application Default Credentials
 
@@ -140,9 +140,9 @@ Auth-specific variables only — see [Configuration](configuration.md#environmen
 | Variable | Auth method | Description | Default |
 |---|---|---|---|
 | `AUTH_METHOD` | all | Pin to one method: `oauth`, `service_account`, `adc` | waterfall |
-| `SERVICE_ACCOUNT_PATH` | service account | Path to service account JSON key | — |
+| `SERVICE_ACCOUNT_PATH` | service account | Path to service account JSON key | `service_account.json` |
 | `GOOGLE_APPLICATION_CREDENTIALS` | ADC | Path to service account key (Google standard) | — |
 | `DRIVE_FOLDER_ID` | service account | Drive folder shared with the service account | — |
 | `CREDENTIALS_PATH` | OAuth | Path to OAuth client ID JSON | `credentials.json` |
 | `TOKEN_PATH` | OAuth | Path to store the OAuth refresh token | `token.json` |
-| `CREDENTIALS_CONFIG` | service account / OAuth | Base64-encoded credentials JSON | — |
+| `CREDENTIALS_CONFIG` | service account | Base64-encoded service account JSON key | — |

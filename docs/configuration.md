@@ -5,13 +5,13 @@
 | Variable | Description | Default |
 |---|---|---|
 | `AUTH_METHOD` | Pin auth to one method: `oauth`, `service_account`, `adc` | waterfall |
-| `SERVICE_ACCOUNT_PATH` | Path to service account JSON key | — |
+| `SERVICE_ACCOUNT_PATH` | Path to service account JSON key | `service_account.json` |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Google's standard service account path (feeds ADC) | — |
 | `DRIVE_FOLDER_ID` | Default Drive folder for service account operations | — |
 | `CREDENTIALS_PATH` | Path to OAuth client ID JSON | `credentials.json` |
 | `TOKEN_PATH` | Path to store the OAuth refresh token | `token.json` |
 | `OAUTH_CONSENT_TIMEOUT_SECONDS` | SSE only: how long the server waits for the browser consent when there's no usable OAuth token, before starting without Google access. See [Authentication](auth.md) | `300` |
-| `CREDENTIALS_CONFIG` | Base64-encoded credentials JSON (for containers) | — |
+| `CREDENTIALS_CONFIG` | Base64-encoded service account JSON key (for containers), used in place of `SERVICE_ACCOUNT_PATH` | — |
 | `ENABLED_TOOLS` | Comma-separated tool names and [tool groups](#tool-groups) to register, e.g. `default,local-files`; `all` for every tool. See [Tool filtering](#tool-filtering) | chosen per client: every tool for Claude Code, the `default` group for any other client ([Default tool set per client](#default-tool-set-per-client)) |
 | `TOOL_SEARCH` | `auto`: when `ENABLED_TOOLS` hides any tool, also register `search_tools`, `run_read_tool` and `run_tool` so the model can find and run them. `off`: never register them. `--tool-search` on the CLI. See [Reaching hidden tools](#reaching-hidden-tools) | `auto` |
 | `LOCAL_FILE_ACCESS` | Which local files tools may read and write: `full`, `roots`, or `off`. See [Local file access](#local-file-access) | `full` under stdio, `off` under SSE and streamable HTTP |
@@ -57,6 +57,8 @@ Every tool call emits a single access log line at `INFO` level to the `mcp_gee_s
 ```
 
 IP and user agent are populated from the HTTP request in SSE mode; they fall back to `-` in stdio mode.
+
+The status is `200` for a result and `500` for a failure, whether the tool raised it or returned it as an `{"error": ...}` result, so a Google API outage shows up as `500` on every tool. A call that needs Google re-authorization (a re-authorization offer, or a token missing a scope the tool needs) logs `401` instead, and a call that returns a confirmation form for the client to answer logs `202` (its retry logs `200`). A per-item failure inside a result, such as one file of a folder upload, still logs `200`.
 
 **Docker** (`make logs`): `DEBUG_LEVEL=DEBUG` is the default in `docker-compose.yml`. Server logs, tool access lines, and uvicorn HTTP access logs all write to stderr; Docker captures everything in `make logs`.
 
@@ -137,6 +139,8 @@ A client that loads every tool schema up front (Cursor, VS Code, Windsurf, ChatG
 A tool outside a connection's list behaves for that connection as one that isn't registered: a call to it by name fails with the same unknown-tool error. Over HTTP each session gets its own list.
 
 The server's instructions to the client say the list depends on the client and on `ENABLED_TOOLS`, without a count, since the same line goes to every client. The startup log says the set is chosen per client, and the log records the set each client gets when it connects (at `initialize`, or the first request that names a 2026-07-28 client).
+
+**Which list a connection got.** `server://auth-status` reports it under `tool_selection`, for the client reading it: `client_name` is the `clientInfo.name` that client sent (`null` if none), and `default_source` is `per_client_all` (a lazy-loading client, listing every tool), `per_client_default` (any other client, or none) or `explicit` (`ENABLED_TOOLS` is set). With `per_client_default` it also carries a `hint` saying how to list every tool (`ENABLED_TOOLS=all`) and, when they're registered, that `search_tools` reaches the rest.
 
 **Opting out.** Set `ENABLED_TOOLS` to any value, `default` or `all` included, and every client gets that one list.
 

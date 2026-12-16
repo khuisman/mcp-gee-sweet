@@ -72,7 +72,9 @@ def _captured() -> dict[str, tuple[str, frozenset[str]]]:
 
     captured = {}
 
-    def capture(annotations=None, *, local_only=False, default=False, groups=()):
+    def capture(
+        annotations=None, *, local_only=False, default=False, groups=(), sa_limitation=None
+    ):
         def decorator(func):
             captured[func.__name__] = (
                 func.__module__,
@@ -580,6 +582,8 @@ class TestLaunch:
         assert json.loads(proc.stdout.strip().splitlines()[-1]) == {
             "entries": ["gmail", "get_sheet_data"],
             "configured": True,
+            "default_source": "explicit",
+            "client_name": None,
             "registered_tools": registered,
             "deprecated_aliases": [],
             "deprecated_tools": [],
@@ -604,6 +608,10 @@ class TestAuthStatusToolSelection:
         assert status["tool_selection"] == {
             "entries": ["default"],
             "configured": False,
+            # The suite's server was built under ENABLED_TOOLS=all, so no client
+            # views; and no request is reading, so no client name (#1753).
+            "default_source": "explicit",
+            "client_name": None,
             "registered_tools": len(server._registered_tools),
             "deprecated_aliases": [],
             "deprecated_tools": [],

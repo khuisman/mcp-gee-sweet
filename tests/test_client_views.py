@@ -12,7 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CLIENT_INFO_META_KEY
 
 from mcp_gee_sweet import client_views, server
-from mcp_gee_sweet.client_views import ClientViewMiddleware, ClientViews
+from mcp_gee_sweet.client_views import ClientNameMiddleware, ClientViewMiddleware, ClientViews
 
 SEARCH = ("search_tools", "run_read_tool", "run_tool")
 VIEWS = ClientViews.build({"a", "b", "c", *SEARCH}, {"a"}, SEARCH)
@@ -70,6 +70,83 @@ class TestClientName:
     )
     def test_missing_or_malformed_is_none(self, params):
         assert client_views.client_name(_ctx(params=params)) is None
+
+
+class TestClientNameMiddleware:
+    """#1753: the reading request's client name, for server://auth-status."""
+
+    async def test_holds_the_name_for_the_request_only(self):
+        seen = []
+
+        async def call_next(ctx):
+            seen.append(client_views.current_client_name())
+            return {}
+
+        await ClientNameMiddleware()(_ctx(session_name="cursor"), call_next)
+        assert seen == ["cursor"]
+        assert client_views.current_client_name() is None
+
+    async def test_no_name_is_none(self):
+        seen = []
+
+        async def call_next(ctx):
+            seen.append(client_views.current_client_name())
+            return {}
+
+        await ClientNameMiddleware()(_ctx(), call_next)
+        assert seen == [None]
+
+    async def test_resets_the_name_when_the_request_raises(self):
+        async def call_next(ctx):
+            raise RuntimeError
+
+        with pytest.raises(RuntimeError):
+            await ClientNameMiddleware()(_ctx(session_name="cursor"), call_next)
+        assert client_views.current_client_name() is None
+
+
+class TestAuthStatusDefaultSource:
+    """#1753: `tool_selection` says where this connection's list came from."""
+
+    def _status(self, monkeypatch, name, *, views=VIEWS, search=True):
+        monkeypatch.setattr(server, "CLIENT_VIEWS", views)
+        monkeypatch.setattr(server, "TOOL_SEARCH_REGISTERED", search)
+        token = client_views._CLIENT_NAME.set(name)
+        try:
+            return server._tool_selection_status()
+        finally:
+            client_views._CLIENT_NAME.reset(token)
+
+    def test_explicit(self, monkeypatch):
+        status = self._status(monkeypatch, "cursor", views=None)
+        assert status["default_source"] == "explicit"
+        assert status["client_name"] == "cursor"
+        assert "hint" not in status
+
+    def test_a_lazy_loading_client_gets_every_tool_and_no_hint(self, monkeypatch):
+        status = self._status(monkeypatch, "claude-code")
+        assert status["default_source"] == "per_client_all"
+        assert status["client_name"] == "claude-code"
+        assert "hint" not in status
+
+    def test_another_client_gets_default_and_the_hint(self, monkeypatch):
+        status = self._status(monkeypatch, "cursor")
+        assert status["default_source"] == "per_client_default"
+        assert status["hint"].startswith("Client 'cursor' isn't on the lazy-loading list")
+        assert "ENABLED_TOOLS=all" in status["hint"]
+        assert "search_tools" in status["hint"]
+
+    def test_a_client_with_no_name_gets_default(self, monkeypatch):
+        status = self._status(monkeypatch, None)
+        assert status["default_source"] == "per_client_default"
+        assert status["client_name"] is None
+        assert status["hint"].startswith("This client sent no name")
+
+    def test_the_hint_names_search_tools_only_when_registered(self, monkeypatch):
+        # TOOL_SEARCH=off: the hint mustn't point at tools that aren't there.
+        status = self._status(monkeypatch, "cursor", search=False)
+        assert "search_tools" not in status["hint"]
+        assert "ENABLED_TOOLS=all" in status["hint"]
 
 
 class TestMiddleware:
@@ -164,7 +241,7 @@ class TestViewFilteredServer:
 # A real import with ENABLED_TOOLS unset (or set, by env), driven through mcp's own
 # Client: in-process on both protocols, then two concurrent sessions over HTTP.
 _SCRIPT = r"""
-import contextlib, json, socket, sys, threading, time
+import contextlib, json, socket, sys, threading, time, types
 import anyio, uvicorn
 sys.argv = ["mcp-gee-sweet"]
 from mcp.client import Client
@@ -176,6 +253,10 @@ async def no_auth(_):
     yield {}
 
 server.mcp._lowlevel_server.lifespan = no_auth
+# server://auth-status reads the process-wide context the real lifespan would set.
+server.get_lifespan_context = lambda: types.SimpleNamespace(
+    auth_method="oauth", is_service_account_identity=False, unauthorized_message=None
+)
 
 async def view(target, mode, name):
     async with Client(target, mode=mode, client_info=Implementation(name=name, version="1")) as c:
@@ -189,6 +270,8 @@ async def view(target, mode, name):
         ):
             r = await c.call_tool(tool, args)
             out["calls"][tool] = r.content[0].text if r.is_error else "ok"
+        status = await c.read_resource("server://auth-status")
+        out["status"] = json.loads(status.contents[0].text)["tool_selection"]
         return out
 
 async def main():
@@ -211,14 +294,17 @@ async def main():
     while not uv.started:
         time.sleep(0.05)
     url = f"http://127.0.0.1:{port}/mcp"
+    out["http_status"] = {}
     for mode in ("legacy", "2026-07-28"):
-        results = {}
+        results, statuses = {}, {}
         async def one(name):
-            results[name] = (await view(url, mode, name))["tools"]
+            v = await view(url, mode, name)
+            results[name], statuses[name] = v["tools"], v["status"]
         async with anyio.create_task_group() as tg:
             tg.start_soon(one, "claude-code")
             tg.start_soon(one, "cursor")
         out["http"][mode] = results
+        out["http_status"][mode] = statuses
     uv.should_exit = True
     print(json.dumps(out))
 
@@ -322,6 +408,24 @@ class TestUnsetEndToEnd:
             "default": len(default) + len(SEARCH),
         }
 
+    def test_auth_status_says_which_list_each_client_got(self, unset):
+        # #1753: in process and over HTTP, on both protocols, each session reads
+        # its own client's name and list source.
+        out, _ = unset
+        for mode in ("legacy", "2026-07-28"):
+            for statuses in (
+                {n: out["in_process"][f"{mode} {n}"]["status"] for n in ("claude-code", "cursor")},
+                out["http_status"][mode],
+            ):
+                lazy, other = statuses["claude-code"], statuses["cursor"]
+                assert lazy["client_name"] == "claude-code"
+                assert lazy["default_source"] == "per_client_all"
+                assert "hint" not in lazy
+                assert other["client_name"] == "cursor"
+                assert other["default_source"] == "per_client_default"
+                assert "ENABLED_TOOLS=all" in other["hint"]
+                assert "search_tools" in other["hint"]
+
     def test_each_connection_logs_its_view(self, unset):
         _, stderr = unset
         assert "Client 'claude-code' is on the lazy-loading list: listing every tool" in stderr
@@ -339,3 +443,11 @@ def test_a_set_enabled_tools_gives_every_client_the_same_list(enabled):
     assert "lazy-loading list" not in stderr
     assert out["schema_lookup"] is True
     assert "per_client_views" not in out["selection"]
+    # #1753: the client name is still reported, with no hint.
+    for mode in ("legacy", "2026-07-28"):
+        for name in ("claude-code", "cursor"):
+            status = out["in_process"][f"{mode} {name}"]["status"]
+            assert status["default_source"] == "explicit"
+            assert status["client_name"] == name
+            assert "hint" not in status
+        assert out["http_status"][mode]["cursor"]["client_name"] == "cursor"

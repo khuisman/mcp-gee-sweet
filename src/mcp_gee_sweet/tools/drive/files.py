@@ -409,6 +409,7 @@ def register(tool):
         annotations=ToolAnnotations(title="Create Spreadsheet", destructive_hint=True),
         default=True,
         groups=("sheets",),
+        sa_limitation="no_drive_storage_quota",
     )
     async def create_spreadsheet(
         title: str, folder_id: NullableRef = None, ctx: ToolContext = INJECTED
@@ -470,6 +471,7 @@ def register(tool):
         annotations=ToolAnnotations(title="Import CSV to Sheet", destructive_hint=True),
         local_only=True,
         groups=("sheets",),
+        sa_limitation="no_drive_storage_quota",
     )
     async def import_csv_to_sheet(
         local_path: str,
@@ -1359,7 +1361,11 @@ def register(tool):
             "targetMimeType": details.get("targetMimeType"),
         }
 
-    @tool(annotations=ToolAnnotations(title="Copy File", destructive_hint=True), default=True)
+    @tool(
+        annotations=ToolAnnotations(title="Copy File", destructive_hint=True),
+        default=True,
+        sa_limitation="no_drive_storage_quota",
+    )
     async def copy_file(
         file_id: str,
         new_name: NullableText = None,

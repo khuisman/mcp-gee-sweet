@@ -1175,6 +1175,7 @@ def register(tool):
     @tool(
         annotations=ToolAnnotations(title="Insert Local Images by Marker", destructive_hint=True),
         local_only=True,
+        sa_limitation="no_drive_storage_quota",
     )
     async def insert_local_images(
         doc_id: str,
