@@ -2995,7 +2995,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 3. `get_multiple_spreadsheet_summary` with `spreadsheet_ids=["<spreadsheet_id>", "zz-892-no-such-spreadsheet"]`.
 4. Read `<scratch>/access.log`.
 5. On the `ENABLED_TOOLS=all` server: `find_in_spreadsheet` with `spreadsheet_id=<spreadsheet_id>`, `query="zz"`, `sheet="zz-892-no-such-tab"`; then `list_events` with `calendar_id="zz-892-no-such-calendar@group.calendar.google.com"`. Read `<scratch>/access.log` again.
-6. On the `ENABLED_TOOLS=default` server: `run_tool` with `name="rename_sheet"`, `arguments={"spreadsheet": "<spreadsheet_id>", "sheet": "zz-892-no-such-tab", "new_name": "zz-892-renamed"}`; then `run_read_tool` with `name="list_sheets"`, `arguments={"spreadsheet_id": "<spreadsheet_id>"}`.
+6. On the `ENABLED_TOOLS=default` server: `run_tool` with `name="rename_sheet"`, `arguments={"spreadsheet": "<spreadsheet_id>", "sheet": "zz-892-no-such-tab", "new_name": "zz-892-renamed"}`; then `run_read_tool` with `name="list_revisions"`, `arguments={"file_id": "<spreadsheet_id>"}` (a hidden read-only tool: `list_sheets` is in `default`, so the runner refuses it as one to call directly).
 7. Read `<scratch>/access-default.log`.
 
 **Checks**
@@ -3003,9 +3003,11 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - 3 returns a list with one entry per ID, the second carrying its own `error`.
 - 4: three lines, in order: `"TOOL list_sheets" 200`, `"TOOL rename_sheet" 500`, `"TOOL get_multiple_spreadsheet_summary" 200`.
 - 5: `find_in_spreadsheet` returns `[{"error": "Sheet 'zz-892-no-such-tab' not found"}]` and `list_events` a one-entry list holding only an `error`; their two new lines are `"TOOL find_in_spreadsheet" 500` and `"TOOL list_events" 500`.
-- 6: `run_tool` returns `{"error": "Sheet 'zz-892-no-such-tab' not found"}`, unchanged; `run_read_tool` returns the fixture's tabs.
+- 6: `run_tool` returns `{"error": "Sheet 'zz-892-no-such-tab' not found"}`, unchanged; `run_read_tool` returns the spreadsheet's revisions.
 - 7: two lines, in order: `"TOOL run_tool" 500`, `"TOOL run_read_tool" 200`.
 
 **Cleanup:** delete `<scratch>`.
 
 **Result (2026-12-16) ✅ PASS — PR #1914 QA round 1 (Kit) @ ada96ca2, fresh stdio server from the worktree, OAuth.** 1: `list_sheets` returned the fixture's tabs. 2: `rename_sheet` returned `{"error": "Sheet 'zz-892-no-such-tab' not found"}`, unchanged, not marked `isError`. 3: a 2-entry list, the first the fixture's summary, the second carrying `error`. 4: access log lines in order `"TOOL list_sheets" 200`, `"TOOL rename_sheet" 500`, `"TOOL get_multiple_spreadsheet_summary" 200`. Outside this case's steps, the same run also showed two paths that still log 200 for a returned error (round 1's send-backs): `list_events` on a calendar that doesn't exist returns `[{"error": "<HttpError 404 …>"}]` and `find_in_spreadsheet` on a missing tab returns `[{"error": …}]`, both logged 200; under `ENABLED_TOOLS=default`, `run_tool` with `name="rename_sheet"` on a missing tab returns the same `{"error"}` and logs `"TOOL run_tool" 200`.
+
+**Result (2026-12-16) ✅ PASS — PR #1914 QA round 2 (Kit) @ 481bef16, fresh stdio servers from the worktree, OAuth.** 1–4: as round 1 (`list_sheets` 200, `rename_sheet` 500, `get_multiple_spreadsheet_summary` 200, its second entry carrying `error`). 5: `find_in_spreadsheet` returned `[{"error": "Sheet 'zz-892-no-such-tab' not found"}]` and `list_events` `[{"error": "<HttpError 404 …>"}]`; logged `"TOOL find_in_spreadsheet" 500`, `"TOOL list_events" 500`. 6–7: step 6 as first written ran `run_read_tool` on `list_sheets`, which `default` lists, so the runner refused it ("already one of this server's tools: call it directly", logged 500); corrected this round to `list_revisions`. As corrected: `run_tool` → `{"error": "Sheet 'zz-892-no-such-tab' not found"}` unchanged, `run_read_tool` → the spreadsheet's revisions; log `"TOOL run_tool" 500`, `"TOOL run_read_tool" 200`. Also probed under `ENABLED_TOOLS=default`: `run_read_tool` on `list_calendar_acl` and `get_calendar` for a missing calendar → 500; on `get_multiple_spreadsheet_summary` with one bad ID (per-item error beside data) → 200; `run_tool` on `list_calendar_acl` for a missing calendar → 500.
