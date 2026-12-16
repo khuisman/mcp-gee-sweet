@@ -24,6 +24,9 @@ import functools
 import inspect
 import math
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 
@@ -49,6 +52,40 @@ INSTRUCTIONS = " Tools not listed here can be found with `search_tools`."
 READY = "ready"
 NEEDS_REAUTHORIZATION = "needs_reauthorization"
 NOT_ENABLED = "not_enabled"
+
+
+def is_error_result(result: Any) -> bool:
+    """Whether a tool's raw result is its own report that the call failed (#579): a
+    dict with a non-empty top-level `error`, or a list whose one entry is a dict
+    holding only that (`list_events`, `list_files`, `find_in_spreadsheet`, ...).
+
+    A per-item `error` inside a result that also carries data isn't one: a list
+    entry beside others (a later page's `partial` failure), a dict entry with other
+    keys (`get_multiple_spreadsheet_summary`'s per-spreadsheet `"error": None`)."""
+    if isinstance(result, dict):
+        return bool(result.get("error"))
+    if isinstance(result, list) and len(result) == 1 and isinstance(result[0], dict):
+        return result[0].keys() == {"error"} and bool(result[0]["error"])
+    return False
+
+
+# Whether the hidden tool a runner ran returned an error result, for the runner's
+# `_timed` to log (#579). `run()` converts the raw result to a CallToolResult before
+# returning, so `_timed` can't see it there. A one-item list, so the value `run()`
+# sets inside the awaited call is the one `_timed` reads after it.
+_RAN_ERROR: ContextVar[list[bool] | None] = ContextVar("mcp_gee_sweet_ran_error", default=None)
+
+
+@contextmanager
+def track_ran_error() -> Iterator[list[bool]]:
+    """Around one tool call: `[True]` afterwards if a runner in it ran a hidden tool
+    whose raw result was an error result."""
+    box = [False]
+    token = _RAN_ERROR.set(box)
+    try:
+        yield box
+    finally:
+        _RAN_ERROR.reset(token)
 
 
 def parse_setting(value: str | None) -> tuple[str, str | None]:
@@ -350,7 +387,8 @@ async def run(
 ) -> Any:
     """The body of both runners: check, validate, then call the hidden tool's own
     function. Its exceptions propagate unchanged, so the runner's `_timed` wrapper
-    reports them exactly as the tool's own wrapper would."""
+    reports them exactly as the tool's own wrapper would, and an error result is
+    recorded for that wrapper's log line (`track_ran_error`)."""
     target = _hidden_tool(name, HIDDEN if hidden is None else hidden)
     if read_only and not target.read_only:
         why = (
@@ -369,6 +407,8 @@ async def run(
         raise ToolError(f"Invalid arguments for {name}: {e}") from e
     direct = {tool.context_kwarg: ctx} if tool.context_kwarg else {}
     result = await tool.fn_metadata.call_fn(tool.fn, tool.is_async, validated, direct)
+    if (ran_error := _RAN_ERROR.get()) is not None:
+        ran_error[0] = is_error_result(result)
     # The registered tool's own conversion: the same content and structured content,
     # validated against its own output schema. A 2026-07-28 confirmation round's
     # InputRequiredResult passes through (#1235).

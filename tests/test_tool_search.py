@@ -212,7 +212,9 @@ class TestSearch:
 
         hidden = tool_search.HiddenTools()
 
-        def capture(annotations=None, *, local_only=False, default=False, groups=()):
+        def capture(
+            annotations=None, *, local_only=False, default=False, groups=(), sa_limitation=None
+        ):
             def decorator(func):
                 hidden.add(
                     tool_search.HiddenTool(
@@ -641,7 +643,9 @@ def _every_tool() -> dict[str, tool_search.HiddenTool]:
 
     tools = {}
 
-    def capture(annotations=None, *, local_only=False, default=False, groups=()):
+    def capture(
+        annotations=None, *, local_only=False, default=False, groups=(), sa_limitation=None
+    ):
         def decorator(func):
             tools[func.__name__] = tool_search.HiddenTool(
                 func,

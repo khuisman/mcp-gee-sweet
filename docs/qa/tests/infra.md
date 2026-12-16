@@ -312,7 +312,7 @@ Read the resource `server://auth-status` from that server with any MCP client th
 - `limited_tools` includes `"transfer_ownership"` alongside the existing quota-limited tools
 - `limitations` is a list of ≥2 entries, each with `category`, `tools`, `reason`, `alternatives`
 - The entry with `category: "no_personal_drive_identity"` has `tools == ["transfer_ownership"]`, its `reason` mentions "identity" (not "storage quota"), and its `alternatives` does not mention ADC
-- The entry with `category: "no_drive_storage_quota"` still contains the original 7 tools and does not contain `transfer_ownership`
+- The entry with `category: "no_drive_storage_quota"` contains the original 7 tools and does not contain `transfer_ownership`. Since #892 it also holds `create_doc_from_file`, `export_revision`, `import_csv_to_sheet` and `insert_local_images` (11 in all; TC-I84)
 - A full-access auth method (`oauth`/`adc`) still returns `limited_tools: []`, `limitations: []`
 
 **Result (2026-08-04, mcp-gee-sweet-kit, oauth):** ⚠️ PARTIAL on the full-access check only — `{"auth_method": "oauth", "can_create_in_personal_drive": true, "limited_tools": [], "limitations": []}`. The other four checks are **pending** — they require a `service_account`-authed server, and Kit's own dedicated server (`mcp-gee-sweet-kit`) is OAuth-only; per the team tool-boundary rule, QA doesn't call another role's `mcp-gee-sweet-<other>` server (`kai-sa`, or the standalone `mcp-gee-sweet-sa`) even when visible in the session's tool list. Needs a session with a service-account-authed server (Kai, via `mcp-gee-sweet-kai-sa`) to complete.
@@ -327,6 +327,8 @@ SA checks pass; the OAuth sub-check needs a different auth method.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S6 on throwaway stdio servers** — SA: `limited_tools` includes `transfer_ownership`; `limitations` has 3 entries, each with `category/tools/reason/alternatives`; `no_personal_drive_identity` tools == `["transfer_ownership"]`, reason mentions "identity", alternatives "Switch to OAuth (CREDENTIALS_PATH) for full tool coverage." (no ADC); `no_drive_storage_quota` = the original 7 (copy_file, create_doc, create_spreadsheet, sync_folder, upload_file, upload_local_file, upload_local_folder), no `transfer_ownership`. OAuth server (full access): `limited_tools: []`, `limitations: []`.
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard M on a throwaway stdio SA server** — SA: `limited_tools` (23) includes `transfer_ownership`; `limitations` has 3 entries, each with category/tools/reason/alternatives; `no_personal_drive_identity` tools == `["transfer_ownership"]`, reason "no personal Drive identity ...", alternatives "Switch to OAuth (CREDENTIALS_PATH) for full tool coverage." (no ADC); `no_drive_storage_quota` = the 7 tools (copy_file, create_doc, create_spreadsheet, sync_folder, upload_file, upload_local_file, upload_local_folder), no transfer_ownership. Didn't run: the last check (an OAuth/ADC server reports `limited_tools: []`) — needs OAuth or user ADC, deferred to Aziz.
+
+**Result (2026-12-16) ✅ PASS — PR #1914 QA round 1 (Kit) @ ada96ca2, fresh stdio servers from the worktree.** SA (TC-I84 step 1's read): `limited_tools` includes `transfer_ownership`; `limitations` has 3 entries, each with category/tools/reason/alternatives; `no_personal_drive_identity` tools `["transfer_ownership"]`, reason "no personal Drive identity …", alternatives "Switch to OAuth (CREDENTIALS_PATH) for full tool coverage." (no ADC); `no_drive_storage_quota` holds the original 7 plus the 4 #892 added (11), no `transfer_ownership`. OAuth server: `limited_tools: []`, `limitations: []`.
 
 **Result (2026-12-05) ✅ PASS (combined) — ankylosaurus release pass, shard P OAuth leg + shard M SA legs** — OAuth leg (throwaway stdio servers, worktree token in place, both `AUTH_METHOD` unset and `AUTH_METHOD=oauth`): auth-status `auth_method: "oauth"`, `limited_tools: []`, `limitations: []`. Shard M's SA checks all passed; with this leg every check has now run.
 
@@ -2923,3 +2925,89 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-15, PR #1900 round 2, Kit) ⚠️ PARTIAL** — macOS, fresh interpreters at 002af973, `umask 022`. 1: `-rw-------`, marker line in the file, `blocking True`. 2: `the file has more than one hard link`, `exit 1`, `target.txt` reads `before` alone. 3: not run, since the QA session has no `sudo` (covered by the unit test the step names). 4 and 6: no `refusing` line, `exit 0`, marker in the piped output, `blocking True`. 5: `exit 0`, marker in `err.txt`, `blocking True`. 7: `the path is a symlink`, `exit 1`, `target.txt` unchanged. 8: `-rw-------`; `err8.txt` has the one `INFO mcp_gee_sweet.server.version ... was readable or writable by other users (mode 0o644); set it to 0600` line; `old.log` holds `old` and then the marker. 9: `refusing LOG_FILE "<scratch>/out.log": the path is a symlink`, `exit 1`, no marker on stdout. 10: no `refusing` line, `exit 0`, marker in the piped output. 11: both runs `exit 1`, and `target.txt` still reads `before` alone. Every check that ran was met; step 3's checks didn't run. Round 1's script probes, rerun at this head, refused the symlink and the hard link with fd 2 closed, left the victim unchanged, and refused the `/dev/stdout` link under stdio (`--transport sse` accepts it, as documented). Further probes: an existing `0600` log is left alone with no line; a dangling symlink is refused and its target isn't created; with fd 2 closed, a missing log is created `0600` at fd 2 and accepted; a directory is refused (`Is a directory`).
 
 **Result (2026-12-15, PR #1900 round 3, Kit) ⚠️ PARTIAL** — macOS, fresh interpreters at 4ae060f8, `umask 022`. Steps 1, 2, 4–11 met every check, with the same outputs as round 2: 1 `-rw-------`; 2 and 7 refused, `exit 1`, `target.txt` `before`; 4–6 and 10 `exit 0`, marker present, `blocking True`; 8 `0o644` → `-rw-------` with the one version-logger line; 9 `the path is a symlink`, `exit 1`; 11 both `exit 1`, `target.txt` `before`. Step 3 not run (no `sudo`; covered by the named unit test). Probes rerun at this head with the single `O_CREAT | O_NOFOLLOW` open that replaced `_open_log`: a dangling symlink is still refused as `the path is a symlink` and its target isn't created on POSIX; fd-2-closed symlink and hard link refused, victim unchanged; `/dev/stdout` link refused under stdio; existing `0600` log untouched; directory refused. Windows' leftover empty target for a dangling link swapped in mid-open is a documented known limitation (`docs/known-limitations.md`, "On Windows, a link swapped in at startup can leave an empty file behind"), not verified live here (no Windows host); the Windows CI test covers its refusal.
+
+### TC-I84: `server://auth-status` lists every tool that creates a file under `no_drive_storage_quota` (issues #517, #1010) ⚠️ requires-fresh-interpreter
+
+**Background:** `_SA_LIMITATIONS` was a hand-kept list, and tools that create files were left off it: `export_revision` (a Google Doc's revision goes through a temporary Doc), `create_doc_from_file`, `import_csv_to_sheet` and `insert_local_images`. Each tool now names its category at its own decorator, and the lists are built from those. Each category's reason text says which tools are limited and how; `write_doc_content`, `update_doc_from_file` and `insert_inline_image` fail only for an image they upload, so they're named in the reason, not listed. `create_folder` and `create_shortcut` aren't listed: a folder and a shortcut hold no content, and this case checks that a service account can make them.
+
+**Setup**
+- A scratch directory `<scratch>` under `$CLAUDE_JOB_DIR/tmp`.
+- An `mcp` SDK `stdio_client` + `ClientSession` script that spawns `uv run mcp-gee-sweet` from this worktree with the given env, reads `server://auth-status`, and can call a tool, printing its result.
+- A service-account key with no `DRIVE_FOLDER_ID` (so a create lands in the service account's own My Drive), and the same key with `DRIVE_FOLDER_ID` set to a Shared Drive folder the account can write to.
+
+**Action**
+1. Spawn the server with `AUTH_METHOD=service_account`, `ENABLED_TOOLS=all`, `DRIVE_FOLDER_ID` unset. Read `server://auth-status`.
+2. Same server, `AUTH_METHOD=adc` with `GOOGLE_APPLICATION_CREDENTIALS` set to the same key. Read `server://auth-status`.
+3. Back on step 1's server (no `DRIVE_FOLDER_ID`): call `create_folder` with `name="zz-892-sa-folder"`, then `create_shortcut` with `target_file_id=<the new folder's ID>` and `name="zz-892-sa-shortcut"`.
+4. On the server with `DRIVE_FOLDER_ID` set to the Shared Drive folder: call `create_folder` with `name="zz-892-sa-folder"`.
+
+**Checks**
+- 1: `is_service_account_identity: true`. The `no_drive_storage_quota` entry's `tools` is exactly `copy_file`, `create_doc`, `create_doc_from_file`, `create_spreadsheet`, `export_revision`, `import_csv_to_sheet`, `insert_local_images`, `sync_folder`, `upload_file`, `upload_local_file`, `upload_local_folder` (sorted). `no_personal_drive_identity` is `["transfer_ownership"]`; `no_user_mailbox` is the Gmail tools (TC-I31). `limited_tools` is the three entries' tools in that order, flattened.
+- 1: the storage `reason` says `export_revision` is limited only for a Google Doc's revision, names `write_doc_content`, `update_doc_from_file` and `insert_inline_image` as failing only for an uploaded image, and still has the `sync_folder` upload/bidirectional caveat (TC-I28). Each entry's `alternatives` starts `Switch to OAuth (CREDENTIALS_PATH)`; the storage one also offers ADC.
+- 2: `auth_method: "adc"`, `is_service_account_identity: true`, the same `limited_tools`, and the storage `alternatives` says to point ADC at a user credential instead of "or ADC" (TC-I30).
+- 3: record whether each call succeeds or fails with the service account's storage-quota error. Both succeeding confirms they're rightly left out. If either fails with the quota error, it's a finding: the tool belongs in `no_drive_storage_quota` (`tests/test_sa_limitations.py`'s `CREATE_SITES` gives the reason it isn't).
+- 4: the folder is created in the Shared Drive folder.
+
+**Cleanup:** delete every `zz-892-sa-*` item steps 3 and 4 created (as the service account: `delete_file` with each ID), and `<scratch>`.
+
+**Result (2026-12-16) ✅ PASS — PR #1914 QA round 1 (Kit) @ ada96ca2, fresh stdio servers from the worktree.** 1 (`service_account`, `DRIVE_FOLDER_ID` set empty): `is_service_account_identity: true`; `no_drive_storage_quota` is exactly the 11 tools, sorted; `no_personal_drive_identity` is `["transfer_ownership"]`; `no_user_mailbox` is the 16 Gmail tools; `limited_tools` equals the three entries flattened in order. The storage reason names `export_revision`'s Google-Doc-only scope, `write_doc_content`/`update_doc_from_file`/`insert_inline_image` as failing only for an uploaded image, and keeps the `sync_folder` caveat; every `alternatives` starts "Switch to OAuth (CREDENTIALS_PATH)", the storage one "… or ADC for full tool coverage." 2 (`adc`, `GOOGLE_APPLICATION_CREDENTIALS` = the same key): `auth_method: "adc"`, `is_service_account_identity: true`, the same `limited_tools`, storage `alternatives` "… or point ADC at a real user credential … instead of a service-account-backed one." 3: `create_folder` and `create_shortcut` both succeeded, parent the service account's own `My Drive` (confirmed with `get_file_metadata` on the parent), so leaving them unlisted is right. 4 (`DRIVE_FOLDER_ID` = the Shared Drive from `.env`): `create_folder` succeeded with `parent` equal to that ID. Cleanup: all three items trashed as the service account.
+
+### TC-I85: `server://auth-status` says which tool list the reading client got (issue #1753) ⚠️ requires-fresh-interpreter
+
+**Background:** With `ENABLED_TOOLS` unset, a client on the lazy-loading list (`claude-code`) lists every tool and any other lists `default` (#1751), but only a log line said which, and under stdio that rarely reaches anyone. `tool_selection` now carries `default_source` (`explicit`, `per_client_all` or `per_client_default`), `client_name` (the reading client's `clientInfo.name`, or `null`), and, for `per_client_default` only, a `hint` on reaching the other tools. It's read from the request that reads the resource, so each session over HTTP sees its own.
+
+**Setup**
+- `DEBUG_LEVEL` and `LOG_FILE` set empty, since a slot's `.env` may set them. A scratch directory `<scratch>` under `$CLAUDE_JOB_DIR/tmp`.
+- An `mcp` SDK script whose client sends a chosen `clientInfo.name` and prints auth-status's `tool_selection`.
+
+**Action**
+1. stdio, `ENABLED_TOOLS` unset: spawn the server through the SDK client with `clientInfo.name` `claude-code` and read `server://auth-status`; again with `cursor`.
+2. stdio, `ENABLED_TOOLS` unset, `TOOL_SEARCH=off`: same, with `cursor`.
+3. stdio, `ENABLED_TOOLS=all`: same, with `cursor`.
+4. HTTP: start `uv run mcp-gee-sweet --transport streamable-http` (loopback, a free `PORT`, `ENABLED_TOOLS` unset). Open two sessions at once from the SDK, one as `claude-code` and one as `cursor`, and read `server://auth-status` in each. Stop the server.
+5. If the SDK client can connect on the 2026-07-28 protocol without `clientInfo`, do so over stdio with `ENABLED_TOOLS` unset and read `server://auth-status`. Otherwise record that this step couldn't run.
+
+**Checks**
+- 1: `claude-code` gets `default_source: "per_client_all"`, `client_name: "claude-code"` and no `hint`. `cursor` gets `default_source: "per_client_default"`, `client_name: "cursor"`, and a `hint` that starts `Client 'cursor' isn't on the lazy-loading list (claude-code)`, says to set `ENABLED_TOOLS=all`, and names `search_tools`.
+- 2: `per_client_default`, and the `hint` doesn't mention `search_tools` (none are registered).
+- 3: `default_source: "explicit"`, `client_name: "cursor"`, no `hint`.
+- 4: each session reads its own client: `claude-code` gets `per_client_all`, `cursor` gets `per_client_default` with the `hint`.
+- 5: `client_name: null`, `default_source: "per_client_default"`, and the `hint` starts `This client sent no name`.
+- `docs/configuration.md`'s "Default tool set per client" describes the three fields.
+
+**Cleanup:** stop any server still running and delete `<scratch>`.
+
+**Result (2026-12-16) ✅ PASS — PR #1914 QA round 1 (Kit) @ ada96ca2, OAuth, servers spawned from the worktree.** 1: `claude-code` → `per_client_all`, `client_name: "claude-code"`, no `hint`; `cursor` → `per_client_default`, `client_name: "cursor"`, `hint` "Client 'cursor' isn't on the lazy-loading list (claude-code), so it lists the default tool group. Set ENABLED_TOOLS=all and restart to list every tool. Until then, search_tools finds the others, and run_read_tool or run_tool runs them." 2: `per_client_default`, the hint ends after "list every tool." with no `search_tools`. 3: `explicit`, `client_name: "cursor"`, no `hint`. 4: `--transport streamable-http` on a free loopback port, two concurrent sessions on each of `legacy` and `2026-07-28`: `claude-code` → `per_client_all`, `cursor` → `per_client_default` with the hint, in every session. 5: the SDK `Client` always sends a name (`mcp` by default), so this ran as a raw stdio JSON-RPC `resources/read` carrying only the protocol-version and client-capabilities `_meta` keys: `client_name: null`, `per_client_default`, hint starts "This client sent no name". `docs/configuration.md` line 143 describes all three fields.
+
+### TC-I86: the access log records a returned `{"error": ...}` as 500 (issue #579) ⚠️ requires-fresh-interpreter ⚠️ local-filesystem
+
+**Background:** Many tools report a failure, a Google API outage included, by returning `{"error": ...}` instead of raising, and `_timed` logged those calls as 200, so an access log watched for non-200 lines missed them. They now log 500 and the caller still gets the same dict. A per-item failure inside a successful result still logs 200.
+
+**Setup**
+- A scratch directory `<scratch>` under `$CLAUDE_JOB_DIR/tmp`.
+- A spreadsheet from the QA fixtures (`<spreadsheet_id>`, any sheet name `<sheet>` in it).
+- An `mcp` SDK `stdio_client` script that spawns `uv run mcp-gee-sweet` from this worktree with `DEBUG_LEVEL=INFO`, `ENABLED_TOOLS=all` and `ACCESS_LOG_FILE=<scratch>/access.log`, calls the tools below, and prints each result.
+- Steps 5–7 (added in PR #1914 round 2) use a second server the same way but with `ENABLED_TOOLS=default` and `ACCESS_LOG_FILE=<scratch>/access-default.log`, so the tool-search runners are registered.
+
+**Action**
+1. `list_sheets` with `spreadsheet_id=<spreadsheet_id>`.
+2. `rename_sheet` with `spreadsheet=<spreadsheet_id>`, `sheet="zz-892-no-such-tab"`, `new_name="zz-892-renamed"`.
+3. `get_multiple_spreadsheet_summary` with `spreadsheet_ids=["<spreadsheet_id>", "zz-892-no-such-spreadsheet"]`.
+4. Read `<scratch>/access.log`.
+5. On the `ENABLED_TOOLS=all` server: `find_in_spreadsheet` with `spreadsheet_id=<spreadsheet_id>`, `query="zz"`, `sheet="zz-892-no-such-tab"`; then `list_events` with `calendar_id="zz-892-no-such-calendar@group.calendar.google.com"`. Read `<scratch>/access.log` again.
+6. On the `ENABLED_TOOLS=default` server: `run_tool` with `name="rename_sheet"`, `arguments={"spreadsheet": "<spreadsheet_id>", "sheet": "zz-892-no-such-tab", "new_name": "zz-892-renamed"}`; then `run_read_tool` with `name="list_revisions"`, `arguments={"file_id": "<spreadsheet_id>"}` (a hidden read-only tool: `list_sheets` is in `default`, so the runner refuses it as one to call directly).
+7. Read `<scratch>/access-default.log`.
+
+**Checks**
+- 2 returns `{"error": "Sheet 'zz-892-no-such-tab' not found"}`, unchanged by the logging.
+- 3 returns a list with one entry per ID, the second carrying its own `error`.
+- 4: three lines, in order: `"TOOL list_sheets" 200`, `"TOOL rename_sheet" 500`, `"TOOL get_multiple_spreadsheet_summary" 200`.
+- 5: `find_in_spreadsheet` returns `[{"error": "Sheet 'zz-892-no-such-tab' not found"}]` and `list_events` a one-entry list holding only an `error`; their two new lines are `"TOOL find_in_spreadsheet" 500` and `"TOOL list_events" 500`.
+- 6: `run_tool` returns `{"error": "Sheet 'zz-892-no-such-tab' not found"}`, unchanged; `run_read_tool` returns the spreadsheet's revisions.
+- 7: two lines, in order: `"TOOL run_tool" 500`, `"TOOL run_read_tool" 200`.
+
+**Cleanup:** delete `<scratch>`.
+
+**Result (2026-12-16) ✅ PASS — PR #1914 QA round 1 (Kit) @ ada96ca2, fresh stdio server from the worktree, OAuth.** 1: `list_sheets` returned the fixture's tabs. 2: `rename_sheet` returned `{"error": "Sheet 'zz-892-no-such-tab' not found"}`, unchanged, not marked `isError`. 3: a 2-entry list, the first the fixture's summary, the second carrying `error`. 4: access log lines in order `"TOOL list_sheets" 200`, `"TOOL rename_sheet" 500`, `"TOOL get_multiple_spreadsheet_summary" 200`. Outside this case's steps, the same run also showed two paths that still log 200 for a returned error (round 1's send-backs): `list_events` on a calendar that doesn't exist returns `[{"error": "<HttpError 404 …>"}]` and `find_in_spreadsheet` on a missing tab returns `[{"error": …}]`, both logged 200; under `ENABLED_TOOLS=default`, `run_tool` with `name="rename_sheet"` on a missing tab returns the same `{"error"}` and logs `"TOOL run_tool" 200`.
+
+**Result (2026-12-16) ✅ PASS — PR #1914 QA round 2 (Kit) @ 481bef16, fresh stdio servers from the worktree, OAuth.** 1–4: as round 1 (`list_sheets` 200, `rename_sheet` 500, `get_multiple_spreadsheet_summary` 200, its second entry carrying `error`). 5: `find_in_spreadsheet` returned `[{"error": "Sheet 'zz-892-no-such-tab' not found"}]` and `list_events` `[{"error": "<HttpError 404 …>"}]`; logged `"TOOL find_in_spreadsheet" 500`, `"TOOL list_events" 500`. 6–7: step 6 as first written ran `run_read_tool` on `list_sheets`, which `default` lists, so the runner refused it ("already one of this server's tools: call it directly", logged 500); corrected this round to `list_revisions`. As corrected: `run_tool` → `{"error": "Sheet 'zz-892-no-such-tab' not found"}` unchanged, `run_read_tool` → the spreadsheet's revisions; log `"TOOL run_tool" 500`, `"TOOL run_read_tool" 200`. Also probed under `ENABLED_TOOLS=default`: `run_read_tool` on `list_calendar_acl` and `get_calendar` for a missing calendar → 500; on `get_multiple_spreadsheet_summary` with one bad ID (per-item error beside data) → 200; `run_tool` on `list_calendar_acl` for a missing calendar → 500.

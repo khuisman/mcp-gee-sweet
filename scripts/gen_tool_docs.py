@@ -47,7 +47,17 @@ def collect_tools(groups_by_name: dict[str, frozenset[str]] | None = None):
 
     # Same signature as server.tool(), with no catch-all, so a new flag there fails
     # this script until it's handled here too.
-    def tool(annotations=None, *, local_only=False, default=False, groups=()):
+    def tool(
+        # Unused here, but every tool module passes it (`@tool(annotations=...)`), so
+        # without it each call would raise TypeError during doc generation.
+        annotations=None,
+        *,
+        local_only=False,
+        default=False,
+        groups=(),
+        # Unused here: server://auth-status reports it, the generated docs don't.
+        sa_limitation=None,
+    ):
         def decorator(func):
             captured.append(func)
             if groups_by_name is not None:

@@ -1984,7 +1984,11 @@ def _structure_cell_runs(cell: dict, cell_start: int) -> list[dict[str, Any]]:
 
 
 def register(tool):
-    @tool(annotations=ToolAnnotations(title="Create Document", destructive_hint=True), default=True)
+    @tool(
+        annotations=ToolAnnotations(title="Create Document", destructive_hint=True),
+        default=True,
+        sa_limitation="no_drive_storage_quota",
+    )
     async def create_doc(
         title: str,
         content: NullableText = None,
@@ -2080,6 +2084,7 @@ def register(tool):
     @tool(
         annotations=ToolAnnotations(title="Create Document from File", destructive_hint=True),
         local_only=True,
+        sa_limitation="no_drive_storage_quota",
     )
     async def create_doc_from_file(
         local_path: str,
