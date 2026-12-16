@@ -944,6 +944,148 @@ class TestOpenDeletesOnlyAnUnusableFile:
         assert os.path.exists(db), "the shared file was deleted"
         assert not any("deleted and retrying" in r.message for r in caplog.records)
 
+    def test_a_transient_error_then_a_successful_retry_returns_the_file(
+        self, tmp_path, monkeypatch
+    ):
+        # #1891 item 4: the retry exists to carry a transient failure across,
+        # so it has to be able to succeed — one disk I/O error, then the open
+        # returns the file-backed connection.
+        db = str(tmp_path / "shared.db")
+        real_connect = cache_module._connect
+        failures = [sqlite3.OperationalError("disk I/O error")]
+
+        def flaky(path):
+            if path == ":memory:":
+                return real_connect(path)
+            if failures:
+                raise failures.pop()
+            return real_connect(path)
+
+        monkeypatch.setattr(cache_module, "_connect", flaky)
+        conn = _open(db)
+        try:
+            assert conn.execute("PRAGMA database_list").fetchone()[2] == db
+            assert conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+
+    def test_a_locked_open_is_not_retried(self, tmp_path, monkeypatch):
+        # #1891 item 3: _connect already waits locks out (busy_timeout,
+        # _enable_wal's own 5 s retry); retrying "locked" here stacked the
+        # waits to ~20 s on the event loop.
+        db = str(tmp_path / "shared.db")
+        real_connect = cache_module._connect
+        attempts = {"n": 0}
+
+        def always_locked(path):
+            if path == ":memory:":
+                return real_connect(path)
+            attempts["n"] += 1
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(cache_module, "_connect", always_locked)
+        try:
+            fallback = _open(db)
+        finally:
+            assert attempts["n"] == 1, "the locked open was retried past _connect's own waits"
+        try:
+            assert fallback.execute("PRAGMA database_list").fetchone()[2] == ""
+        finally:
+            fallback.close()
+
+    def test_the_corruption_check_is_read_only(self, tmp_path):
+        # #1891 item 1: the check opens mode=ro and answers "not corrupt" for
+        # a path that has become a symlink, so it can never create a file or
+        # follow into one _prepare hasn't vetted.
+        missing = str(tmp_path / "missing.db")
+        assert cache_module._file_reads_corrupt(missing) is False
+        assert not os.path.exists(missing), "the corruption check created the file"
+
+        target = str(tmp_path / "target.db")
+        with open(target, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        link = str(tmp_path / "link.db")
+        os.symlink(target, link)
+        assert cache_module._file_reads_corrupt(link) is False
+
+    def test_a_file_refused_on_the_retry_never_reaches_the_corruption_check(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        # #1891 item 1: the first open fails with a sqlite error, and by the
+        # retry another process has swapped the file for a symlink. The
+        # refused file must skip the corruption gate — opening it (and
+        # deleting it on a failed quick_check) isn't this process's call.
+        db = str(tmp_path / "shared.db")
+        elsewhere = str(tmp_path / "elsewhere.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        with open(elsewhere, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        real_connect = cache_module._connect
+        first = {"done": False}
+
+        def swap_then_real(path):
+            if path == ":memory:":
+                return real_connect(path)
+            if not first["done"]:
+                first["done"] = True
+                raise sqlite3.DatabaseError("file is not a database")
+            os.remove(db)
+            os.symlink(elsewhere, db)
+            return real_connect(path)  # _prepare refuses the symlink
+
+        monkeypatch.setattr(cache_module, "_connect", swap_then_real)
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            fallback = _open(db)
+        try:
+            assert fallback.execute("PRAGMA database_list").fetchone()[2] == ""
+        finally:
+            fallback.close()
+        assert os.path.islink(db), "the refused symlink was deleted by the corruption path"
+        assert os.path.exists(elsewhere)
+        assert not any("deleted and retrying" in r.message for r in caplog.records)
+
+    def test_a_file_replaced_while_it_read_as_corrupt_is_not_deleted(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        # #1891 item 2: two processes read the file as corrupt, both delete,
+        # and the second delete removes the first process's fresh file. The
+        # inode recheck keeps a file another process recreated while this
+        # one was still reading it.
+        db = str(tmp_path / "shared.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        real_corrupt = cache_module._file_reads_corrupt
+
+        def replaced_while_checking(path):
+            verdict = real_corrupt(path)
+            # Another process deleted the corrupt file and recreated it fresh
+            # while this process was still reading it.
+            os.remove(db)
+            conn = sqlite3.connect(db)
+            conn.execute("CREATE TABLE t (x)")
+            conn.commit()
+            conn.close()
+            return verdict
+
+        monkeypatch.setattr(cache_module, "_file_reads_corrupt", replaced_while_checking)
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            fallback = _open(db)
+        try:
+            assert fallback.execute("PRAGMA database_list").fetchone()[2] == ""
+        finally:
+            fallback.close()
+        assert os.path.exists(db), "the other process's recreated file was deleted"
+        conn = sqlite3.connect(db)
+        try:
+            assert (
+                conn.execute("SELECT count(*) FROM sqlite_master WHERE name = 't'").fetchone()[0]
+                == 1
+            )
+        finally:
+            conn.close()
+        assert any("replaced by another process" in r.message for r in caplog.records)
+
 
 class TestSizedCacheRaces:
     """#698: the rows_fetched sufficiency pattern shared by DriveFolderCache and
