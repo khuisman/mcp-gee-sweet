@@ -1615,7 +1615,7 @@
 <tr>
 <td><code>SERVICE_ACCOUNT_PATH</code></td>
 <td>Path to service account JSON key</td>
-<td>—</td>
+<td><code>service_account.json</code></td>
 </tr>
 <tr>
 <td><code>GOOGLE_APPLICATION_CREDENTIALS</code></td>
@@ -1644,7 +1644,7 @@
 </tr>
 <tr>
 <td><code>CREDENTIALS_CONFIG</code></td>
-<td>Base64-encoded credentials JSON (for containers)</td>
+<td>Base64-encoded service account JSON key (for containers), used in place of <code>SERVICE_ACCOUNT_PATH</code></td>
 <td>—</td>
 </tr>
 <tr>
@@ -1762,6 +1762,7 @@
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>2026-06-23 22:45:19 INFO mcp_gee_sweet.access &quot;127.0.0.1&quot; &quot;claude-code/1.x&quot; &quot;TOOL search_files&quot; 200 0.475s
 </code></pre></div>
 <p>IP and user agent are populated from the HTTP request in SSE mode; they fall back to <code>-</code> in stdio mode.</p>
+<p>The status is <code>200</code> for a result and <code>500</code> for a failure, whether the tool raised it or returned it as an error result: <code>{"error": ...}</code>, or a list holding only that, as the list tools return. That holds for a tool run through <code>run_tool</code> or <code>run_read_tool</code> too, so a Google API outage shows up as <code>500</code> rather than <code>200</code>. A call that needs Google re-authorization (a re-authorization offer, or a token missing a scope the tool needs) logs <code>401</code> instead, and a call that returns a confirmation form for the client to answer logs <code>202</code> (its retry logs <code>200</code>). A per-item failure inside a result that also carries data, such as one file of a folder upload or a listing that stopped after its first page, still logs <code>200</code>.</p>
 <p><strong>Docker</strong> (<code>make logs</code>): <code>DEBUG_LEVEL=DEBUG</code> is the default in <code>docker-compose.yml</code>. Server logs, tool access lines, and uvicorn HTTP access logs all write to stderr; Docker captures everything in <code>make logs</code>.</p>
 <p><strong>stdio</strong> (OAuth server via Claude Code): stderr is dropped by the host. Set <code>LOG_FILE</code> to capture all output — server debug lines and access log lines are mixed in the same file, differentiated by logger name (<code>mcp_gee_sweet.server</code> vs <code>mcp_gee_sweet.access</code>). Set <code>ACCESS_LOG_FILE</code> to also write access lines to a separate file.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="na">DEBUG_LEVEL</span><span class="o">=</span><span class="s">DEBUG</span>
@@ -1877,6 +1878,7 @@
 <p>A client that loads every tool schema up front (Cursor, VS Code, Windsurf, ChatGPT, Claude Desktop) pays for each one and may cap the count, so it gets the smaller set. A client that loads tools lazily pays for nothing it doesn't use, so the smaller set would only hide tools from it. The name is matched exactly, and the list means clients that <em>usually</em> load tools lazily: a Claude Code session with tool search turned off loads every schema up front, so set <code>ENABLED_TOOLS=default</code> there. Under the 2026-07-28 protocol <code>clientInfo</code> is optional, so a client that sends no name gets <code>default</code>.</p>
 <p>A tool outside a connection's list behaves for that connection as one that isn't registered: a call to it by name fails with the same unknown-tool error. Over HTTP each session gets its own list.</p>
 <p>The server's instructions to the client say the list depends on the client and on <code>ENABLED_TOOLS</code>, without a count, since the same line goes to every client. The startup log says the set is chosen per client, and the log records the set each client gets when it connects (at <code>initialize</code>, or the first request that names a 2026-07-28 client).</p>
+<p><strong>Which list a connection got.</strong> <code>server://auth-status</code> reports it under <code>tool_selection</code>, for the client reading it: <code>client_name</code> is the <code>clientInfo.name</code> that client sent (<code>null</code> if none), and <code>default_source</code> is <code>per_client_all</code> (a lazy-loading client, listing every tool), <code>per_client_default</code> (any other client, or none) or <code>explicit</code> (<code>ENABLED_TOOLS</code> is set). With <code>per_client_default</code> it also carries a <code>hint</code> saying how to list every tool (<code>ENABLED_TOOLS=all</code>) and, when they're registered, that <code>search_tools</code> reaches the rest.</p>
 <p><strong>Opting out.</strong> Set <code>ENABLED_TOOLS</code> to any value, <code>default</code> or <code>all</code> included, and every client gets that one list.</p>
 <h2 id="reaching-hidden-tools">Reaching hidden tools<a class="headerlink" href="#reaching-hidden-tools" title="Permanent link">&para;</a></h2>
 <p>A tool <code>ENABLED_TOOLS</code> leaves out isn't registered, so the client never lists it. With <code>ENABLED_TOOLS</code> unset, the tools outside <code>default</code> are registered but hidden from a client that lists <code>default</code> (<a href="#default-tool-set-per-client">Default tool set per client</a>), and the same three tools reach them for that client. Whenever at least one tool is left out (every selection but <code>all</code>), the server registers three more, so the model can still reach the rest without a config change and a restart:</p>
