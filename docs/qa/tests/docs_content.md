@@ -9131,12 +9131,14 @@ Shared setup for TC-DOC314–TC-DOC318 (each case says when it needs a fresh doc
 4. `find_in_doc(doc_id={DOC}, query="\\w+a needle", regex=True)`
 
 **Checks**
-- Step 1: `markdown` is `Alpha needle\n`; `tab_id` is `{FIRST}`; `tabs` lists three tabs in order — `{FIRST}` (`parentTabId: null`, `nestingLevel: 0`), `Second` (`parentTabId: null`, `nestingLevel: 0`), `Child` (`parentTabId: {SECOND}`, `nestingLevel: 1`); `note` says only the default tab was read and names `"Second" ({SECOND})` and `"Child" ({CHILD})`.
+- Step 1: `markdown` is `Alpha needle\n\n` (the trailing empty paragraph `create_doc` leaves, as on a one-tab doc); `tab_id` is `{FIRST}`; `tabs` lists three tabs in order — `{FIRST}` (`parentTabId: null`, `nestingLevel: 0`), `Second` (`parentTabId: null`, `nestingLevel: 0`), `Child` (`parentTabId: {SECOND}`, `nestingLevel: 1`); `note` says only the default tab was read and names `"Second" ({SECOND})` and `"Child" ({CHILD})`.
 - Step 2: the paragraph text is `Alpha needle\n`; `tabId`, `tabs` and `note` match step 1's (`tabId`, not `tab_id`).
 - Step 3: three matches, in order, with `tab_id`/`tab_title` `{FIRST}`/the first tab's title, `{SECOND}`/`Second`, `{CHILD}`/`Child`; each `context` is that tab's line.
 - Step 4: the same three tabs, in the same order.
 
 **Cleanup:** keep `{DOC}` for TC-DOC315–TC-DOC317.
+
+**Result (2026-12-16) ✅ PASS — Sky, PR #1916 round 1 (`a960dfea`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, docs created in the Shared Drive. All four steps matched. Markdown is `Alpha needle\n\n`, not the `\n` this case first said; a one-tab doc exports the same (TC-DOC318), so the expectation was corrected.
 
 ### TC-DOC315: Reads with tab_id read only that tab; an unknown one is an error (#1203) ⚠️ requires-oauth
 
@@ -9150,13 +9152,15 @@ Shared setup for TC-DOC314–TC-DOC318 (each case says when it needs a fresh doc
 7. `get_doc_as_markdown(doc_id={DOC}, tab_id={CHILD}, local_path="<scratch dir>/")`
 
 **Checks**
-- Step 1: `markdown` is `Gamma needle\n`, `tab_id` is `{CHILD}`, `tabs` lists all three, and there's no `note`.
+- Step 1: `markdown` is `Gamma needle\n\n`, `tab_id` is `{CHILD}`, `tabs` lists all three, and there's no `note`.
 - Step 2: the paragraph text is `Beta needle\n`, `tabId` is `{SECOND}`, no `note`.
 - Step 3: one match, `tab_id: {CHILD}`, `tab_title: Child`, `context: Gamma needle`.
 - Steps 4–6: each returns `{"error"}` naming `'t.nope'` and listing the three tabs (`Its tabs: …`).
 - Step 7: the file written is `<scratch dir>/{DOC}_{CHILD}.md`, holding `Gamma needle`, and the manifest carries `tab_id` and `tabs`.
 
 **Cleanup:** delete the scratch file; keep `{DOC}`.
+
+**Result (2026-12-16) ✅ PASS — Sky, PR #1916 round 1 (`a960dfea`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, docs created in the Shared Drive. Steps 1–7 matched (step 1's markdown `Gamma needle\n\n`, expectation corrected as in TC-DOC314). Step 7 wrote `{DOC}_{CHILD}.md`, 14 bytes, `Gamma needle`.
 
 ### TC-DOC316: Edits with tab_id change only that tab (#1203) ⚠️ requires-oauth
 
@@ -9178,6 +9182,8 @@ Shared setup for TC-DOC314–TC-DOC318 (each case says when it needs a fresh doc
 - Step 9: the `{SECOND}` tab's `NORMAL_TEXT` `font_family` is `Georgia`; the default tab's isn't.
 
 **Cleanup:** keep `{DOC}` for TC-DOC317.
+
+**Result (2026-12-16) ✅ PASS — Sky, PR #1916 round 1 (`a960dfea`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, docs created in the Shared Drive. Steps 2–6 succeeded; step 7 equal to step 1 field for field; step 8 link `...edit?tab={SECOND}#heading=h.…`; step 9 `Georgia` on `{SECOND}` only, default tab `Arial`.
 
 ### TC-DOC317: Add, rename and delete tabs, child tabs included (#1203) ⚠️ requires-oauth
 
@@ -9202,6 +9208,8 @@ Shared setup for TC-DOC314–TC-DOC318 (each case says when it needs a fresh doc
 
 **Cleanup:** `delete_file` `{DOC}`
 
+**Result (2026-12-16) ✅ PASS — Sky, PR #1916 round 1 (`a960dfea`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, docs created in the Shared Drive. Steps 1–9 matched; step 8 `deletedTabIds` `[{SECOND}, {CHILD}, {GRAND}]`. Extra probes: `style_doc_range` with `font_family` on `{GRAND}` (nesting level 2, through the ~23 KB tabbed run-looks mask) applied; `add_doc_tab` under `{GRAND}` returned `{"error"}` "Tab nesting level cannot exceed 3"; on a second doc, `create_header_or_footer`, `create_paragraph_bullets` and `create_named_range` with a non-default `tab_id` landed in that tab only (raw `includeTabsContent` read: header and named range under that tab, none on `t.0`).
+
 ### TC-DOC318: A one-tab document reads exactly as before (#1203) ⚠️ requires-oauth
 
 **Steps**
@@ -9215,6 +9223,8 @@ Shared setup for TC-DOC314–TC-DOC318 (each case says when it needs a fresh doc
 - Step 2's keys are exactly `doc_id`, `title`, `markdown`.
 - Step 3's keys are exactly `docId`, `title`, `elements`.
 - Step 4's match has exactly `start_index`, `end_index`, `matched_text`, `context`.
-- Step 5's Markdown is `Hi Solo needle`.
+- Step 5's Markdown is `Hi Solo needle\n\n`.
 
 **Cleanup:** `delete_file` `{ONE}`
+
+**Result (2026-12-16) ✅ PASS — Sky, PR #1916 round 1 (`a960dfea`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, docs created in the Shared Drive. Keys exactly as listed for steps 2–4; step 5 Markdown `Hi Solo needle\n\n` (expectation corrected: the trailing empty paragraph predates tabs).
