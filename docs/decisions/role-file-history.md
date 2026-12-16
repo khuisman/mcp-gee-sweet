@@ -525,6 +525,10 @@ Friction Kai typically hits during coordination, and where it goes — see `/ret
 
 - Ruleset 26262344 ("Require code scanning results (CodeQL)", `develop` and `main`, no bypass actors) was created 2026-10-31 so an `--admin` merge can't skip a failing CodeQL check: classic branch protection has `enforce_admins: false`, so `--admin` skips required checks too. Its first casualty was the next roadmap check-off: GitHub rejected the push with "Code scanning is waiting for results from CodeQL for the commit", since a pushed commit has no analysis yet. A ruleset bypass can't be limited to direct pushes (its modes cover both or only PR merges), so check-offs moved to roadmap PRs (`merge-pr.md` step 8) and the release merge-back to a PR (`release.md` step 8). This retires the direct-push allowance recorded in the entry above.
 
+### A repo control blocked every community PR (2026-11-13)
+
+- Nobody checked how a PR from a fork would merge under ruleset 26262344 (entry above). Default-setup CodeQL posts no results on fork PRs, so every community PR was blocked. That only surfaced on 2026-11-13, when #1361 became the first community merge since the change. #1461 fixed it by moving CodeQL to advanced setup. #1464 added `kai.md`'s "Changing a repo control": list every merge and push path before a control changes, and record the result. The ticket's list named six paths, and three more were added while writing the section: the `develop` → `main` release merge, the release tag and GitHub Release, and a security advisory's merge from the advisory page, which nothing has run under the ruleset yet.
+
 ### A role-routed label isn't a version-label exemption
 
 *Dropped from the Retro list: folded into the role-routed-label rule under "Ticket triage and labeling".*

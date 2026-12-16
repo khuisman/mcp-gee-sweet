@@ -175,6 +175,28 @@ Read only what these checks and the lane-collision rule below need: the author, 
   - Update the issue's `docs/roadmap.md` line to match.
 - **Before 14 days,** a lane takes over or finishes a community PR only when the PR blocks internal work and the user says so for that PR. Then the same two paths apply. Precedent: #1164, taken over after 3 days because it blocked #1228.
 
+## Changing a repo control
+
+**Before adding or tightening a repo control, check every path below against it, and confirm each one still merges or pushes under the change.** A repo control is a ruleset, a branch-protection setting, a required status check, or a change to a workflow's trigger. Do the check before the change is applied, whoever proposes it. The 2026-10-31 code-scanning ruleset was applied without it and blocked every community PR. Nobody noticed for 13 days, until the first one tried to merge ([history](../../docs/decisions/role-file-history.md#a-repo-control-blocked-every-community-pr-2026-11-13)).
+
+Every path that lands a commit on `develop` or `main`, or publishes from them. `develop` and `main` both require a `Lint and test` check, one approving review and a last-push approval, with `enforce_admins` off, so `--admin` skips the review. Ruleset 26262344 also requires CodeQL results, with no bypass:
+
+1. **An internal PR**, any session's, including `release.md` step 2's: `merge-pr.md` step 5, `gh pr merge --admin --squash`.
+2. **Kai's roadmap PR:** `merge-pr.md` step 8 and "Running roadmap PR" above, merged as in path 1.
+3. **A Dependabot PR** (`dependabot/…` branch): `merge-pr.md` step 3, then as in path 1. GitHub runs its workflows with a read-only token and only Dependabot's secrets.
+4. **A community PR from a fork:** merged by the maintainer, outside the orchestrator's queue ("Community intake"). GitHub runs its workflows with a read-only token and no secrets. Default-setup CodeQL posted no results on fork PRs (the 2026-10-31 break).
+5. **The maintainer's push to a contributor's fork branch** ("Stalled community PRs", Path 1). Last-push approval then needs a reviewer other than the maintainer, so the merge needs `--admin`.
+6. **The release merge, `develop` → `main`:** `release.md` step 3, and the hotfix PR in its "Hotfix from the last tag" step 5. Both use `gh pr merge --admin --merge`, a merge commit.
+7. **The release merge-back, `main` → `develop`:** `release.md` step 8, `gh pr merge --admin --merge`.
+8. **The release tag and GitHub Release:** `release.md` steps 4–5. The Release fires `publish.yml`'s PyPI upload, which also runs on pushes to `develop`. Check this path for a control on tags or on `publish.yml`.
+9. **A security advisory's fix:** the human merges it from the advisory page into `develop` (`security-advisory.md` rule 6). The private fork runs no CI. No advisory has merged since ruleset 26262344 was created, so whether the ruleset blocks this path is unconfirmed: check it before the next advisory merges.
+
+**If the change breaks a path**, fix that path in the same change, or get the user's explicit OK to leave that named path broken and file a ticket for it.
+
+**Record the check**: one line per path, saying it still works, how it was fixed, or that the user accepted the gap. It goes in the description of the PR that makes the change. A change made only in GitHub's settings, with no PR, gets an entry under `kai.md` in `docs/decisions/role-file-history.md`, as the 2026-10-31 ruleset did.
+
+**Keep the list current.** A PR that adds a way to merge or push to `develop` or `main` (a new `gh pr merge` in a command file, a new bot, a new workflow that pushes) adds it here in the same PR. Before each check, run `git grep -n "gh pr merge" -- .claude/` and confirm every hit belongs to a path above.
+
 ## Retro
 
 Friction Kai typically hits during coordination, and where it goes — see `/retro` for the general ticket-vs-command-decision split. The incidents behind past entries are in [`role-file-history.md`](../../docs/decisions/role-file-history.md#kaimd).
