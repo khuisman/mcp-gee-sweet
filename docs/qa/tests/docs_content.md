@@ -9250,3 +9250,5 @@ Docs reads `tabId: ""` as no tab and edits the first tab, so a blank `tab_id` mu
 - Step 6: the Markdown still reads `Alpha needle`, and `tabs` still lists exactly two tabs.
 
 **Cleanup:** `delete_file` `{DOC}`
+
+**Result (2026-12-16) ✅ PASS — Sky, PR #1916 round 2 (`fea129fa`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, doc in the Shared Drive. Steps 1–5 each raised a validation error naming `tab_id` (`parent_tab_id` in step 4) and pattern `\S`. Step 6: Markdown `Alpha needle\n\n`, two tabs. Then `insert_doc_text(tab_id={SECOND})` still wrote to `Second` only.
