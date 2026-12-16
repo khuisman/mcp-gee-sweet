@@ -2987,17 +2987,24 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - A scratch directory `<scratch>` under `$CLAUDE_JOB_DIR/tmp`.
 - A spreadsheet from the QA fixtures (`<spreadsheet_id>`, any sheet name `<sheet>` in it).
 - An `mcp` SDK `stdio_client` script that spawns `uv run mcp-gee-sweet` from this worktree with `DEBUG_LEVEL=INFO`, `ENABLED_TOOLS=all` and `ACCESS_LOG_FILE=<scratch>/access.log`, calls the tools below, and prints each result.
+- Steps 5–7 (added in PR #1914 round 2) use a second server the same way but with `ENABLED_TOOLS=default` and `ACCESS_LOG_FILE=<scratch>/access-default.log`, so the tool-search runners are registered.
 
 **Action**
 1. `list_sheets` with `spreadsheet_id=<spreadsheet_id>`.
 2. `rename_sheet` with `spreadsheet=<spreadsheet_id>`, `sheet="zz-892-no-such-tab"`, `new_name="zz-892-renamed"`.
 3. `get_multiple_spreadsheet_summary` with `spreadsheet_ids=["<spreadsheet_id>", "zz-892-no-such-spreadsheet"]`.
 4. Read `<scratch>/access.log`.
+5. On the `ENABLED_TOOLS=all` server: `find_in_spreadsheet` with `spreadsheet_id=<spreadsheet_id>`, `query="zz"`, `sheet="zz-892-no-such-tab"`; then `list_events` with `calendar_id="zz-892-no-such-calendar@group.calendar.google.com"`. Read `<scratch>/access.log` again.
+6. On the `ENABLED_TOOLS=default` server: `run_tool` with `name="rename_sheet"`, `arguments={"spreadsheet": "<spreadsheet_id>", "sheet": "zz-892-no-such-tab", "new_name": "zz-892-renamed"}`; then `run_read_tool` with `name="list_sheets"`, `arguments={"spreadsheet_id": "<spreadsheet_id>"}`.
+7. Read `<scratch>/access-default.log`.
 
 **Checks**
 - 2 returns `{"error": "Sheet 'zz-892-no-such-tab' not found"}`, unchanged by the logging.
 - 3 returns a list with one entry per ID, the second carrying its own `error`.
 - 4: three lines, in order: `"TOOL list_sheets" 200`, `"TOOL rename_sheet" 500`, `"TOOL get_multiple_spreadsheet_summary" 200`.
+- 5: `find_in_spreadsheet` returns `[{"error": "Sheet 'zz-892-no-such-tab' not found"}]` and `list_events` a one-entry list holding only an `error`; their two new lines are `"TOOL find_in_spreadsheet" 500` and `"TOOL list_events" 500`.
+- 6: `run_tool` returns `{"error": "Sheet 'zz-892-no-such-tab' not found"}`, unchanged; `run_read_tool` returns the fixture's tabs.
+- 7: two lines, in order: `"TOOL run_tool" 500`, `"TOOL run_read_tool" 200`.
 
 **Cleanup:** delete `<scratch>`.
 

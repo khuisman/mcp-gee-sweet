@@ -815,12 +815,74 @@ class TestTimed:
         [msg] = self._access_messages()
         assert '"TOOL search_files" 500 ' in msg
 
+    async def test_logs_500_for_a_returned_error_list(self):
+        # PR #1914 QA round 1: list_events, list_files and find_in_spreadsheet report
+        # a total failure as a list holding only the error.
+        result = [{"error": "<HttpError 404 ...>"}]
+
+        @_timed
+        async def list_events(**_kwargs):
+            return result
+
+        assert await list_events() is result
+        [msg] = self._access_messages()
+        assert '"TOOL list_events" 500 ' in msg
+
+    @pytest.mark.parametrize("read_only", [True, False])
+    async def test_logs_500_for_a_hidden_tools_error_run_through_a_runner(self, read_only):
+        # PR #1914 QA round 1: run() converts the raw result to a CallToolResult,
+        # so the runner's _timed learns of the error through track_ran_error.
+        from mcp.types import ToolAnnotations
+
+        async def broken_tool() -> dict:
+            """Fails."""
+            return {"error": "Sheet 'x' not found"}
+
+        hidden = tool_search.HiddenTools()
+        hidden.add(
+            tool_search.HiddenTool(
+                broken_tool, ToolAnnotations(read_only_hint=True), frozenset({"sheets"})
+            )
+        )
+
+        @_timed
+        async def run_tool(**_kwargs):
+            return await tool_search.run(
+                "broken_tool", {}, None, read_only=read_only, hidden=hidden
+            )
+
+        result = await run_tool()
+        # The caller still gets the tool's own error result, unchanged.
+        assert json.loads(result.content[0].text) == {"error": "Sheet 'x' not found"}
+        [msg] = self._access_messages()
+        assert '"TOOL run_tool" 500 ' in msg
+
+    async def test_a_runners_success_still_logs_200(self):
+        async def fine_tool() -> dict:
+            """Works."""
+            return {"title": "t"}
+
+        hidden = tool_search.HiddenTools()
+        hidden.add(tool_search.HiddenTool(fine_tool, None, frozenset({"sheets"})))
+
+        @_timed
+        async def run_tool(**_kwargs):
+            return await tool_search.run("fine_tool", {}, None, read_only=False, hidden=hidden)
+
+        await run_tool()
+        [msg] = self._access_messages()
+        assert '"TOOL run_tool" 200 ' in msg
+
     @pytest.mark.parametrize(
         "result",
         [
             {"error": None, "title": "t"},
             {"error": ""},
-            [{"error": "one item failed"}],
+            [],
+            [{"error": ""}],
+            # A per-item failure beside other data: a later page, a per-range error.
+            [{"title": "a"}, {"error": "page 2 failed", "partial": True}],
+            [{"range": "A1", "error": "bad range"}],
             {"results": [{"error": "one item failed"}]},
             "error",
         ],

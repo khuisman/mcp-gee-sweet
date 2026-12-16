@@ -58,7 +58,7 @@ Every tool call emits a single access log line at `INFO` level to the `mcp_gee_s
 
 IP and user agent are populated from the HTTP request in SSE mode; they fall back to `-` in stdio mode.
 
-The status is `200` for a result and `500` for a failure, whether the tool raised it or returned it as an `{"error": ...}` result, so a Google API outage shows up as `500` on every tool. A call that needs Google re-authorization (a re-authorization offer, or a token missing a scope the tool needs) logs `401` instead, and a call that returns a confirmation form for the client to answer logs `202` (its retry logs `200`). A per-item failure inside a result, such as one file of a folder upload, still logs `200`.
+The status is `200` for a result and `500` for a failure, whether the tool raised it or returned it as an error result: `{"error": ...}`, or a list holding only that, as the list tools return. That holds for a tool run through `run_tool` or `run_read_tool` too, so a Google API outage shows up as `500` rather than `200`. A call that needs Google re-authorization (a re-authorization offer, or a token missing a scope the tool needs) logs `401` instead, and a call that returns a confirmation form for the client to answer logs `202` (its retry logs `200`). A per-item failure inside a result that also carries data, such as one file of a folder upload or a listing that stopped after its first page, still logs `200`.
 
 **Docker** (`make logs`): `DEBUG_LEVEL=DEBUG` is the default in `docker-compose.yml`. Server logs, tool access lines, and uvicorn HTTP access logs all write to stderr; Docker captures everything in `make logs`.
 

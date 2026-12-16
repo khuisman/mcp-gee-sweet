@@ -14,8 +14,10 @@ Invariants:
   tagged or given the reason it limits nothing.
 - `_auth_status_json` reports `is_service_account_identity` as passed and raises on
   `auth_method == "service_account"` without it, never correcting it (#614).
-- `_timed` logs a returned top-level `{"error": ...}` as 500, as it does a raised
-  error, and returns the result unchanged (#579).
+- `_timed` logs a returned error result (`tool_search.is_error_result`: a top-level
+  `{"error": ...}`, or a list holding only that) as 500, as it does a raised error,
+  and returns the result unchanged (#579). A runner reports the hidden tool's raw
+  result through `tool_search.track_ran_error`, since it returns it converted.
 - server://auth-status is a static resource with no request context, so anything it
   says about the reading client comes from `client_views.ClientNameMiddleware`, which
   runs for every request whatever ENABLED_TOOLS says (#1753).
@@ -488,23 +490,18 @@ async def _run_tracking_reauth(func, args, kwargs):
         return result
 
 
-def _is_error_result(result) -> bool:
-    """Whether a tool's result is its own `{"error": ...}` report of a failure: a dict
-    with a top-level `error` that isn't empty. A per-item `error` inside a list or a
-    nested dict (`get_multiple_spreadsheet_summary`'s `"error": None`) isn't one."""
-    return isinstance(result, dict) and bool(result.get("error"))
-
-
 def _timed(func):
     """Wrap a tool so each call writes one `mcp_gee_sweet.access` line and its errors
     reach the client with their text.
 
     The logged status: 200 for a result; 202 for an `InputRequiredResult`; 401 for a
     call that needs re-authorization (an offer, or a missing scope); 500 for a raised
-    error, and for a returned top-level `{"error": ...}` (#579). Many tools report a
-    failure, a Google API outage included, by returning that dict instead of raising,
-    so without the 500 an access log watched for non-200 lines would miss them. The
-    result itself is returned unchanged."""
+    error, and for a returned error result (#579, `tool_search.is_error_result`: a
+    top-level `{"error": ...}`, or a list of only that), including one from a hidden
+    tool a runner ran (`tool_search.track_ran_error`). Many tools report a failure, a
+    Google API outage included, by returning that instead of raising, so without the
+    500 an access log watched for non-200 lines would miss them. The result itself is
+    returned unchanged."""
 
     @functools.wraps(func)
     async def wrapper(*args, **kwargs):
@@ -515,12 +512,13 @@ def _timed(func):
         request = getattr(getattr(kwargs.get("ctx"), "request_context", None), "request", None)
         over_http = local_files.request_over_http.set(isinstance(request, Request))
         try:
-            result = await _run_tracking_reauth(func, args, kwargs)
+            with tool_search.track_ran_error() as ran_error:
+                result = await _run_tracking_reauth(func, args, kwargs)
             if isinstance(result, InputRequiredResult):
                 # A 2026-07-28 round that asks the user and is re-sent with the
                 # answer (#1235): logged 202, so a confirmed send reads as one 200.
                 status = 202
-            elif _is_error_result(result):
+            elif tool_search.is_error_result(result) or ran_error[0]:
                 status = 500
             return result
         except UrlElicitationRequiredError:

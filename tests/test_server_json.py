@@ -22,7 +22,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _load_server_json():
-    with open(_REPO_ROOT / "server.json") as f:
+    with open(_REPO_ROOT / "server.json", encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -53,7 +53,7 @@ class TestServerJson:
 
     def test_readme_mcp_name_marker_matches_server_name(self):
         manifest = _load_server_json()
-        readme = (_REPO_ROOT / "README.md").read_text()
+        readme = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
         # The marker is a whole-line HTML comment; prose mentioning `mcp-name:`
         # elsewhere in the README can't match (#607).
         markers = re.findall(r"^<!--\s*mcp-name:\s*(\S+)\s*-->\s*$", readme, re.MULTILINE)
@@ -72,7 +72,7 @@ class TestServerJson:
 def _configuration_table() -> dict[str, tuple[str, str]]:
     """docs/configuration.md's environment variable table: name -> (description,
     default). A row like `HOST` (or `FASTMCP_HOST`) is keyed by its first name."""
-    text = (_REPO_ROOT / "docs" / "configuration.md").read_text()
+    text = (_REPO_ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
     section = text.split("## Environment variables", 1)[1].split("\n## ", 1)[0]
     rows = {}
     for line in section.splitlines():

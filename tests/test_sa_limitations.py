@@ -99,7 +99,7 @@ def _create_sites() -> set[tuple[str, str]]:
             visit(child, path, function)
 
     for file in sorted(_SRC.rglob("*.py")):
-        visit(ast.parse(file.read_text()), file.relative_to(_SRC).as_posix(), None)
+        visit(ast.parse(file.read_text(encoding="utf-8")), file.relative_to(_SRC).as_posix(), None)
     return sites
 
 
