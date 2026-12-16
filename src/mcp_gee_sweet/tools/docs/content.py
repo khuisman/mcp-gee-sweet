@@ -2534,6 +2534,13 @@ def register(tool):
         lookbehind keeps a URL followed by sentence punctuation (or an
         unmatched closing paren) from swallowing it into the link.
 
+        It searches the body of the doc's first tab, table cells included. Headers,
+        footers, footnotes and other tabs aren't searched. So a preview here can
+        show fewer matches than replace_doc_text (if it isn't listed, through
+        run_tool where available) changes, since that tool covers all of them. The
+        two also differ on case: this search ignores it by default, and that tool
+        matches it unless case_sensitive=False.
+
         Args:
             doc_id: The Google Doc file ID.
             query: Text to search for. Interpreted literally by default; pass
@@ -2552,21 +2559,19 @@ def register(tool):
         Returns:
             List of matches, each with start_index/end_index (document offsets
             usable directly as a style_doc_range range), matched_text, and
-            context (the containing paragraph's full text). Searches paragraph
-            text in the document body, including table cells; headers,
-            footers, and footnotes are not searched. A zero-length regex match
-            (e.g. "x*" with no "x" present) is skipped. Returns {"error": ...}
-            if query is an invalid regex, or a regex or long literal search that
-            takes over 5 seconds to run — a long literal query or a large document
-            runs the search off the event loop, in the process a regex runs in —
-            or if the Docs API call itself fails (e.g. doc_id doesn't
-            exist). max_results bounds match count, not
-            response size — matched context can still be large. Raises
+            context (the containing paragraph's full text). A zero-length regex
+            match (e.g. "x*" with no "x" present) is skipped. max_results bounds
+            the match count, not the response size: matched context can still be
+            large. If local_path is set, returns {local_path, doc_id, query,
+            match_count, bytes_written} instead.
+
+            Returns {"error": ...} when query is an invalid regex, when the
+            Docs API call fails (e.g. doc_id doesn't exist), or when the search
+            runs longer than 5 seconds. The time limit covers every regex search,
+            and a literal search with a long query or a large document. Raises
             ValueError if the response exceeds a safety cap (set by the server's
-            MAX_TOOL_RESPONSE_CHARS) and local_path is not set — lower max_results, or pass
-            local_path. If
-            local_path is set, returns {local_path, doc_id, query, match_count,
-            bytes_written} instead.
+            MAX_TOOL_RESPONSE_CHARS) and local_path is not set: lower
+            max_results, or pass local_path.
         """
         if local_path:
             # Before any fetch, so a refused destination costs no API call (#796).

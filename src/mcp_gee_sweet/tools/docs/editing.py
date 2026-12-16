@@ -329,6 +329,10 @@ def register(tool):
         pair's find text is replaced again. To swap two strings, go through a
         placeholder that occurs nowhere else. If any pair fails, none is applied.
 
+        find_in_doc searches less of a doc: only the first tab's body, ignoring
+        case by default. A find_in_doc preview can show fewer matches than this
+        tool replaces, so read the occurrence counts it returns.
+
         Args:
             doc_id: The Google Doc file ID.
             replacements: List of {"find": str, "replace": str}. find is the text to
