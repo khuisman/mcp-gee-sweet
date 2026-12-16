@@ -16,7 +16,7 @@ This project started as a fork of [xing5/mcp-google-sheets](https://github.com/x
 
 This project deliberately consolidates related operations into fewer, more parameterized tools, with `batch_update` as the escape hatch for whatever doesn't fit a named tool — see [Design Principles](design.md#tool-count-as-a-cost) for the reasoning ("Tool count as a cost").
 
-Known gaps (full comments CRUD, conditional formatting, protected ranges, multi-tab Docs, and more) are tracked as candidates in the [roadmap](roadmap.md), not silently ignored.
+Known gaps (conditional formatting and protected ranges as named tools, reading every tab of a multi-tab Doc and writing to a chosen tab, and more) are tracked as candidates in the [roadmap](roadmap.md), not silently ignored.
 
 ## Key design decisions
 
