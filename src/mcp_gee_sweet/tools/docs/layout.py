@@ -1,3 +1,13 @@
+"""Docs header and footer tool.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+`create_header_or_footer`, through `_create_header_or_footer` (#1527). The reply is
+keyed by the request's own name (`createHeader`/`createFooter`).
+"""
+
 import logging
 from typing import Any, Literal
 

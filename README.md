@@ -38,8 +38,8 @@ uvx --prerelease=allow mcp-gee-sweet
 |---|---|---|
 | **Google Sheets** | 28 | Formula access, batch read/write, 8 chart types, structural ops |
 | **Google Drive** | 37 | File ops, sharing/permissions, local sync, revision history |
-| **Google Docs** | 25 | Full HTML→Doc pipeline, tables, range styling, themes, Markdown export |
-| **Google Calendar** | 17 | Event CRUD, free-slot finder across multiple calendars |
+| **Google Docs** | 26 | Full HTML→Doc pipeline, tables, range styling, themes, Markdown export |
+| **Google Calendar** | 18 | Event CRUD, answering invitations, free-slot finder across multiple calendars |
 | **Gmail** | 16 | Search and read messages and threads, send, reply and forward, drafts you can review, edit, or discard before sending, labels (OAuth only). By default nothing is sent until the user confirms it; a client that can't ask leaves the email as a draft. See [Gmail sending](https://khuisman.github.io/mcp-gee-sweet/latest/configuration/#gmail-sending) |
 
 ---

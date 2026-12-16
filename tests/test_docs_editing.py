@@ -1,4 +1,5 @@
-"""Tests for docs editing tools — insert_page_break, insert_softbreak_paragraph."""
+"""Tests for docs editing tools — insert_page_break, insert_softbreak_paragraph,
+replace_doc_text."""
 
 from typing import ClassVar
 from unittest.mock import MagicMock
@@ -1286,3 +1287,169 @@ class TestInsertSoftbreakParagraphKeepsLook:
         reqs = docs_svc.documents().batchUpdate.call_args.kwargs["body"]["requests"]
         assert reqs[1]["updateTextStyle"]["textStyle"] == {}
         assert reqs[1]["updateTextStyle"]["fields"] == "weightedFontFamily"
+
+
+# ---------------------------------------------------------------------------
+# replace_doc_text (#1204)
+# ---------------------------------------------------------------------------
+
+
+class TestReplaceDocText:
+    """#1204: one replaceAllText per pair, in order, in one batch; per-pair counts."""
+
+    @staticmethod
+    def _svc(replies=None, tabs=None):
+        docs_svc = MagicMock()
+        documents = docs_svc.documents.return_value
+        documents.batchUpdate.return_value.execute.return_value = {"replies": replies or []}
+        documents.get.return_value.execute.return_value = {"tabs": tabs or []}
+        return docs_svc
+
+    @staticmethod
+    def _ctx(docs_svc, doc_cache=None):
+        return _make_ctx(docs_service=docs_svc, doc_cache=doc_cache or MagicMock())
+
+    async def _call(self, docs_svc, **kwargs):
+        kwargs.setdefault("replacements", [{"find": "{{name}}", "replace": "Ada"}])
+        return await _docs_tools["replace_doc_text"](
+            doc_id="doc1", ctx=self._ctx(docs_svc), **kwargs
+        )
+
+    @staticmethod
+    def _requests(docs_svc):
+        body = docs_svc.documents.return_value.batchUpdate.call_args.kwargs["body"]
+        return body["requests"]
+
+    async def test_one_request_per_pair_in_order_case_sensitive_by_default(self):
+        docs_svc = self._svc(
+            replies=[
+                {"replaceAllText": {"occurrencesChanged": 5}},
+                {"replaceAllText": {"occurrencesChanged": 2}},
+            ]
+        )
+        result = await self._call(
+            docs_svc,
+            replacements=[
+                {"find": "{{name}}", "replace": "Ada"},
+                {"find": "{{date}}", "replace": ""},
+            ],
+        )
+        assert self._requests(docs_svc) == [
+            {
+                "replaceAllText": {
+                    "containsText": {"text": "{{name}}", "matchCase": True},
+                    "replaceText": "Ada",
+                }
+            },
+            {
+                "replaceAllText": {
+                    "containsText": {"text": "{{date}}", "matchCase": True},
+                    "replaceText": "",
+                }
+            },
+        ]
+        assert docs_svc.documents.return_value.batchUpdate.call_count == 1
+        assert result == {
+            "docId": "doc1",
+            "replacements": [
+                {"find": "{{name}}", "occurrences": 5},
+                {"find": "{{date}}", "occurrences": 2},
+            ],
+            "total_occurrences": 7,
+        }
+
+    async def test_ignore_case_sends_match_case_false(self):
+        docs_svc = self._svc(replies=[{"replaceAllText": {"occurrencesChanged": 3}}])
+        await self._call(docs_svc, case_sensitive=False)
+        assert self._requests(docs_svc)[0]["replaceAllText"]["containsText"]["matchCase"] is False
+
+    async def test_a_pair_with_no_match_reports_zero(self):
+        # Docs leaves occurrencesChanged out of a reply that changed nothing (checked live).
+        docs_svc = self._svc(
+            replies=[{"replaceAllText": {}}, {"replaceAllText": {"occurrencesChanged": 1}}]
+        )
+        result = await self._call(
+            docs_svc,
+            replacements=[{"find": "nomatch", "replace": "x"}, {"find": "a", "replace": "b"}],
+        )
+        assert "error" not in result
+        assert [r["occurrences"] for r in result["replacements"]] == [0, 1]
+        assert result["total_occurrences"] == 1
+
+    async def test_no_tab_ids_reads_nothing_and_sends_no_tabs_criteria(self):
+        docs_svc = self._svc(replies=[{"replaceAllText": {}}])
+        await self._call(docs_svc)
+        docs_svc.documents.return_value.get.assert_not_called()
+        assert "tabsCriteria" not in self._requests(docs_svc)[0]["replaceAllText"]
+
+    async def test_tab_ids_are_checked_then_sent_on_every_pair(self):
+        tabs = [
+            {
+                "tabProperties": {"tabId": "t.0"},
+                "childTabs": [
+                    {
+                        "tabProperties": {"tabId": "t.child"},
+                        "childTabs": [{"tabProperties": {"tabId": "t.grand"}}],
+                    }
+                ],
+            }
+        ]
+        docs_svc = self._svc(replies=[{"replaceAllText": {}}, {"replaceAllText": {}}], tabs=tabs)
+        result = await self._call(
+            docs_svc,
+            replacements=[{"find": "a", "replace": "b"}, {"find": "c", "replace": "d"}],
+            tab_ids=["t.grand", "t.0"],
+        )
+        assert "error" not in result
+        get_kwargs = docs_svc.documents.return_value.get.call_args.kwargs
+        assert get_kwargs["includeTabsContent"] is True
+        assert get_kwargs["fields"].startswith("tabs(tabProperties(tabId),childTabs(")
+        for request in self._requests(docs_svc):
+            assert request["replaceAllText"]["tabsCriteria"] == {"tabIds": ["t.grand", "t.0"]}
+
+    async def test_unknown_tab_id_is_refused_before_the_write(self):
+        # Docs answers an unknown tab ID with a bare 500 (checked live).
+        docs_svc = self._svc(tabs=[{"tabProperties": {"tabId": "t.0"}}])
+        result = await self._call(docs_svc, tab_ids=["t.0", "t.nope", "t.nope"])
+        assert result == {
+            "error": "this doc has no tab with ID t.nope; a tab's ID is the ?tab= value in its URL"
+        }
+        docs_svc.documents.return_value.batchUpdate.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("kwargs", "message"),
+        [
+            ({"replacements": []}, "replacements list is empty"),
+            ({"replacements": ["x"]}, "replacements[0] must be an object"),
+            ({"replacements": [{"find": "", "replace": "x"}]}, "'find' must be non-empty"),
+            ({"replacements": [{"find": None, "replace": "x"}]}, "'find' must be non-empty"),
+            ({"replacements": [{"find": "a"}]}, "'replace' must be text"),
+            ({"replacements": [{"find": "a", "replace": 3}]}, "'replace' must be text"),
+            (
+                {"replacements": [{"find": "a", "replace": "b", "replace_with": "c"}]},
+                "unknown key(s) replace_with",
+            ),
+            ({"tab_ids": []}, "tab_ids is empty"),
+            ({"tab_ids": [""]}, "every tab_ids entry"),
+        ],
+    )
+    async def test_malformed_input_is_refused_before_any_call(self, kwargs, message):
+        docs_svc = self._svc()
+        result = await self._call(docs_svc, **kwargs)
+        assert message in result["error"]
+        docs_svc.documents.return_value.get.assert_not_called()
+        docs_svc.documents.return_value.batchUpdate.assert_not_called()
+
+    async def test_api_error_returns_error_and_marks_doc_dirty(self):
+        docs_svc = self._svc()
+        docs_svc.documents.return_value.batchUpdate.return_value.execute.side_effect = Exception(
+            "boom"
+        )
+        doc_cache = MagicMock()
+        result = await _docs_tools["replace_doc_text"](
+            doc_id="doc1",
+            replacements=[{"find": "a", "replace": "b"}],
+            ctx=self._ctx(docs_svc, doc_cache),
+        )
+        assert result == {"error": "boom"}
+        doc_cache.mark_dirty.assert_called_with("doc1")

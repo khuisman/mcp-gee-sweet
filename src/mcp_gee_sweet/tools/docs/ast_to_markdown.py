@@ -1,4 +1,4 @@
-"""This project's own AST (docs/ast.py) -> GitHub-flavored Markdown text.
+r"""This project's own AST (docs/ast.py) -> GitHub-flavored Markdown text.
 
 The read-side inverse of markdown-support.md's MD -> HTML -> AST -> Docs pipeline,
 run backwards from an AST built by doc_to_ast.py's Docs API walker. See that file's
@@ -16,6 +16,78 @@ Known, deliberate gaps (documented rather than silently dropped):
   - The first row of every table is always rendered as the header row (GFM
     pipe-table syntax requires exactly one header + separator row; Docs has no
     per-row "is this the header" signal to read back).
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+A paragraph is a fenced code block only when *every* run is code-styled (Courier New),
+so a paragraph holding only one inline code span renders as a block (documented in
+`docs/known-limitations.md`). Exception (#951): a fence can't hold a link, so a code
+paragraph with a linked run renders as linked inline code spans instead. A linked run
+that is only line breaks doesn't count, and neither does a linked image. An image
+renders through `_render_image`, which keeps its link — except inside an emphasis span
+that a run joins, where `_render_span` renders the images bare (`_image_body`) under the
+span's own link — and one inside a code paragraph renders outside the fence
+(`_render_code_block`).
+
+Empty-runs paragraphs in table cells are kept as spacers, and `_render_cell` converts
+`"\n"` to `<br>` *before* stripping. Emphasis markers go inside surrounding whitespace
+(CommonMark flanking; the edge trim reads CommonMark's whitespace set, not
+`str.isspace()`, so a run edge holding a character no parser reads as whitespace —
+`\x85`, `\x1c`-`\x1f`, U+2028/U+2029 — stays inside the markers, #1698). Two adjacent
+quoted blocks are one Docs quote (one bar; separate quotes have the emitter's unquoted
+separator between them), so `_OpenItems.separator` makes the blank line between two
+nodes carry the quote levels both write at the margin (a block in a quoted list's item
+writes its item's), or the export reads as two quotes. An empty list item and its first
+block are joined by a newline, not a blank line: CommonMark ends an item that starts
+with a blank line (`_starts_empty_item`). An empty item that opens a sublist, right
+under its parent's text, is written with `_EMPTY_ITEM_TEXT` (an HTML comment) as its
+text (`_item_text`): an item with no content can't interrupt a paragraph, so a bare `  -
+` read as a setext underline (#1323). An empty task item gets it too, since GFM reads `[
+]` as a checkbox only with text after it. An empty item that isn't a task item, whose
+first block inside it is a paragraph (an empty one too), heading or title no deeper in
+quotes than the item, gets `_EMPTY_ITEM_PARAGRAPH` (`<p></p>`) instead
+(`_first_block_reads_as_item_text`, #1658): `- ` over `  p` is `- p` in CommonMark, and
+`html_parser` takes an item's first paragraph as its text, so after an empty one the
+block stays a block. An item written with either has content, so its first block or
+nested item takes a blank line, not the empty-item newline (in a tight item,
+`html_parser` trims the line break before a nested list along with the space after `[
+]`).
+
+Two blocks in one item that share a quote get a separator carrying it
+(`_OpenItems._inner_quote`).
+
+Every exported ordered item renders with its own number (#1370). Any item that would
+have to interrupt a paragraph at its own column (its parent's text, or an item written
+as a paragraph) goes under an `_EMPTY_ITEM_TEXT` line when it's empty or numbered past
+1, since CommonMark lets only an item with text, and numbered only from 1, interrupt a
+paragraph, and a blank line would make the parent list loose. An item whose number
+doesn't come next in the Markdown list open at its column starts a new list with the
+other delimiter (`.`/`)`, `_list_marker`), since two lists with one delimiter merge.
+`_OpenItems._ordered` records each open ordered list's delimiter and next number by the
+column its items start at, never by AST depth: an item at a skipped depth is written at
+its parent's column, in the list there (PR #1661 QA round 1). An ordered task item keeps
+its number (`3. [x] a`), and one whose number no marker holds (negative, or 10+ digits)
+is written as a paragraph opening with it, inside its parent item (`_as_written`). Right
+after a list in that item it follows a comment line, not a blank line, so the list stays
+tight; right after its parent's text or another such paragraph it takes a blank line,
+since a tight item shows two paragraphs as one line.
+
+`ast_to_markdown._OpenItems` indents such a block to its item's content column (its
+indent and `_list_marker`'s width), never a fixed width, and a nested item to the
+content column of the open item above it when their quote depths match, else at the
+margin, closing the lists above it (`_nesting_column`, #1128), with the item's quote
+levels outside the indent whatever depth the block reads with. A task item's `[ ] ` is
+its text, not its marker, so its content column is its marker's width (2 for `- `). A
+bulleted `HEADING_N` paragraph that isn't a checkbox item is a `BulletItem` with
+`heading_level`, rendered `- # Title`; every other item's text goes through
+`_escape_leading_block_marker`.
+
+The read side is three modules, doc_to_ast.py, ast_to_markdown.py and
+markdown_export.py, and each one's docstring holds the rules for its own part.
+
+History: docs/design/module-history.md#toolsdocsdoc_to_astpy--docsast_to_markdownpy--docsmarkdown_exportpy
 """
 
 from __future__ import annotations

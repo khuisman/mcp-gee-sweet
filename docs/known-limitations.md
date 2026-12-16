@@ -825,6 +825,41 @@ server.
 
 ---
 
+## Server logs
+
+### `LOG_FILE` checks the file, not the directories above it
+
+**What:** `LOG_FILE` and `ACCESS_LOG_FILE` refuse a path whose last component is a symlink, a
+FIFO, a file another user owns, or a file with a second hard link. A symlink in a directory
+above it is followed: with `LOG_FILE=/var/tmp/logs/server.log`, a `logs` that is a link to
+another directory puts the log there.
+
+**Why:** Linked directories are ordinary in a path a user chooses. On macOS `/tmp` is itself a
+link to `/private/tmp`, so refusing one would refuse the path these docs suggest. Swapping a
+directory in the path takes write access to its parent, and the log file the server creates
+there is still its owner's alone (`0600`).
+
+**Workaround:** Put the log in a directory that only you can write to, or in a sticky shared
+directory like `/tmp` itself, rather than in a subdirectory of one that another user could
+have created.
+
+### On Windows, a link swapped in at startup can leave an empty file behind
+
+**What:** On Windows, if another program replaces a missing `LOG_FILE` or `ACCESS_LOG_FILE`
+path with a symlink to a file that doesn't exist yet, in the moment between the server's
+check and its open, the open creates that file, empty. The server then sees that it opened
+something other than the path it was given, refuses it and exits, without writing any log
+text to it.
+
+**Why:** Windows has no flag to open a path without following a link at it, and its
+create-only-if-missing mode follows the link too. The server can only check what it opened
+afterwards. Deleting the file again would race a second swap.
+
+**Workaround:** Put the log in a directory that only you can write to. Creating a symlink on
+Windows takes administrator rights or Developer Mode, so the swap needs that access too.
+
+---
+
 ## MCP clients
 
 ### Some clients refuse the full tool set

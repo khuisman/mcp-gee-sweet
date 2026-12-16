@@ -107,6 +107,7 @@ _DOC = {
 _DOC_TOOL_CALLS = {
     "insert_doc_text": {"insertions": [{"index": 1, "text": "x"}]},
     "delete_doc_range": {"deletions": [{"start_index": 1, "end_index": 2}]},
+    "replace_doc_text": {"replacements": [{"find": "Item", "replace": "Entry"}]},
     "insert_page_break": {"index": 1},
     "insert_softbreak_paragraph": {"index": 1, "lines": [{"text": "a"}, {"text": "b"}]},
     "style_doc_range": {"ranges": [{"start_index": 1, "end_index": 5, "bold": True}]},
@@ -823,6 +824,7 @@ _CAL_EVENT_CALLS = {
     },
     "update_event": {"calendar_id": "cal1", "event_id": "ev1", "summary": "e"},
     "delete_event": {"calendar_id": "cal1", "event_id": "ev1"},
+    "respond_to_event": {"calendar_id": "cal1", "event_id": "ev1", "response": "accepted"},
 }
 
 
@@ -839,7 +841,14 @@ def _calendar_ctx(execute):
             chain.execute.side_effect = execute
     ctx = MagicMock()
     lc = ctx.request_context.lifespan_context
+    # respond_to_event reads the account's own address and the event before
+    # its patch, so its write is what the outcomes below reach.
+    cal_svc.events.return_value.get.return_value.execute.return_value = {
+        "id": "ev1",
+        "attendees": [{"email": "me@example.com", "self": True}],
+    }
     lc.calendar_service = cal_svc
+    lc.calendar_cache.get.return_value = {"id": "me@example.com"}
     seen: list = []
     lc.calendar_cache.mark_dirty.side_effect = lambda cid: seen.append(cid)
     lc.calendar_cache.mark_all_dirty.side_effect = lambda: seen.append("all")

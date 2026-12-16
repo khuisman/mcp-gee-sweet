@@ -6,6 +6,59 @@ and `off` under any network transport, since a network-facing server's caller is
 necessarily its operator. `roots` limits paths to the directories in
 `LOCAL_FILE_ROOTS` and `LOCAL_FILE_ROOT`. The server's own credential, config, cache and log files are
 refused in every mode. Design: docs/design/local-file-access-policy.md.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+The local-file access policy, `LOCAL_FILE_ACCESS=full|roots|off` (#796,
+`docs/design/local-file-access-policy.md`). Resolved once at import from env and argv
+(`cli_transport`, shared with `main()`): the default is `full` under stdio and `off`
+otherwise, and `_timed`'s `request_over_http` tripwire refuses a defaulted `full` that
+reaches an HTTP request.
+
+- Every local read or write a tool makes goes through `check_read`/`check_write`,
+  *before* any `stat` of the path, so a refusal reads the same whether or not the path
+  exists. The check returns the resolved path. Where a site uses it
+  (`_upload_local_file`'s upload, `_read_doc_source_file`, `import_csv_to_sheet`, Gmail
+  attachments) it narrows the window before the I/O; writes keep the caller's path,
+  since `_write_atomically` resolves a symlinked destination itself. Neither closes the
+  check-then-use race, which is a documented known limitation. Take a filename or suffix
+  from the caller's own spelling, so a symlink keeps its link name. A malformed path (a
+  NUL byte) is a `LocalFileAccessError` too, so a per-item site fails only that item.
+
+- A folder walk checks each entry, not just the root: a symlink inside a root can point
+  anywhere. In `sync_folder` a refusal is a `local_read_fail` plan step
+  (`_sync_policy_refusal`). `_sync_local_check` picks the check from what the plan can
+  do to the local side (read, write, or either for a both-sides bidirectional entry) and
+  returns None for a name on one side only that the direction never touches, which is
+  skipped unchecked. Wrap a walk in `local_files.many_checks()`, which stats the
+  deny-list once for the whole walk instead of once per entry, on the loop. It also
+  resolves each parent directory once, keyed by the path's raw spelling. Never normalize
+  it lexically (`abspath`/`normpath`): `link/..` is the parent of the link's target, and
+  collapsing it first let a write land in a deny-listed directory (PR #1039 QA round 2).
+  A relative path bypasses the cache.
+
+- `resolve_policy` never raises: an invalid setting resolves to `off` with
+  `Policy.error` set, and only `main()`'s serving path exits on it (`exit_if_invalid`),
+  so `mcp-gee-sweet auth` and `gen_tool_docs.py` still run.
+
+- A tool that can only work on local files takes `@tool(local_only=True)`, which `off`
+  mode doesn't register. A tool with an optional `local_path` checks it at entry, before
+  any fetch; `write_capped_result_to_disk` is the backstop and also checks the joined
+  `default_filename`.
+
+- Never put a local path in a message with `{!r}`, which doubles a Windows path's
+  backslashes (#1747, #1815): a new message that quotes one uses `shown_path`, which
+  escapes only a double quote and invisible characters. Not every message does:
+  `_check`'s unusable-path messages keep `repr`, `auth.py`, `reauth.py` and
+  `sync_folder`'s `result_local_path` error quote the path unescaped, several show it
+  bare, and an `OSError`'s own text (`atomic_write._check_destination`, #1842) still
+  doubles.
+
+- A new tool parameter that takes a local path fails
+  `tests/test_server.py::TestLocalPathToolsAreCovered` until the tool is added to
+  `_LOCAL_ONLY_TOOLS` or `_OPTIONAL_LOCAL_PATH_TOOLS` there, with its check in place.
 """
 
 import contextlib

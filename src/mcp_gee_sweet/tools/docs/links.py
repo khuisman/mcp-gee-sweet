@@ -7,6 +7,29 @@ insert_softbreak_paragraph), and the read side (doc_to_ast._link_url, behind
 get_doc_as_markdown). The converter writes a refused target as plain text and
 reports it in dropped_links; the editing tools refuse the call
 (style._link_url_error); the read side renders a stored script link as its text.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+The one rule for which link targets a Doc holds (#1238). `storable_link_url` is the
+converter's (emitter: text runs and image links) and the editing tools'
+(`style._text_style_and_fields`, behind `style_doc_range` and
+`insert_softbreak_paragraph`); `is_script_link` is the read side's
+(`doc_to_ast._link_url`, behind `get_doc_as_markdown`, which renders a stored script
+link as its text, #1237). Add any new place that writes or reads a link through it.
+`javascript:`, `vbscript:` and `data:` are refused (`unsafe_scheme`, #1189), with the
+scheme read as a browser reads it (`browser_scheme`: C0 controls and spaces stripped
+from the ends, every ASCII tab and newline removed, case ignored), and the ends also
+stripped of whatever `str.strip()` removes, since the stored target is `str.strip()`'d
+(U+00A0, U+3000; PR #1692 QA round 1); a deny-list, never an allow-list, since `tel:`,
+`file:` and app schemes are working links. A single-letter scheme (a drive path) and a
+`localhost` or dotted name followed by nothing or a digit aren't schemes
+(`_names_a_scheme`, `no_scheme`, #1191); a dotless name with a port (`myhost:8080`)
+can't be told from `tel:911` and stays a scheme. The converter writes a refused target
+as plain text and reports it in `dropped_links`; the editing tools return `{"error"}`
+before any call (`style._link_url_error`, #1179), since the caller named that one link,
+and refuse a `#slug` too, since they have no anchor pass to resolve it.
 """
 
 from __future__ import annotations

@@ -1,3 +1,15 @@
+"""Sheets cell-data tools: read, write, find and clear values.
+
+Invariants
+----------
+Rules a change to this module must keep. Read them before changing its behavior.
+
+Read/write cell data (`get_sheet_data`, `get_multiple_*`, `find_in_spreadsheet`,
+`clear_values`, `update_cells`, `batch_update_cells`, `batch_update`).
+`get_sheet_data(value_render=)` picks the values read's `valueRenderOption` and omits it
+at the default, `formatted`, so a default call sends the request it always has (#1526).
+"""
+
 import logging
 from collections.abc import Callable
 from contextlib import nullcontext

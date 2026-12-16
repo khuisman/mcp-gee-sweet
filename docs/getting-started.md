@@ -189,6 +189,7 @@ Some more to try. Replace the names with your own files.
 - "Read my doc called Project plan and summarize the open questions."
 - "Turn `/Users/you/Documents/notes.md` into a Google Doc." (This one uses `local-files`.)
 - "In my Project plan doc, make every mention of 'deadline' bold."
+- "Make a copy of my Offer letter template doc called Offer for Sam, and replace {{name}} with Sam and {{start_date}} with March 2."
 
 **Drive**
 
