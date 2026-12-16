@@ -15,7 +15,11 @@ to a tool outside it fails exactly as a call to an unregistered tool does.
 
 A client that sends no name gets `default`: under the 2026-07-28 protocol
 `clientInfo` is optional, so unknown has to be the safe side. With ENABLED_TOOLS
-set, none of this is installed and every client sees what it names.
+set, none of the view machinery is installed and every client sees what it names.
+
+`ClientNameMiddleware` is the one exception, installed either way: it only holds
+the client's name for the request, so server://auth-status can report it and, with
+ENABLED_TOOLS unset, which view it got (#1753).
 """
 
 import logging
@@ -82,12 +86,22 @@ class ClientViews:
 
 
 _CURRENT: ContextVar[View | None] = ContextVar("mcp_gee_sweet_client_view", default=None)
+# This request's `clientInfo.name`, held by ClientNameMiddleware whatever ENABLED_TOOLS
+# says, for server://auth-status (#1753): a static resource gets no request context,
+# but it runs inside the request's middleware chain.
+_CLIENT_NAME: ContextVar[str | None] = ContextVar("mcp_gee_sweet_client_name", default=None)
 
 
 def current() -> View | None:
     """This request's view, or None when nothing filters it: ENABLED_TOOLS is set,
     or the lookup runs outside a request's middleware chain."""
     return _CURRENT.get()
+
+
+def current_client_name() -> str | None:
+    """This request's client name, or None when the client sent none or the lookup
+    runs outside a request's middleware chain."""
+    return _CLIENT_NAME.get()
 
 
 def _name_in(info: Any) -> str | None:
@@ -130,6 +144,19 @@ def _log_choice(log: logging.Logger, name: str | None, view: View, *, handshake:
         "every tool" if matched else "the default tool group",
         len(view.tools),
     )
+
+
+class ClientNameMiddleware:
+    """Holds each request's client name in `_CLIENT_NAME`, so server://auth-status
+    can say which client it's answering (#1753). Installed whether or not
+    ENABLED_TOOLS is set: it filters nothing and logs nothing."""
+
+    async def __call__(self, ctx: Any, call_next: Any) -> Any:
+        token = _CLIENT_NAME.set(client_name(ctx))
+        try:
+            return await call_next(ctx)
+        finally:
+            _CLIENT_NAME.reset(token)
 
 
 class ClientViewMiddleware:

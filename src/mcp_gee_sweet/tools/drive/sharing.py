@@ -159,7 +159,10 @@ def register(tool):
         logger.debug("Removed permission %s from %s", permission_id, file_id)
         return {"fileId": file_id, "permissionId": permission_id, "action": "removed"}
 
-    @tool(annotations=ToolAnnotations(title="Transfer File Ownership", destructive_hint=True))
+    @tool(
+        annotations=ToolAnnotations(title="Transfer File Ownership", destructive_hint=True),
+        sa_limitation="no_personal_drive_identity",
+    )
     async def transfer_ownership(
         file_id: str,
         new_owner_email: str,

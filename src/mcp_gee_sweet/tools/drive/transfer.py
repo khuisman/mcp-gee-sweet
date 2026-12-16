@@ -3198,7 +3198,8 @@ def register(tool):
     @tool(
         annotations=ToolAnnotations(
             title="Export Revision", read_only_hint=False, destructive_hint=False
-        )
+        ),
+        sa_limitation="no_drive_storage_quota",
     )
     async def export_revision(
         file_id: str,
@@ -3373,7 +3374,11 @@ def register(tool):
             "values": values,
         }
 
-    @tool(annotations=ToolAnnotations(title="Upload File", destructive_hint=True), default=True)
+    @tool(
+        annotations=ToolAnnotations(title="Upload File", destructive_hint=True),
+        default=True,
+        sa_limitation="no_drive_storage_quota",
+    )
     async def upload_file(
         name: str,
         content: str,
@@ -3533,6 +3538,7 @@ def register(tool):
     @tool(
         annotations=ToolAnnotations(title="Upload Local File", destructive_hint=True),
         local_only=True,
+        sa_limitation="no_drive_storage_quota",
     )
     async def upload_local_file(
         local_path: str,
@@ -3636,6 +3642,7 @@ def register(tool):
     @tool(
         annotations=ToolAnnotations(title="Upload Local Folder", destructive_hint=True),
         local_only=True,
+        sa_limitation="no_drive_storage_quota",
     )
     async def upload_local_folder(
         local_path: str,
@@ -4409,6 +4416,7 @@ def register(tool):
     @tool(
         annotations=ToolAnnotations(title="Sync Folder", destructive_hint=True),
         local_only=True,
+        sa_limitation="no_drive_storage_quota",
     )
     async def sync_folder(
         folder_id: str,

@@ -453,7 +453,10 @@ class TestStartupToolsLine:
 class TestAuthStatusResource:
     """server://auth-status resource returns correct capabilities per auth method."""
 
-    def _get_status(self, auth_method, is_service_account_identity=False):
+    def _get_status(self, auth_method, is_service_account_identity=None):
+        # A service_account credential is always a service identity (#614).
+        if is_service_account_identity is None:
+            is_service_account_identity = auth_method == "service_account"
         return json.loads(_auth_status_json(auth_method, is_service_account_identity))
 
     def test_service_account_cannot_create_in_personal_drive(self):
@@ -472,6 +475,11 @@ class TestAuthStatusResource:
         assert "upload_local_folder" in status["limited_tools"]
         assert "sync_folder" in status["limited_tools"]
         assert "transfer_ownership" in status["limited_tools"]
+        # #1010 and its triage comments: every tool that creates a file.
+        assert "export_revision" in status["limited_tools"]
+        assert "create_doc_from_file" in status["limited_tools"]
+        assert "import_csv_to_sheet" in status["limited_tools"]
+        assert "insert_local_images" in status["limited_tools"]
 
     def test_service_account_storage_quota_limitation(self):
         """Issue #447: each failure class gets its own reason/alternatives — a tool
@@ -586,6 +594,34 @@ class TestAuthStatusResource:
         )
         assert "switch to adc" not in quota["alternatives"].lower()
         assert "oauth" in quota["alternatives"].lower()
+
+    def test_an_inconsistent_service_account_identity_raises(self):
+        # #614: auth_method "service_account" with the flag False is a contradiction;
+        # it fails loudly rather than being quietly reported as a service identity.
+        with pytest.raises(ValueError, match="always a service identity"):
+            _auth_status_json("service_account", False)
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ("oauth", False, None, None),
+            ("adc", False, None, None),
+            ("adc", True, None, None),
+            ("service_account", True, None, None),
+            ("none", False, None, "no usable token"),
+        ],
+    )
+    def test_reports_the_identity_flag_as_passed(self, args):
+        status = json.loads(_auth_status_json(*args))
+        assert status["is_service_account_identity"] is args[1]
+
+    def test_limited_tools_is_every_category_flattened(self):
+        # #517: built once from the categories, so the two can't disagree.
+        for auth_method in ("service_account", "adc"):
+            status = self._get_status(auth_method, is_service_account_identity=True)
+            assert status["limited_tools"] == [
+                t for lim in status["limitations"] for t in lim["tools"]
+            ]
 
     def test_service_account_quota_alternatives_still_suggest_adc(self):
         """The AUTH_METHOD=service_account case (not ADC-backed) is unaffected by
@@ -765,6 +801,102 @@ class TestTimed:
         msgs = self._access_messages()
         assert len(msgs) == 1
         assert "500" in msgs[0]
+
+    async def test_logs_500_for_a_returned_error_and_keeps_the_result(self):
+        # #579: a tool that catches its own failure and returns {"error": ...} is a
+        # failure in the access log too, while the caller still gets the dict.
+        result = {"error": "Drive is down", "fileId": "f"}
+
+        @_timed
+        async def search_files(**_kwargs):
+            return result
+
+        assert await search_files() is result
+        [msg] = self._access_messages()
+        assert '"TOOL search_files" 500 ' in msg
+
+    async def test_logs_500_for_a_returned_error_list(self):
+        # PR #1914 QA round 1: list_events, list_files and find_in_spreadsheet report
+        # a total failure as a list holding only the error.
+        result = [{"error": "<HttpError 404 ...>"}]
+
+        @_timed
+        async def list_events(**_kwargs):
+            return result
+
+        assert await list_events() is result
+        [msg] = self._access_messages()
+        assert '"TOOL list_events" 500 ' in msg
+
+    @pytest.mark.parametrize("read_only", [True, False])
+    async def test_logs_500_for_a_hidden_tools_error_run_through_a_runner(self, read_only):
+        # PR #1914 QA round 1: run() converts the raw result to a CallToolResult,
+        # so the runner's _timed learns of the error through track_ran_error.
+        from mcp.types import ToolAnnotations
+
+        async def broken_tool() -> dict:
+            """Fails."""
+            return {"error": "Sheet 'x' not found"}
+
+        hidden = tool_search.HiddenTools()
+        hidden.add(
+            tool_search.HiddenTool(
+                broken_tool, ToolAnnotations(read_only_hint=True), frozenset({"sheets"})
+            )
+        )
+
+        @_timed
+        async def run_tool(**_kwargs):
+            return await tool_search.run(
+                "broken_tool", {}, None, read_only=read_only, hidden=hidden
+            )
+
+        result = await run_tool()
+        # The caller still gets the tool's own error result, unchanged.
+        assert json.loads(result.content[0].text) == {"error": "Sheet 'x' not found"}
+        [msg] = self._access_messages()
+        assert '"TOOL run_tool" 500 ' in msg
+
+    async def test_a_runners_success_still_logs_200(self):
+        async def fine_tool() -> dict:
+            """Works."""
+            return {"title": "t"}
+
+        hidden = tool_search.HiddenTools()
+        hidden.add(tool_search.HiddenTool(fine_tool, None, frozenset({"sheets"})))
+
+        @_timed
+        async def run_tool(**_kwargs):
+            return await tool_search.run("fine_tool", {}, None, read_only=False, hidden=hidden)
+
+        await run_tool()
+        [msg] = self._access_messages()
+        assert '"TOOL run_tool" 200 ' in msg
+
+    @pytest.mark.parametrize(
+        "result",
+        [
+            {"error": None, "title": "t"},
+            {"error": ""},
+            [],
+            [{"error": ""}],
+            # A per-item failure beside other data: a later page, a per-range error.
+            [{"title": "a"}, {"error": "page 2 failed", "partial": True}],
+            [{"range": "A1", "error": "bad range"}],
+            {"results": [{"error": "one item failed"}]},
+            "error",
+        ],
+    )
+    async def test_logs_200_for_a_result_that_isnt_an_error(self, result):
+        # get_multiple_spreadsheet_summary reports `"error": None` per item; a
+        # per-item failure inside a successful call is still a 200.
+        @_timed
+        async def some_tool(**_kwargs):
+            return result
+
+        await some_tool()
+        [msg] = self._access_messages()
+        assert '"TOOL some_tool" 200 ' in msg
 
     async def test_falls_back_to_dash_without_ctx(self):
         @_timed
