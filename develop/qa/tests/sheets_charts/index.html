@@ -1654,7 +1654,7 @@
 
 
 <h1 id="chart-tools-qa-test-cases">Chart Tools — QA Test Cases<a class="headerlink" href="#chart-tools-qa-test-cases" title="Permanent link">&para;</a></h1>
-<p>Source: <code>src/mcp_gee_sweet/tools/sheets/structure.py</code> (<code>add_chart</code>)</p>
+<p>Source: <code>src/mcp_gee_sweet/tools/sheets/charts.py</code> (<code>add_chart</code>)</p>
 <p>Fixtures: see <a href="../../setup/"><code>docs/qa/setup.md</code></a>. Substitute your <code>{SPREADSHEET_ID}</code> from <code>fixtures.local.md</code>.</p>
 <p>All chart tests use the Sales sheet (<code>A1:D6</code>) as the data range. Charts are additive — they don't mutate cell data — so fixture reset is generally not needed. Every test case that successfully creates a chart has a <strong>Cleanup</strong> step deleting it via <code>batch_update</code> with a <code>deleteEmbeddedObject</code> request against the returned <code>chartId</code>, so a full run leaves the Sales sheet exactly as it started.</p>
 <hr />

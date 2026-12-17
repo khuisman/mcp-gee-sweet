@@ -1714,15 +1714,15 @@
 <td><code>sheets</code></td>
 </tr>
 <tr>
-<td><code>add_rows_or_columns</code></td>
-<td>Add (insert) rows or columns to a sheet in a Google Spreadsheet.</td>
-<td><code>spreadsheet_id</code>, <code>sheet</code>, <code>dimension</code>, <code>count</code>, <code>start?</code></td>
-<td><code>sheets</code></td>
-</tr>
-<tr>
 <td><code>delete_sheet</code></td>
 <td>Delete a sheet tab from a Google Spreadsheet.</td>
 <td><code>spreadsheet_id</code>, <code>sheet</code></td>
+<td><code>sheets</code></td>
+</tr>
+<tr>
+<td><code>add_rows_or_columns</code></td>
+<td>Add (insert) rows or columns to a sheet in a Google Spreadsheet.</td>
+<td><code>spreadsheet_id</code>, <code>sheet</code>, <code>dimension</code>, <code>count</code>, <code>start?</code></td>
 <td><code>sheets</code></td>
 </tr>
 <tr>
@@ -1756,6 +1756,18 @@
 <td><code>sheets</code></td>
 </tr>
 <tr>
+<td><code>merge_cells</code></td>
+<td>Merge a range of cells into one cell.</td>
+<td><code>spreadsheet_id</code>, <code>sheet</code>, <code>range</code>, <code>merge_type?</code></td>
+<td><code>sheets</code></td>
+</tr>
+<tr>
+<td><code>unmerge_cells</code></td>
+<td>Unmerge all merged cells in a range.</td>
+<td><code>spreadsheet_id</code>, <code>sheet</code>, <code>range</code></td>
+<td><code>sheets</code></td>
+</tr>
+<tr>
 <td><code>add_data_validation</code></td>
 <td>Set a data validation rule on a cell range — dropdown lists, checkboxes, or date/number/text constraints.</td>
 <td><code>spreadsheet_id</code>, <code>sheet</code>, <code>range</code>, <code>condition_type</code>, <code>values?</code>, <code>input_message?</code>, <code>strict?</code>, <code>show_custom_ui?</code></td>
@@ -1770,18 +1782,6 @@
 <tr>
 <td><code>clear_data_validation</code></td>
 <td>Clear any data validation rule from a cell range.</td>
-<td><code>spreadsheet_id</code>, <code>sheet</code>, <code>range</code></td>
-<td><code>sheets</code></td>
-</tr>
-<tr>
-<td><code>merge_cells</code></td>
-<td>Merge a range of cells into one cell.</td>
-<td><code>spreadsheet_id</code>, <code>sheet</code>, <code>range</code>, <code>merge_type?</code></td>
-<td><code>sheets</code></td>
-</tr>
-<tr>
-<td><code>unmerge_cells</code></td>
-<td>Unmerge all merged cells in a range.</td>
 <td><code>spreadsheet_id</code>, <code>sheet</code>, <code>range</code></td>
 <td><code>sheets</code></td>
 </tr>
