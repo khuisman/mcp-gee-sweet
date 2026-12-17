@@ -343,7 +343,23 @@ def _file_identity(path: str) -> tuple[int, int, int, int, int] | None:
 def _read_only_uri(path: str) -> str:
     """A file: URI that opens `path` read-only (mode=ro), so the corruption
     check can never create the file or write to it (#1891)."""
-    return pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro"
+    return _read_only_uri_for(pathlib.Path(os.path.abspath(path)))
+
+
+def _read_only_uri_for(path: pathlib.PurePath) -> str:
+    """`_read_only_uri` for an absolute path of either flavor (split out so a
+    test can pass a Windows UNC path on any OS).
+
+    `as_uri()` puts a UNC path's server in the authority
+    (`file://server/share/cache.db`), which SQLite rejects ("invalid uri
+    authority"): it takes only an empty authority or `localhost`. With an
+    empty authority and the whole UNC path in the path part
+    (`file:////server/share/cache.db`), SQLite hands the VFS `//server/share/...`
+    (#1919)."""
+    uri = path.as_uri()
+    if not uri.startswith("file:///"):
+        uri = "file://" + uri[len("file:") :]
+    return uri + "?mode=ro"
 
 
 def _file_reads_corrupt(db_path: str) -> bool:
@@ -395,17 +411,24 @@ def _open(db_path: str) -> sqlite3.Connection:
         # database", a failed quick_check) or an operational one. The default DB
         # is shared by every server process of the same user, so deleting it
         # happens under other live connections and needs the file to be unusable,
-        # not the open (#1882): a transient error (a disk I/O error, a lock) is
-        # retried briefly, the file is deleted only when a fresh connection reads
-        # it as corrupt, and anything else falls back to :memory: with the shared
-        # file left alone.
+        # not the open (#1882): a lock falls back to :memory: at once, a disk I/O
+        # error is retried briefly, the file is deleted only when a fresh
+        # connection reads it as corrupt, and anything else falls back to
+        # :memory: with the shared file left alone.
         if db_path == ":memory:":
             logger.warning("In-memory cache failed to initialise (%s)", exc)
         elif "database is locked" in str(exc):
             # The first _connect already waited out the busy timeout once, and
-            # _connect_retrying would pay it again only to land back here —
-            # skip straight to the corruption check / :memory: (#1895).
-            pass
+            # _connect_retrying would pay it again only to land back here (#1895).
+            # The corruption check is skipped too: a lock is another process's
+            # live connection, not a corrupt file, and the check answers a lock
+            # with "not corrupt" anyway. Straight to :memory:, with the
+            # shared file left alone (#1919).
+            logger.warning(
+                "Cache open failed (%s), another connection holds the file, not "
+                "retrying or deleting it, falling back to :memory:",
+                exc,
+            )
         else:
             try:
                 return _connect_retrying(db_path)

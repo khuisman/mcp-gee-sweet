@@ -3011,3 +3011,28 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-16) ✅ PASS — PR #1914 QA round 1 (Kit) @ ada96ca2, fresh stdio server from the worktree, OAuth.** 1: `list_sheets` returned the fixture's tabs. 2: `rename_sheet` returned `{"error": "Sheet 'zz-892-no-such-tab' not found"}`, unchanged, not marked `isError`. 3: a 2-entry list, the first the fixture's summary, the second carrying `error`. 4: access log lines in order `"TOOL list_sheets" 200`, `"TOOL rename_sheet" 500`, `"TOOL get_multiple_spreadsheet_summary" 200`. Outside this case's steps, the same run also showed two paths that still log 200 for a returned error (round 1's send-backs): `list_events` on a calendar that doesn't exist returns `[{"error": "<HttpError 404 …>"}]` and `find_in_spreadsheet` on a missing tab returns `[{"error": …}]`, both logged 200; under `ENABLED_TOOLS=default`, `run_tool` with `name="rename_sheet"` on a missing tab returns the same `{"error"}` and logs `"TOOL run_tool" 200`.
 
 **Result (2026-12-16) ✅ PASS — PR #1914 QA round 2 (Kit) @ 481bef16, fresh stdio servers from the worktree, OAuth.** 1–4: as round 1 (`list_sheets` 200, `rename_sheet` 500, `get_multiple_spreadsheet_summary` 200, its second entry carrying `error`). 5: `find_in_spreadsheet` returned `[{"error": "Sheet 'zz-892-no-such-tab' not found"}]` and `list_events` `[{"error": "<HttpError 404 …>"}]`; logged `"TOOL find_in_spreadsheet" 500`, `"TOOL list_events" 500`. 6–7: step 6 as first written ran `run_read_tool` on `list_sheets`, which `default` lists, so the runner refused it ("already one of this server's tools: call it directly", logged 500); corrected this round to `list_revisions`. As corrected: `run_tool` → `{"error": "Sheet 'zz-892-no-such-tab' not found"}` unchanged, `run_read_tool` → the spreadsheet's revisions; log `"TOOL run_tool" 500`, `"TOOL run_read_tool" 200`. Also probed under `ENABLED_TOOLS=default`: `run_read_tool` on `list_calendar_acl` and `get_calendar` for a missing calendar → 500; on `get_multiple_spreadsheet_summary` with one bad ID (per-item error beside data) → 200; `run_tool` on `list_calendar_acl` for a missing calendar → 500.
+
+### TC-I87: a cache file locked by another process falls back to `:memory:` with a warning, and the file survives (issue #1919) ⚠️ local-filesystem ⚠️ requires-fresh-interpreter
+
+**Background:** When the cache DB's open fails with "database is locked", `cache._open` neither retries it (#1891) nor runs the corruption check, and falls back to an in-memory cache. #1895 made that fallback silent; it now logs one warning. The Windows UNC half of #1919 (`file:////server/share/...` in the corruption check's read-only URI) can't be reached on the QA machine and is covered by `tests/test_cache.py::TestOpenDeletesOnlyAnUnusableFile::test_the_read_only_uri_keeps_a_unc_server_out_of_the_authority` and `test_sqlite_accepts_the_unc_uri`.
+
+**Setup**
+- A scratch directory `<scratch>` under `$CLAUDE_JOB_DIR/tmp`, empty.
+- `<scratch>/hold.py`, which creates the DB and holds an exclusive lock on it:
+  `import sqlite3, sys, time; c = sqlite3.connect(sys.argv[1], isolation_level=None); c.execute("CREATE TABLE IF NOT EXISTS t (x)"); c.execute("BEGIN EXCLUSIVE"); print("held", flush=True); time.sleep(120)`
+- An `mcp` SDK `stdio_client` script that spawns `uv run mcp-gee-sweet` from this worktree with `CACHE_DB_PATH=<scratch>/cache.db`, `DEBUG_LEVEL=INFO` and `LOG_FILE=<scratch>/server.log`, calls `list_sheets` with `spreadsheet_id=<spreadsheet_id>` (a QA fixture spreadsheet), and prints the result.
+
+**Action**
+1. Run `python3 <scratch>/hold.py <scratch>/cache.db` in the background and wait for `held`.
+2. While it holds the lock, run the SDK script.
+3. Stop the holder. Run `ls -l <scratch>/cache.db` and `python3 -c "import sqlite3; print(sqlite3.connect('<scratch>/cache.db').execute('SELECT name FROM sqlite_master').fetchall())"`.
+4. Read `<scratch>/server.log`.
+
+**Checks**
+- 2: `list_sheets` returns the fixture's tabs (the in-memory cache serves the call), after roughly 5 s of lock wait.
+- 3: `cache.db` still exists and still holds the holder's table `t`: it was neither deleted nor recreated.
+- 4: exactly one line `Cache open failed (database is locked), another connection holds the file, not retrying or deleting it, falling back to :memory:` per cache opened during the call, and no `deleted and retrying` or `passes quick_check` line. On `develop` before this fix, step 4 shows no `Cache open failed` line at all.
+
+**Cleanup:** stop the holder if it's still running; delete `<scratch>`.
+
+**Result (2026-12-16) ✅ PASS — PR #1923 QA round 1 (Sky) @ 319e4ff0, fresh stdio server from the worktree, OAuth.** 2: `list_sheets` returned the fixture's three tabs (`Sales`, `Notes & Misc`, `Empty`), not `is_error`; the call took 9.5 s end to end, of which the lock wait was about 5.2 s (`_connect` timed alone against the held file in a fresh interpreter: 5.15 s), the rest server start and auth. 3: `cache.db` still present, `0600`, and `sqlite_master` still lists `t`. 4: `server.log` holds exactly one `Cache open failed (database is locked), another connection holds the file, not retrying or deleting it, falling back to :memory:` line (one cache opened during the call), then `"TOOL list_sheets" 200`; no `deleted and retrying` or `passes quick_check` line.
