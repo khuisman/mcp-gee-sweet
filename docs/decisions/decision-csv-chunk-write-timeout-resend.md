@@ -1,7 +1,7 @@
 # Resending a Timed-Out CSV Chunk Write
 
 **Date:** 2026-12-17
-**Status:** proposed (the maintainer decides; then the ticket goes to a lane)
+**Status:** decided 2026-12-17: option B (the maintainer)
 **Issue:** #1616 (review follow-up of PR #1615, #1577)
 **Module:** `src/mcp_gee_sweet/tools/drive/files.py` (`import_csv_to_sheet`)
 
@@ -40,7 +40,7 @@ The one way a resend could hurt is if the original and the resend weren't byte-i
 
 **C. Option B, but also resend on a 5xx and a `ConnectionError`.** The argument that repeating the write is safe is the same for those errors: they're "fate unknown" failures, and `is_rejection` already sorts them with the timeout. Nobody has seen either one on a chunk write, though. Under the project's defect-vs-hardening triage, an unobserved failure doesn't widen a fix by itself. I'm laying it out so the maintainer can choose it, not recommending it. If B ships, C is a one-predicate change whenever a 5xx is seen live.
 
-## Recommendation: B
+## Decision: B
 
 ### What gets resent
 
@@ -88,5 +88,5 @@ If a resend times out too, the stall is still going on. The resends that haven't
 
 - The connection-layer rule and `_timeout_message` (unchanged, above).
 - Making chunks smaller to avoid stalls. #1577 already measured that smaller chunks don't help with a stall at Google.
-- Option C's 5xx and `ConnectionError` resend, unless the maintainer picks it here.
+- Option C's 5xx and `ConnectionError` resend. Not chosen; revisit if one is seen live on a chunk write.
 - The hygiene items folded into #1616 from the review of PR #1640 (#1638): the `_pad_rows` docstring, the 1.36 s figure, the padding-thread sentence in the module docstring and code comment, and the missing refusal-before-padding test. They're on the same ticket but are independent of this decision, and whichever lane takes #1616 does them either way.
