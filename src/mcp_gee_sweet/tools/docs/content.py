@@ -46,7 +46,12 @@ through `regex_search.search_regex`, a child process killed at `REGEX_TIMEOUT_SE
 (#1847): never on the loop or in a thread, since a match holds the GIL. The wait for the
 child is in an anyio thread, at most `_MAX_REGEX_SEARCHES` at once, never in the default
 executor Google API calls use. `regex_search.py` is run by path, isolated (`-I`), so it
-imports only the standard library. `get_doc_structure` surfaces each paragraph's
+imports only the standard library. `get_doc_structure` and `find_in_doc` read with `includeTabsContent=True` and never
+drop a tab silently (#1203): `get_doc_structure` maps one tab (`tabs.select_tab`) and
+reports the rest with `tabs.tab_report`; `find_in_doc` searches every tab unless
+`tab_id` names one, and in a multi-tab document (or with `tab_id`) each match carries
+`tab_id` and `tab_title`, since its offsets are that tab's. A one-tab document read
+without `tab_id` gets the result it got before tabs. `get_doc_structure` surfaces each paragraph's
 `headingId` and `bullet` (`{listId, nestingLevel}`, a top-level item's absent level
 normalized to `0`). Its runs, a table cell's included (`_structure_cell_runs`), are one
 per paragraph element (`_structure_runs`), each with a `type`, its own indices from
@@ -56,7 +61,8 @@ never 0), and its own `textStyle` read through `_structure_run_style`, whatever 
 element's kind: an image's or chip's style is what text inserted beside it takes (#1657,
 #1154), so never hard-code a non-text element's style or skip one. After conversion,
 `_has_pending_anchor_links(content_requests, tables)` gates `_resolve_heading_anchors`,
-which rewrites a `#slug` link to `.../edit?tab=t.0#heading=<headingId>` or strips it
+which rewrites a `#slug` link to `.../edit?tab=<tab>#heading=<headingId>` (the edited
+tab, else the default tab's own ID, `t.0` only when the read names none) or strips it
 when no heading matches confidently: a link to the wrong section is worse than no link
 (`docs/design/heading-anchor-resolution.md`). Its walker,
 `_walk_headings_and_anchor_runs`, must recurse into table cells and carry the offset
@@ -174,6 +180,15 @@ from .markdown_export import _discard_temp_doc
 from .md_to_html import _md_to_html
 from .regex_search import RegexSearchError, find_spans, search_regex
 from .style import _add_or_clear_field, _own_paragraph_spacing_fields, _walk_body_items
+from .tabs import (
+    OptionalTabId,
+    TabScopedDocs,
+    iter_tabs,
+    select_tab,
+    tab_report,
+    tab_scoped_context,
+    tab_summary,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1770,10 +1785,17 @@ async def _resolve_heading_anchors(
     The stripped anchors also go into `stripped_out` before the write is sent, so a
     caller still has them if that write raises after it landed (a timeout).
     """
-    doc = await execute_in_thread(
-        docs_service.documents().get(documentId=doc_id).execute,
-        docs_service,
+    # A heading link names the heading's tab: the edited one, else the default tab,
+    # which isn't t.0 once the document's first tab has been deleted (#1203).
+    doc, _tabs, link_tab = select_tab(
+        await execute_in_thread(
+            docs_service.documents().get(documentId=doc_id, includeTabsContent=True).execute,
+            docs_service,
+        ),
+        None,
     )
+    if isinstance(docs_service, TabScopedDocs):
+        link_tab = docs_service.tab_id
 
     heading_pairs, anchor_runs = _walk_headings_and_anchor_runs(
         doc.get("body", {}).get("content", [])
@@ -1798,7 +1820,7 @@ async def _resolve_heading_anchors(
         if match_idx is not None:
             heading_url = (
                 f"https://docs.google.com/document/d/{doc_id}"
-                f"/edit?tab=t.0#heading={heading_ids[match_idx]}"
+                f"/edit?tab={link_tab or 't.0'}#heading={heading_ids[match_idx]}"
             )
             _add_or_clear_field(text_style, fields, "link", {"url": heading_url})
             resolved.append({"anchor": anchor, "heading": heading_texts[match_idx]})
@@ -2103,8 +2125,7 @@ def register(tool):
         Markdown, .html / .htm files as HTML. The document title defaults to the
         filename without extension if not supplied.
 
-        Images referenced from the file (markdown "![alt](src)" or HTML <img src=...>)
-        are embedded inline the same way create_doc's own content_format='markdown'
+        Images in the file are embedded inline the same way create_doc's own content_format='markdown'
         path handles them — see that tool's docstring for the src conventions, the
         revoke_sharing tradeoff, the auto_downscale size-limit behavior, and the
         alt-text fallback. A relative local image path is relative to the file's own
@@ -2182,6 +2203,7 @@ def register(tool):
         auto_downscale: bool = False,
         allow_no_backup: bool = False,
         folder_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2192,9 +2214,7 @@ def register(tool):
         task list items, and images are all supported. Each table is inserted where it
         appears in the content. In HTML, a line break inside a tag's text is a space, as a
         browser shows it: use <p> or <br> (or Markdown) for line structure. Plain text with
-        no tags at all keeps each line as its own paragraph. Use this to populate a doc
-        created manually in Drive (bypassing
-        service account storage quota limits).
+        no tags at all keeps each line as its own paragraph.
 
         Images are embedded inline the same way create_doc's own content_format='markdown'
         path handles them — see that tool's docstring for the src conventions, the
@@ -2228,6 +2248,8 @@ def register(tool):
             folder_id: Optional Google Drive folder ID to upload local-path images
                 into. Defaults to the server's default folder, else the doc's own
                 folder.
+            tab_id: Optional ID of the one tab to replace ("t.abc123", as in a tab
+                URL's ?tab=). Default: the first tab.
 
         Returns:
             Confirmation with the document ID and web link. Includes "images" (per-image
@@ -2250,7 +2272,7 @@ def register(tool):
             no backup, so it can't be recovered). Content that can't be converted
             leaves the doc unchanged and returns {"error", "docId"}.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         return await _replace_doc_content(
             lc,
             doc_id,
@@ -2276,6 +2298,7 @@ def register(tool):
         auto_downscale: bool = False,
         allow_no_backup: bool = False,
         folder_id: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -2286,8 +2309,7 @@ def register(tool):
         replaces the doc's content as write_doc_content does, keeping the doc's ID,
         URL, permissions, and Drive location.
 
-        Images referenced from the file (markdown "![alt](src)" or HTML <img src=...>)
-        are embedded inline the same way create_doc's own content_format='markdown'
+        Images in the file are embedded inline the same way create_doc's own content_format='markdown'
         path handles them — see that tool's docstring for the src conventions, the
         revoke_sharing tradeoff, the auto_downscale size-limit behavior, and the
         alt-text fallback. A relative local image path is relative to the file's own
@@ -2322,6 +2344,8 @@ def register(tool):
             folder_id: Optional Google Drive folder ID to upload local-path images
                 into. Defaults to the server's default folder, else the doc's own
                 folder.
+            tab_id: Optional ID of the one tab to replace ("t.abc123", as in a tab
+                URL's ?tab=). Default: the first tab.
 
         Returns:
             Confirmation with the document ID and web link. Includes "images" (per-image
@@ -2351,7 +2375,7 @@ def register(tool):
             return source
         content, content_format = source
 
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         return await _replace_doc_content(
             lc,
             doc_id,
@@ -2369,7 +2393,9 @@ def register(tool):
         annotations=ToolAnnotations(title="Get Document Structure", read_only_hint=True),
         default=True,
     )
-    async def get_doc_structure(doc_id: str, ctx: ToolContext = INJECTED) -> dict[str, Any]:
+    async def get_doc_structure(
+        doc_id: str, tab_id: OptionalTabId = None, ctx: ToolContext = INJECTED
+    ) -> dict[str, Any]:
         """
         Return the full structural map of a Google Doc body with element indices.
 
@@ -2379,9 +2405,19 @@ def register(tool):
 
         Args:
             doc_id: The Google Doc file ID.
+            tab_id: Optional ID of the document tab to map, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from this tool's own tabs list. Each
+                tab has its own indices: pass the same tab_id to the edit tools
+                that use them. Default: the document's default (first) tab.
 
         Returns:
-            Dictionary with docId, title, and an elements list. Each element has:
+            Dictionary with docId, title, and an elements list for one tab. For a
+            document with more than one tab, or when tab_id is passed, it also has
+            tabId (the tab mapped) and tabs (every tab's tabId, title, parentTabId
+            — null for a top-level tab — and nestingLevel, child tabs right after
+            their parent); without tab_id it has a note naming the tabs that
+            weren't mapped. Returns {"error"} if the document can't be read, or if
+            tab_id names no tab of the document. Each element has:
             - type: "paragraph" | "table" | "sectionBreak" | "tableOfContents"
             - startIndex, endIndex
             Paragraphs also include namedStyleType, text, headingId (Google's internal
@@ -2414,14 +2450,23 @@ def register(tool):
         Note:
             headingId is the piece needed to build a working in-doc jump link: set
             link_url via style_doc_range to
-            f"https://docs.google.com/document/d/{doc_id}/edit?tab=t.0#heading={heading_id}"
-            — an ordinary URL, no special Link-object field required.
+            f"https://docs.google.com/document/d/{doc_id}/edit?tab={tab}#heading={heading_id}"
+            — an ordinary URL, no special Link-object field required. {tab} is
+            the heading's own tab: its tabId here, or "t.0" when the result has
+            none (a document with one tab).
         """
         lc = ctx.request_context.lifespan_context
         try:
-            doc = await execute_in_thread(
-                lc.docs_service.documents().get(documentId=doc_id).execute,
-                lc.docs_service,
+            # Every tab (#1203): without includeTabsContent the API returns only the
+            # first tab's content, with nothing saying others exist.
+            doc, tabs, read_tab_id = select_tab(
+                await execute_in_thread(
+                    lc.docs_service.documents()
+                    .get(documentId=doc_id, includeTabsContent=True)
+                    .execute,
+                    lc.docs_service,
+                ),
+                tab_id,
             )
         except Exception as e:
             return {"error": str(e)}
@@ -2516,6 +2561,7 @@ def register(tool):
             "docId": doc.get("documentId"),
             "title": doc.get("title"),
             "elements": elements,
+            **tab_report(tabs, read_tab_id, tab_id),
         }
 
     @tool(annotations=ToolAnnotations(title="Find in Document", read_only_hint=True), default=True)
@@ -2526,6 +2572,7 @@ def register(tool):
         case_sensitive: bool = False,
         max_results: int = 50,
         local_path: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
@@ -2539,8 +2586,8 @@ def register(tool):
         lookbehind keeps a URL followed by sentence punctuation (or an
         unmatched closing paren) from swallowing it into the link.
 
-        It searches the body of the doc's first tab, table cells included. Headers,
-        footers, footnotes and other tabs aren't searched. So a preview here can
+        It searches the body of every tab (or the one tab_id names), table cells
+        included. Headers, footers and footnotes aren't searched. So a preview here can
         show fewer matches than replace_doc_text (if it isn't listed, through
         run_tool where available) changes, since that tool covers all of them. The
         two also differ on case: this search ignores it by default, and that tool
@@ -2560,20 +2607,27 @@ def register(tool):
                 existing file at a plain file path is replaced.
                 Same caveat as download_file/download_folder: this path is resolved on the
                 *server's* filesystem, not the caller's.
+            tab_id: Optional ID of the one document tab to search, e.g. "t.abc123"
+                from a tab URL's ?tab=t.abc123. Default: every tab.
 
         Returns:
             List of matches, each with start_index/end_index (document offsets
             usable directly as a style_doc_range range), matched_text, and
-            context (the containing paragraph's full text). A zero-length regex
-            match (e.g. "x*" with no "x" present) is skipped. max_results bounds
-            the match count, not the response size: matched context can still be
-            large. If local_path is set, returns {local_path, doc_id, query,
-            match_count, bytes_written} instead.
+            context (the containing paragraph's full text). In a document with
+            more than one tab, or when tab_id is passed, each match also has
+            tab_id and tab_title: offsets count from the start of that tab, so
+            pass the same tab_id to style_doc_range. Matches come in tab order,
+            child tabs right after their parent. A zero-length regex match (e.g.
+            "x*" with no "x" present) is skipped. max_results bounds the match
+            count, not the response size: matched context can still be large. If
+            local_path is set, returns {local_path, doc_id, query, match_count,
+            bytes_written} instead.
 
-            Returns {"error": ...} when query is an invalid regex, when the
-            Docs API call fails (e.g. doc_id doesn't exist), or when the search
-            runs longer than 5 seconds. The time limit covers every regex search,
-            and a literal search with a long query or a large document. Raises
+            Returns {"error": ...} when tab_id names no tab of the document, when
+            query is an invalid regex, when the Docs API call fails (e.g. doc_id
+            doesn't exist), or when the search runs longer than 5 seconds. The
+            time limit covers every regex search, and a literal search with a
+            long query or a large document. Raises
             ValueError if the response exceeds a safety cap (set by the server's
             MAX_TOOL_RESPONSE_CHARS) and local_path is not set: lower
             max_results, or pass local_path.
@@ -2585,19 +2639,42 @@ def register(tool):
         docs_service = lc.docs_service
 
         try:
+            # Every tab (#1203): without includeTabsContent the API returns only the
+            # first tab's content, with nothing saying others exist.
             doc = await execute_in_thread(
-                docs_service.documents().get(documentId=doc_id).execute,
+                docs_service.documents().get(documentId=doc_id, includeTabsContent=True).execute,
                 docs_service,
             )
+            # (tab ID, tab title, body) for each tab searched. The tab is None for a
+            # one-tab document searched without tab_id, whose matches are as before tabs.
+            all_tabs = iter_tabs(doc)
+            if tab_id is not None:
+                tab_doc, summaries = select_tab(doc, tab_id)[:2]
+                title = next(t["title"] for t in summaries if t["tabId"] == tab_id)
+                bodies = [(tab_id, title, tab_doc.get("body", {}))]
+            elif len(all_tabs) > 1:
+                bodies = [
+                    (
+                        tab_summary(tab)["tabId"],
+                        tab_summary(tab)["title"],
+                        (tab.get("documentTab") or {}).get("body", {}),
+                    )
+                    for tab in all_tabs
+                ]
+            else:
+                bodies = [(None, None, select_tab(doc, None)[0].get("body", {}))]
         except Exception as e:
             return {"error": str(e)}
 
         paragraphs: list[tuple[str, list[int]]] = []
+        paragraph_tabs: list[tuple[str | None, str | None]] = []
 
         def paragraph_texts() -> Iterator[str]:
-            for paragraph in _collect_doc_paragraphs(doc.get("body", {}).get("content", [])):
-                paragraphs.append(paragraph)
-                yield paragraph[0]
+            for body_tab_id, body_tab_title, body in bodies:
+                for paragraph in _collect_doc_paragraphs(body.get("content", [])):
+                    paragraphs.append(paragraph)
+                    paragraph_tabs.append((body_tab_id, body_tab_title))
+                    yield paragraph[0]
 
         flags = 0 if case_sensitive else re.IGNORECASE
         if regex:
@@ -2654,14 +2731,17 @@ def register(tool):
         results: list[dict[str, Any]] = []
         for para, start_char, end_char in spans:
             para_text, para_indices = paragraphs[para]
-            results.append(
-                {
-                    "start_index": para_indices[start_char],
-                    "end_index": para_indices[end_char - 1] + utf16_len(para_text[end_char - 1]),
-                    "matched_text": para_text[start_char:end_char],
-                    "context": para_text.rstrip("\n"),
-                }
-            )
+            match: dict[str, Any] = {
+                "start_index": para_indices[start_char],
+                "end_index": para_indices[end_char - 1] + utf16_len(para_text[end_char - 1]),
+                "matched_text": para_text[start_char:end_char],
+                "context": para_text.rstrip("\n"),
+            }
+            match_tab_id, match_tab_title = paragraph_tabs[para]
+            if match_tab_id is not None:
+                match["tab_id"] = match_tab_id
+                match["tab_title"] = match_tab_title
+            results.append(match)
 
         if local_path:
             return await write_capped_result_to_disk(

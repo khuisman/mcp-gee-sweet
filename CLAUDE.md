@@ -55,6 +55,7 @@ Each entry below is a map: what a module owns, plus the rules that span modules.
   - `docs/content.py` — `create_doc`, `write_doc_content`, `create_doc_from_file`, `update_doc_from_file`, `get_doc_structure`, `find_in_doc`, and the conversion and image pipeline they share.
   - `docs/images.py` — `insert_inline_image`, `insert_local_images`, image size checks and downscaling, and `ImageShareLifecycle`, the one temporary-share lifecycle for an image-embedding edit.
   - `docs/anchors.py` — `#slug` heading-anchor resolution.
+  - `docs/tabs.py` — document tabs and the tab tools (`add_doc_tab`, `rename_doc_tab`, `delete_doc_tab`). **A Docs tool that takes a `tab_id` for the tab it works in passes it to `tab_scoped_context`**, except the read tools `get_doc_structure`, `find_in_doc` and `get_doc_as_markdown`, which pick the tab with `select_tab` and report tabs with `tab_report`.
   - `docs/editing.py` — text-range editing tools. `docs/tables.py` — table tools (`insert_doc_table`, `insert_table_row_or_column`, `delete_table_row_or_column`, `merge_table_cells`). `docs/layout.py` — headers and footers. `docs/named_ranges.py` — named ranges.
   - `docs/style.py` — text and table-cell styling, bullets, `get_doc_theme`, `apply_theme`.
   - `docs/doc_to_ast.py` / `docs/ast_to_markdown.py` / `docs/markdown_export.py` — the read side behind `get_doc_as_markdown`.

@@ -106,6 +106,7 @@ from ..drive.transfer import _upload_local_file
 from ..http_errors import is_storage_quota_error
 from ..params import NullableRef
 from .indices import _collect_doc_paragraphs, utf16_len
+from .tabs import OptionalTabId, tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -1083,6 +1084,7 @@ def register(tool):
         height: float | None = None,
         auto_downscale: bool = False,
         revoke_sharing: bool = True,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -1130,6 +1132,8 @@ def register(tool):
                 that was already link-shared before the call (e.g. inherited from its
                 folder) keeps its link and is reported with already_shared: true.
                 Ignored for a uri source, which is never shared.
+            tab_id: Optional ID of the tab to edit ("t.abc123", as in a tab URL's
+                ?tab=; get_doc_structure lists them). Default: the first tab.
 
         Returns:
             Confirmation with docId and the insertion index. With drive_file_id it
@@ -1148,7 +1152,7 @@ def register(tool):
         if uri and drive_file_id:
             return {"error": "Provide only one of uri or drive_file_id, not both"}
 
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         lifecycle = ImageShareLifecycle(lc, doc_id, revoke_sharing=revoke_sharing)
         if drive_file_id:
             # Held from before the metadata read, whose permissionIds decide
@@ -1183,6 +1187,7 @@ def register(tool):
         folder_id: NullableRef = None,
         revoke_sharing: bool = True,
         auto_downscale: bool = False,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -1192,9 +1197,7 @@ def register(tool):
 
         Typical flow: write doc content with a unique plain-text placeholder per
         image (e.g. "IMGMARKERONE") via create_doc/write_doc_content/insert_doc_text,
-        then call this tool once with the marker → local file mapping. Collapses the
-        N manual upload/find/insert/delete round trips a multi-image doc would
-        otherwise need into a single call.
+        then call this tool once with the marker → local file mapping.
 
         For each image: uploads the local file to Drive, shares it as
         anyone-with-link/reader (required: the Docs backend fetches inline images
@@ -1238,6 +1241,8 @@ def register(tool):
                 images in the same call are unaffected. Set True to instead resize an
                 oversized image and upload the resized copy (the local file on disk
                 is never modified); that outcome's entry gets downscaled: true.
+            tab_id: Optional ID of the tab to edit ("t.abc123", as in a tab URL's
+                ?tab=; get_doc_structure lists them). Default: the first tab.
 
         Returns:
             Dictionary with docId and results — a list of per-image outcomes in the
@@ -1254,7 +1259,7 @@ def register(tool):
             failure after the underlying Drive file was already created also carries
             fileId — the upload itself succeeded even though the share didn't.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         docs_service = lc.docs_service
         drive_service = lc.drive_service
         target_folder_id = folder_id or lc.folder_id

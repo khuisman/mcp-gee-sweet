@@ -17,6 +17,7 @@ from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
 from .invalidation import doc_invalidating
+from .tabs import OptionalTabId, tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,7 @@ def register(tool):
         name: str,
         start_index: int,
         end_index: int | None = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -85,8 +87,8 @@ def register(tool):
 
         Not a Docs bookmark: nothing can link to a named range, and it doesn't
         appear in the Docs UI. To link to a spot, link to a heading: its URL is
-        …/edit?tab=t.0#heading=<headingId>, with the headingId from
-        get_doc_structure.
+        …/edit?tab=<tabId>#heading=<headingId>, with the heading's tab and
+        headingId from get_doc_structure (t.0 when it reports no tabId).
 
         No tool in this server reads or uses named ranges; they're for other
         Docs API clients, which can find the range by name without tracking raw
@@ -101,6 +103,11 @@ def register(tool):
             start_index: Start of the range (inclusive).
             end_index: End of the range (exclusive). If omitted, the range is the
                 single character at start_index (end_index = start_index + 1).
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId, namedRangeId, name, startIndex, endIndex.
@@ -111,7 +118,7 @@ def register(tool):
         """
         if end_index is None:
             end_index = start_index + 1
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         result = await _create_named_range(
             lc.docs_service, lc.doc_cache, doc_id, name, start_index, end_index
         )

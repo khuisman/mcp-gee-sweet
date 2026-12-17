@@ -1081,8 +1081,9 @@ MAX_DOCUMENT_BYTES = 1_000_000
 
 
 class DocContentCache(_BaseCache):
-    """Caches get_doc_as_markdown's Docs API document resource, under
-    `<file_id>:document` (`get_document`/`store_document`, #1527).
+    """Caches get_doc_as_markdown's Docs API document resource, every tab's content
+    included, under `<file_id>:document-tabs` (`get_document`/`store_document`,
+    #1527, #1203).
     `mark_dirty(file_id)` marks every entry under `<file_id>:`, and the bare
     `<file_id>` key too (below)."""
 
@@ -1152,8 +1153,11 @@ class DocContentCache(_BaseCache):
 
 
 def _document_key(file_id: str) -> str:
-    """DocContentCache's key for get_doc_as_markdown's document resource."""
-    return f"{file_id}:document"
+    """DocContentCache's key for get_doc_as_markdown's document resource, read with
+    every tab's content (#1203). Not `<file_id>:document`, where a server from before
+    tabs stored a resource holding only the first tab, which a read must never serve
+    as the whole document."""
+    return f"{file_id}:document-tabs"
 
 
 class CalendarCache(_BaseCache):

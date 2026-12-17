@@ -54,6 +54,7 @@ from .style import (
     _text_style_and_fields,
     _write_error,
 )
+from .tabs import OptionalTabId, tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -177,6 +178,7 @@ def register(tool):
     async def insert_doc_text(
         doc_id: str,
         insertions: list[dict],
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -198,6 +200,11 @@ def register(tool):
                     (the headerId / footerId returned by create_header_or_footer;
                     if it isn't listed, through run_tool where available).
                     Omit to insert into the document body.
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId and count of insertions applied. When text goes
@@ -205,7 +212,7 @@ def register(tool):
             writers leave after a doc's final table, that text gets the doc's normal
             line spacing back, and the result's trailingParagraphReset is true.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         if not insertions:
             return {"error": "insertions list is empty"}
         try:
@@ -243,6 +250,7 @@ def register(tool):
     async def delete_doc_range(
         doc_id: str,
         deletions: list[dict],
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -259,6 +267,11 @@ def register(tool):
             deletions: List of {"start_index": int, "end_index": int}.
                 The range [start_index, end_index) is deleted (end_index is exclusive).
                 Do not include the document's final newline (last endIndex - 1).
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId and count of deletions applied.
@@ -276,7 +289,7 @@ def register(tool):
             through run_tool where available) rather than assuming the original
             style survived.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         if not deletions:
             return {"error": "deletions list is empty"}
         try:
@@ -329,8 +342,8 @@ def register(tool):
         pair's find text is replaced again. To swap two strings, go through a
         placeholder that occurs nowhere else. If any pair fails, none is applied.
 
-        find_in_doc searches less of a doc: only the first tab's body, ignoring
-        case by default. A find_in_doc preview can show fewer matches than this
+        find_in_doc searches less of a doc: each tab's body, without headers,
+        footers or footnotes, ignoring case by default. A find_in_doc preview can show fewer matches than this
         tool replaces, so read the occurrence counts it returns.
 
         Args:
@@ -407,6 +420,7 @@ def register(tool):
     async def insert_page_break(
         doc_id: str,
         index: int,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -417,11 +431,16 @@ def register(tool):
         Args:
             doc_id: The Google Doc file ID.
             index: Document body index where the page break should be inserted.
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId and the insertion index.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
 
         try:
             with doc_invalidating(lc.doc_cache, doc_id):
@@ -446,6 +465,7 @@ def register(tool):
         index: int,
         lines: list[dict],
         named_style_type: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -510,6 +530,11 @@ def register(tool):
                 updateParagraphStyle semantics, this covers the entire paragraph
                 touched by the insert, not just the newly-inserted span):
                 NORMAL_TEXT, HEADING_1 … HEADING_6, TITLE, SUBTITLE.
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId, start_index, end_index (the inserted block's
@@ -517,7 +542,7 @@ def register(tool):
             per line, usable directly with style_doc_range for any styling beyond
             what this call already applied.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
 
         if not lines:
             return {"error": "lines list is empty"}

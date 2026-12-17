@@ -16,7 +16,11 @@ Rules a change to this module must keep. Read them before changing its behavior.
 The read side is `get_doc_as_markdown`, with opt-in `include_comments` for non-resolved
 comments via the Drive `comments` resource. `get_doc_as_markdown` reads the document
 through the doc cache (`markdown_export._read_document`, #1527), which holds the raw
-`documents().get()` resource, so conversion and comments run on every call. Under
+`documents().get(includeTabsContent=True)` resource, every tab's content included, so
+conversion and comments run on every call. It exports one tab, picked with
+`tabs.select_tab` and reported with `tabs.tab_report` (#1203): never read without
+`includeTabsContent`, which returns the first tab alone with nothing saying others exist,
+and never cache such a resource under `cache._document_key`. Under
 `CACHE_VALIDATE_MODIFIED_TIME` an entry is served only while the Docs API's `revisionId`
 matches the one it was stored at, never against Drive's `modifiedTime`, which lags a
 Docs edit by minutes and missed edits made outside this server (PR #1548 QA round 1). An
@@ -61,6 +65,7 @@ from .anchors import _github_style_slugify, _slugs_with_dedup
 from .ast import BulletItem, Heading, NamedBlock, Run
 from .ast_to_markdown import ast_to_markdown
 from .doc_to_ast import _paragraph_to_node, document_to_ast
+from .tabs import OptionalTabId, iter_tabs, select_tab, tab_report
 
 logger = logging.getLogger(__name__)
 
@@ -326,9 +331,18 @@ async def export_doc_revision_markdown(
     return result
 
 
+def _has_inline_objects(document: dict) -> bool:
+    """Whether any tab of `document` (or the document itself, read without tabs)
+    holds an image, whose URLs expire."""
+    return bool(document.get("inlineObjects")) or any(
+        (tab.get("documentTab") or {}).get("inlineObjects") for tab in iter_tabs(document)
+    )
+
+
 async def _read_document(lc, doc_id: str) -> dict:
-    """The Docs API document resource for get_doc_as_markdown, from the doc cache
-    when it holds a current one (#1527), else fetched and stored.
+    """The Docs API document resource for get_doc_as_markdown, every tab's content
+    included (#1203), from the doc cache when it holds a current one (#1527), else
+    fetched and stored.
 
     When CACHE_VALIDATE_MODIFIED_TIME is on, a cached document is served only if
     the Docs API still reports the revisionId it was stored at. Not Drive's
@@ -362,14 +376,16 @@ async def _read_document(lc, doc_id: str) -> dict:
     # fetch, so an edit's mark_dirty landing during it stops the pre-edit document
     # being stored over it (#1032).
     epoch = doc_cache.snapshot_epoch()
+    # Every tab's content (#1203): without includeTabsContent the API returns only the
+    # first tab, with nothing saying others exist. The caller picks a tab (select_tab).
     document = await execute_in_thread(
-        docs_service.documents().get(documentId=doc_id).execute,
+        docs_service.documents().get(documentId=doc_id, includeTabsContent=True).execute,
         docs_service,
     )
     doc_cache.store_document(
         doc_id,
         document,
-        max_age=_IMAGE_DOCUMENT_MAX_AGE if document.get("inlineObjects") else _REVISION_ID_MAX_AGE,
+        max_age=_IMAGE_DOCUMENT_MAX_AGE if _has_inline_objects(document) else _REVISION_ID_MAX_AGE,
         epoch=epoch,
     )
     return document
@@ -384,6 +400,7 @@ def register(tool):
         doc_id: str,
         include_comments: bool = False,
         local_path: NullableRef = None,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -407,16 +424,27 @@ def register(tool):
                 instead of returning it inline. The file holds the raw Markdown
                 text (UTF-8), byte-identical to the inline markdown field,
                 including the comments section when include_comments is True.
-                A directory path writes <doc_id>.md inside it; a path ending in
+                A directory path writes <doc_id>.md inside it (<doc_id>_<tab_id>.md
+                with tab_id); a path ending in
                 '/' is a directory, created if missing. A file in place of a parent
                 directory, or at a path ending in '/', raises ValueError; an existing
                 file at a plain file path is replaced.
                 Bypasses the response-size cap.
+            tab_id: Optional ID of the document tab to export, e.g. "t.abc123"
+                from a tab URL's ?tab=t.abc123, or from this tool's own tabs
+                list. Default: the document's default (first) tab.
 
         Returns:
             Dictionary with doc_id, title, and markdown (the full Markdown
             text) — or {local_path, doc_id, title, bytes_written} if local_path
-            is set. Returns {"error"} if the document can't be read. The
+            is set. One tab is exported. For a document with more than one tab,
+            or when tab_id is passed, the result also has tab_id (the tab
+            exported) and tabs (every tab's tabId, title, parentTabId and
+            nestingLevel, child tabs right after their parent); without tab_id
+            it has a note naming the tabs that weren't exported. A document with
+            one tab, read without tab_id, returns only the fields above.
+            Returns {"error"} if the document can't be read, or if tab_id names
+            no tab of the document. The
             document is cached, comments aside, which are read on every call;
             call refresh_cache(doc_id=doc_id) to invalidate, or
             refresh_cache() to clear all caches (refresh_cache if it isn't listed,
@@ -434,9 +462,7 @@ def register(tool):
               expires (roughly 30 minutes) — re-export if the Markdown is
               consumed well after generation. A cached document with images is
               reused for at most 15 minutes, so its URLs have about 15 left.
-            - Only the document's default tab is read (matches
-              get_doc_structure's existing scope) — multi-tab documents are
-              out of scope.
+            - One tab per call: pass tab_id for each other tab in the tabs list.
             - namedStyleType TITLE/SUBTITLE map to H1/H2; Markdown has no
               equivalent to Docs' distinct Title/Subtitle paragraph styles.
             - Merged table cells (colspan/rowspan) render best-effort: GFM
@@ -448,9 +474,10 @@ def register(tool):
             check_write(local_path)
         lc = ctx.request_context.lifespan_context
         try:
-            document = await _read_document(lc, doc_id)
+            document, tabs, read_tab_id = select_tab(await _read_document(lc, doc_id), tab_id)
         except Exception as e:
             return {"error": str(e)}
+        tab_fields = tab_report(tabs, read_tab_id, tab_id, id_key="tab_id")
 
         nodes = document_to_ast(document)
 
@@ -463,14 +490,15 @@ def register(tool):
             "doc_id": doc_id,
             "title": document.get("title"),
             "markdown": markdown,
+            **tab_fields,
         }
 
         if local_path:
             return await write_capped_result_to_disk(
                 markdown,
                 local_path,
-                default_filename=f"{doc_id}.md",
-                manifest_extra={"doc_id": doc_id, "title": result["title"]},
+                default_filename=f"{doc_id}.md" if tab_id is None else f"{doc_id}_{tab_id}.md",
+                manifest_extra={"doc_id": doc_id, "title": result["title"], **tab_fields},
             )
 
         enforce_response_size_cap(result, tool_name="get_doc_as_markdown")

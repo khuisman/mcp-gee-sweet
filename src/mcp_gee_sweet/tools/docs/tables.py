@@ -5,6 +5,7 @@ from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
 from .invalidation import doc_invalidating
+from .tabs import OptionalTabId, tab_scoped_context
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,7 @@ def register(tool):
         index: int,
         rows: int,
         columns: int,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -125,6 +127,11 @@ def register(tool):
                 endIndex of the paragraph before the intended location).
             rows: Number of table rows.
             columns: Number of table columns.
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             precedingParagraphIndex (= index), tableStartIndex (= index + 1),
@@ -133,7 +140,7 @@ def register(tool):
             To fully delete the table later, delete the range
             [precedingParagraphIndex, tableEndIndex] in one call.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         try:
             with doc_invalidating(lc.doc_cache, doc_id):
                 await execute_in_thread(
@@ -212,6 +219,7 @@ def register(tool):
         table_start_index: int,
         index: int,
         after: bool = True,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -227,12 +235,17 @@ def register(tool):
             index: Zero-based index of the row or column to insert next to.
             after: If True (default), insert below the row or to the right of the
                 column. If False, insert above the row or to the left of the column.
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId, table_start_index, dimension, and the index used.
         """
         error = await _insert_table_dimension(
-            ctx.request_context.lifespan_context,
+            tab_scoped_context(ctx.request_context.lifespan_context, tab_id),
             doc_id,
             dimension,
             table_start_index,
@@ -254,6 +267,7 @@ def register(tool):
         dimension: Literal["row", "column"],
         table_start_index: int,
         index: int,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -267,12 +281,21 @@ def register(tool):
             dimension: "row" to delete a row, "column" to delete a column.
             table_start_index: The startIndex of the table (from get_doc_structure).
             index: Zero-based index of the row or column to delete.
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId, table_start_index, dimension, and the deleted index.
         """
         error = await _delete_table_dimension(
-            ctx.request_context.lifespan_context, doc_id, dimension, table_start_index, index
+            tab_scoped_context(ctx.request_context.lifespan_context, tab_id),
+            doc_id,
+            dimension,
+            table_start_index,
+            index,
         )
         if error:
             return error
@@ -291,6 +314,7 @@ def register(tool):
         column_index: int,
         row_span: int = 1,
         column_span: int = 1,
+        tab_id: OptionalTabId = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -309,12 +333,17 @@ def register(tool):
             column_index: Zero-based column of the merge range's top-left cell.
             row_span: Number of rows the merged cell should span (default 1).
             column_span: Number of columns the merged cell should span (default 1).
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
 
         Returns:
             Confirmation with docId, table_start_index, row_index, column_index,
             row_span, and column_span.
         """
-        lc = ctx.request_context.lifespan_context
+        lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         try:
             with doc_invalidating(lc.doc_cache, doc_id):
                 await execute_in_thread(
