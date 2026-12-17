@@ -1483,6 +1483,7 @@ Environmental: needs the SA identity plus a personal-Drive folder / a Content-ma
 <p><strong>Checks</strong>
 - <code>list_files</code> includes 'QA-Cache-Check'
 - Confirms <code>drive_folder_cache.mark_dirty</code> fired after creation</p>
+<p><strong>Cleanup:</strong> trash 'QA-Cache-Check' (#886).</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 Created 'QA-Cache-Check' in FOLDER_ID; immediately visible in list_files(FOLDER_ID) with no manual refresh — folder cache mark_dirty confirmed.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1491,6 +1492,7 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <code>kai-oauth</code> (OAuth): <code>create_spreadsheet("QA-Cache-Check")</code> logged <code>Marked drive folder cache dirty</code>; next <code>list_files</code> re-fetched (<code>Cached 8 files</code>) and listed it. File trashed.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard H on <code>mcp-gee-sweet-ash</code></strong> — With the run-folder listing already cached (3 files), created 'QA-Cache-Check' there; the next <code>list_files</code> listed it with no refresh_cache, so the folder listing was invalidated.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on <code>mcp-gee-sweet-kai-oauth</code></strong> — Run-folder listing cached first (1 file, then QA-Create-Explicit added); created 'QA-Cache-Check' in the run folder and the next <code>list_files</code> listed it (3 files) with no refresh_cache.</p>
+<p><strong>Result (2026-12-17) ✅ PASS — PR #1924 QA round 1 (Rio) @ 9308d20f, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — <code>create_spreadsheet</code> in FOLDER_ID; the next <code>list_files(FOLDER_ID)</code> included 'QA-Cache-Check'. New Cleanup run: trashed.</p>
 <hr />
 <h3 id="tc-d06-resulting-spreadsheet-has-expected-title-requires-oauth">TC-D06: Resulting spreadsheet has expected title ⚠️ requires-oauth<a class="headerlink" href="#tc-d06-resulting-spreadsheet-has-expected-title-requires-oauth" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong></p>
@@ -1864,6 +1866,7 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <p><strong>Checks</strong>
 - New spreadsheet appears in <code>list_files</code> results
 - Confirms <code>drive_folder_cache.mark_dirty</code> fires after <code>create_spreadsheet</code></p>
+<p><strong>Cleanup:</strong> trash 'QA-ListFilesCache' (#886).</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 Created 'QA-ListFilesCache' in FOLDER_ID; immediately present in list_files(FOLDER_ID) with no manual refresh — folder cache mark_dirty fired after create_spreadsheet.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1872,6 +1875,7 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.</p>
 <code>kai-oauth</code> (OAuth): warm listing, then <code>create_spreadsheet</code> logged <code>Marked drive folder cache dirty</code>, and the next <code>list_files</code> re-fetched (<code>Cached 7 files</code>) with the new file listed. File trashed.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard H on <code>mcp-gee-sweet-ash</code></strong> — Warm listing (4 files), then <code>create_spreadsheet('QA-ListFilesCache')</code> in the run folder; next <code>list_files</code> listed it (5 files) with no manual refresh.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on <code>mcp-gee-sweet-kai-oauth</code></strong> — Warm run-folder listing (3 files), then <code>create_spreadsheet('QA-ListFilesCache')</code> in the run folder; the next identical <code>list_files</code> listed it (4 files) with no manual refresh.</p>
+<p><strong>Result (2026-12-17) ✅ PASS — PR #1924 QA round 1 (Rio) @ 9308d20f, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — <code>create_spreadsheet</code> in FOLDER_ID; the next <code>list_files(FOLDER_ID)</code> included 'QA-ListFilesCache'. New Cleanup run: trashed.</p>
 <hr />
 <h3 id="tc-d236-md5_checksum-present-for-a-binary-file-null-for-a-google-workspace-file-issue-274-local-filesystem">TC-D236: md5_checksum present for a binary file, null for a Google Workspace file (issue #274) ⚠️ local-filesystem<a class="headerlink" href="#tc-d236-md5_checksum-present-for-a-binary-file-null-for-a-google-workspace-file-issue-274-local-filesystem" title="Permanent link">&para;</a></h3>
 <p><strong>Background:</strong> <code>list_files</code> now surfaces Drive's <code>md5Checksum</code> field so callers can diff content directly instead of inferring change from <code>modifiedTime</code> alone, which upload paths like <code>upload_local_file</code> don't always keep in sync with actual content (see <code>drive_transfer.md</code> TC-D226's follow-up finding). <code>{FOLDER_ID}</code> already contains both <code>{SPREADSHEET_ID}</code> and <code>{DOC_ID}</code> (per <code>setup.md</code>), so no new Workspace fixture needs creating here.</p>

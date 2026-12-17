@@ -1439,6 +1439,7 @@ Run 2 (ash).</p>
 - Doc created with correct title
 - Open the doc in a browser: heading renders as H1, bullets render as a list
 - Confirms the <code>create_doc</code> bug fix: uses <code>_html_to_doc_requests</code>, not <code>_html_to_text</code></p>
+<p><strong>Cleanup:</strong> trash 'QA-Formatted-Doc' once the browser check is done (#886).</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 HTML converted correctly: HEADING_1 "Main Title", paragraph "A paragraph.", bullets "Item A"/"Item B" as list items (get_doc_structure confirmed). Trashed.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1447,6 +1448,7 @@ Run 2 (ash).</p>
 <code>kai-oauth</code>: create_doc with the h1/p/ul HTML: HEADING_1 "Main Title", NORMAL_TEXT "A paragraph.", "Item A"/"Item B" as bullets sharing one listId. Trashed.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on <code>kai-oauth</code></strong> — HEADING_1 "Main Title", NORMAL_TEXT "A paragraph.", "Item A"/"Item B" bulleted on one listId (kix.ax89oweewshm), nestingLevel 0. Trashed.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on <code>kai-oauth</code></strong> — HEADING_1 "Main Title" 1–12, NORMAL_TEXT "A paragraph.", "Item A"/"Item B" bulleted on one listId (kix.9boyk0lm9fjj) nestingLevel 0.</p>
+<p><strong>Result (2026-12-17) ✅ PASS — PR #1924 QA round 1 (Rio) @ 9308d20f, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — created in the Shared Drive root; <code>get_doc_structure</code>: HEADING_1 "Main Title", NORMAL_TEXT paragraph, "Item A"/"Item B" bulleted at nesting 0. New Cleanup run: trashed.</p>
 <hr />
 <h3 id="tc-d09-create-with-a-link-requires-oauth">TC-D09: Create with a link ⚠️ requires-oauth<a class="headerlink" href="#tc-d09-create-with-a-link-requires-oauth" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong></p>
@@ -1491,6 +1493,7 @@ Run 2 (ash).</p>
 <p><strong>Checks</strong>
 - <code>list_files</code> includes 'QA-DocCache'
 - Confirms <code>drive_folder_cache.mark_dirty</code> fires after doc creation</p>
+<p><strong>Cleanup:</strong> trash 'QA-DocCache' (#886).</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 list_files(FOLDER_ID) included QA-DocCache after create. Trashed.</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
@@ -1499,6 +1502,7 @@ Run 2 (ash).</p>
 <code>kai-oauth</code>: Listed the run folder (primes the cache), then create_doc "QA-DocCache" in it, then list_files: QA-DocCache is present. Trashed.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on <code>kai-oauth</code></strong> — Listed the run folder first (primes cache, 6 files), then create_doc "QA-DocCache" in it, then list_files (unfiltered, same key): QA-DocCache present (7 files). Trashed.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on <code>kai-oauth</code></strong> — list_files(run folder) primed the cache with 4 docs; create_doc "QA-DocCache" in it; list_files again (same key) shows QA-DocCache (5 docs).</p>
+<p><strong>Result (2026-12-17) ✅ PASS — PR #1924 QA round 1 (Rio) @ 9308d20f, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — created in FOLDER_ID; the next <code>list_files(FOLDER_ID)</code> included 'QA-DocCache'. New Cleanup run: trashed.</p>
 <hr />
 <h3 id="tc-d12-long-content-requires-oauth">TC-D12: Long content ⚠️ requires-oauth<a class="headerlink" href="#tc-d12-long-content-requires-oauth" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong></p>
