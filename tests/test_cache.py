@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import time
+from pathlib import PureWindowsPath
 from types import SimpleNamespace
 
 import pytest
@@ -969,10 +970,11 @@ class TestOpenDeletesOnlyAnUnusableFile:
         finally:
             conn.close()
 
-    def test_a_locked_open_is_not_retried(self, tmp_path, monkeypatch):
+    def test_a_locked_open_is_not_retried(self, tmp_path, monkeypatch, caplog):
         # #1891 item 3: _connect already waits locks out (busy_timeout,
         # _enable_wal's own 5 s retry); retrying "locked" here stacked the
-        # waits to ~20 s on the event loop.
+        # waits to ~20 s on the event loop. #1919: the fallback still says so
+        # in the log — #1895 made it silent.
         db = str(tmp_path / "shared.db")
         real_connect = cache_module._connect
         attempts = {"n": 0}
@@ -984,14 +986,57 @@ class TestOpenDeletesOnlyAnUnusableFile:
             raise sqlite3.OperationalError("database is locked")
 
         monkeypatch.setattr(cache_module, "_connect", always_locked)
-        try:
-            fallback = _open(db)
-        finally:
-            assert attempts["n"] == 1, "the locked open was retried past _connect's own waits"
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            try:
+                fallback = _open(db)
+            finally:
+                assert attempts["n"] == 1, "the locked open was retried past _connect's own waits"
         try:
             assert fallback.execute("PRAGMA database_list").fetchone()[2] == ""
         finally:
             fallback.close()
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert any(
+            "database is locked" in m and "falling back to :memory:" in m for m in warnings
+        ), warnings
+
+    def test_the_read_only_uri_keeps_a_unc_server_out_of_the_authority(self):
+        # #1919: as_uri() puts a UNC path's server in the URI authority, which
+        # SQLite rejects ("invalid uri authority"), so the corruption check
+        # read every file on a network share as not corrupt.
+        unc = PureWindowsPath(r"\\server\share\dir\cache.db")
+        assert cache_module._read_only_uri_for(unc) == (
+            "file:////server/share/dir/cache.db?mode=ro"
+        )
+        drive = PureWindowsPath(r"C:\Users\a b\cache#1.db")
+        assert cache_module._read_only_uri_for(drive) == (
+            "file:///C:/Users/a%20b/cache%231.db?mode=ro"
+        )
+
+    def test_sqlite_accepts_the_unc_uri(self):
+        # SQLite parses the empty-authority form and only fails to find the
+        # file here; the as_uri() form fails at the URI itself. Run on any OS:
+        # it checks SQLite's URI parser, not a Windows share.
+        uri = cache_module._read_only_uri_for(PureWindowsPath(r"\\server\share\cache.db"))
+        with pytest.raises(sqlite3.OperationalError) as exc_info:
+            sqlite3.connect(uri, uri=True)
+        assert "authority" not in str(exc_info.value)
+        with pytest.raises(sqlite3.OperationalError, match="authority"):
+            sqlite3.connect("file://server/share/cache.db?mode=ro", uri=True)
+
+    def test_the_read_only_uri_opens_a_posix_path(self, tmp_path):
+        db = str(tmp_path / "with space#and?marks.db")
+        conn = sqlite3.connect(db)
+        conn.execute("CREATE TABLE t (x)")
+        conn.commit()
+        conn.close()
+        ro = sqlite3.connect(cache_module._read_only_uri(db), uri=True)
+        try:
+            assert ro.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+            with pytest.raises(sqlite3.OperationalError, match="readonly"):
+                ro.execute("CREATE TABLE u (x)")
+        finally:
+            ro.close()
 
     def test_the_corruption_check_is_read_only(self, tmp_path):
         # #1891 item 1: the check opens mode=ro and answers "not corrupt" for
