@@ -1904,7 +1904,10 @@ subject and reused. <code>send</code> refuses any recipient except the two mailb
 <li>Gmail's spam filter junks some sender mail; seen live 2026-09-26 for <code>plain</code>,
   <code>attachments</code>, and <code>large-body</code>. The second <code>seed</code> moves every sent fixture back to
   <code>INBOX</code>. Rerun <code>seed</code> if a later <code>status</code> or case finds one in Spam again.</li>
-<li>The <code>trash</code> fixture expires after Gmail's 30-day trash retention. <code>seed</code> re-inserts it.</li>
+<li>Gmail deletes mail in Spam and Trash after 30 days, so the <code>spam</code> and <code>trash</code> fixtures
+  expire about a month after each <code>seed</code>: <code>status</code> then lists them as <code>missing</code>, and
+  TC-GM35 can't run. <code>seed</code> re-inserts them (#1420). It writes <code>.env</code>, so run it from the
+  session that owns the slot (Aziz, in a release pass), never from a shard.</li>
 </ul>
 <p><code>inspect</code> prints the raw Gmail part tree of every fixture: MIME type, size, and whether the
 body arrives as inline <code>data</code> or by <code>attachmentId</code>. This is the ground truth for
