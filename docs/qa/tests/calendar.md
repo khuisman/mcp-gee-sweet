@@ -1099,7 +1099,7 @@ create_event with attendees gives 403 forbiddenForServiceAccounts under SA.
 
 ### TC-CAL18: Recurring event instance
 
-**Setup:** this case runs before TC-CAL36, so it creates its own series: `create_event(calendar_id={CALENDAR_ID}, summary="QA-CAL18-Series", start="2026-08-03T09:00:00-07:00", end="2026-08-03T09:30:00-07:00", recurrence=["RRULE:FREQ=WEEKLY;COUNT=3"])`. Record its `id` as `{SERIES}`. Don't rely on a series an earlier run left behind: cleanups now delete them (#886).
+**Setup:** this case runs before TC-CAL36, so it creates its own series: `create_event(calendar_id={CALENDAR_ID}, summary="QA-CAL18-Series", start="2030-06-03T09:00:00-07:00", end="2030-06-03T09:30:00-07:00", timezone="America/Los_Angeles", recurrence=["RRULE:FREQ=WEEKLY;COUNT=3"])`. A recurring event with a date-time start needs `timezone`, or Google answers 400 "Missing time zone definition for start time". Record its `id` as `{SERIES}`. Don't rely on a series an earlier run left behind: cleanups now delete them (#886).
 
 **Prompt**
 > "Get a recurring event instance from {CALENDAR_ID} and check its recurrence field"
@@ -2118,10 +2118,10 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 ### TC-CAL75: expand_recurring=False returns master events across every queried calendar
 
-**Setup:** TC-CAL42 has already removed TC-CAL36's recurrence by the time this case runs in file order, so create a series here: `create_event(calendar_id={CALENDAR_ID}, summary="QA-CAL75-Series", start="2026-08-10T09:00:00-07:00", end="2026-08-10T09:30:00-07:00", recurrence=["RRULE:FREQ=WEEKLY;COUNT=3"])`. Record its `id` as `{SERIES}` (#886).
+**Setup:** TC-CAL42 has already removed TC-CAL36's recurrence by the time this case runs in file order, so create a series here: `create_event(calendar_id={CALENDAR_ID}, summary="QA-CAL75-Series", start="2030-06-10T09:00:00-07:00", end="2030-06-10T09:30:00-07:00", timezone="America/Los_Angeles", recurrence=["RRULE:FREQ=WEEKLY;COUNT=3"])`. Record its `id` as `{SERIES}` (#886).
 
 **Prompt**
-> Call `list_all_events(calendar_ids=["{CALENDAR_ID}"], expand_recurring=false, query="QA-")`.
+> Call `list_all_events(calendar_ids=["{CALENDAR_ID}"], time_min="2030-06-01T00:00:00Z", time_max="2030-07-01T00:00:00Z", expand_recurring=false, query="QA-")`.
 
 **Checks**
 - 'QA-CAL75-Series' appears once as its master event (recurrence field populated with RRULE), not expanded into individual instances
