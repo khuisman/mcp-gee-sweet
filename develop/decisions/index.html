@@ -1637,6 +1637,12 @@
 <td>decided</td>
 <td>Documentation- and source-checked (not live) survey of 16 MCP clients' own tool-result limits: file-saving clients keep the 1000000 default, truncating clients (Cline, Codex, Open WebUI, ChatGPT) should cap at about a fifth of their limit, since clients get indented JSON up to ~4.2x the server's count; no-limit clients (Roo Code, Continue, Zed) should cap to the context window; guidance in configuration.md, no code change; a per-client default via <code>clientInfo.name</code> left open</td>
 </tr>
+<tr>
+<td><a href="decision-csv-chunk-write-timeout-resend/">Resending a Timed-Out CSV Chunk Write</a></td>
+<td>2026-12-17</td>
+<td>decided</td>
+<td>Whether <code>import_csv_to_sheet</code> may resend a chunk write that a stall at Google timed out (#1616). A fixed-range <code>values.update</code> leaves the same cells whether it lands once or twice, so the "never resend a write whose fate is unknown" rule it reverses (#1573) was a codebase default, not a property of this write. The connection-layer rule stays. Decided (option B): resend each timed-out chunk once, in a second pass after the first, stopping at the first resend that times out; a resent range is never <code>rejected</code>. Resending on a 5xx or <code>ConnectionError</code> is laid out but not recommended, since neither has been seen</td>
+</tr>
 </tbody>
 </table>
 

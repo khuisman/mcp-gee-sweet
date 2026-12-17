@@ -1,0 +1,1543 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="MCP server for Google Workspace — Sheets, Drive, Docs, Calendar">
+      
+      
+      
+        <link rel="canonical" href="https://khuisman.github.io/mcp-gee-sweet/develop/decisions/decision-csv-chunk-write-timeout-resend/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Resending a Timed-Out CSV Chunk Write - mcp-gee-sweet</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#resending-a-timed-out-csv-chunk-write" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="mcp-gee-sweet" class="md-header__button md-logo" aria-label="mcp-gee-sweet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            mcp-gee-sweet
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Resending a Timed-Out CSV Chunk Write
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/khuisman/mcp-gee-sweet" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    khuisman/mcp-gee-sweet
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="mcp-gee-sweet" class="md-nav__button md-logo" aria-label="mcp-gee-sweet" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    mcp-gee-sweet
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/khuisman/mcp-gee-sweet" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    khuisman/mcp-gee-sweet
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started with Claude Desktop
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../auth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Authentication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sync-folder/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    sync_folder
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../client-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Client Setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Principles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design Docs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../design/docs-ast-pipeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docs AST Pipeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decision-fork/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project Fork
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decision-composite-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Composite Tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decision-testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing Approach
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decision-publishing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Publishing Strategy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Development
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    QA Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    QA Setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/run/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    QA Run Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/fixtures.template/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    QA Fixtures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_7_5" id="__nav_7_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Test Cases
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Test Cases
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/tests/calendar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Calendar
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/tests/docs.md" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/tests/drive.md" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Drive
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/tests/gmail/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gmail
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/tests/infra/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Infrastructure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/tests/sheets_read/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sheets — Read
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/tests/sheets_write/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sheets — Write
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/tests/sheets_charts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sheets — Charts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../qa/tests/sheets_mgmt/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sheets — Structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../notes-read/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read API Notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="resending-a-timed-out-csv-chunk-write">Resending a Timed-Out CSV Chunk Write<a class="headerlink" href="#resending-a-timed-out-csv-chunk-write" title="Permanent link">&para;</a></h1>
+<p><strong>Date:</strong> 2026-12-17
+<strong>Status:</strong> decided 2026-12-17: option B (the maintainer)
+<strong>Issue:</strong> #1616 (review follow-up of PR #1615, #1577)
+<strong>Module:</strong> <code>src/mcp_gee_sweet/tools/drive/files.py</code> (<code>import_csv_to_sheet</code>)</p>
+<h2 id="question">Question<a class="headerlink" href="#question" title="Permanent link">&para;</a></h2>
+<p>When a stall on Google's side times out one of <code>import_csv_to_sheet</code>'s chunk writes (<code>spreadsheets.values.update</code>), may the tool resend it once, given that the timed-out write may already have landed?</p>
+<p>Today it never does. The chunk comes back in <code>failed_ranges</code>, with the transport's <code>TimeoutError</code> text as its <code>error</code>. In one of two live 20M × 1 imports (#1577), 10 consecutive chunks (rows 16.6M–18.6M) timed out at 60 s, the chunks sent after them landed, and the call returned 2,000,000 rows in <code>failed_ranges</code>. A normal write of that size takes about 4 s, so this was a stall at Google, not an oversized request.</p>
+<h2 id="the-rules-this-touches">The rules this touches<a class="headerlink" href="#the-rules-this-touches" title="Permanent link">&para;</a></h2>
+<p>Three recorded rules bear on this. None of them forbids a resend outright, but the second one says no for this tool, so a "yes" here overturns it.</p>
+<ol>
+<li><strong>The connection layer never resends a write</strong> (<code>http_transport._RESENDABLE_METHODS</code>). The code gives its reason: "the server may have applied it before the connection died, and a repeated create or append would land twice." The transport can't tell one write from another, so it treats them all as non-repeatable. That rule is about the transport. It doesn't rule out a caller that knows its own write is safe to repeat. <code>decision-http-socket-timeout.md</code> §3 and <code>_timeout_message</code> both say so: a caller's <code>execute(num_retries=N)</code> "can still resend either one, and <code>markdown_export._discard_temp_doc</code> does". <strong>This recommendation leaves the transport rule and its message unchanged.</strong></li>
+<li><strong><code>import_csv_to_sheet</code> resends only a 429</strong> (<code>docs/design/csv-import-grid-and-quota.md</code>, "A 429 is resent; nothing else is", #1573, and the module docstring: "a 5xx is never resent, since the write may have landed"). The design doc gives the reason itself: "resending a values write is harmless in itself, but the codebase's rule is never to resend a write whose fate is unknown". So the decision on record wasn't that this write is unsafe to repeat. It was to follow a codebase-wide rule. <strong>Resending a timed-out chunk reverses this decision.</strong> That's why it's the maintainer's call.</li>
+<li><strong>The <code>TimeoutError</code> message</strong> says a write "may still have been applied: check the result before repeating it." It's meant for a caller that doesn't know whether its write can be repeated. This tool does know, so the message's caution doesn't apply to it. The message stays as it is for every other caller.</li>
+</ol>
+<p>There's already a precedent for a write resent after a timeout. <code>_discard_new_spreadsheet</code> and <code>markdown_export._discard_temp_doc</code> both call <code>execute(num_retries=_CLEANUP_RETRIES)</code>. googleapiclient's <code>_retry_request</code> resends on a socket timeout, a <code>ConnectionError</code>, an SSL error and a 5xx, not only on a 429, and the request it resends there is a <code>files.delete</code> or a trash <code>files.update</code>. Those writes are resent because sending them twice leaves the same end state. That's the test this question needs too.</p>
+<h2 id="is-this-write-safe-to-send-twice">Is this write safe to send twice?<a class="headerlink" href="#is-this-write-safe-to-send-twice" title="Permanent link">&para;</a></h2>
+<p>Yes, for this tool's chunk writes, because of what the request is and what else is writing to the same spreadsheet:</p>
+<ul>
+<li><strong>The request is a fixed overwrite.</strong> It sends <code>values.update</code> with <code>range=&lt;sheet&gt;!A{start+1}</code> and a fixed <code>values</code> array. That's not <code>values.append</code>, and it's not an insert. Applied twice, it writes the same values into the same cells. Applied in either order alongside a late original, the result is the same, since both requests carry identical bytes.</li>
+<li><strong><code>USER_ENTERED</code> doesn't change that.</strong> The same strings parse to the same cell contents. A volatile formula (<code>=NOW()</code>, <code>=RAND()</code>) is stored as the same formula either way, and it recalculates on its own schedule whichever request wrote it.</li>
+<li><strong>No other write in the import touches those cells.</strong> Chunks cover disjoint row ranges (the "Safe to parallelize" comment in <code>import_csv_to_sheet</code>). The 400-split path resends halves of a chunk that wrote nothing. The rename-and-resize finishes before any chunk is sent. The grid is already sized exactly, so a repeated write can't grow it.</li>
+<li><strong>Nobody else is expected to write the sheet yet.</strong> The spreadsheet was created by this call, and its ID first reaches the caller in the result. It's visible in its folder from the create on, so a person <em>could</em> open it from Drive and edit a cell during the import. A resend could then overwrite that edit with the CSV's value. A late original could do the same, though, and so could a chunk that simply hadn't been sent yet. That risk is already part of a running import and isn't new with a resend.</li>
+</ul>
+<p>The one way a resend could hurt is if the original and the resend weren't byte-identical. They are: the resend reuses the same <code>rows_part</code> list. Nothing mutates it after planning, and a test should pin that the resend sends the same body.</p>
+<h2 id="options">Options<a class="headerlink" href="#options" title="Permanent link">&para;</a></h2>
+<p><strong>A. Keep it as is.</strong> A timed-out chunk is reported in <code>failed_ranges</code>. This is the cheapest option and changes nothing. The caller has to write the missing rows again itself, and the only tool for that is <code>update_cells</code>/<code>batch_update_cells</code>, row range by row range. For the observed case that's 2,000,000 rows of data the caller has to re-read from the CSV and send through the model's own context or a script. So a stall at Google turns into work the caller is badly placed to do, even though the server could repeat the same request safely.</p>
+<p><strong>B. Resend each timed-out chunk once, in a second pass after the first.</strong> This is the recommended option; details below.</p>
+<p><strong>C. Option B, but also resend on a 5xx and a <code>ConnectionError</code>.</strong> The argument that repeating the write is safe is the same for those errors: they're "fate unknown" failures, and <code>is_rejection</code> already sorts them with the timeout. Nobody has seen either one on a chunk write, though. Under the project's defect-vs-hardening triage, an unobserved failure doesn't widen a fix by itself. I'm laying it out so the maintainer can choose it, not recommending it. If B ships, C is a one-predicate change whenever a 5xx is seen live.</p>
+<h2 id="decision-b">Decision: B<a class="headerlink" href="#decision-b" title="Permanent link">&para;</a></h2>
+<h3 id="what-gets-resent">What gets resent<a class="headerlink" href="#what-gets-resent" title="Permanent link">&para;</a></h3>
+<p>A chunk write, or a split half of one, whose request raised <code>TimeoutError</code>. That's the class <code>_RefreshTrackingHttp</code> raises for both the socket timeout and the OS's <code>ETIMEDOUT</code>. Nothing else is resent beyond what's resent today: 429s go through <code>_RateLimitPause</code>, and the 400-split still applies. Each range is resent at most once.</p>
+<h3 id="when-a-second-pass-not-inline">When: a second pass, not inline<a class="headerlink" href="#when-a-second-pass-not-inline" title="Permanent link">&para;</a></h3>
+<p>The resend goes in a pass after the first <code>gather_with_fallback</code> over all chunks has finished. It doesn't happen inside <code>_write_rows</code> the moment the timeout comes back. Here's why:</p>
+<ul>
+<li>A stall at Google lasts a while. In the observed run, 10 consecutive chunks timed out with 4 in flight, which is about 2½ minutes of stall, and the chunks sent after it landed. An immediate resend lands in the same stall, waits out another 60 s, and holds one of the four <code>_CSV_WRITE_CONCURRENCY</code> slots the whole time, which delays the chunks behind it. A pass at the end goes out after every other chunk has been sent. In the observed run, that's after the chunks that were landing again.</li>
+<li>It keeps <code>_write_rows</code> and <code>_RateLimitPause.send()</code> as they are. The resend is a new step between the gather and the result. It isn't a new branch inside the code that the 429 pause and the 400 split already share.</li>
+</ul>
+<p>The pass sends its writes through the same <code>_RateLimitPause</code> (so a 429 there pauses like any other write) and the same <code>invalidating</code> block for <code>sheet_data_cache</code>.</p>
+<h3 id="how-much-it-can-cost-stop-at-the-first-resend-that-times-out">How much it can cost: stop at the first resend that times out<a class="headerlink" href="#how-much-it-can-cost-stop-at-the-first-resend-that-times-out" title="Permanent link">&para;</a></h3>
+<p>If a resend times out too, the stall is still going on. The resends that haven't been sent yet are then reported as they stand, with no further attempts. At most <code>_CSV_WRITE_CONCURRENCY</code> resends are in flight when that happens, so the pass adds at most about one socket timeout (60 s by default, or <code>HTTP_TIMEOUT_SECONDS</code>) on top of the time the successful resends take. That bound holds whether 1 chunk timed out or 100 did. Without the stop, an import where everything times out (an outage, not a stall) would take twice as long and still fail. A per-import cap like <code>_CSV_SPLIT_MAX_WRITES</code> isn't needed on top of this. The 429 deadline (<code>_CSV_RATE_LIMIT_MAX_WAIT</code>) applies to the resends as it does to every write.</p>
+<h3 id="rules-the-resend-must-keep">Rules the resend must keep<a class="headerlink" href="#rules-the-resend-must-keep" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>A resent range is never <code>rejected</code>.</strong> If its first attempt may have landed, a 4xx on the resend proves only that the resend ran nothing, not that the rows are missing. If such a range counted as rejected, an import where every chunk timed out and then got a 4xx would take #1574's all-refused path and delete a spreadsheet that may hold every row. A test must pin this.</li>
+<li><strong>A 400 on a resend doesn't split.</strong> The split relies on a 400 meaning nothing was written, and for these rows that may not be true. The range is reported whole.</li>
+<li><strong>Progress:</strong> a progress update when the pass starts (<code>Resending N row writes that timed out</code>) and one per resend, so a client that resets its timeout on progress keeps hearing from the tool. <code>total_chunks</code> doesn't change. The pass uses its own label instead of pushing <code>completed</code> past the total.</li>
+</ul>
+<h3 id="what-the-caller-sees">What the caller sees<a class="headerlink" href="#what-the-caller-sees" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>The resend lands:</strong> the normal success result, with <code>rows_written</code> and no extra field. The cells hold exactly what a write with no timeout would have left, so there's nothing for the caller to act on. One <code>INFO</code> log line per resent range records it for diagnosis.</li>
+<li><strong>The resend fails, or was never sent because an earlier resend timed out:</strong> the range stays in <code>failed_ranges</code>. Its <code>error</code> says so ahead of the transport's text, for example <code>Timed out, and its one resend timed out too: &lt;TimeoutError text&gt;</code> or <code>Timed out; not resent, since another resend timed out: &lt;TimeoutError text&gt;</code>. The transport's "check the result before repeating it" advice is still in there, so the top-level <code>error</code> summary should add the fact that makes it safe for this tool: writing a failed range's rows again overwrites the same cells, so it can't duplicate them. That sentence is true under option A too, and it can ship with either option.</li>
+<li><strong>Unchanged:</strong> what's left behind (#1574: a resent range counts as maybe-landed, so the spreadsheet is kept), <code>written_ranges</code>, and the transport's message for every other tool.</li>
+</ul>
+<h3 id="what-changes-besides-the-code">What changes besides the code<a class="headerlink" href="#what-changes-besides-the-code" title="Permanent link">&para;</a></h3>
+<ul>
+<li>The <code>files.py</code> module docstring's invariants: its "resends a 429 only" and "a 5xx is never resent, since the write may have landed" get a sentence on the one timeout resend, its second pass, its stop rule and the never-<code>rejected</code> rule.</li>
+<li><code>docs/design/csv-import-grid-and-quota.md</code>: a section recording the reversal, linked from its "A 429 is resent; nothing else is" decision and from the "A stall on Google's side still fails a chunk" bullet.</li>
+<li><code>docs/known-limitations.md</code>'s "a CSV of very large rows can time out" entry. A chunk that times out because of its own size (a row over 5 MB) will time out again when it's resent. So for that file, B adds one wasted resend, at most about one timeout long because of the stop rule, before the range is reported. The entry should say timed-out rows are resent once and can still come back in <code>failed_ranges</code>. Its workaround (raise <code>HTTP_TIMEOUT_SECONDS</code>) doesn't change.</li>
+<li>The tool docstring (and so <code>docs/tools.md</code> through <code>scripts/gen_tool_docs.py</code>): one sentence that a write that times out is resent once after the others.</li>
+<li><code>http_transport.py</code>, <code>decision-http-socket-timeout.md</code> and <code>CLAUDE.md</code>: no change. The transport rule stands, and this follows the exception those documents already allow for.</li>
+</ul>
+<h3 id="verification-for-the-lane">Verification for the lane<a class="headerlink" href="#verification-for-the-lane" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Unit:</strong> a mocked <code>.execute()</code> that raises <code>TimeoutError</code> once for one chunk and then succeeds gives a full success with the resend's body identical to the first. A resend that times out stops the pass, and the remaining timed-out ranges are reported unsent with their own wording. A 4xx on a resend after a timeout keeps <code>rejected</code> false, so all chunks timing out and then getting a 4xx keeps the spreadsheet. A 400 on a resend doesn't split. A 429 on a resend goes through the shared pause. A 5xx or a <code>ConnectionError</code> isn't resent (under B).</li>
+<li><strong>Live, fresh interpreter:</strong> a stall can't be ordered up, but a write that lands <em>and</em> times out can. Lower the socket timeout to below a normal chunk's time (about 4 s for a 200k-cell chunk) for the first attempt only, by patching the per-thread transport's timeout in the script, and restore it for the resend pass. The first attempts land and time out, the resends land again, and the sheet's values and row count must match the CSV exactly. That checks the claim that a second write is harmless against the real API. Also run a case where the resends time out too (the low timeout left in place), which must return <code>failed_ranges</code> with the stop wording and keep the spreadsheet.</li>
+</ul>
+<h2 id="not-in-scope">Not in scope<a class="headerlink" href="#not-in-scope" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The connection-layer rule and <code>_timeout_message</code> (unchanged, above).</li>
+<li>Making chunks smaller to avoid stalls. #1577 already measured that smaller chunks don't help with a stall at Google.</li>
+<li>Option C's 5xx and <code>ConnectionError</code> resend. Not chosen; revisit if one is seen live on a chunk write.</li>
+<li>The hygiene items folded into #1616 from the review of PR #1640 (#1638): the <code>_pad_rows</code> docstring, the 1.36 s figure, the padding-thread sentence in the module docstring and code comment, and the missing refusal-before-padding test. They're on the same ticket but are independent of this decision, and whichever lane takes #1616 does them either way.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "toc.integrate", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
