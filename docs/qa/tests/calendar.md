@@ -1099,7 +1099,7 @@ create_event with attendees gives 403 forbiddenForServiceAccounts under SA.
 
 ### TC-CAL18: Recurring event instance
 
-**Setup:** a recurring event in the calendar
+**Setup:** this case runs before TC-CAL36, so it creates its own series: `create_event(calendar_id={CALENDAR_ID}, summary="QA-CAL18-Series", start="2030-06-03T09:00:00-07:00", end="2030-06-03T09:30:00-07:00", timezone="America/Los_Angeles", recurrence=["RRULE:FREQ=WEEKLY;COUNT=3"])`. A recurring event with a date-time start needs `timezone`, or Google answers 400 "Missing time zone definition for start time". Record its `id` as `{SERIES}`. Don't rely on a series an earlier run left behind: cleanups now delete them (#886).
 
 **Prompt**
 > "Get a recurring event instance from {CALENDAR_ID} and check its recurrence field"
@@ -1107,6 +1107,8 @@ create_event with attendees gives 403 forbiddenForServiceAccounts under SA.
 **Checks**
 - `recurrence` is a non-null list (e.g. `["RRULE:FREQ=WEEKLY;..."]`)
 - Single (non-recurring) events have `recurrence: null`
+
+**Cleanup:** `delete_event(calendar_id={CALENDAR_ID}, event_id={SERIES})` (#886).
 
 **Result (2026-09-04) ✅ PASS**
 Instance get_event (dmp5oe7...q_20260713T160000Z) -> recurrence: null. Master get_event -> recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"] (non-null list). One-off QA-OneOff -> recurrence: null.
@@ -1117,6 +1119,10 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `get_event` on the QA-Weekly-Standup master: `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`; single events (fixture, QA-Full-Test) have `recurrence: null`.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `get_event` on the QA-anky-J-Weekly-Standup master: `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`; its expanded instances and single events (fixture, Full-Test) have `recurrence: null`.
+
+**Result (2026-12-17) ❌ FAIL — PR #1924 QA round 2 (Rio) @ b587f66b, `mcp-gee-sweet-rio` (OAuth)** — the Setup's `create_event` as written (offset datetimes, `recurrence`, no `timezone`) returned `400 Missing time zone definition for start time`. Re-run with `timezone="America/Los_Angeles"`: instance `…_20260810T160000Z` has `recurrence: null`, master has `["RRULE:FREQ=WEEKLY;COUNT=3"]`. Cleanup run: series deleted.
+
+**Result (2026-12-17) ✅ PASS — PR #1924 QA round 3 (Rio) @ 99043321, `mcp-gee-sweet-rio` (OAuth)** — Setup as written created 'QA-CAL18-Series' (2030-06-03, `RRULE:FREQ=WEEKLY;COUNT=3`). `list_events(query="QA-CAL18")` with the default window listed 3 instances, each `recurrence: null`; `get_event` on the master: `["RRULE:FREQ=WEEKLY;COUNT=3"]`; the fixture single event: `recurrence: null`. Cleanup run: `delete_event` → `deleted`.
 
 ---
 
@@ -1156,6 +1162,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 - `status` is `confirmed`
 - `calendar_cache.mark_dirty` called — next `list_events` re-fetches
 
+**Cleanup:** none here. TC-CAL24, TC-CAL25, TC-CAL31, TC-CAL69, TC-CAL72 and TC-CAL74 reuse this event, and TC-CAL74 deletes it. In a run that stops before TC-CAL74, `delete_event` it by the ID this case returned (#886).
+
 **Result (2026-09-04) ⚠️ PARTIAL**
 create_event timed on SACAL -> id, start/end RFC3339 w/ offset (2026-07-01T13:00:00-04:00, rendered in cal tz America/New_York = 10-11am PT), html_link present, status=confirmed, recurrence=null. Follow-up windowed list_events re-fetched and showed it (mark_dirty proxy). Playwright: OAuth-logged-in browser cannot see SA-owned-calendar events (cal not shared to/listed by OAuth user) — API used per shard fallback. EVENT_TIMED=dcfqjj57pv7kb1tpee7e61v65c
 **Corrected (2026-10-17, #1044 audit):** the Playwright check wasn't run (the owner browser can't see SA-owned calendars).
@@ -1173,6 +1181,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — created `QA-Timed-Test` 2026-07-01T10:00:00-07:00→11:00:00-07:00, status confirmed, html_link present; log shows `Marked calendar cache dirty for <fixture id>` with the create. Playwright: html_link opened Calendar on that event's week; chip "5pm to 6pm, QA-Timed-Test, Calendar: mcp-gee-sweet-qa, July 1, 2026" (UI in UTC = 10–11 PDT). Screenshot `.playwright-mcp/S2/2026-11-08-tc-cal20-22.png`.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — created `QA-anky-J-Timed-Test` 2026-07-01T10:00:00-07:00→11:00:00-07:00, status confirmed, html_link present. Playwright (URL-verified, `J/shots/tc-cal20-22.png`): the html_link opened Calendar's week of Jul 1 with chip "5pm to 6pm, QA-anky-J-Timed-Test, Calendar: mcp-gee-sweet-qa, July 1, 2026" (UI in UTC = 10–11 PDT). Stale wording: the `calendar_cache.mark_dirty` check no longer applies — by design (#1265) event writes don't invalidate the calendar cache, which holds no event data (`create_event` comment, `_invalidate_calendars` docstring); `list_events` isn't cached.
+
+**Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — created 'QA-Timed-Test' 2026-07-01 10:00–11:00 PT, `status: confirmed`. New Cleanup followed: left in place for TC-CAL24/74, deleted at TC-CAL74. Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.
 
 ---
 
@@ -1212,6 +1222,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - `location` is `Conference Room A`
 - `description` is `QA test event`
 
+**Cleanup:** none here. TC-CAL26 reuses this event and deletes it. In a run that stops before TC-CAL26, `delete_event` it by the ID this case returned (#886).
+
 **Result (2026-09-04) ✅ PASS**
 **YES** — SA got `403 forbiddenForServiceAccounts`; OAuth succeeds cleanly, verified live + Playwright
 
@@ -1221,6 +1233,8 @@ create_event with attendees gives 403 forbiddenForServiceAccounts under SA.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `get_event`: description `QA test event`, location `Conference Room A`, attendees `[{"email": "test@example.com", "response": "needsAction"}]`. Playwright: chip "QA-Full-Test ... Location: Conference Room A, July 3, 2026" (same screenshot).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `get_event`: description `QA test event`, location `Conference Room A`, attendees `[{"email": "test@example.com", "response": "needsAction"}]`. Playwright: chip "9pm to 10pm, QA-anky-J-Full-Test ... Location: Conference Room A, July 3, 2026" (same screenshot).
+
+**Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — created 'QA-Full-Test' with description and location (attendee left out, as the 2026-09-04 run's `attendees: []`). New Cleanup followed: left for TC-CAL26, deleted there. Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.
 
 ---
 
@@ -1305,6 +1319,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - `location` is `Room B`
 - Other fields (`summary`, `attendees`) unchanged
 
+**Cleanup:** `delete_event` TC-CAL22's 'QA-Full-Test' by its ID. This is the last case that uses it (#886).
+
 **Result (2026-09-04) ✅ PASS**
 update_event description="Updated desc", location="Room B". get_event confirms both; summary ("QA-Full-Test") and attendees ([]) unchanged.
 
@@ -1315,6 +1331,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `get_event`: description `Updated desc`, location `Room B`, summary and attendee (`test@example.com`) unchanged. Playwright: chip "QA-Full-Test ... Location: Room B, July 3" (same screenshot).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `get_event`: description `Updated desc`, location `Room B`, summary and attendee `test@example.com` unchanged. Playwright: chip "QA-anky-J-Full-Test ... Location: Room B, July 3, 2026".
+
+**Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — update_event description='Updated desc', location='Room B'; summary unchanged. New Cleanup run: `delete_event` on the TC-CAL22 ID → `deleted`; a July `list_events` no longer lists it. Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.
 
 ---
 
@@ -1713,6 +1731,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 - Verify with `get_event` that the master event's `recurrence` field is non-null
 - Follow-up: `list_events(expand_recurring=True)` shows multiple Monday instances
 
+**Cleanup:** none here. TC-CAL39 to TC-CAL42 reuse this series, and TC-CAL42 deletes it. In a run that stops before TC-CAL42, `delete_event` the master by the ID this case returned (#886).
+
 **Result (2026-06-24) ✅** — Event created with `id: 3n4mjvi13au7fg1ce0np9ca73k`, `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`, `status: confirmed`, `html_link` present. Confirmed master ID has no date suffix.
 
 **Result (2026-09-04) ✅ PASS**
@@ -1725,6 +1745,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — started 2026-07-06 (the Monday; the case's 07-07 is a Tuesday) 09:00–09:30 America/Los_Angeles: response `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`, html_link present; `get_event` master recurrence non-null; expanded list shows Monday instances. Playwright: July month view shows QA-Weekly-Standup on Jul 6/13/20/27 (`.playwright-mcp/S2/2026-11-08-tc-cal36-40.png`).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — started 2026-07-06 (the Monday; the case's 07-07 is a Tuesday — stale wording) 09:00–09:30 America/Los_Angeles: response `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`, html_link present, master id has no date suffix; `get_event` master recurrence non-null; expanded list shows Monday instances. Playwright (URL-verified, `J/shots/tc-cal36-40.png`): July month view shows QA-anky-J-Weekly-Standup on Jul 6/13/20/27.
+
+**Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — created 'QA-Weekly-Standup' from 2026-07-06 with `RRULE:FREQ=WEEKLY;BYDAY=MO`. The Cleanup note's "TC-CAL75 reuse this series" doesn't hold: TC-CAL42 removes the recurrence first (see TC-CAL75). Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.
 
 ---
 
@@ -1739,6 +1761,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - `list_events` with `expand_recurring=True` and appropriate time window returns exactly 5 instances
 - No events appear after the 5th occurrence
 
+**Cleanup:** none here. TC-CAL43 reuses this series and deletes it. In a run that stops before TC-CAL43, `delete_event` the master by the ID this case returned (#886).
+
 **Result (2026-06-24) ✅** — Created with `recurrence: ["RRULE:FREQ=DAILY;COUNT=5"]`. `list_events(expand_recurring=True)` for Jul 14–19 returned exactly 5 instances (Jul 14–18). No Jul 19+ instances returned. Each instance had `recurrence: null`.
 
 **Result (2026-09-04) ✅ PASS**
@@ -1751,6 +1775,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — response `RRULE:FREQ=DAILY;COUNT=5`; expanded list for Jul 7–28 shows exactly 5 instances (Jul 14–18), none after. Playwright: 5 QA-Daily-5x chips Jul 14–18 (same screenshot).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — response `RRULE:FREQ=DAILY;COUNT=5`; expanded list for Jul 7–28 shows exactly 5 instances (Jul 14–18), none after. Playwright: 5 QA-anky-J-Daily-5x chips Jul 14–18 (same screenshot).
+
+**Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — created 'QA-Daily-5x' from 2026-07-14 with `RRULE:FREQ=DAILY;COUNT=5`. Left for TC-CAL43, per the new Cleanup. Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.
 
 ---
 
@@ -1765,6 +1791,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - `list_events(expand_recurring=False)` does not include this event as a recurring series
 - Confirms non-recurring events are unaffected
 
+**Cleanup:** `delete_event` 'QA-OneOff' by the ID this case returned (#886).
+
 **Result (2026-06-24) ✅** — Created with `recurrence: null`. Appears in `list_events(expand_recurring=False)` with `recurrence: null` — confirms one-off events are unaffected by recurrence logic.
 
 **Result (2026-09-04) ✅ PASS**
@@ -1777,6 +1805,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `QA-OneOff` response `recurrence: null`; appears as a single plain event, never as a series. Playwright: single chip Jul 21 (same screenshot).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `QA-anky-J-OneOff` response `recurrence: null`; in `list_events(expand_recurring=False)` it's one plain entry, recurrence null. Playwright: single chip Jul 21 (same screenshot).
+
+**Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — created 'QA-OneOff', `recurrence: null`. New Cleanup run: `delete_event` → `deleted`. Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.
 
 ---
 
@@ -1879,6 +1909,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - Event no longer appears as a series in `list_events(expand_recurring=False)`
 - Only a single instance exists at the original start date
 
+**Cleanup:** `delete_event` TC-CAL36's 'QA-Weekly-Standup' by its ID. This is the last case that uses it (#886).
+
 **Result (2026-06-24) ✅** — Patched master with `recurrence: []`. Response returned `recurrence: null`. `list_events(expand_recurring=False)` showed QA-Weekly-Standup with `recurrence: null` — one entry, no series. Only the Jul 7 occurrence remains.
 
 **Result (2026-09-04) ✅ PASS**
@@ -1906,6 +1938,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - The master event `summary` is unchanged (verify with `get_event` on the master ID)
 - Confirms instance-level patching creates an exception override, not a series update
 
+**Cleanup:** `delete_event` TC-CAL37's 'QA-Daily-5x' master by its ID, which removes every instance, the modified one included. This is the last case that uses it (#886).
+
 **Result (2026-06-24) ✅** — Patched instance `9lrphvbvegq03163gjh7fu35qo_20260714T150000Z` with `summary: 'QA-Daily-5x (Modified)'`. Jul 15–18 instances still returned `summary: 'QA-Daily-5x'`. `get_event` on master `9lrphvbvegq03163gjh7fu35qo` returned `summary: 'QA-Daily-5x'` and `recurrence: ["RRULE:FREQ=DAILY;COUNT=5"]` unchanged. Instance-level exception confirmed.
 
 **Result (2026-09-04) ✅ PASS**
@@ -1917,6 +1951,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — instance `..._20260714T150000Z` renamed `QA-Daily-5x (Modified)`; Jul 15–18 instances still `QA-Daily-5x`; master `get_event` summary unchanged with `RRULE:FREQ=DAILY;COUNT=5`; non-expanded list shows the override as a separate exception entry.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — instance `..._20260714T150000Z` renamed `QA-anky-J-Daily-5x (Modified)`; Jul 15–18 instances still `QA-anky-J-Daily-5x`; master `get_event` summary unchanged with `RRULE:FREQ=DAILY;COUNT=5`.
+
+**Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — renamed instance `…_20260714T150000Z` to 'QA-Daily-5x (Modified)'. New Cleanup run: `delete_event` on the master → `deleted`; an expanded July `list_events` then has no Daily-5x instance, the modified one included. Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.
 
 ---
 
@@ -2064,6 +2100,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 - 'QA-Timed-Test' is returned from `{CALENDAR_ID}`
 - No events are returned from `{CALENDAR_ID_2}` (confirms `query` was passed as `q` to that calendar's `events().list()` too, not just the first)
 
+**Cleanup:** `delete_event` TC-CAL20's event by its ID (TC-CAL24 renamed it 'QA-Timed-Updated'). This is the last case that uses it (#886).
+
 **Result (2026-07-30) ⏭️ SKIP** — No 'QA-Timed-Test' fixture event exists in this worktree's connected account (fixture calendar/event not set up here). Not run; not a PR defect.
 
 **Result (2026-09-04) ✅ PASS**
@@ -2076,18 +2114,22 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `query="QA-anky-J-Timed-Updated"` (TC-CAL20's event's current title) over fixture + scratch calendar for 2026: one hit from the fixture; nothing from the scratch calendar, whose two Jul 1 events would otherwise be in range.
 
+**Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — `list_all_events([{CALENDAR_ID}], 2026, query="QA-Timed")` returned the renamed 'QA-Timed-Updated' only (single calendar: no `{CALENDAR_ID_2}` on this slot). New Cleanup run: `delete_event` → `deleted`. Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.
+
 ---
 
 ### TC-CAL75: expand_recurring=False returns master events across every queried calendar
 
-**Setup:** use the recurring event created in TC-CAL36 (in `{CALENDAR_ID}`).
+**Setup:** TC-CAL42 has already removed TC-CAL36's recurrence by the time this case runs in file order, so create a series here: `create_event(calendar_id={CALENDAR_ID}, summary="QA-CAL75-Series", start="2030-06-10T09:00:00-07:00", end="2030-06-10T09:30:00-07:00", timezone="America/Los_Angeles", recurrence=["RRULE:FREQ=WEEKLY;COUNT=3"])`. Record its `id` as `{SERIES}` (#886).
 
 **Prompt**
-> Call `list_all_events(calendar_ids=["{CALENDAR_ID}"], expand_recurring=false, query="QA-")`.
+> Call `list_all_events(calendar_ids=["{CALENDAR_ID}"], time_min="2030-06-01T00:00:00Z", time_max="2030-07-01T00:00:00Z", expand_recurring=false, query="QA-")`.
 
 **Checks**
-- 'QA-Weekly-Standup' appears once as its master event (recurrence field populated with RRULE), not expanded into individual instances
+- 'QA-CAL75-Series' appears once as its master event (recurrence field populated with RRULE), not expanded into individual instances
 - Confirms `expand_recurring=False` is applied per-calendar in the fan-out, matching `list_events`' own `singleEvents`/`orderBy` behavior
+
+**Cleanup:** `delete_event(calendar_id={CALENDAR_ID}, event_id={SERIES})` (#886).
 
 **Result (2026-07-30) ⏭️ SKIP** — TC-CAL36's recurring-event fixture is not present in this worktree's connected account. Not run; not a PR defect.
 
@@ -2098,6 +2140,12 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to the SA).
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `QA-Weekly-Standup` appeared once as its master (`recurrence` RRULE, id without date suffix), not as instances.
+
+**Result (2026-12-17) ❌ FAIL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — run in file order after the PR's cleanups: `list_all_events([{CALENDAR_ID}], expand_recurring=false, query="QA-")` returned QA-Timed-Updated and QA-Weekly-Standup, both `recurrence: null`. TC-CAL42 removed the standup's recurrence, and TC-CAL43's new Cleanup deleted QA-Daily-5x, the series the 2026-09-04 run used instead. No recurring master is left to check. Cleanup run: standup deleted.
+
+**Result (2026-12-17) ❌ FAIL — PR #1924 QA round 2 (Rio) @ b587f66b, `mcp-gee-sweet-rio` (OAuth)** — the Setup's `create_event` as written returned `400 Missing time zone definition for start time` (re-run with `timezone`). The Prompt as written, with no `time_min`, then returned `[]`: the default `time_min` is now, and the Aug 2026 series has ended. With `time_min="2026-01-01T00:00:00Z"`, 'QA-CAL75-Series' appeared once as its master with `RRULE:FREQ=WEEKLY;COUNT=3`. Cleanup run: series deleted.
+
+**Result (2026-12-17) ✅ PASS — PR #1924 QA round 3 (Rio) @ 99043321, `mcp-gee-sweet-rio` (OAuth)** — Setup as written created 'QA-CAL75-Series' (2030-06-10). The Prompt as written returned one item, the 'QA-CAL75-Series' master (id without a date suffix, `recurrence: ["RRULE:FREQ=WEEKLY;COUNT=3"]`), not its instances. Cleanup run: `delete_event` → `deleted`; the calendar then holds only the fixture event for 2026–2030.
 
 ---
 
