@@ -73,7 +73,7 @@ If a resend times out too, the stall is still going on. The resends that haven't
 
 ### What changes besides the code
 
-- The `files.py` module docstring's invariants: the "A 429 is resent; nothing else is" wording and "a 5xx is never resent" get a sentence on the one timeout resend, its second pass, its stop rule and the never-`rejected` rule.
+- The `files.py` module docstring's invariants: its "resends a 429 only" and "a 5xx is never resent, since the write may have landed" get a sentence on the one timeout resend, its second pass, its stop rule and the never-`rejected` rule.
 - `docs/design/csv-import-grid-and-quota.md`: a section recording the reversal, linked from its "A 429 is resent; nothing else is" decision and from the "A stall on Google's side still fails a chunk" bullet.
 - `docs/known-limitations.md`'s "a CSV of very large rows can time out" entry. A chunk that times out because of its own size (a row over 5 MB) will time out again when it's resent. So for that file, B adds one wasted resend, at most about one timeout long because of the stop rule, before the range is reported. The entry should say timed-out rows are resent once and can still come back in `failed_ranges`. Its workaround (raise `HTTP_TIMEOUT_SECONDS`) doesn't change.
 - The tool docstring (and so `docs/tools.md` through `scripts/gen_tool_docs.py`): one sentence that a write that times out is resent once after the others.
