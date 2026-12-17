@@ -1024,8 +1024,8 @@ class TestOpenDeletesOnlyAnUnusableFile:
         with pytest.raises(sqlite3.OperationalError, match="authority"):
             sqlite3.connect("file://server/share/cache.db?mode=ro", uri=True)
 
-    def test_the_read_only_uri_opens_a_posix_path(self, tmp_path):
-        db = str(tmp_path / "with space#and?marks.db")
+    def test_the_read_only_uri_opens_a_local_path(self, tmp_path):
+        db = str(tmp_path / "with space#and%marks.db")
         conn = sqlite3.connect(db)
         conn.execute("CREATE TABLE t (x)")
         conn.commit()
