@@ -227,7 +227,10 @@ subject and reused. `send` refuses any recipient except the two mailboxes, with 
 - Gmail's spam filter junks some sender mail; seen live 2026-09-26 for `plain`,
   `attachments`, and `large-body`. The second `seed` moves every sent fixture back to
   `INBOX`. Rerun `seed` if a later `status` or case finds one in Spam again.
-- The `trash` fixture expires after Gmail's 30-day trash retention. `seed` re-inserts it.
+- Gmail deletes mail in Spam and Trash after 30 days, so the `spam` and `trash` fixtures
+  expire about a month after each `seed`: `status` then lists them as `missing`, and
+  TC-GM35 can't run. `seed` re-inserts them (#1420). It writes `.env`, so run it from the
+  session that owns the slot (Aziz, in a release pass), never from a shard.
 
 `inspect` prints the raw Gmail part tree of every fixture: MIME type, size, and whether the
 body arrives as inline `data` or by `attachmentId`. This is the ground truth for
