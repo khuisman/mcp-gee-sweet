@@ -1543,6 +1543,11 @@
 <td>2026-12-05</td>
 <td>#1750: <code>search_tools</code>, <code>run_read_tool</code> and <code>run_tool</code>, registered when <code>ENABLED_TOOLS</code> hides a tool; why two runners, hidden tools built with the registered tool's own validation and run inside the runner's <code>_timed</code>, availability from the Gmail scope gate, <code>TOOL_SEARCH</code>, and <code>default</code> cut to 37</td>
 </tr>
+<tr>
+<td><a href="doc-tabs/">Multi-Tab Google Docs</a></td>
+<td>2026-12-16</td>
+<td>#1203: reads take <code>includeTabsContent</code> and read one tab (Markdown and structure, with a tab list and a note naming the unread tabs) or every tab (<code>find_in_doc</code>, each match tagged); edits with <code>tab_id</code> go through a tab-scoped Docs service that projects reads and stamps <code>tabId</code> onto every request, classified against the discovery document and failing closed; the default tab is the first one, not always <code>t.0</code>; add/rename/delete tab tools</td>
+</tr>
 </tbody>
 </table>
 
