@@ -141,8 +141,10 @@ operations:
          Move any A or B item whose modified_time is within the last 24 hours to
          a "recent, may be in use" list, and leave it alone.
 
-      3. Calendar: call list_events on TEST_CALENDAR_ID for 2026-01-01 to one
-         year from today with expand_recurring=false. Group A is every event
+      3. Calendar: call list_events on TEST_CALENDAR_ID with
+         time_min="2026-01-01T00:00:00Z", time_max="2031-01-01T00:00:00Z" (or
+         later: TC-CAL86 to TC-CAL91 create events in 2030) and
+         expand_recurring=false. Group A is every event
          whose summary starts "QA-" or "TC-CAL", except TEST_EVENT_ID. Also
          call list_events on "primary" with query "TC-CAL" over the same window:
          TC-CAL89 to TC-CAL91 create events there. Only an event whose summary

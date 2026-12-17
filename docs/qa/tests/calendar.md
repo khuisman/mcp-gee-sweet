@@ -1099,7 +1099,7 @@ create_event with attendees gives 403 forbiddenForServiceAccounts under SA.
 
 ### TC-CAL18: Recurring event instance
 
-**Setup:** a recurring event in the calendar
+**Setup:** this case runs before TC-CAL36, so it creates its own series: `create_event(calendar_id={CALENDAR_ID}, summary="QA-CAL18-Series", start="2026-08-03T09:00:00-07:00", end="2026-08-03T09:30:00-07:00", recurrence=["RRULE:FREQ=WEEKLY;COUNT=3"])`. Record its `id` as `{SERIES}`. Don't rely on a series an earlier run left behind: cleanups now delete them (#886).
 
 **Prompt**
 > "Get a recurring event instance from {CALENDAR_ID} and check its recurrence field"
@@ -1107,6 +1107,8 @@ create_event with attendees gives 403 forbiddenForServiceAccounts under SA.
 **Checks**
 - `recurrence` is a non-null list (e.g. `["RRULE:FREQ=WEEKLY;..."]`)
 - Single (non-recurring) events have `recurrence: null`
+
+**Cleanup:** `delete_event(calendar_id={CALENDAR_ID}, event_id={SERIES})` (#886).
 
 **Result (2026-09-04) ✅ PASS**
 Instance get_event (dmp5oe7...q_20260713T160000Z) -> recurrence: null. Master get_event -> recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"] (non-null list). One-off QA-OneOff -> recurrence: null.
@@ -1725,7 +1727,7 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 - Verify with `get_event` that the master event's `recurrence` field is non-null
 - Follow-up: `list_events(expand_recurring=True)` shows multiple Monday instances
 
-**Cleanup:** none here. TC-CAL39 to TC-CAL42 and TC-CAL75 reuse this series, and TC-CAL75 deletes it. In a run that stops before TC-CAL75, `delete_event` the master by the ID this case returned (#886).
+**Cleanup:** none here. TC-CAL39 to TC-CAL42 reuse this series, and TC-CAL42 deletes it. In a run that stops before TC-CAL42, `delete_event` the master by the ID this case returned (#886).
 
 **Result (2026-06-24) ✅** — Event created with `id: 3n4mjvi13au7fg1ce0np9ca73k`, `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`, `status: confirmed`, `html_link` present. Confirmed master ID has no date suffix.
 
@@ -1902,6 +1904,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - Response `recurrence` is `null` or absent
 - Event no longer appears as a series in `list_events(expand_recurring=False)`
 - Only a single instance exists at the original start date
+
+**Cleanup:** `delete_event` TC-CAL36's 'QA-Weekly-Standup' by its ID. This is the last case that uses it (#886).
 
 **Result (2026-06-24) ✅** — Patched master with `recurrence: []`. Response returned `recurrence: null`. `list_events(expand_recurring=False)` showed QA-Weekly-Standup with `recurrence: null` — one entry, no series. Only the Jul 7 occurrence remains.
 
@@ -2112,16 +2116,16 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 ### TC-CAL75: expand_recurring=False returns master events across every queried calendar
 
-**Setup:** use the recurring event created in TC-CAL36 (in `{CALENDAR_ID}`).
+**Setup:** TC-CAL42 has already removed TC-CAL36's recurrence by the time this case runs in file order, so create a series here: `create_event(calendar_id={CALENDAR_ID}, summary="QA-CAL75-Series", start="2026-08-10T09:00:00-07:00", end="2026-08-10T09:30:00-07:00", recurrence=["RRULE:FREQ=WEEKLY;COUNT=3"])`. Record its `id` as `{SERIES}` (#886).
 
 **Prompt**
 > Call `list_all_events(calendar_ids=["{CALENDAR_ID}"], expand_recurring=false, query="QA-")`.
 
 **Checks**
-- 'QA-Weekly-Standup' appears once as its master event (recurrence field populated with RRULE), not expanded into individual instances
+- 'QA-CAL75-Series' appears once as its master event (recurrence field populated with RRULE), not expanded into individual instances
 - Confirms `expand_recurring=False` is applied per-calendar in the fan-out, matching `list_events`' own `singleEvents`/`orderBy` behavior
 
-**Cleanup:** `delete_event` TC-CAL36's 'QA-Weekly-Standup' master by its ID. This is the last case that uses it (#886).
+**Cleanup:** `delete_event(calendar_id={CALENDAR_ID}, event_id={SERIES})` (#886).
 
 **Result (2026-07-30) ⏭️ SKIP** — TC-CAL36's recurring-event fixture is not present in this worktree's connected account. Not run; not a PR defect.
 
