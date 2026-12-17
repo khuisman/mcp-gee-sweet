@@ -1122,6 +1122,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-12-17) ❌ FAIL — PR #1924 QA round 2 (Rio) @ b587f66b, `mcp-gee-sweet-rio` (OAuth)** — the Setup's `create_event` as written (offset datetimes, `recurrence`, no `timezone`) returned `400 Missing time zone definition for start time`. Re-run with `timezone="America/Los_Angeles"`: instance `…_20260810T160000Z` has `recurrence: null`, master has `["RRULE:FREQ=WEEKLY;COUNT=3"]`. Cleanup run: series deleted.
 
+**Result (2026-12-17) ✅ PASS — PR #1924 QA round 3 (Rio) @ 99043321, `mcp-gee-sweet-rio` (OAuth)** — Setup as written created 'QA-CAL18-Series' (2030-06-03, `RRULE:FREQ=WEEKLY;COUNT=3`). `list_events(query="QA-CAL18")` with the default window listed 3 instances, each `recurrence: null`; `get_event` on the master: `["RRULE:FREQ=WEEKLY;COUNT=3"]`; the fixture single event: `recurrence: null`. Cleanup run: `delete_event` → `deleted`.
+
 ---
 
 ### TC-CAL19: Non-existent event ID
@@ -2142,6 +2144,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-12-17) ❌ FAIL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — run in file order after the PR's cleanups: `list_all_events([{CALENDAR_ID}], expand_recurring=false, query="QA-")` returned QA-Timed-Updated and QA-Weekly-Standup, both `recurrence: null`. TC-CAL42 removed the standup's recurrence, and TC-CAL43's new Cleanup deleted QA-Daily-5x, the series the 2026-09-04 run used instead. No recurring master is left to check. Cleanup run: standup deleted.
 
 **Result (2026-12-17) ❌ FAIL — PR #1924 QA round 2 (Rio) @ b587f66b, `mcp-gee-sweet-rio` (OAuth)** — the Setup's `create_event` as written returned `400 Missing time zone definition for start time` (re-run with `timezone`). The Prompt as written, with no `time_min`, then returned `[]`: the default `time_min` is now, and the Aug 2026 series has ended. With `time_min="2026-01-01T00:00:00Z"`, 'QA-CAL75-Series' appeared once as its master with `RRULE:FREQ=WEEKLY;COUNT=3`. Cleanup run: series deleted.
+
+**Result (2026-12-17) ✅ PASS — PR #1924 QA round 3 (Rio) @ 99043321, `mcp-gee-sweet-rio` (OAuth)** — Setup as written created 'QA-CAL75-Series' (2030-06-10). The Prompt as written returned one item, the 'QA-CAL75-Series' master (id without a date suffix, `recurrence: ["RRULE:FREQ=WEEKLY;COUNT=3"]`), not its instances. Cleanup run: `delete_event` → `deleted`; the calendar then holds only the fixture event for 2026–2030.
 
 ---
 
