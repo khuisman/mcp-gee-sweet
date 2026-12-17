@@ -708,7 +708,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 
 **Feature set**
 
-- [ ] Docs: read every tab of a multi-tab document, and let writes target a tab. Lane A, after #1204 (maintainer, 2026-12-15) ([#1203](https://github.com/khuisman/mcp-gee-sweet/issues/1203))
+- [x] Docs: read every tab of a multi-tab document, and let writes target a tab. Lane A, after #1204 (maintainer, 2026-12-15) ([#1203](https://github.com/khuisman/mcp-gee-sweet/issues/1203)) (PR #1916)
 - [x] Docs: find and replace text (`replace_doc_text`), including multi-placeholder replacement. Lane A (maintainer, 2026-12-15) ([#1204](https://github.com/khuisman/mcp-gee-sweet/issues/1204)) (PR #1901)
 - [x] Gmail: forward a message (`forward_message`) ([#1206](https://github.com/khuisman/mcp-gee-sweet/issues/1206)) (PR #1873)
 - [x] Calendar: respond to an invitation (`respond_to_event`) ([#1207](https://github.com/khuisman/mcp-gee-sweet/issues/1207)) (PR #1894)
