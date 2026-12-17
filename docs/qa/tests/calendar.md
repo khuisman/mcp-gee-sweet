@@ -1120,6 +1120,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — `get_event` on the QA-anky-J-Weekly-Standup master: `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`; its expanded instances and single events (fixture, Full-Test) have `recurrence: null`.
 
+**Result (2026-12-17) ❌ FAIL — PR #1924 QA round 2 (Rio) @ b587f66b, `mcp-gee-sweet-rio` (OAuth)** — the Setup's `create_event` as written (offset datetimes, `recurrence`, no `timezone`) returned `400 Missing time zone definition for start time`. Re-run with `timezone="America/Los_Angeles"`: instance `…_20260810T160000Z` has `recurrence: null`, master has `["RRULE:FREQ=WEEKLY;COUNT=3"]`. Cleanup run: series deleted.
+
 ---
 
 ### TC-CAL19: Non-existent event ID
@@ -2138,6 +2140,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — `QA-Weekly-Standup` appeared once as its master (`recurrence` RRULE, id without date suffix), not as instances.
 
 **Result (2026-12-17) ❌ FAIL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — run in file order after the PR's cleanups: `list_all_events([{CALENDAR_ID}], expand_recurring=false, query="QA-")` returned QA-Timed-Updated and QA-Weekly-Standup, both `recurrence: null`. TC-CAL42 removed the standup's recurrence, and TC-CAL43's new Cleanup deleted QA-Daily-5x, the series the 2026-09-04 run used instead. No recurring master is left to check. Cleanup run: standup deleted.
+
+**Result (2026-12-17) ❌ FAIL — PR #1924 QA round 2 (Rio) @ b587f66b, `mcp-gee-sweet-rio` (OAuth)** — the Setup's `create_event` as written returned `400 Missing time zone definition for start time` (re-run with `timezone`). The Prompt as written, with no `time_min`, then returned `[]`: the default `time_min` is now, and the Aug 2026 series has ended. With `time_min="2026-01-01T00:00:00Z"`, 'QA-CAL75-Series' appeared once as its master with `RRULE:FREQ=WEEKLY;COUNT=3`. Cleanup run: series deleted.
 
 ---
 
