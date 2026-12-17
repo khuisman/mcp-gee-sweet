@@ -1,6 +1,6 @@
 # Sheet Management Tools — QA Test Cases
 
-Source: `src/mcp_gee_sweet/tools/sheets.py`
+Source: `src/mcp_gee_sweet/tools/sheets/` (`tabs.py`, `dimensions.py`, `formatting.py`, `validation.py`, `view.py`)
 
 Fixtures: see [`docs/qa/setup.md`](../setup.md). Substitute your `{SPREADSHEET_ID}` from `fixtures.local.md`, and `{DOC_ID}` (`TEST_DOC_ID`) for TC-S21 and TC-S22.
 
@@ -3158,7 +3158,7 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Separately, `update_cells`'s two `_parse_a1_notation` call sites (mixed-cell branch and rich-text branch) were consolidated into one: both branches key off the same `range` string, and `rich_text_cells` being non-empty is exactly the condition under which either branch needs the parse, so it's now done once, up front, and reused — closing the "unreachable in practice" redundancy QA round 1 flagged as not blocking on its own (TC-W40's own description was updated to match).
 
 **Checks (unit test)**
-- No `try`/`except ValueError` remains anywhere in `data.py` or `structure.py` outside `_parse_a1_notation_or_error`/`_grid_range_or_error` themselves
+- No `try`/`except ValueError` remains anywhere in `src/mcp_gee_sweet/tools/sheets/*.py` outside `helpers.py`'s `_parse_a1_notation_or_error` and `_resolve_grid_range` (which replaced `_grid_range_or_error`; `structure.py` was split into six modules by #376)
 - All TC-S123–TC-S130/TC-W40 error-path unit tests still pass through the shared helpers
 - `uv run python -m pytest tests/sheets/` passes in full
 
@@ -3168,6 +3168,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `grep 'except ValueError'` over data.py/structure.py/helpers.py: only structure.py:291 (inside `_grid_range_or_error`) and helpers.py:177 (inside `_parse_a1_notation_or_error`). `uv run python -m pytest tests/sheets/` → 448 passed.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `grep "except ValueError"` over data.py and structure.py finds one site, structure.py:300, inside `_grid_range_or_error` (allowed). The full `tests/sheets/` suite: 561 passed.
+
+**Result (2026-12-17) ✅ PASS — PR #1922 QA round 1 (Kit) @ b33891f7** — `grep -n "except ValueError" src/mcp_gee_sweet/tools/sheets/*.py` finds two sites, both in `helpers.py`: line 196 inside `_parse_a1_notation_or_error` and line 374 inside `_resolve_grid_range`. An AST comparison of every top-level and `register()`-nested definition in develop's `structure.py`/`helpers.py` against the six new modules plus `helpers.py`: 72 found, none missing, none duplicated, and the only difference is a docstring cross-reference in `_parse_a1_notation_or_error`. Test names: all 209 old ones in `test_structure.py`/`test_helpers.py` exist in the split files. Full suite: 9488 passed, 5 skipped. `pyright`: 0 errors. Live on `mcp-gee-sweet-kit`, on a temp tab (later deleted): `create_sheet`/`list_sheets`/`delete_sheet` (tabs), `add_rows_or_columns` (dimensions), `format_cells`, plus `merge_cells("A:B5")` → `Invalid A1 notation` (formatting), `add_data_validation`+`get_data_validation` (validation), `freeze`, `sort_range` (rows reordered Apple/Gizmo/Widget), plus `freeze` on a missing tab → `Sheet 'No Such Tab' not found` (view), `add_chart` COLUMN (charts).
 
 
 ---
