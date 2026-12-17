@@ -1,6 +1,9 @@
+from unittest.mock import MagicMock
+
 import pytest
 
 from mcp_gee_sweet.cache import SheetInfo, SheetStructureCache
+from mcp_gee_sweet.tools.sheets import formatting, validation, view
 from mcp_gee_sweet.tools.sheets.helpers import (
     _column_index_to_letter,
     _get_sheet_id,
@@ -11,6 +14,7 @@ from mcp_gee_sweet.tools.sheets.helpers import (
 )
 
 from ..fakes import FakeSheetsService
+from .tool_registry import _make_ctx, _make_tool_registry
 
 
 class TestQuoteSheetName:
@@ -328,3 +332,122 @@ class TestGetSheetIndexExceptionPropagation:
         TestGetSheetIdExceptionPropagation above."""
         sheet_index = await _get_sheet_index(_matching_service(), "sid", 123456)
         assert sheet_index == 1
+
+
+# The tools that build a GridRange through _resolve_grid_range.
+_grid_range_tool, _grid_range_tools = _make_tool_registry()
+formatting.register(_grid_range_tool)
+validation.register(_grid_range_tool)
+view.register(_grid_range_tool)
+
+
+_MALFORMED_RANGES = [
+    "A1:",
+    "A:",
+    "5:",
+    ":5",
+    ":B",
+    ":B5",
+    "1:B",
+    "A:5",
+    "A:B5",
+    "ß1",
+    "ﬀ1",
+    "\u212a1",  # Kelvin sign, which Unicode case folding maps to "k"
+    "A\u0661",
+    "AAAA1",
+    "A99999999999",
+]
+
+# Every tool that builds a GridRange through _resolve_grid_range, with the
+# arguments it needs beyond spreadsheet_id/sheet/range to reach the range check.
+_GRID_RANGE_TOOLS = {
+    "sort_range": {},
+    "merge_cells": {},
+    "unmerge_cells": {},
+    "format_cells": {"bold": True},
+    "update_borders": {"top": {"style": "SOLID"}},
+    "add_data_validation": {"condition_type": "NUMBER_GREATER", "values": ["0"]},
+    "clear_data_validation": {},
+}
+
+
+class TestGridRangeToolsRejectMalformedRange:
+    """A malformed range is rejected before any API call: no write, and no
+    spreadsheets().get() for the sheet ID on a cold cache (#955)."""
+
+    @pytest.mark.parametrize("tool_name", sorted(_GRID_RANGE_TOOLS))
+    @pytest.mark.parametrize("range_str", _MALFORMED_RANGES)
+    async def test_malformed_range_makes_no_api_call(self, tool_name, range_str):
+        svc = MagicMock()
+        result = await _grid_range_tools[tool_name](
+            spreadsheet_id="ss1",
+            sheet="Sheet1",
+            range=range_str,
+            ctx=_make_ctx(sheets_service=svc, cache=None),
+            **_GRID_RANGE_TOOLS[tool_name],
+        )
+        assert "Invalid A1 notation" in result["error"]
+        svc.spreadsheets.return_value.get.assert_not_called()
+        svc.spreadsheets.return_value.batchUpdate.assert_not_called()
+
+    @pytest.mark.parametrize("tool_name", sorted(_GRID_RANGE_TOOLS))
+    async def test_valid_range_sends_grid_range_with_resolved_sheet_id(self, tool_name):
+        # The range is parsed before the sheet lookup, so sheetId is filled in
+        # afterward; this pins that every tool still sends it.
+        svc = MagicMock()
+        svc.spreadsheets.return_value.get.return_value.execute.return_value = {
+            "sheets": [{"properties": {"title": "Sheet1", "sheetId": 42}}]
+        }
+        svc.spreadsheets.return_value.batchUpdate.return_value.execute.return_value = {}
+        await _grid_range_tools[tool_name](
+            spreadsheet_id="ss1",
+            sheet="Sheet1",
+            range="B2:D5",
+            ctx=_make_ctx(sheets_service=svc, cache=None),
+            **_GRID_RANGE_TOOLS[tool_name],
+        )
+        body = svc.spreadsheets.return_value.batchUpdate.call_args.kwargs["body"]
+        (request,) = body["requests"]
+        (params,) = request.values()
+        assert params["range"] == {
+            "sheetId": 42,
+            "startRowIndex": 1,
+            "endRowIndex": 5,
+            "startColumnIndex": 1,
+            "endColumnIndex": 4,
+        }
+
+
+class TestGetSheetIdCallSitesForwardDriveService:
+    """Static regression guard: every _get_sheet_id() call in tools/sheets/ must
+    forward drive_service as its 5th argument.
+
+    PR #284 fixed cache poisoning caused by a missing drive_service (it silently
+    disables modifiedTime staleness checks for all readers of that spreadsheet).
+    duplicate_sheet reintroduced the bug by omitting the argument (caught in
+    review of PR #286) — this scans all call sites so a future tool can't drop
+    it again without a test failing.
+    """
+
+    async def test_all_call_sites_pass_drive_service(self):
+        import importlib
+        import inspect
+        import pkgutil
+        import re
+
+        from mcp_gee_sweet.tools import sheets
+
+        # Every module in the package, so a tool added to any of them is checked.
+        source = "".join(
+            inspect.getsource(importlib.import_module(f"{sheets.__name__}.{module.name}"))
+            for module in pkgutil.iter_modules(sheets.__path__)
+        )
+        calls = re.findall(r"_get_sheet_id\(([^)]*)\)", source)
+        assert len(calls) >= 12, (
+            f"expected at least 12 _get_sheet_id call sites, found {len(calls)}"
+        )
+        for call_args in calls:
+            assert "drive_service" in call_args, (
+                f"_get_sheet_id call missing drive_service: {call_args}"
+            )

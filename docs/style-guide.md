@@ -14,8 +14,6 @@ In practice, files that grow past ~1000 lines have tended to be the ones that *d
 
 **Precedent:** `tools/docs/__init__.py` was split into `content.py`/`tables.py`/`style.py`/`layout.py` (PR #232) once it outgrew being one file. `content.py` has since grown large enough to warrant the same treatment — planned extraction into `named_ranges.py`, `editing.py`, `images.py` (#371, #372, both open), each a self-contained domain with its own dependency footprint verified against real ticket history before committing to the split (see `architecture/content-py-split-plan.md`-style verification, not a split done on line-count alone).
 
-**Known outlier:** `tools/sheets/structure.py` has grown larger than `content.py` was before its own split — tracked in #376.
-
 When a split is warranted, split by domain (mirroring the existing `sheets/`, `drive/`, `docs/` package boundaries), not by arbitrary line ranges.
 
 ---
@@ -25,7 +23,7 @@ When a split is warranted, split by domain (mirroring the existing `sheets/`, `d
 Every module under `src/mcp_gee_sweet/tools/<domain>/<module>.py` should have a corresponding `tests/<domain>/test_<module>.py`. This is already true for `sheets/` and `drive/`:
 
 ```
-tools/sheets/structure.py   ↔  tests/sheets/test_structure.py
+tools/sheets/tabs.py        ↔  tests/sheets/test_tabs.py
 tools/drive/transfer.py     ↔  tests/drive/test_transfer.py
 ```
 

@@ -1,6 +1,6 @@
 # Chart Tools — QA Test Cases
 
-Source: `src/mcp_gee_sweet/tools/sheets/structure.py` (`add_chart`)
+Source: `src/mcp_gee_sweet/tools/sheets/charts.py` (`add_chart`)
 
 Fixtures: see [`docs/qa/setup.md`](../setup.md). Substitute your `{SPREADSHEET_ID}` from `fixtures.local.md`.
 

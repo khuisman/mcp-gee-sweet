@@ -1,4 +1,4 @@
-"""A1-notation and range helpers shared by the Sheets tools.
+"""A1-notation and grid-range helpers, and the argument checks the Sheets tools share.
 
 Invariants
 ----------
@@ -185,9 +185,9 @@ def _parse_a1_notation_or_error(
 ) -> tuple[dict[str, Any] | None, dict[str, int] | None]:
     """Same as _parse_a1_notation, but returns (error, None) on invalid input
     instead of raising, matching this codebase's established error-or-None
-    convention (_enum_value_error, _resolve_end_index_or_error in
-    structure.py) instead of requiring every call site to wrap this in its
-    own try/except ValueError (issue #747 QA round 1).
+    convention (_enum_value_error, _resolve_end_index_or_error below)
+    instead of requiring every call site to wrap this in its own
+    try/except ValueError (issue #747 QA round 1).
 
     Returns (None, indices) on success, or (error, None) on failure.
     """
@@ -275,3 +275,106 @@ async def _get_sheet_index(sheets_service: Any, spreadsheet_id: str, sheet_id: i
         sheets_service, spreadsheet_id, match_key="sheetId", match_value=sheet_id
     )
     return properties["index"] if properties else None
+
+
+def _enum_value_error(
+    value: str, valid_values: list[str], field_name: str, context: str | None = None
+) -> dict[str, Any] | None:
+    """Return an {"error": ...} dict if value.upper() isn't in valid_values.
+
+    context, when given, is appended to the message verbatim (e.g.
+    "for 'top'" or "for column_index 0") for a caller that validates the
+    same field under several different keys — the caller controls the full
+    wording, including any quoting, since callers disagree on the shape.
+    """
+    if value.upper() not in valid_values:
+        suffix = f" {context}" if context else ""
+        return {
+            "error": f"Invalid {field_name} '{value}'{suffix}. Must be one of: {', '.join(valid_values)}"
+        }
+    return None
+
+
+def _range_order_error(
+    start: int, end: int | None, start_label: str, end_label: str
+) -> dict[str, Any] | None:
+    """Return an {"error": ...} dict if end (inclusive, when given) precedes start."""
+    if end is not None and end < start:
+        return {"error": f"{end_label} ({end}) must be >= {start_label} ({start})"}
+    return None
+
+
+def _positive_value_error(name: str, value: int) -> dict[str, Any] | None:
+    """Return an {"error": ...} dict if value is not a positive integer."""
+    if value <= 0:
+        return {"error": f"{name} must be positive, got {value}"}
+    return None
+
+
+def _non_negative_value_error(name: str, value: int) -> dict[str, Any] | None:
+    """Return an {"error": ...} dict if value is negative."""
+    if value < 0:
+        return {"error": f"{name} must be non-negative, got {value}"}
+    return None
+
+
+def _resolve_end_index_or_error(
+    start: int, end: int | None, start_label: str, end_label: str
+) -> tuple[dict[str, Any] | None, int | None]:
+    """Validate an inclusive end (if given) against start, then compute the
+    exclusive end index the Sheets API expects.
+
+    Returns (error, None) on failure, or (None, end_index) on success.
+    """
+    error = _range_order_error(start, end, start_label, end_label)
+    if error:
+        return error, None
+    return None, (end if end is not None else start) + 1
+
+
+def _grid_range(range_str: str) -> dict[str, Any]:
+    """Build a Sheets API GridRange dict, minus its sheetId, from an A1
+    notation range string. Only _resolve_grid_range calls this; it adds the
+    sheetId."""
+    indices = _parse_a1_notation(range_str)
+    grid_range: dict[str, Any] = {
+        "startRowIndex": indices.get("startRowIndex", 0),
+        "startColumnIndex": indices.get("startColumnIndex", 0),
+    }
+    if "endRowIndex" in indices:
+        grid_range["endRowIndex"] = indices["endRowIndex"]
+    if "endColumnIndex" in indices:
+        grid_range["endColumnIndex"] = indices["endColumnIndex"]
+    return grid_range
+
+
+async def _resolve_grid_range(
+    sheets_service: Any,
+    spreadsheet_id: str,
+    sheet: str,
+    range_str: str,
+    cache: Any,
+    drive_service: Any,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Parse range_str, resolve `sheet`, and return a complete GridRange.
+
+    The range is parsed first, so a malformed range is rejected before the
+    sheet lookup, which is an API call when the structure cache is cold
+    (#955). The sheetId is set here, in one place, because a GridRange
+    without one silently targets the first tab (sheet 0) instead of failing
+    (PR #986 QA round 1).
+
+    Returns (None, grid_range) on success, or (error, None) for invalid A1
+    notation (issue #747) or a sheet that isn't found, matching this
+    codebase's error-or-None convention (_enum_value_error,
+    _resolve_end_index_or_error above).
+    """
+    try:
+        grid_range = _grid_range(range_str)
+    except ValueError as e:
+        return {"error": str(e)}, None
+
+    sheet_id = await _get_sheet_id(sheets_service, spreadsheet_id, sheet, cache, drive_service)
+    if sheet_id is None:
+        return {"error": f"Sheet '{sheet}' not found"}, None
+    return None, {"sheetId": sheet_id, **grid_range}

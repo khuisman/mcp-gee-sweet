@@ -110,7 +110,13 @@ SECTIONS = [
     ),
     (
         "Sheets — structure",
-        lambda f: f.__module__ == "mcp_gee_sweet.tools.sheets.structure",
+        lambda f: (
+            f.__module__
+            in {
+                f"mcp_gee_sweet.tools.sheets.{name}"
+                for name in ("tabs", "dimensions", "formatting", "validation", "view", "charts")
+            }
+        ),
         "`add_chart` supports types: `COLUMN`, `BAR`, `LINE`, `AREA`, `PIE`, "
         "`SCATTER`, `COMBO`, `HISTOGRAM`.",
     ),

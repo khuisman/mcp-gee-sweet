@@ -1,6 +1,6 @@
 # Sheet Management Tools — QA Test Cases
 
-Source: `src/mcp_gee_sweet/tools/sheets.py`
+Source: `src/mcp_gee_sweet/tools/sheets/` (`tabs.py`, `dimensions.py`, `formatting.py`, `validation.py`, `view.py`)
 
 Fixtures: see [`docs/qa/setup.md`](../setup.md). Substitute your `{SPREADSHEET_ID}` from `fixtures.local.md`, and `{DOC_ID}` (`TEST_DOC_ID`) for TC-S21 and TC-S22.
 
@@ -160,7 +160,7 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Checks**
 - Sheet is named 'Copy of Sales'
-- No unnecessary rename API call (names already match). Since #1526 the response is `{sheetId, title, index, spreadsheetId}` either way, so this is covered by `TestCopySheet::test_rename_skipped_when_title_already_matches` (`tests/sheets/test_structure.py`), not by the response
+- No unnecessary rename API call (names already match). Since #1526 the response is `{sheetId, title, index, spreadsheetId}` either way, so this is covered by `TestCopySheet::test_rename_skipped_when_title_already_matches` (`tests/sheets/test_tabs.py`), not by the response
 
 **Result (2026-09-04) ✅ PASS**
 copy_sheet(dst_sheet="Copy of Sales") matching Google's own default name → response has no "rename" key, confirming no extra rename API call
@@ -262,7 +262,7 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 ### TC-S52: (retired)
 
-Retired by #1621: `duplicate_sheet` was removed. An in-place copy with a custom name is TC-S04 and TC-S141 step 2; that `newSheetName` goes on the one `duplicateSheet` request is `TestCopySheetInPlace::test_new_name_included_when_given` (`tests/sheets/test_structure.py`). Don't reuse this ID.
+Retired by #1621: `duplicate_sheet` was removed. An in-place copy with a custom name is TC-S04 and TC-S141 step 2; that `newSheetName` goes on the one `duplicateSheet` request is `TestCopySheetInPlace::test_new_name_included_when_given` (`tests/sheets/test_tabs.py`). Don't reuse this ID.
 
 **Result (2026-07-10) ✅ PASS**
 `duplicate_sheet(spreadsheet_id, sheet="Sales", new_name="Sales Duplicate")` → title `"Sales Duplicate"`, confirmed via code that `newSheetName` is set on the same request body as `sourceSheetId`. Deleted after verification.
@@ -580,7 +580,7 @@ Moved to `add_rows_or_columns` by #1621: `add_rows` was removed. (`add_columns` 
 - `add_rows_or_columns(spreadsheet_id, sheet, dimension="columns", count=0)` → `{"error": "count must be positive, got 0"}`, no `batchUpdate` call
 - `add_rows_or_columns(spreadsheet_id, sheet, dimension="columns", count=-1)` → `{"error": "count must be positive, got -1"}`, no `batchUpdate` call
 - Previously a non-positive `count` passed straight to `insertDimension` (`startIndex == endIndex` or `startIndex > endIndex`), which the Sheets API rejected with an opaque 400 rather than a clear local error (issue #323)
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"` (it sends `count=0` and `count=-2`; TC-S139 step 1 also sends `count=0`)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`), parametrized over `dimension="rows"` and `"columns"` (it sends `count=0` and `count=-2`; TC-S139 step 1 also sends `count=0`)
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -601,7 +601,7 @@ Moved to `add_rows_or_columns` by #1621: `add_rows` was removed. (`add_columns` 
 - `add_rows_or_columns(spreadsheet_id, sheet, dimension="rows", count=1, start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
 - `add_rows_or_columns(spreadsheet_id, sheet, dimension="columns", count=1, start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
 - Previously a negative start passed straight to `insertDimension` with a negative `startIndex`, which the Sheets API rejected with an opaque 400 rather than a clear local error (PR #734 QA round 1, issue #323)
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"` (`count=1, start=-1`)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`), parametrized over `dimension="rows"` and `"columns"` (`count=1, start=-1`)
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `add_rows(start_row=-1, count=1)` and `add_columns(start_column=-1, count=1)` both returned the exact documented error with no `batchUpdate` call.
 
@@ -791,7 +791,7 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `{"error":"Sheet 'DoesNotExist' not found"}`.
 
-Note for request-shape checks below: request bodies aren't observable from the tool response, so each is checked against the code path (structure.py builds `updateDimensionProperties` with `{"hiddenByUser": True/False}` / `pixelSize` and the matching `fields`, `autoResizeDimensions` at :511) and against the resulting sheet state read back with a fresh-interpreter `spreadsheets().get(includeGridData, fields=rowMetadata/columnMetadata)` probe (`tmp/S1/scripts/probe.py`, Aziz's worktree token in place). Screenshots in `.playwright-mcp/S1/`.
+Note for request-shape checks below: request bodies aren't observable from the tool response, so each is checked against the code path (`dimensions.py` builds `updateDimensionProperties` with `{"hiddenByUser": True/False}` / `pixelSize` and the matching `fields`, and `autoResizeDimensions` in `_auto_resize_dimension`) and against the resulting sheet state read back with a fresh-interpreter `spreadsheets().get(includeGridData, fields=rowMetadata/columnMetadata)` probe (`tmp/S1/scripts/probe.py`, Aziz's worktree token in place). Screenshots in `.playwright-mcp/S1/`.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `{"error":"Sheet 'DoesNotExist' not found"}`; sheet lookup only, no batchUpdate.
 
@@ -881,7 +881,7 @@ Moved to `delete_rows_or_columns` by #1621: `delete_rows` was removed.
 **Checks (unit test)**
 - `delete_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=5, end=2)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
 - Previously an inverted range passed straight through to `deleteDimension`'s computed (invalid) `startIndex`/`endIndex` pair, which the Sheets API rejected with an opaque 400 rather than a clear local error (issue #323)
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`)
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -901,7 +901,7 @@ Moved to `delete_rows_or_columns` by #1621: `delete_rows` was removed.
 **Checks (unit test)**
 - `delete_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
 - Previously a negative start passed straight through to `deleteDimension` with a negative `startIndex` (PR #734 QA round 1, issue #323)
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`)
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `delete_rows(start_row=-1)` returned the exact documented error with no `batchUpdate` call.
 
@@ -1007,7 +1007,7 @@ Moved to `delete_rows_or_columns` by #1621: `delete_columns` was removed.
 **Checks (unit test)**
 - `delete_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=5, end=2)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
 - Same underlying gap as TC-S105, one dimension over (issue #323)
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`), parametrized over `dimension="rows"` and `"columns"`
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1027,7 +1027,7 @@ Moved to `delete_rows_or_columns` by #1621: `delete_columns` was removed.
 **Checks (unit test)**
 - `delete_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
 - Same underlying gap as TC-S113, one dimension over (PR #734 QA round 1, issue #323)
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`, and live by TC-S139 step 2
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`), parametrized over `dimension="rows"` and `"columns"`, and live by TC-S139 step 2
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `delete_columns(start_column=-1)` returned the exact documented error with no `batchUpdate` call.
 
@@ -1179,7 +1179,7 @@ Moved to `hide_rows_or_columns` by #1621: `hide_rows` was removed. (`unhide_rows
 - `hide_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=5, end=2)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
 - `hide_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=5, end=2, hidden=False)` → same error, no `batchUpdate` call
 - Hiding and unhiding share the same underlying `_range_order_error` check (issue #323)
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`, with both `hidden=True` and `hidden=False`
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`), parametrized over `dimension="rows"` and `"columns"`, with both `hidden=True` and `hidden=False`
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1200,7 +1200,7 @@ Moved to `hide_rows_or_columns` by #1621: `hide_rows` was removed. (`unhide_rows
 - `hide_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
 - `hide_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=-1, hidden=False)` → same error, no `batchUpdate` call
 - Hiding and unhiding share the same underlying `_non_negative_value_error` check (PR #734 QA round 1, issue #323)
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`, with both `hidden=True` and `hidden=False`
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`), parametrized over `dimension="rows"` and `"columns"`, with both `hidden=True` and `hidden=False`
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `hide_rows(start_row=-1)` and `unhide_rows(start_row=-1)` both returned the exact documented error with no `batchUpdate` call.
 
@@ -1346,7 +1346,7 @@ Moved to `hide_rows_or_columns` by #1621: `hide_columns` was removed. (`unhide_c
 - `hide_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=5, end=2)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
 - `hide_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=5, end=2, hidden=False)` → same error, no `batchUpdate` call
 - Hiding and unhiding share the same underlying `_range_order_error` check (issue #323)
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"` (TC-S139 step 3 also sends the `rows` one)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`), parametrized over `dimension="rows"` and `"columns"` (TC-S139 step 3 also sends the `rows` one)
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1367,7 +1367,7 @@ Moved to `hide_rows_or_columns` by #1621: `hide_columns` was removed. (`unhide_c
 - `hide_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=-1)` → `{"error": "start must be non-negative, got -1"}`, no `batchUpdate` call
 - `hide_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=-1, hidden=False)` → same error, no `batchUpdate` call
 - Hiding and unhiding share the same underlying `_non_negative_value_error` check (PR #734 QA round 1, issue #323)
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`), parametrized over `dimension="rows"` and `"columns"`
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `hide_columns(start_column=-1)` and `unhide_columns(start_column=-1)` both returned the exact documented error with no `batchUpdate` call.
 
@@ -1684,7 +1684,7 @@ Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed. (`resize_
 - `resize_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=0, pixel_size=0)` → `{"error": "pixel_size must be positive, got 0"}`, no `batchUpdate` call
 - `resize_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=0, pixel_size=-5)` → `{"error": "pixel_size must be positive, got -5"}`, no `batchUpdate` call
 - Previously a non-positive `pixel_size` passed straight to `updateDimensionProperties`, which the Sheets API either silently clamped or rejected with an opaque 400 rather than a clear local error (issue #323)
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"` (`pixel_size=0` and `pixel_size=-5`)
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`), parametrized over `dimension="rows"` and `"columns"` (`pixel_size=0` and `pixel_size=-5`)
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1704,7 +1704,7 @@ Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed. (`resize_
 **Checks (unit test)**
 - `resize_rows_or_columns(spreadsheet_id, sheet, dimension="rows", start=5, end=2, pixel_size=50)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
 - `resize_rows_or_columns(spreadsheet_id, sheet, dimension="columns", start=5, end=2, pixel_size=80)` → `{"error": "end (2) must be >= start (5)"}`, no `batchUpdate` call
-- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_structure.py`), parametrized over `dimension="rows"` and `"columns"`
+- Covered by `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (`tests/sheets/test_dimensions.py`), parametrized over `dimension="rows"` and `"columns"`
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1730,7 +1730,7 @@ Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed. (`resize_
 - 1 (no `pixel_size`/`auto_resize` given) → `{"error": "Sheet 'NoSuchSheet' not found"}`, **not** `{"error": "Specify pixel_size or set auto_resize=True"}`
 - 2 → same shape
 - Previously the mutual-exclusivity check ran before the sheet lookup, so a bad sheet name paired with missing/conflicting resize params returned the params error first, masking the more fundamental problem — now matches `format_cells`' sheet-first ordering (issue #323)
-- Unit test: `tests/sheets/test_structure.py::TestRowsOrColumnsTools::test_resize_reports_a_missing_sheet_before_missing_size` (rows only); the `columns` call is checked live
+- Unit test: `tests/sheets/test_dimensions.py::TestRowsOrColumnsTools::test_resize_reports_a_missing_sheet_before_missing_size` (rows only); the `columns` call is checked live
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-oauth): every check matched; visual cases checked under the Playwright mutex.
@@ -1756,7 +1756,7 @@ Moved to `resize_rows_or_columns` by #1621: `resize_rows` was removed. (`resize_
 - 1 → `{"error": "start must be non-negative, got -1"}`, and the sheet is unchanged
 - 2 → `{"error": "start must be non-negative, got -1"}`, and the sheet is unchanged
 - Same underlying gap as TC-S112/S113/S115, extended to resize (PR #734 QA round 1, issue #323)
-- Unit test: `tests/sheets/test_structure.py::TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (its resize negative-start cases, both dimensions); "the sheet is unchanged" is checked live
+- Unit test: `tests/sheets/test_dimensions.py::TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call` (its resize negative-start cases, both dimensions); "the sheet is unchanged" is checked live
 
 **Result (2026-09-12) ✅** — unit tests pass (155/155). Live-verified via `mcp-gee-sweet-kit` against the QA fixture spreadsheet (`Empty` sheet): `resize_rows(start_row=-1, pixel_size=50)` and `resize_columns(start_column=-1, pixel_size=80)` both returned the exact documented error with no `batchUpdate` call.
 
@@ -1988,7 +1988,7 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 - After 3: B1 is `fontSize` 12 **and still** italic and red; A1 is unchanged (bold, italic, 14pt, red)
 - Every call returns `replies: [{}]` with no error
 
-**Unit coverage:** `TestFormatCells::test_text_option_names_only_its_own_property` and `test_several_text_options_name_each_property` (`tests/sheets/test_structure.py`) check the `fields` mask for each text option.
+**Unit coverage:** `TestFormatCells::test_text_option_names_only_its_own_property` and `test_several_text_options_name_each_property` (`tests/sheets/test_formatting.py`) check the `fields` mask for each text option.
 
 **Cleanup:** `delete_file(file_id=<scratch id>)`.
 
@@ -3158,7 +3158,7 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 Separately, `update_cells`'s two `_parse_a1_notation` call sites (mixed-cell branch and rich-text branch) were consolidated into one: both branches key off the same `range` string, and `rich_text_cells` being non-empty is exactly the condition under which either branch needs the parse, so it's now done once, up front, and reused — closing the "unreachable in practice" redundancy QA round 1 flagged as not blocking on its own (TC-W40's own description was updated to match).
 
 **Checks (unit test)**
-- No `try`/`except ValueError` remains anywhere in `data.py` or `structure.py` outside `_parse_a1_notation_or_error`/`_grid_range_or_error` themselves
+- No `try`/`except ValueError` remains anywhere in `src/mcp_gee_sweet/tools/sheets/*.py` outside `helpers.py`'s `_parse_a1_notation_or_error` and `_resolve_grid_range` (which replaced `_grid_range_or_error`; `structure.py` was split into six modules by #376)
 - All TC-S123–TC-S130/TC-W40 error-path unit tests still pass through the shared helpers
 - `uv run python -m pytest tests/sheets/` passes in full
 
@@ -3168,6 +3168,8 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S1 on `kai-oauth`** — `grep 'except ValueError'` over data.py/structure.py/helpers.py: only structure.py:291 (inside `_grid_range_or_error`) and helpers.py:177 (inside `_parse_a1_notation_or_error`). `uv run python -m pytest tests/sheets/` → 448 passed.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard I on `mcp-gee-sweet-sa`** — `grep "except ValueError"` over data.py and structure.py finds one site, structure.py:300, inside `_grid_range_or_error` (allowed). The full `tests/sheets/` suite: 561 passed.
+
+**Result (2026-12-17) ✅ PASS — PR #1922 QA round 1 (Kit) @ b33891f7** — `grep -n "except ValueError" src/mcp_gee_sweet/tools/sheets/*.py` finds two sites, both in `helpers.py`: line 196 inside `_parse_a1_notation_or_error` and line 374 inside `_resolve_grid_range`. An AST comparison of every top-level and `register()`-nested definition in develop's `structure.py`/`helpers.py` against the six new modules plus `helpers.py`: 72 found, none missing, none duplicated, and the only difference is a docstring cross-reference in `_parse_a1_notation_or_error`. Test names: all 209 old ones in `test_structure.py`/`test_helpers.py` exist in the split files. Full suite: 9488 passed, 5 skipped. `pyright`: 0 errors. Live on `mcp-gee-sweet-kit`, on a temp tab (later deleted): `create_sheet`/`list_sheets`/`delete_sheet` (tabs), `add_rows_or_columns` (dimensions), `format_cells`, plus `merge_cells("A:B5")` → `Invalid A1 notation` (formatting), `add_data_validation`+`get_data_validation` (validation), `freeze`, `sort_range` (rows reordered Apple/Gizmo/Widget), plus `freeze` on a missing tab → `Sheet 'No Such Tab' not found` (view), `add_chart` COLUMN (charts).
 
 
 ---
@@ -3200,7 +3202,7 @@ Run 2 (kai-oauth): every check matched; visual cases checked under the Playwrigh
 - 8 (control: the largest valid cell) → **not** an `Invalid A1 notation` error. It reaches the sheet lookup, so it fails on the fake spreadsheet ID instead (an `HttpError` 404 or a `Sheet ... not found` error)
 - None of calls 1–7 returns a 404 or a `Sheet 'NoSuchSheet' not found` error
 
-**Unit coverage:** `TestGridRangeToolsRejectMalformedRange` (`tests/sheets/test_structure.py`) runs every malformed case against all seven tools and asserts neither `spreadsheets().get()` nor `batchUpdate()` is called. `test_column_beyond_zzz_raises`, `test_row_beyond_limit_raises`, `test_row_over_int_digit_limit_keeps_prefix` and `test_last_column_and_row_accepted` in `TestParseA1Notation` (`tests/sheets/test_helpers.py`) cover the bounds.
+**Unit coverage:** `TestGridRangeToolsRejectMalformedRange` (`tests/sheets/test_helpers.py`) runs every malformed case against all seven tools and asserts neither `spreadsheets().get()` nor `batchUpdate()` is called. `test_column_beyond_zzz_raises`, `test_row_beyond_limit_raises`, `test_row_over_int_digit_limit_keeps_prefix` and `test_last_column_and_row_accepted` in `TestParseA1Notation` (`tests/sheets/test_helpers.py`) cover the bounds.
 
 **Result (2026-10-11, PR #986 round 1, `6d180ec`) ✅ PASS.** Live via `mcp-gee-sweet-sky` after `/mcp reconnect`:
 - 1 → `{"error":"Invalid A1 notation: column is beyond ZZZ: 'ZZZZZZZZ1'"}`
@@ -3265,7 +3267,7 @@ Step 6: as the case warns, the Kelvin sign doesn't survive an agent's tool call.
 - None of calls 1–4 returns a 404 or a `Sheet ... not found` error
 - The `add_data_validation` tool description served by the MCP server (its `condition_type` list) no longer names any of the four types
 
-**Unit coverage:** `TestAddDataValidation::test_condition_type_unsupported_by_data_validation_rejected_locally` (`tests/sheets/test_structure.py`) asserts the local error and that neither `spreadsheets().get()` nor `batchUpdate()` is called.
+**Unit coverage:** `TestAddDataValidation::test_condition_type_unsupported_by_data_validation_rejected_locally` (`tests/sheets/test_validation.py`) asserts the local error and that neither `spreadsheets().get()` nor `batchUpdate()` is called.
 
 **Result (2026-10-11, PR #986 round 3, `44f9360`) ✅ PASS.** Live via `mcp-gee-sweet-sky` after `/mcp reconnect`:
 - 1 `BLANK`, 2 `NOT_BLANK`, 3 `TEXT_STARTS_WITH` (`values=["ab"]`), 4 `TEXT_ENDS_WITH` (`values=["ab"]`) → `{"error":"Invalid condition_type '<type>'. Must be one of: BOOLEAN, TEXT_CONTAINS, TEXT_NOT_CONTAINS, TEXT_EQ, TEXT_IS_EMAIL, TEXT_IS_URL, DATE_EQ, … ONE_OF_RANGE, ONE_OF_LIST, CUSTOM_FORMULA"}` each. The valid-type list names none of the four.
@@ -3382,7 +3384,7 @@ These four tools replace the ten row-only and column-only tools (`add_rows`, `ad
 - 6 → rejected by the tool's input schema (`dimension` must be `rows` or `columns`); the sheet is unchanged
 - `get_sheet_data(..., range="A1:F8")` afterwards shows the same layout as before the calls
 
-**Unit coverage:** `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call`, `test_unknown_dimension_returns_error_before_any_api_call` and `test_missing_sheet_returns_error_without_api_call` (`tests/sheets/test_structure.py`) assert each error and that no `batchUpdate` is sent. The argument checks run after the sheet lookup (a `spreadsheets().get` on a cold cache), so a bad sheet name is reported first (#323, TC-S111); only an unknown `dimension` is rejected before any API call.
+**Unit coverage:** `TestRowsOrColumnsTools::test_invalid_arguments_return_error_without_api_call`, `test_unknown_dimension_returns_error_before_any_api_call` and `test_missing_sheet_returns_error_without_api_call` (`tests/sheets/test_dimensions.py`) assert each error and that no `batchUpdate` is sent. The argument checks run after the sheet lookup (a `spreadsheets().get` on a cold cache), so a bad sheet name is reported first (#323, TC-S111); only an unknown `dimension` is rejected before any API call.
 
 **Result (2026-11-16) ✅ PASS — PR #1540 round 1, Sky on `mcp-gee-sweet-sky` @ 7620841b** — 1–5 returned exactly the listed errors. 6 was rejected by input validation: `Input should be 'rows' or 'columns' [type=literal_error, input_value='ROWS']`. Read-back afterwards unchanged (`a1`…`c4`).
 
@@ -3537,7 +3539,7 @@ PR #1544 QA round 1 found that a refused rename or move left an unrenamed `Copy 
 - 5 → `spreadsheetId` {SPREADSHEET_ID}, `index` Sales' index + 1: the source's own ID as the destination copies in place, right after Sales
 - 6 shows that copy immediately after `Sales`
 
-**Unit coverage:** a rename or move that fails anyway (a tab added between the check and the copy) can't be staged live; `TestCopySheet::test_failed_update_deletes_the_copy_and_raises` (`tests/sheets/test_structure.py`) checks the copy is deleted and the error raised.
+**Unit coverage:** a rename or move that fails anyway (a tab added between the check and the copy) can't be staged live; `TestCopySheet::test_failed_update_deletes_the_copy_and_raises` (`tests/sheets/test_tabs.py`) checks the copy is deleted and the error raised.
 
 **Cleanup:** `delete_file(file_id={DEST})`, and `delete_sheet(spreadsheet_id={SPREADSHEET_ID}, sheet=<step 5's title>)`.
 
