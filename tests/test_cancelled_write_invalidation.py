@@ -21,11 +21,10 @@ from mcp_gee_sweet.cache import CalendarCache, SheetInfo
 from mcp_gee_sweet.http_transport import execute_in_thread, invalidating
 from mcp_gee_sweet.tools import calendar as calendar_module
 from mcp_gee_sweet.tools import docs as docs_module
+from mcp_gee_sweet.tools import sheets as sheets_package
 from mcp_gee_sweet.tools.drive import _FolderInvalidation
 from mcp_gee_sweet.tools.drive import files as files_module
 from mcp_gee_sweet.tools.drive import transfer as transfer_module
-from mcp_gee_sweet.tools.sheets import data as sheets_data_module
-from mcp_gee_sweet.tools.sheets import structure as sheets_structure_module
 
 
 def _make_tool_registry():
@@ -593,8 +592,7 @@ _SHEET_CASE_TOOL = {
 }
 
 _sheets_tool, _sheets_tools = _make_tool_registry()
-sheets_data_module.register(_sheets_tool)
-sheets_structure_module.register(_sheets_tool)
+sheets_package.register(_sheets_tool)
 
 # Every response a sheets write can need: the new sheet's properties for
 # copy_sheet in place and create_sheet, and copy_sheet's new

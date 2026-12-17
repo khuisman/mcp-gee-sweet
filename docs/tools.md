@@ -27,18 +27,18 @@
 | `copy_sheet` | Copy a sheet tab, within its own spreadsheet or into another one. | `spreadsheet_id`, `sheet`, `destination_spreadsheet_id?`, `new_name?`, `insert_index?` | `sheets` |
 | `rename_sheet` | Rename a sheet in a Google Spreadsheet. | `spreadsheet`, `sheet`, `new_name` | `sheets` |
 | `create_sheet` | Create a new sheet tab in an existing Google Spreadsheet. | `spreadsheet_id`, `title` | `sheets` |
-| `add_rows_or_columns` | Add (insert) rows or columns to a sheet in a Google Spreadsheet. | `spreadsheet_id`, `sheet`, `dimension`, `count`, `start?` | `sheets` |
 | `delete_sheet` | Delete a sheet tab from a Google Spreadsheet. | `spreadsheet_id`, `sheet` | `sheets` |
+| `add_rows_or_columns` | Add (insert) rows or columns to a sheet in a Google Spreadsheet. | `spreadsheet_id`, `sheet`, `dimension`, `count`, `start?` | `sheets` |
 | `delete_rows_or_columns` | Delete rows or columns from a sheet. | `spreadsheet_id`, `sheet`, `dimension`, `start`, `end?` | `sheets` |
 | `hide_rows_or_columns` | Hide rows or columns in a sheet from view, or unhide (show) them again. | `spreadsheet_id`, `sheet`, `dimension`, `start`, `end?`, `hidden?` | `sheets` |
 | `resize_rows_or_columns` | Set an explicit pixel height for rows or width for columns, or auto-fit them to their content. | `spreadsheet_id`, `sheet`, `dimension`, `start`, `end?`, `pixel_size?`, `auto_resize?` | `sheets` |
 | `format_cells` | Apply formatting to a cell range (background color, font, alignment, number format). | `spreadsheet_id`, `sheet`, `range`, `bold?`, `italic?`, `strikethrough?`, `font_size?`, `font_color?`, `background_color?`, `horizontal_alignment?`, `vertical_alignment?`, `number_format_type?`, `number_format_pattern?` | `sheets` |
 | `update_borders` | Apply or clear borders on the edges of a cell range. | `spreadsheet_id`, `sheet`, `range`, `top?`, `bottom?`, `left?`, `right?`, `inner_horizontal?`, `inner_vertical?` | `sheets` |
+| `merge_cells` | Merge a range of cells into one cell. | `spreadsheet_id`, `sheet`, `range`, `merge_type?` | `sheets` |
+| `unmerge_cells` | Unmerge all merged cells in a range. | `spreadsheet_id`, `sheet`, `range` | `sheets` |
 | `add_data_validation` | Set a data validation rule on a cell range — dropdown lists, checkboxes, or date/number/text constraints. | `spreadsheet_id`, `sheet`, `range`, `condition_type`, `values?`, `input_message?`, `strict?`, `show_custom_ui?` | `sheets` |
 | `get_data_validation` | Read existing data validation rules for a cell range. | `spreadsheet_id`, `sheet`, `range` | `sheets` |
 | `clear_data_validation` | Clear any data validation rule from a cell range. | `spreadsheet_id`, `sheet`, `range` | `sheets` |
-| `merge_cells` | Merge a range of cells into one cell. | `spreadsheet_id`, `sheet`, `range`, `merge_type?` | `sheets` |
-| `unmerge_cells` | Unmerge all merged cells in a range. | `spreadsheet_id`, `sheet`, `range` | `sheets` |
 | `freeze` | Freeze rows and/or columns in a sheet. | `spreadsheet_id`, `sheet`, `rows?`, `columns?` | `sheets` |
 | `update_sheet_properties` | Update sheet-level display properties: tab color, gridline visibility, right-to-left layout. | `spreadsheet_id`, `sheet`, `tab_color?`, `show_gridlines?`, `right_to_left?` | `sheets` |
 | `sort_range` | Sort a range by one or more columns. | `spreadsheet_id`, `sheet`, `range`, `sort_order?` | `sheets` |

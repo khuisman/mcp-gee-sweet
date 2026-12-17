@@ -53,7 +53,7 @@ from mcp_gee_sweet.auth import _oauth_creds
 from mcp_gee_sweet.tools import calendar, docs
 from mcp_gee_sweet.tools.docs import editing, tables
 from mcp_gee_sweet.tools.drive import files, transfer
-from mcp_gee_sweet.tools.sheets import data, structure
+from mcp_gee_sweet.tools.sheets import data, tabs
 
 _HOLD_SECONDS = 3
 _LANDING_WAIT_SECONDS = 30
@@ -84,7 +84,7 @@ def _register_tools() -> dict:
     files.register(tool)
     transfer.register(tool)
     data.register(tool)
-    structure.register(tool)
+    tabs.register(tool)
     calendar.register(tool)
     return captured
 
@@ -160,7 +160,7 @@ async def main(args: argparse.Namespace) -> None:
 
         return gated
 
-    for module in (editing, tables, files, transfer, data, structure, calendar):
+    for module in (editing, tables, files, transfer, data, tabs, calendar):
         module.execute_in_thread = _gate(module.execute_in_thread)
     tools = _register_tools()
 

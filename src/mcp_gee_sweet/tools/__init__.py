@@ -2,10 +2,9 @@ from . import calendar, gmail
 
 
 def register_all(tool):
-    from .sheets import data, structure
+    from . import sheets
 
-    data.register(tool)
-    structure.register(tool)
+    sheets.register(tool)
 
     from .drive import activity, comments, files, sharing, transfer
 
