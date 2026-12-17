@@ -105,6 +105,8 @@ Environmental: needs the SA identity plus a personal-Drive folder / a Content-ma
 - `list_files` includes 'QA-Cache-Check'
 - Confirms `drive_folder_cache.mark_dirty` fired after creation
 
+**Cleanup:** trash 'QA-Cache-Check' (#886).
+
 **Result (2026-09-04) ✅ PASS**
 Created 'QA-Cache-Check' in FOLDER_ID; immediately visible in list_files(FOLDER_ID) with no manual refresh — folder cache mark_dirty confirmed.
 
@@ -713,6 +715,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 **Checks**
 - New spreadsheet appears in `list_files` results
 - Confirms `drive_folder_cache.mark_dirty` fires after `create_spreadsheet`
+
+**Cleanup:** trash 'QA-ListFilesCache' (#886).
 
 **Result (2026-09-04) ✅ PASS**
 Created 'QA-ListFilesCache' in FOLDER_ID; immediately present in list_files(FOLDER_ID) with no manual refresh — folder cache mark_dirty fired after create_spreadsheet.

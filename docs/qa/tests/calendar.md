@@ -1156,6 +1156,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 - `status` is `confirmed`
 - `calendar_cache.mark_dirty` called — next `list_events` re-fetches
 
+**Cleanup:** none here. TC-CAL24, TC-CAL25, TC-CAL31, TC-CAL69, TC-CAL72 and TC-CAL74 reuse this event, and TC-CAL74 deletes it. In a run that stops before TC-CAL74, `delete_event` it by the ID this case returned (#886).
+
 **Result (2026-09-04) ⚠️ PARTIAL**
 create_event timed on SACAL -> id, start/end RFC3339 w/ offset (2026-07-01T13:00:00-04:00, rendered in cal tz America/New_York = 10-11am PT), html_link present, status=confirmed, recurrence=null. Follow-up windowed list_events re-fetched and showed it (mark_dirty proxy). Playwright: OAuth-logged-in browser cannot see SA-owned-calendar events (cal not shared to/listed by OAuth user) — API used per shard fallback. EVENT_TIMED=dcfqjj57pv7kb1tpee7e61v65c
 **Corrected (2026-10-17, #1044 audit):** the Playwright check wasn't run (the owner browser can't see SA-owned calendars).
@@ -1211,6 +1213,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - `attendees` contains `test@example.com`
 - `location` is `Conference Room A`
 - `description` is `QA test event`
+
+**Cleanup:** none here. TC-CAL26 reuses this event and deletes it. In a run that stops before TC-CAL26, `delete_event` it by the ID this case returned (#886).
 
 **Result (2026-09-04) ✅ PASS**
 **YES** — SA got `403 forbiddenForServiceAccounts`; OAuth succeeds cleanly, verified live + Playwright
@@ -1304,6 +1308,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - `description` is `Updated desc`
 - `location` is `Room B`
 - Other fields (`summary`, `attendees`) unchanged
+
+**Cleanup:** `delete_event` TC-CAL22's 'QA-Full-Test' by its ID. This is the last case that uses it (#886).
 
 **Result (2026-09-04) ✅ PASS**
 update_event description="Updated desc", location="Room B". get_event confirms both; summary ("QA-Full-Test") and attendees ([]) unchanged.
@@ -1713,6 +1719,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 - Verify with `get_event` that the master event's `recurrence` field is non-null
 - Follow-up: `list_events(expand_recurring=True)` shows multiple Monday instances
 
+**Cleanup:** none here. TC-CAL39 to TC-CAL42 and TC-CAL75 reuse this series, and TC-CAL75 deletes it. In a run that stops before TC-CAL75, `delete_event` the master by the ID this case returned (#886).
+
 **Result (2026-06-24) ✅** — Event created with `id: 3n4mjvi13au7fg1ce0np9ca73k`, `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`, `status: confirmed`, `html_link` present. Confirmed master ID has no date suffix.
 
 **Result (2026-09-04) ✅ PASS**
@@ -1739,6 +1747,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - `list_events` with `expand_recurring=True` and appropriate time window returns exactly 5 instances
 - No events appear after the 5th occurrence
 
+**Cleanup:** none here. TC-CAL43 reuses this series and deletes it. In a run that stops before TC-CAL43, `delete_event` the master by the ID this case returned (#886).
+
 **Result (2026-06-24) ✅** — Created with `recurrence: ["RRULE:FREQ=DAILY;COUNT=5"]`. `list_events(expand_recurring=True)` for Jul 14–19 returned exactly 5 instances (Jul 14–18). No Jul 19+ instances returned. Each instance had `recurrence: null`.
 
 **Result (2026-09-04) ✅ PASS**
@@ -1764,6 +1774,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - Response `recurrence` is `null` (not set)
 - `list_events(expand_recurring=False)` does not include this event as a recurring series
 - Confirms non-recurring events are unaffected
+
+**Cleanup:** `delete_event` 'QA-OneOff' by the ID this case returned (#886).
 
 **Result (2026-06-24) ✅** — Created with `recurrence: null`. Appears in `list_events(expand_recurring=False)` with `recurrence: null` — confirms one-off events are unaffected by recurrence logic.
 
@@ -1905,6 +1917,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 - Other instances still have `summary: 'QA-Daily-5x'` (unchanged)
 - The master event `summary` is unchanged (verify with `get_event` on the master ID)
 - Confirms instance-level patching creates an exception override, not a series update
+
+**Cleanup:** `delete_event` TC-CAL37's 'QA-Daily-5x' master by its ID, which removes every instance, the modified one included. This is the last case that uses it (#886).
 
 **Result (2026-06-24) ✅** — Patched instance `9lrphvbvegq03163gjh7fu35qo_20260714T150000Z` with `summary: 'QA-Daily-5x (Modified)'`. Jul 15–18 instances still returned `summary: 'QA-Daily-5x'`. `get_event` on master `9lrphvbvegq03163gjh7fu35qo` returned `summary: 'QA-Daily-5x'` and `recurrence: ["RRULE:FREQ=DAILY;COUNT=5"]` unchanged. Instance-level exception confirmed.
 
@@ -2064,6 +2078,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 - 'QA-Timed-Test' is returned from `{CALENDAR_ID}`
 - No events are returned from `{CALENDAR_ID_2}` (confirms `query` was passed as `q` to that calendar's `events().list()` too, not just the first)
 
+**Cleanup:** `delete_event` TC-CAL20's event by its ID (TC-CAL24 renamed it 'QA-Timed-Updated'). This is the last case that uses it (#886).
+
 **Result (2026-07-30) ⏭️ SKIP** — No 'QA-Timed-Test' fixture event exists in this worktree's connected account (fixture calendar/event not set up here). Not run; not a PR defect.
 
 **Result (2026-09-04) ✅ PASS**
@@ -2088,6 +2104,8 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 **Checks**
 - 'QA-Weekly-Standup' appears once as its master event (recurrence field populated with RRULE), not expanded into individual instances
 - Confirms `expand_recurring=False` is applied per-calendar in the fan-out, matching `list_events`' own `singleEvents`/`orderBy` behavior
+
+**Cleanup:** `delete_event` TC-CAL36's 'QA-Weekly-Standup' master by its ID. This is the last case that uses it (#886).
 
 **Result (2026-07-30) ⏭️ SKIP** — TC-CAL36's recurring-event fixture is not present in this worktree's connected account. Not run; not a PR defect.
 

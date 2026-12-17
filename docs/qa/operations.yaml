@@ -73,6 +73,7 @@ operations:
       Re-populate the QA spreadsheet and doc with known fixture data.
       Run after destructive tests, or any time fixture state is uncertain.
       Covers spreadsheet and doc only — calendar fixtures are separate (see setup.md).
+      To clear what earlier runs left behind, use cleanup_stray_artifacts.
     preconditions:
       - "TEST_SPREADSHEET_ID present in .env (spreadsheet reset)"
       - "TEST_DOC_ID present in .env (doc reset)"
@@ -103,6 +104,61 @@ operations:
         <h1>Test Document</h1><p>This document is used for QA testing of mcp-gee-sweet.</p><ul><li>Item one</li><li>Item two</li></ul>
 
       Confirm when done.
+
+  - id: cleanup_stray_artifacts
+    name: Sweep Stray QA Artifacts
+    description: >
+      Find items that QA runs created and didn't remove, in the fixture folders and
+      the QA calendar, and offer to trash them. A safety net for cases that skipped
+      their Cleanup step (a failed or interrupted run). It never touches a fixture,
+      anything changed in the last 24 hours, or anything whose name doesn't match a
+      QA pattern below. Gmail debris is out of scope: `qa_gmail_fixtures.py reset`
+      sweeps it (setup.md, "Gmail fixture setup"). Issue #886.
+    preconditions:
+      - "TEST_FOLDER_ID and/or DRIVE_FOLDER_ID in .env (Drive sweep)"
+      - "TEST_CALENDAR_ID in .env (calendar sweep)"
+      - "No QA run in progress on any slot: a running case's items look like strays"
+    prompt: |
+      Sweep stray QA artifacts for mcp-gee-sweet. Nothing is trashed or deleted
+      until I confirm each group.
+
+      1. Read .env. Every value of a TEST_*_ID key is a fixture: never touch one.
+         Also never touch an item named "mcp-gee-sweet-qa" or starting
+         "mcp-gee-sweet-qa-".
+
+      2. Drive: call list_files on TEST_FOLDER_ID and on DRIVE_FOLDER_ID (the
+         direct children of each, not their contents). Treat a folder as one item.
+         Sort each item into a group by its name:
+           A. Created by a QA case: starts "QA-" or "QA_" (this includes the
+              docs_markdown run folders "QA-MD-<date>-run<N>").
+           B. Probably QA or dev scratch: starts "[Benchmark]", "[mcp-qa",
+              "probe-", "qa-fixture-pixel" or "qa fixture pixel"; starts a team
+              role name and an issue number ("ash-1094-...", likewise jay, sky,
+              kit, rio, aziz); or a Google Doc whose name ends ".md" (an
+              upload_file Markdown test).
+           C. Anything else. Never touch these, even when they look like test
+              files: the Shared Drive root also holds people's own documents.
+         Move any A or B item whose modified_time is within the last 24 hours to
+         a "recent, may be in use" list, and leave it alone.
+
+      3. Calendar: call list_events on TEST_CALENDAR_ID for 2026-01-01 to one
+         year from today with expand_recurring=false. Group A is every event
+         whose summary starts "QA-" or "TC-CAL", except TEST_EVENT_ID. Also
+         call list_events on "primary" with query "TC-CAL" over the same window:
+         TC-CAL89 to TC-CAL91 create events there. Only an event whose summary
+         starts "TC-CAL" counts; ignore every other primary-calendar event.
+
+      4. Show one table per group (A Drive, B Drive, A calendar, recent, and a
+         count of C), with name, type, modified time and ID. Then ask, one
+         group at a time:
+           - "Trash the N group A Drive items?" Use delete_file with
+             permanent=false, so each can be restored from Trash.
+           - "Trash the N group B Drive items?" I may name items to keep.
+           - "Delete the N calendar events?" Warn that delete_event can't be
+             undone.
+         Act only on a yes, and only on the items listed for that group.
+
+      5. Report what was trashed or deleted, by name and ID, and what was left.
 
   - id: run_suite
     name: Run Full QA Suite
