@@ -120,6 +120,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Run-folder listing cached first (1 file, then QA-Create-Explicit added); created 'QA-Cache-Check' in the run folder and the next `list_files` listed it (3 files) with no refresh_cache.
 
+**Result (2026-12-17) ✅ PASS — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — `create_spreadsheet` in FOLDER_ID; the next `list_files(FOLDER_ID)` included 'QA-Cache-Check'. New Cleanup run: trashed.
+
 ---
 
 ### TC-D06: Resulting spreadsheet has expected title ⚠️ requires-oauth
@@ -730,6 +732,8 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard H on `mcp-gee-sweet-ash`** — Warm listing (4 files), then `create_spreadsheet('QA-ListFilesCache')` in the run folder; next `list_files` listed it (5 files) with no manual refresh.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Warm run-folder listing (3 files), then `create_spreadsheet('QA-ListFilesCache')` in the run folder; the next identical `list_files` listed it (4 files) with no manual refresh.
+
+**Result (2026-12-17) ✅ PASS — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — `create_spreadsheet` in FOLDER_ID; the next `list_files(FOLDER_ID)` included 'QA-ListFilesCache'. New Cleanup run: trashed.
 
 ---
 

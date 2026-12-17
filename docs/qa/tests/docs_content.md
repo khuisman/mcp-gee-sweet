@@ -60,6 +60,8 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — HEADING_1 "Main Title" 1–12, NORMAL_TEXT "A paragraph.", "Item A"/"Item B" bulleted on one listId (kix.9boyk0lm9fjj) nestingLevel 0.
 
+**Result (2026-12-17) ✅ PASS — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — created in the Shared Drive root; `get_doc_structure`: HEADING_1 "Main Title", NORMAL_TEXT paragraph, "Item A"/"Item B" bulleted at nesting 0. New Cleanup run: trashed.
+
 ---
 
 ### TC-D09: Create with a link ⚠️ requires-oauth
@@ -131,6 +133,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — Listed the run folder first (primes cache, 6 files), then create_doc "QA-DocCache" in it, then list_files (unfiltered, same key): QA-DocCache present (7 files). Trashed.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — list_files(run folder) primed the cache with 4 docs; create_doc "QA-DocCache" in it; list_files again (same key) shows QA-DocCache (5 docs).
+
+**Result (2026-12-17) ✅ PASS — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — created in FOLDER_ID; the next `list_files(FOLDER_ID)` included 'QA-DocCache'. New Cleanup run: trashed.
 
 ---
 
