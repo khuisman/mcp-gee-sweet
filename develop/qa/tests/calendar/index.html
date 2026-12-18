@@ -2561,6 +2561,67 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#create_event-google-meet-link" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        create_event — Google Meet link
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="create_event — Google Meet link">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#tc-cal94-a-timed-event-gets-a-meet-link-that-get_event-list_events-and-update_event-all-report-161-destructive" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-CAL94: A timed event gets a Meet link that get_event, list_events and update_event all report (#161) ⚠️ destructive
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tc-cal95-no-flag-means-no-conference-an-all-day-event-takes-one-161-destructive" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-CAL95: No flag means no conference; an all-day event takes one (#161) ⚠️ destructive
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tc-cal96-meet-link-under-a-service-account-161-destructive" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-CAL96: Meet link under a service account (#161) ⚠️ destructive
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tc-cal97-create_meet_links-request-handling-161-unit-test" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-CAL97: create_meet_link's request handling (#161) (unit test)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -4536,6 +4597,60 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 <p><strong>Checks</strong>
 - All pass. They cover: only the account's own entry is sent, whole, with <code>attendeesOmitted: true</code>; the write carries the read's etag as <code>If-Match</code>, and a 412 re-reads and retries, giving up with an error after <code>_RESPOND_ATTEMPTS</code>; <code>send_updates</code> is passed through as <code>sendUpdates</code> and omitted when not given; an entry addressed to anyone but the signed-in account (a calendar shared with it) is refused; a write Google didn't keep is reported as an error</p>
 <p><strong>Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6</strong> — 27 passed, 121 deselected.</p>
+<hr />
+<h2 id="create_event-google-meet-link"><code>create_event</code> — Google Meet link<a class="headerlink" href="#create_event-google-meet-link" title="Permanent link">&para;</a></h2>
+<p><code>create_meet_link=True</code> asks Google to create a Meet conference for the new event (#161). Every result shape (<code>create_event</code>, <code>update_event</code>, <code>get_event</code>, <code>list_events</code>, <code>list_all_events</code>) now carries <code>meet_link</code>, the event's <code>hangoutLink</code>.</p>
+<h3 id="tc-cal94-a-timed-event-gets-a-meet-link-that-get_event-list_events-and-update_event-all-report-161-destructive">TC-CAL94: A timed event gets a Meet link that get_event, list_events and update_event all report (#161) ⚠️ destructive<a class="headerlink" href="#tc-cal94-a-timed-event-gets-a-meet-link-that-get_event-list_events-and-update_event-all-report-161-destructive" title="Permanent link">&para;</a></h3>
+<p><strong>Prompt</strong></p>
+<blockquote>
+<p>(none: the steps below are tool calls)</p>
+</blockquote>
+<p><strong>Steps</strong>
+1. <code>create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL94 meet", start="2030-06-10T10:00:00Z", end="2030-06-10T10:30:00Z", create_meet_link=True)</code>. Record its <code>id</code> as <code>{EVENT_A}</code>
+2. <code>get_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A})</code>
+3. <code>list_events(calendar_id={CALENDAR_ID}, time_min="2030-06-10T00:00:00Z", time_max="2030-06-11T00:00:00Z", query="TC-CAL94")</code>
+4. <code>update_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A}, summary="TC-CAL94 meet renamed")</code></p>
+<p><strong>Checks</strong>
+- Step 1: <code>meet_link</code> is a <code>https://meet.google.com/</code> URL and <code>meet_link_status</code> is <code>success</code>. If it's <code>pending</code>, <code>meet_link</code> is <code>null</code>: repeat step 2 until it has one, and note the wait
+- Steps 2 and 3: <code>meet_link</code> is step 1's URL
+- Step 4: <code>summary</code> is the new one and <code>meet_link</code> is still step 1's URL (a patch keeps the conference)</p>
+<p><strong>Cleanup:</strong> <code>delete_event</code> for <code>{EVENT_A}</code>.</p>
+<p><strong>Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131</strong> — <code>kit</code> (OAuth), fixture calendar. Step 1: <code>meet_link</code> a <code>https://meet.google.com/</code> URL, <code>meet_link_status: "success"</code> at once (no <code>pending</code> wait). Steps 2 and 3: the same URL. Step 4: the new summary, <code>meet_link</code> unchanged. Event deleted.</p>
+<hr />
+<h3 id="tc-cal95-no-flag-means-no-conference-an-all-day-event-takes-one-161-destructive">TC-CAL95: No flag means no conference; an all-day event takes one (#161) ⚠️ destructive<a class="headerlink" href="#tc-cal95-no-flag-means-no-conference-an-all-day-event-takes-one-161-destructive" title="Permanent link">&para;</a></h3>
+<p><strong>Prompt</strong></p>
+<blockquote>
+<p>(none: the steps below are tool calls)</p>
+</blockquote>
+<p><strong>Steps</strong>
+1. <code>create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL95 plain", start="2030-06-11T10:00:00Z", end="2030-06-11T10:30:00Z")</code>. Record its <code>id</code> as <code>{EVENT_A}</code>
+2. <code>create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL95 all-day", start="2030-06-12", end="2030-06-13", timezone="UTC", create_meet_link=True)</code>. Record its <code>id</code> as <code>{EVENT_B}</code>
+3. <code>create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL95 off", start="2030-06-11T11:00:00Z", end="2030-06-11T11:30:00Z", create_meet_link=False)</code>. Record its <code>id</code> as <code>{EVENT_C}</code></p>
+<p><strong>Checks</strong>
+- Steps 1 and 3: <code>meet_link</code> is <code>null</code> and the result has no <code>meet_link_status</code> key
+- Step 2: <code>start</code> is <code>2030-06-12</code> (all-day), <code>meet_link</code> is a <code>https://meet.google.com/</code> URL, <code>meet_link_status</code> is <code>success</code></p>
+<p><strong>Cleanup:</strong> <code>delete_event</code> for <code>{EVENT_A}</code>, <code>{EVENT_B}</code> and <code>{EVENT_C}</code>.</p>
+<p><strong>Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131</strong> — <code>kit</code> (OAuth), fixture calendar. Steps 1 and 3: <code>meet_link: null</code>, no <code>meet_link_status</code> key. Step 2: <code>start</code> <code>2030-06-12</code>, a <code>meet.google.com</code> <code>meet_link</code>, <code>meet_link_status: "success"</code>. All three deleted.</p>
+<hr />
+<h3 id="tc-cal96-meet-link-under-a-service-account-161-destructive">TC-CAL96: Meet link under a service account (#161) ⚠️ destructive<a class="headerlink" href="#tc-cal96-meet-link-under-a-service-account-161-destructive" title="Permanent link">&para;</a></h3>
+<p><strong>Prompt</strong></p>
+<blockquote>
+<p>(none: the steps below are tool calls)</p>
+</blockquote>
+<p><strong>Steps</strong> (on a service-account server, in an SA-owned scratch calendar as this file's identity note says; record its ID as <code>{SACAL}</code>)
+1. <code>create_event(calendar_id={SACAL}, summary="TC-CAL96 meet", start="2030-06-10T10:00:00Z", end="2030-06-10T10:30:00Z", create_meet_link=True)</code>
+2. If step 1 returned an <code>id</code>: <code>get_event(calendar_id={SACAL}, event_id=&lt;that id&gt;)</code></p>
+<p><strong>Checks</strong>
+- 🔍 Step 1 has one of these outcomes; note which one: an event with a <code>meet.google.com</code> <code>meet_link</code> and <code>meet_link_status: "success"</code>; an event with <code>meet_link: null</code> and <code>meet_link_status</code> <code>pending</code> or <code>failure</code>; or an <code>{"error"}</code> (e.g. <code>Invalid conference type value.</code>, when the calendar doesn't allow Meet), in which case no event was created (<code>list_events</code> over that day returns none)
+- Never a traceback, and never an event that reports <code>success</code> with no <code>meet_link</code></p>
+<p><strong>Cleanup:</strong> <code>delete_event</code> for any event step 1 created; delete the scratch calendar at the end of the run.</p>
+<p><strong>Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131</strong> — Service account, from a fresh interpreter at this head (no SA server is in this slot): an SA-owned scratch calendar, and the PR's own <code>_meet_create_request()</code> body sent with <code>conferenceDataVersion=1</code>, which is the request <code>create_event</code> sends. Step 1: 400 <code>Invalid conference type value.</code> (the calendar doesn't allow Meet under the SA), so the tool returns <code>{"error"}</code> (the unit tests cover that path); <code>events.list</code> over that day returned 0 events. Step 2 not reached. No traceback. Scratch calendar deleted.</p>
+<hr />
+<h3 id="tc-cal97-create_meet_links-request-handling-161-unit-test">TC-CAL97: <code>create_meet_link</code>'s request handling (#161) (unit test)<a class="headerlink" href="#tc-cal97-create_meet_links-request-handling-161-unit-test" title="Permanent link">&para;</a></h3>
+<p><strong>Run:</strong> <code>uv run python -m pytest tests/test_calendar.py -k "TestCreateEventMeetLink" -q</code></p>
+<p><strong>Checks</strong>
+- All pass. They cover: the flag sends <code>conferenceData.createRequest</code> of type <code>hangoutsMeet</code> together with <code>conferenceDataVersion=1</code> (Google drops the request silently without it); each call gets its own <code>requestId</code>; without the flag neither is sent and the result has no <code>meet_link_status</code>; <code>success</code>, <code>pending</code> and <code>failure</code> statuses are reported, and a response with no <code>conferenceData</code> doesn't crash; a 400 for a calendar that doesn't allow Meet returns <code>{"error"}</code>; <code>get_event</code> reports <code>meet_link</code>; <code>update_event</code> sends no <code>conferenceDataVersion</code></p>
+<p><strong>Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131</strong> — 10 passed, 148 deselected. The full suite: 9501 passed, 5 skipped. pyright: 0 errors.</p>
 
 
 
