@@ -712,7 +712,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 - [x] Docs: find and replace text (`replace_doc_text`), including multi-placeholder replacement. Lane A (maintainer, 2026-12-15) ([#1204](https://github.com/khuisman/mcp-gee-sweet/issues/1204)) (PR #1901)
 - [x] Gmail: forward a message (`forward_message`) ([#1206](https://github.com/khuisman/mcp-gee-sweet/issues/1206)) (PR #1873)
 - [x] Calendar: respond to an invitation (`respond_to_event`) ([#1207](https://github.com/khuisman/mcp-gee-sweet/issues/1207)) (PR #1894)
-- [ ] Calendar: conference data, auto-create a Google Meet link on events. Moved from Tier 3 (`v1.0`) 2026-10-24 ([#161](https://github.com/khuisman/mcp-gee-sweet/issues/161))
+- [x] Calendar: conference data, auto-create a Google Meet link on events. Moved from Tier 3 (`v1.0`) 2026-10-24 ([#161](https://github.com/khuisman/mcp-gee-sweet/issues/161)) (PR #1929)
 - [x] Remove the tools, aliases and parameters deprecated in ankylosaurus, under #1209's one-release policy. Added 2026-11-25 on the maintainer's go-ahead ([#1621](https://github.com/khuisman/mcp-gee-sweet/issues/1621)) (PR #1881)
 - [ ] Add a tool to set (and read back) Google Docs table column widths — `tableColumnProperties` isn't reachable through any tool today ([#809](https://github.com/khuisman/mcp-gee-sweet/issues/809))
 - [ ] Optional expiration on sharing tools ([#1059](https://github.com/khuisman/mcp-gee-sweet/issues/1059))
