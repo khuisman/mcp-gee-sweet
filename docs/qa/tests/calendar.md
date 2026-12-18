@@ -2428,6 +2428,8 @@ Every case here runs on the OAuth server: a service account can't be invited (`f
 
 **Cleanup:** `delete_event` for `{EVENT_A}`.
 
+**Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131** — `kit` (OAuth), fixture calendar. Step 1: `meet_link` a `https://meet.google.com/` URL, `meet_link_status: "success"` at once (no `pending` wait). Steps 2 and 3: the same URL. Step 4: the new summary, `meet_link` unchanged. Event deleted.
+
 ---
 
 ### TC-CAL95: No flag means no conference; an all-day event takes one (#161) ⚠️ destructive
@@ -2446,6 +2448,8 @@ Every case here runs on the OAuth server: a service account can't be invited (`f
 
 **Cleanup:** `delete_event` for `{EVENT_A}`, `{EVENT_B}` and `{EVENT_C}`.
 
+**Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131** — `kit` (OAuth), fixture calendar. Steps 1 and 3: `meet_link: null`, no `meet_link_status` key. Step 2: `start` `2030-06-12`, a `meet.google.com` `meet_link`, `meet_link_status: "success"`. All three deleted.
+
 ---
 
 ### TC-CAL96: Meet link under a service account (#161) ⚠️ destructive
@@ -2463,6 +2467,8 @@ Every case here runs on the OAuth server: a service account can't be invited (`f
 
 **Cleanup:** `delete_event` for any event step 1 created; delete the scratch calendar at the end of the run.
 
+**Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131** — Service account, from a fresh interpreter at this head (no SA server is in this slot): an SA-owned scratch calendar, and the PR's own `_meet_create_request()` body sent with `conferenceDataVersion=1`, which is the request `create_event` sends. Step 1: 400 `Invalid conference type value.` (the calendar doesn't allow Meet under the SA), so the tool returns `{"error"}` (the unit tests cover that path); `events.list` over that day returned 0 events. Step 2 not reached. No traceback. Scratch calendar deleted.
+
 ---
 
 ### TC-CAL97: `create_meet_link`'s request handling (#161) (unit test)
@@ -2471,3 +2477,5 @@ Every case here runs on the OAuth server: a service account can't be invited (`f
 
 **Checks**
 - All pass. They cover: the flag sends `conferenceData.createRequest` of type `hangoutsMeet` together with `conferenceDataVersion=1` (Google drops the request silently without it); each call gets its own `requestId`; without the flag neither is sent and the result has no `meet_link_status`; `success`, `pending` and `failure` statuses are reported, and a response with no `conferenceData` doesn't crash; a 400 for a calendar that doesn't allow Meet returns `{"error"}`; `get_event` reports `meet_link`; `update_event` sends no `conferenceDataVersion`
+
+**Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131** — 10 passed, 148 deselected. The full suite: 9501 passed, 5 skipped. pyright: 0 errors.
