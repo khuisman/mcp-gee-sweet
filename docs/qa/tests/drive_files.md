@@ -2482,6 +2482,9 @@ OAuth (`mcp-gee-sweet-sky`), same folder. **First run, with the old Setup's head
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Step 1 (101-char sheet_name) returned only `error`: `Setting up the sheet failed (<HttpError 400 … "The sheet name cannot be greater than 100 characters." …>). No rows were written, and the new spreadsheet was deleted.` Step 2 (one 50,001-char cell) returned only `error`: `The row write was refused (<HttpError 400 … "more than the maximum of 50000 characters in a single cell." …>). No rows were written, and the new spreadsheet was deleted.`, no `failed_ranges`. Both close `">).`. Step 3: `{"files": [], "exhaustive": true}`; `get_file_metadata` on both IDs from the error URLs → 404 File not found (deleted, not trashed).
 
+**Result (2026-12-18) ✅ PASS — PR #1930 QA round 1 (Sky) @ c60a64f7**
+OAuth (`mcp-gee-sweet-sky`), same folder, a regression check of the all-refused path with the timeout resend added (a 400 isn't resent, and stays `rejected`). Step 1 returned only `error`: `Setting up the sheet failed (` … `The sheet name cannot be greater than 100 characters.` … `). No rows were written, and the new spreadsheet was deleted.` Step 2 returned only `error`: `The row write was refused (` … `more than the maximum of 50000 characters in a single cell.` … `). No rows were written, and the new spreadsheet was deleted.`, no `failed_ranges`. Both close `">).`. Step 3: `{"files": [], "exhaustive": true}`. `get_file_metadata` on both IDs from the error URLs returned 404 `File not found`.
+
 ---
 
 ### TC-D328: A CSV of long cells goes in requests small enough to finish, and lands every row (#1577) ⚠️ requires-oauth ⚠️ local-filesystem
@@ -2536,6 +2539,31 @@ OAuth (`mcp-gee-sweet-sky`), same folder, after reconnecting to this head (bytes
 OAuth (`mcp-gee-sweet-sky`), same folder. Step 1 returned `error` (`1 of 14 row-range write(s) failed. ...`), `spreadsheetId`, `rows_attempted: 10000`, `failed_ranges` of exactly one entry, `start_row: 9000`, `end_row: 9000`, whose error names `Your input contains more than the maximum of 50000 characters in a single cell.`, and `written_ranges` exactly `[{"start_row": 1, "end_row": 8999}, {"start_row": 9001, "end_row": 10000}]`. The spreadsheet was kept. Step 2: `[["row-8999"],[],["row-9001"]]`. Step 3: `[["row-10000"]]`. Deleted after. The 14 in the error counts the split writes, not the file's one chunk.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Step 1 returned `error` (`1 of 14 row-range write(s) failed. …`), `spreadsheetId`, `rows_attempted: 10000`, `failed_ranges` of exactly one entry `start_row: 9000, end_row: 9000` naming `more than the maximum of 50000 characters in a single cell`, and `written_ranges` exactly `[{1,8999},{9001,10000}]`; spreadsheet kept. Step 2: `[["row-8999"],[],["row-9001"]]`. Step 3: `[["row-10000"]]`.
+
+**Result (2026-12-18) ✅ PASS — PR #1930 QA round 1 (Sky) @ c60a64f7**
+OAuth (`mcp-gee-sweet-sky`), same folder, a regression check of the 400 split with the timeout resend added. Step 1 returned `error` (`1 of 14 row-range write(s) failed. …`, now ending `Writing a failed range's rows again overwrites the same cells, so it can't duplicate rows, even where the failed write landed.`), `spreadsheetId`, `rows_attempted: 10000`, `failed_ranges` of exactly one entry `start_row: 9000, end_row: 9000` naming `more than the maximum of 50000 characters in a single cell`, with no `resend` key, and `written_ranges` exactly `[{1,8999},{9001,10000}]`; spreadsheet kept. Step 2: `[["row-8999"],[],["row-9001"]]`. Step 3: `[["row-10000"]]`. Deleted after.
+
+---
+
+### TC-D336: A chunk write that lands and times out is resent once, and the sheet matches the CSV (#1616) ⚠️ requires-oauth ⚠️ local-filesystem
+**Background:** a stall at Google timed out 10 consecutive chunk writes of a 20M-row import, and they came back in `failed_ranges`, never resent (#1616; TC-D328's 2026-12-05 shard G FAIL is the same thing). A timed-out chunk write is now resent once, in a pass after every chunk's first attempt, and the pass stops at the first resend that times out too (`docs/decisions/decision-csv-chunk-write-timeout-resend.md`). A stall can't be produced through the tool surface, so `scripts/qa_csv_timeout_resend.py` runs the branch's own `import_csv_to_sheet` in a fresh interpreter with each `values.update`'s socket timeout lowered below a normal chunk's time. The write lands at Google, and the client times out first.
+
+**Setup:** `python3 -c "[print(f'r{i:07d}') for i in range(1200000)]" > <scratch>/qa-1616.csv` (1,200,000 lines, one column: 6 chunks of 200,000 rows). Run from the PR branch's checkout with `TOKEN_PATH`/`CREDENTIALS_PATH` pointing at the OAuth token, and `DRIVE_FOLDER_ID` set or `--folder-id {FOLDER_ID}`. Don't run alongside another Sheets-writing case on the same account. The `TimeoutError` text in the output says "60 s" whatever `--low` is: the script changes the socket timeout without changing the transport's setting, which the message reads.
+
+**Steps**
+1. `uv run python scripts/qa_csv_timeout_resend.py resend <scratch>/qa-1616.csv`. Only each range's first write gets the 3 s timeout.
+2. `uv run python scripts/qa_csv_timeout_resend.py stall <scratch>/qa-1616.csv`. Every write keeps the 3 s timeout, so the resends time out too.
+
+**Checks**
+- Step 1: six `PUT #1 ... timeout=3.0` lines, then `progress 6/6: Resending 6 row write(s) that timed out`, then six `PUT #2 ... timeout=60.0` lines, each preceded by `before resend of A<n>: <count> rows already present`. At least one count is 200000, so a resend went out over a write that had landed. If every count is 0, raise `--low` (for example to 3.5) and run again.
+- Step 1's `RESULT` is `spreadsheetId`, `title`, `web_link` and `rows_written: 1200000`, with no `error` or `failed_ranges`. With `DEBUG_LEVEL=INFO` (or `DEBUG`), one `INFO` line per range says `rows <a>-<b> of spreadsheet <id> timed out and were resent`. `GRID` is `{'rowCount': 1200000, 'columnCount': 1}` and the last line is `ROWS read 1200000 expected 1200000 equal True`. So the second write over a landed one left exactly the CSV's values.
+- Step 2: six `PUT #1` lines and exactly four `PUT #2` lines. The pass stops at the first resend that times out, with at most 4 in flight.
+- Step 2's `RESULT` keeps the spreadsheet (`spreadsheetId` present, no "deleted"). Its `failed_ranges` has six entries: four whose `error` starts `Timed out, and its one resend timed out too:` and two that start `Timed out; not resent, since another resend timed out:`. The top-level `error` ends `Writing a failed range's rows again overwrites the same cells, so it can't duplicate rows, even where the failed write landed.`
+
+**Cleanup:** `delete_file(file_id=<each step's spreadsheetId>, permanent=True)`; remove the local file.
+
+**Result (2026-12-18) ✅ PASS — PR #1930 QA round 1 (Sky) @ c60a64f7**
+OAuth (the sky slot's token), {FOLDER_ID} = the Shared Drive test folder (`DRIVE_FOLDER_ID`), `--low` 3.0, `DEBUG_LEVEL=INFO`. Step 1: six `PUT #1 ... timeout=3.0`, `progress 6/6: Resending 6 row write(s) that timed out`, then six `PUT #2 ... timeout=60.0`, each preceded by `before resend of A<n>: 200000 rows already present`, so every first write had landed and every resend went out over it. Six `INFO` lines `rows <a>-<b> of spreadsheet <id> timed out and were resent`. `RESULT` was `spreadsheetId`, `title`, `web_link`, `rows_written: 1200000`, with no `error` or `failed_ranges`. `GRID {'rowCount': 1200000, 'columnCount': 1}`, `ROWS read 1200000 expected 1200000 equal True`. Step 2: six `PUT #1` and exactly four `PUT #2` lines, all at 3.0. `RESULT` kept the spreadsheet, with `failed_ranges` of six entries: rows 1–800000 (four) `Timed out, and its one resend timed out too: …`, rows 800001–1200000 (two) `Timed out; not resent, since another resend timed out: …`, `written_ranges: []`, and the top-level `error` ending with the new overwrite sentence. Its grid also read back equal to the CSV, since every timed-out write had landed. Both spreadsheets deleted, CSV removed.
 
 ---
 

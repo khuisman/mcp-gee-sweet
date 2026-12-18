@@ -49,8 +49,8 @@ wrap it) and the chunk planning — run off the event loop via `asyncio.to_threa
 the read: pure-Python work that still holds the GIL, so other connections are slowed
 rather than stopped, where on the loop they stalled outright (#1623, #1638). The
 grid-limit refusal stays ahead of the padding, without the planning progress message,
-and a cancelled caller doesn't stop the padding thread — it runs to completion, as the
-read's always has. A chunk of several rows refused with a 400 (one cell over 50,000
+and a cancelled caller doesn't stop the padding-and-planning thread (one `to_thread`
+call) — it runs to completion, as the read's always has. A chunk of several rows refused with a 400 (one cell over 50,000
 characters refuses the whole request, writing nothing) is split in half and resent until
 the refused rows stand alone, within `_CSV_SPLIT_MAX_WRITES` extra writes per import; no
 other status splits. Both budgets are needed, since cells cost Sheets time apart from
@@ -60,8 +60,16 @@ either only by re-measuring (`docs/design/csv-import-grid-and-quota.md`
 Every Sheets write it makes, the rename-and-resize `batchUpdate` included, goes through
 one `_RateLimitPause.send()` per import, which resends a 429 only (Sheets' 60 writes a
 minute per user; nothing was applied) and pauses every write, never a per-chunk backoff,
-which would spend the quota window on refusals; a 5xx is never resent, since the write
-may have landed. `send()` holds one of `_CSV_WRITE_CONCURRENCY` slots across the wait
+which would spend the quota window on refusals; a 5xx or `ConnectionError` is never
+resent, since the write may have landed. A row write that raised `TimeoutError` is the
+one exception (#1616): it is resent once, in a pass after every chunk's first attempt
+(`_resend_timed_out`), because a `values.update` of fixed rows to a fixed range that no
+other write of the import touches leaves the same cells however many times it lands.
+The pass stops at the first resend that times out, reporting the rest unsent. A resent
+range is never `rejected`, whatever its resend gets (#1574's all-refused path would
+delete a spreadsheet that may hold every row), and a 400 on a resend doesn't split.
+`http_transport`'s never-resend-a-write rule is unchanged
+(`docs/decisions/decision-csv-chunk-write-timeout-resend.md`). `send()` holds one of `_CSV_WRITE_CONCURRENCY` slots across the wait
 and the request, below the default executor's size, so a write isn't queued for a thread
 and sent during a later pause; a reply to a request sent before the current pause
 neither extends it nor resets its delay (`docs/design/csv-import-grid-and-quota.md`
@@ -197,7 +205,9 @@ def _row_json_bytes(row: list[str]) -> int:
 
 def _pad_rows(rows: list[list[str]], width: int) -> list[list[str]]:
     """Pad every row to the grid's width with empty cells, the shape a Sheets
-    grid needs: csv.reader keeps each row only as long as its own last value.
+    grid needs: csv.reader gives each row exactly the fields its own line has,
+    trailing empty ones included (`a,,` is `['a', '', '']`), so rows differ in
+    length only where their lines have different field counts.
     Module-level, not a closure, so a test can wrap it and record the thread
     it runs on (#1638)."""
     return [row + [""] * (width - len(row)) for row in rows]
@@ -309,6 +319,10 @@ class _RateLimitPause:
         self._pause_started = now
         self._resume_at = min(now + self._delay, self._deadline)
         return self._resume_at - now
+
+
+class _ResendSkipped(Exception):
+    """A timed-out chunk write left unsent because another resend timed out (#1616)."""
 
 
 async def _discard_new_spreadsheet(
@@ -502,7 +516,10 @@ def register(tool):
         writes and a few minutes; longer cells take more writes. A chunk Sheets
         refuses outright (a cell over its 50,000-character limit refuses the whole
         request) is split and resent until the refused rows stand alone, so the
-        rest of the chunk still lands.
+        rest of the chunk still lands. A write that times out (a stall on Google's
+        side) is resent once, after every other chunk has been sent; writing the
+        same rows to the same range twice leaves the same cells, so a resend of a
+        write that had landed changes nothing.
         Row chunks write concurrently rather than one at a time. If the
         caller supplied a progressToken, a `notifications/progress` update is sent
         as each chunk finishes. Sheets allows 60 writes a minute; an import that
@@ -595,9 +612,9 @@ def register(tool):
             return {"error": limit_error}
         # Off the loop too, since it sizes every row, and before the create, so a
         # cancellation while it runs leaves nothing behind. The step it announces
-        # covers the padding and the planning together: the padding measured
-        # 1.36 s per 2M rows beside the scan (#1623), the planning about 1.5 s
-        # (#1615 QA round 1) — the old figure undercounted it (#1638).
+        # covers the padding and the planning together: the width scan and the
+        # padding measured 1.36 s per 2M rows between them (#1623), the planning
+        # about 1.5 s (#1615 QA round 1).
         if len(rows) >= _CSV_PLAN_PROGRESS_ROWS:
             await report_progress_safe(
                 ctx, 0, None, f"Planning row writes for {len(rows):,} rows", "planning"
@@ -610,7 +627,7 @@ def register(tool):
             # the padding runs just before the chunk planning it feeds. A
             # cancelled caller doesn't stop this thread — it runs to completion,
             # briefly holding the padded copy beside the rows it read, as the
-            # read's and the chunk planning's always have (#1638).
+            # read's always has (#1638).
             padded_rows = _pad_rows(rows, width)
             return padded_rows, _csv_chunks(padded_rows)
 
@@ -748,27 +765,30 @@ def register(tool):
 
         split_writes_left = [_CSV_SPLIT_MAX_WRITES]
 
+        def _send_rows(start: int, rows_part: list[list]) -> Awaitable[Any]:
+            """One values.update of rows_part at row `start`: a fixed overwrite of a
+            fixed range, so sending the same rows_part twice leaves the same cells."""
+            return execute_in_thread(
+                sheets_service.spreadsheets()
+                .values()
+                .update(
+                    spreadsheetId=spreadsheet_id,
+                    range=f"{quoted_sheet}!A{start + 1}",
+                    valueInputOption="USER_ENTERED",
+                    body={"values": rows_part},
+                )
+                .execute,
+                sheets_service,
+            )
+
         async def _write_rows(start: int, rows_part: list[list]) -> list[dict[str, Any]]:
             """Write rows_part at row `start`; one result per row range written or
             failed. A 400 on several rows wrote nothing, so they're split in half and
-            each half resent, first half first, while split_writes_left allows."""
+            each half resent, first half first, while split_writes_left allows. A
+            range that timed out keeps its rows for the resend pass (#1616)."""
             row_range = {"start_row": start + 1, "end_row": start + len(rows_part)}
             try:
-                await pause.send(
-                    lambda: execute_in_thread(
-                        sheets_service.spreadsheets()
-                        .values()
-                        .update(
-                            spreadsheetId=spreadsheet_id,
-                            range=f"{quoted_sheet}!A{start + 1}",
-                            valueInputOption="USER_ENTERED",
-                            body={"values": rows_part},
-                        )
-                        .execute,
-                        sheets_service,
-                    ),
-                    _report_pause,
-                )
+                await pause.send(lambda: _send_rows(start, rows_part), _report_pause)
                 return [{**row_range, "ok": True}]
             except Exception as e:
                 splittable = (
@@ -779,9 +799,15 @@ def register(tool):
                 )
                 if not splittable:
                     # rejected: a 4xx, so Sheets wrote none of these rows.
-                    return [
-                        {**row_range, "ok": False, "error": str(e), "rejected": is_rejection(e)}
-                    ]
+                    failure = {
+                        **row_range,
+                        "ok": False,
+                        "error": str(e),
+                        "rejected": is_rejection(e),
+                    }
+                    if isinstance(e, TimeoutError):
+                        failure["resend"] = (start, rows_part)
+                    return [failure]
             split_writes_left[0] -= 2
             middle = len(rows_part) // 2
             first = await _write_rows(start, rows_part[:middle])
@@ -821,11 +847,84 @@ def register(tool):
                 }
             ]
 
+        async def _resend_timed_out(results: list[dict[str, Any]]) -> None:
+            """Resend each range whose write timed out, once, after every chunk's first
+            attempt (#1616, docs/decisions/decision-csv-chunk-write-timeout-resend.md).
+
+            Safe because the write is a fixed overwrite (`_send_rows`) of rows no other
+            write of the import touches, so a resend of a write that already landed
+            writes the same cells again. The pass stops at the first resend that times
+            out: the stall is still on, and the ranges not yet sent are reported as
+            they stand. A range whose first attempt may have landed is never
+            `rejected`, whatever its resend gets, and a 400 on a resend doesn't split.
+            Each result is updated in place."""
+            timed_out = [r for r in results if "resend" in r]
+            if not timed_out:
+                return
+            await report_progress_safe(
+                ctx,
+                completed[0],
+                total_chunks,
+                f"Resending {len(timed_out)} row write(s) that timed out",
+                "timeout resend",
+            )
+            stalled = [False]
+
+            async def _resend_unless_stalled(start: int, rows_part: list[list]) -> Any:
+                # Checked when the request is about to go out, after any slot wait or
+                # quota pause, so nothing is sent once a resend has timed out.
+                if stalled[0]:
+                    raise _ResendSkipped
+                return await _send_rows(start, rows_part)
+
+            async def _resend(result: dict[str, Any]) -> None:
+                start, rows_part = result.pop("resend")
+                row_label = f"rows {result['start_row']}-{result['end_row']}"
+                try:
+                    await pause.send(
+                        lambda: _resend_unless_stalled(start, rows_part), _report_pause
+                    )
+                except _ResendSkipped:
+                    result["error"] = (
+                        f"Timed out; not resent, since another resend timed out: {result['error']}"
+                    )
+                    return
+                except Exception as e:
+                    if isinstance(e, TimeoutError):
+                        stalled[0] = True
+                        result["error"] = f"Timed out, and its one resend timed out too: {e}"
+                    else:
+                        result["error"] = f"Timed out, and its one resend failed: {e}"
+                    outcome = "error"
+                else:
+                    result["ok"] = True
+                    del result["error"]
+                    logger.info(
+                        "import_csv_to_sheet: %s of spreadsheet %s timed out and were resent",
+                        row_label,
+                        spreadsheet_id,
+                    )
+                    outcome = "ok"
+                await report_progress_safe(
+                    ctx,
+                    completed[0],
+                    total_chunks,
+                    f"resent {row_label}: {outcome}",
+                    f"resent {row_label}",
+                )
+
+            # return_exceptions, like the first pass: one resend's unexpected error
+            # leaves its range failed as it stands instead of ending the import.
+            await asyncio.gather(*(_resend(r) for r in timed_out), return_exceptions=True)
+            for r in timed_out:
+                r.pop("resend", None)
+
         with invalidating(lambda: lc.sheet_data_cache.mark_dirty(spreadsheet_id)):
             per_chunk: list[list[dict[str, Any]]] = (
                 await gather_with_fallback(chunks, _write_chunk, _chunk_fallback) if chunks else []
             )
-        chunk_results = [r for results in per_chunk for r in results]
+            chunk_results = [r for results in per_chunk for r in results]
+            await _resend_timed_out(chunk_results)
 
         # Every chunk refused outright: no row landed, so nothing is worth keeping.
         # A chunk that failed any other way (a 5xx, a timeout) may have been written,
@@ -857,7 +956,9 @@ def register(tool):
                     f"{len(failed_ranges)} of {len(chunk_results)} row-range write(s) failed. "
                     "The spreadsheet was already created and some rows may be missing "
                     "(not necessarily a clean prefix — chunks write concurrently). See "
-                    "failed_ranges for exactly which rows need to be retried."
+                    "failed_ranges for exactly which rows need to be retried. Writing a "
+                    "failed range's rows again overwrites the same cells, so it can't "
+                    "duplicate rows, even where the failed write landed."
                 ),
                 "spreadsheetId": spreadsheet_id,
                 "title": spreadsheet.get("name", title),

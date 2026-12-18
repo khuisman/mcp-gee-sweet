@@ -771,8 +771,10 @@ request finishes well inside the 60 s request timeout. A single row is never spl
 requests, though, so a row over 5 MB on its own goes as one request at its full size, and up to
 four such requests are in flight at once. A row that large comes from its total size, not one
 cell: 100 cells of 50,000 characters, 2,000 columns of 2,500 characters, or 10,000 columns of
-500 all reach 5 MB. A file made of such rows can have chunks time out, and they come back in
-`failed_ranges`.
+500 all reach 5 MB. A file made of such rows can have chunks time out. A timed-out chunk is
+resent once after the others (#1616), but a chunk that timed out because of its own size
+usually times out again, so it still comes back in `failed_ranges`, after up to about one more
+request timeout.
 
 **Why:** Splitting a row would mean writing it in column ranges and reporting failures by
 column as well as by row. Rows this large are rare in a CSV.
