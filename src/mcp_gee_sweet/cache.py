@@ -368,11 +368,15 @@ def _file_reads_corrupt(db_path: str) -> bool:
     that fails with a lock or an I/O error doesn't count: that failure may
     belong to another process's live connection, not to the file.
 
-    The check opens read-only (mode=ro) and skips a path that has become a
-    symlink, so it can never create a file or follow into one _prepare
-    hasn't vetted (#1891)."""
-    if os.path.islink(db_path):
-        return False
+    The check opens read-only (mode=ro) and skips the file — or a sidecar —
+    that has become a symlink, another user's, or not a regular file, so it
+    can never create a file or follow into one _prepare hasn't vetted, and the
+    delete gate never unlinks one that isn't this process's own (#1891, #1913)."""
+    for suffix in _SIDECARS:
+        try:
+            _check_own_file(db_path + suffix)
+        except _CacheFileRefused:
+            return False
     try:
         conn = sqlite3.connect(_read_only_uri(db_path), uri=True)
     except sqlite3.OperationalError:
@@ -445,6 +449,7 @@ def _open(db_path: str) -> sqlite3.Connection:
             except sqlite3.Error as retry_exc:
                 exc = retry_exc
             was = _file_identity(db_path)
+            was_sidecars = {suffix: _file_identity(db_path + suffix) for suffix in ("-shm", "-wal")}
             if _file_reads_corrupt(db_path):
                 if _file_identity(db_path) != was:
                     # Another process deleted the corrupt file and recreated
@@ -456,10 +461,34 @@ def _open(db_path: str) -> sqlite3.Connection:
                         db_path,
                     )
                 else:
-                    for suffix in ("", "-shm", "-wal"):
-                        path = db_path + suffix
-                        with contextlib.suppress(OSError):
-                            os.remove(path)
+                    with contextlib.suppress(OSError):
+                        os.remove(db_path)
+                    if _file_identity(db_path) is not None:
+                        # Another process already put a fresh DB where the
+                        # corrupt one was; its sidecars belong to that file,
+                        # not to the corrupt one (#1913).
+                        logger.warning(
+                            "Cache file was recreated while the corrupt one was "
+                            "deleted, leaving the new file's sidecars alone: %s",
+                            db_path,
+                        )
+                    else:
+                        for suffix in ("-shm", "-wal"):
+                            path = db_path + suffix
+                            was_side = was_sidecars[suffix]
+                            if was_side is None:
+                                # Absent when the file read corrupt, there
+                                # since: another process's open, not a
+                                # sidecar of the corrupt file (#1913).
+                                continue
+                            current = _file_identity(path)
+                            # The ctime/mtime/size legs are no help for a
+                            # sidecar — this process's own corruption read can
+                            # extend the -shm — so only the inode has to still
+                            # be the one seen before the read (#1913).
+                            if current is not None and current[:2] == was_side[:2]:
+                                with contextlib.suppress(OSError):
+                                    os.remove(path)
                     logger.warning(
                         "Cache file corrupt (%s), deleted and retrying: %s", exc, db_path
                     )
