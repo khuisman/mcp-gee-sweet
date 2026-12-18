@@ -2403,3 +2403,79 @@ Every case here runs on the OAuth server: a service account can't be invited (`f
 - All pass. They cover: only the account's own entry is sent, whole, with `attendeesOmitted: true`; the write carries the read's etag as `If-Match`, and a 412 re-reads and retries, giving up with an error after `_RESPOND_ATTEMPTS`; `send_updates` is passed through as `sendUpdates` and omitted when not given; an entry addressed to anyone but the signed-in account (a calendar shared with it) is refused; a write Google didn't keep is reported as an error
 
 **Result (2026-12-14) ✅ PASS — PR #1894 QA round 1 (Kit) @ 2fac70c6** — 27 passed, 121 deselected.
+
+---
+
+## `create_event` — Google Meet link
+
+`create_meet_link=True` asks Google to create a Meet conference for the new event (#161). Every result shape (`create_event`, `update_event`, `get_event`, `list_events`, `list_all_events`) now carries `meet_link`, the event's `hangoutLink`.
+
+### TC-CAL94: A timed event gets a Meet link that get_event, list_events and update_event all report (#161) ⚠️ destructive
+
+**Prompt**
+> (none: the steps below are tool calls)
+
+**Steps**
+1. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL94 meet", start="2030-06-10T10:00:00Z", end="2030-06-10T10:30:00Z", create_meet_link=True)`. Record its `id` as `{EVENT_A}`
+2. `get_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A})`
+3. `list_events(calendar_id={CALENDAR_ID}, time_min="2030-06-10T00:00:00Z", time_max="2030-06-11T00:00:00Z", query="TC-CAL94")`
+4. `update_event(calendar_id={CALENDAR_ID}, event_id={EVENT_A}, summary="TC-CAL94 meet renamed")`
+
+**Checks**
+- Step 1: `meet_link` is a `https://meet.google.com/` URL and `meet_link_status` is `success`. If it's `pending`, `meet_link` is `null`: repeat step 2 until it has one, and note the wait
+- Steps 2 and 3: `meet_link` is step 1's URL
+- Step 4: `summary` is the new one and `meet_link` is still step 1's URL (a patch keeps the conference)
+
+**Cleanup:** `delete_event` for `{EVENT_A}`.
+
+**Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131** — `kit` (OAuth), fixture calendar. Step 1: `meet_link` a `https://meet.google.com/` URL, `meet_link_status: "success"` at once (no `pending` wait). Steps 2 and 3: the same URL. Step 4: the new summary, `meet_link` unchanged. Event deleted.
+
+---
+
+### TC-CAL95: No flag means no conference; an all-day event takes one (#161) ⚠️ destructive
+
+**Prompt**
+> (none: the steps below are tool calls)
+
+**Steps**
+1. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL95 plain", start="2030-06-11T10:00:00Z", end="2030-06-11T10:30:00Z")`. Record its `id` as `{EVENT_A}`
+2. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL95 all-day", start="2030-06-12", end="2030-06-13", timezone="UTC", create_meet_link=True)`. Record its `id` as `{EVENT_B}`
+3. `create_event(calendar_id={CALENDAR_ID}, summary="TC-CAL95 off", start="2030-06-11T11:00:00Z", end="2030-06-11T11:30:00Z", create_meet_link=False)`. Record its `id` as `{EVENT_C}`
+
+**Checks**
+- Steps 1 and 3: `meet_link` is `null` and the result has no `meet_link_status` key
+- Step 2: `start` is `2030-06-12` (all-day), `meet_link` is a `https://meet.google.com/` URL, `meet_link_status` is `success`
+
+**Cleanup:** `delete_event` for `{EVENT_A}`, `{EVENT_B}` and `{EVENT_C}`.
+
+**Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131** — `kit` (OAuth), fixture calendar. Steps 1 and 3: `meet_link: null`, no `meet_link_status` key. Step 2: `start` `2030-06-12`, a `meet.google.com` `meet_link`, `meet_link_status: "success"`. All three deleted.
+
+---
+
+### TC-CAL96: Meet link under a service account (#161) ⚠️ destructive
+
+**Prompt**
+> (none: the steps below are tool calls)
+
+**Steps** (on a service-account server, in an SA-owned scratch calendar as this file's identity note says; record its ID as `{SACAL}`)
+1. `create_event(calendar_id={SACAL}, summary="TC-CAL96 meet", start="2030-06-10T10:00:00Z", end="2030-06-10T10:30:00Z", create_meet_link=True)`
+2. If step 1 returned an `id`: `get_event(calendar_id={SACAL}, event_id=<that id>)`
+
+**Checks**
+- 🔍 Step 1 has one of these outcomes; note which one: an event with a `meet.google.com` `meet_link` and `meet_link_status: "success"`; an event with `meet_link: null` and `meet_link_status` `pending` or `failure`; or an `{"error"}` (e.g. `Invalid conference type value.`, when the calendar doesn't allow Meet), in which case no event was created (`list_events` over that day returns none)
+- Never a traceback, and never an event that reports `success` with no `meet_link`
+
+**Cleanup:** `delete_event` for any event step 1 created; delete the scratch calendar at the end of the run.
+
+**Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131** — Service account, from a fresh interpreter at this head (no SA server is in this slot): an SA-owned scratch calendar, and the PR's own `_meet_create_request()` body sent with `conferenceDataVersion=1`, which is the request `create_event` sends. Step 1: 400 `Invalid conference type value.` (the calendar doesn't allow Meet under the SA), so the tool returns `{"error"}` (the unit tests cover that path); `events.list` over that day returned 0 events. Step 2 not reached. No traceback. Scratch calendar deleted.
+
+---
+
+### TC-CAL97: `create_meet_link`'s request handling (#161) (unit test)
+
+**Run:** `uv run python -m pytest tests/test_calendar.py -k "TestCreateEventMeetLink" -q`
+
+**Checks**
+- All pass. They cover: the flag sends `conferenceData.createRequest` of type `hangoutsMeet` together with `conferenceDataVersion=1` (Google drops the request silently without it); each call gets its own `requestId`; without the flag neither is sent and the result has no `meet_link_status`; `success`, `pending` and `failure` statuses are reported, and a response with no `conferenceData` doesn't crash; a 400 for a calendar that doesn't allow Meet returns `{"error"}`; `get_event` reports `meet_link`; `update_event` sends no `conferenceDataVersion`
+
+**Result (2026-12-18) ✅ PASS — PR #1929 QA round 1 (Kit) @ 94abd131** — 10 passed, 148 deselected. The full suite: 9501 passed, 5 skipped. pyright: 0 errors.
