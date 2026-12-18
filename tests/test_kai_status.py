@@ -157,6 +157,110 @@ class TestExpectedLintAndTestNames:
     def test_an_unreadable_ci_yml_yields_no_expected_names(self, tmp_path):
         assert kai_status.expected_lint_and_test_names(tmp_path / "missing.yml") == []
 
+    def test_unquoted_versions_do_not_crash_the_expansion(self, tmp_path):
+        """#1904: YAML loads unquoted versions as floats, and the old
+        `str.replace` raised a TypeError that took out the whole section."""
+        ci = tmp_path / "ci.yml"
+        ci.write_text(
+            "jobs:\n"
+            "  test:\n"
+            "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            "        python-version: [3.1, 3.13]\n"
+        )
+        assert kai_status.expected_lint_and_test_names(ci) == [
+            "Lint and test (Python 3.1)",
+            "Lint and test (Python 3.13)",
+        ]
+
+    def test_a_template_without_spaces_is_expanded(self, tmp_path):
+        """#1904: `${{matrix.python-version}}` never matched the one-space
+        spelling, so every PR read permanent false ABSENT lines."""
+        ci = tmp_path / "ci.yml"
+        ci.write_text(
+            "jobs:\n"
+            "  test:\n"
+            "    name: Lint and test (Python ${{matrix.python-version}})\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            '        python-version: ["3.11"]\n'
+        )
+        assert kai_status.expected_lint_and_test_names(ci) == ["Lint and test (Python 3.11)"]
+
+    def test_include_adds_and_a_single_key_exclude_drops_versions(self, tmp_path):
+        """#1904: versions added through `include` weren't counted, so a
+        missing job from one read as green."""
+        ci = tmp_path / "ci.yml"
+        ci.write_text(
+            "jobs:\n"
+            "  test:\n"
+            "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            '        python-version: ["3.11"]\n'
+            "        exclude:\n"
+            '          - python-version: "3.11"\n'
+            "        include:\n"
+            '          - python-version: "3.12"\n'
+            '          - python-version: "3.13"\n'
+            "            os: windows-latest\n"
+        )
+        assert kai_status.expected_lint_and_test_names(ci) == [
+            "Lint and test (Python 3.12)",
+            "Lint and test (Python 3.13)",
+        ]
+
+    def test_a_multi_key_exclude_keeps_the_version(self, tmp_path):
+        """#1904: an exclude naming more keys pins a combination, not the
+        version, so the expected name stays."""
+        ci = tmp_path / "ci.yml"
+        ci.write_text(
+            "jobs:\n"
+            "  test:\n"
+            "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            '        python-version: ["3.11", "3.12"]\n'
+            "        exclude:\n"
+            '          - python-version: "3.11"\n'
+            "            os: windows-latest\n"
+        )
+        assert kai_status.expected_lint_and_test_names(ci) == [
+            "Lint and test (Python 3.11)",
+            "Lint and test (Python 3.12)",
+        ]
+
+    def test_a_name_still_holding_an_unresolved_template_is_skipped(self, tmp_path):
+        """#1904: a name using another matrix key used to become an expected
+        name that never matched, flagging every PR as ABSENT."""
+        ci = tmp_path / "ci.yml"
+        ci.write_text(
+            "jobs:\n"
+            "  test:\n"
+            "    name: Lint and test (${{ matrix.os }} Python)\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            '        os: ["ubuntu-latest"]\n'
+            "  windows:\n"
+            "    name: Lint and test (Windows, Python 3.13)\n"
+        )
+        assert kai_status.expected_lint_and_test_names(ci) == [
+            "Lint and test (Windows, Python 3.13)"
+        ]
+
+    def test_non_scalar_versions_are_skipped_without_crashing(self, tmp_path):
+        ci = tmp_path / "ci.yml"
+        ci.write_text(
+            "jobs:\n"
+            "  test:\n"
+            "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            '        python-version: ["3.11", null, true, {key: val}]\n'
+        )
+        assert kai_status.expected_lint_and_test_names(ci) == ["Lint and test (Python 3.11)"]
+
 
 class TestSummarizeChecks:
     def test_flags_absent_lint_and_test(self):
