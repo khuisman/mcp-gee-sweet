@@ -374,6 +374,39 @@ class TestUntrustedCiYmlShapes:
         text = "jobs:\n  test: just a string\n  other:\n    name: Lint and test (Linux)\n"
         assert kai_status.expected_lint_and_test_names(text=text) == ["Lint and test (Linux)"]
 
+    def test_a_non_list_include_or_exclude_is_ignored(self):
+        for key in ("include", "exclude"):
+            text = (
+                "jobs:\n"
+                "  test:\n"
+                "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+                "    strategy:\n"
+                "      matrix:\n"
+                '        python-version: ["3.11"]\n'
+                f"        {key}: 1\n"
+            )
+            assert kai_status.expected_lint_and_test_names(text=text) == [
+                "Lint and test (Python 3.11)"
+            ]
+
+    def test_a_backslash_in_a_version_is_text(self):
+        text = (
+            "jobs:\n"
+            "  test:\n"
+            "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            "        python-version: ['3\\1']\n"
+        )
+        assert kai_status.expected_lint_and_test_names(text=text) == ["Lint and test (Python 3\\1)"]
+
+    def test_any_other_failure_yields_no_names(self, monkeypatch):
+        def boom(workflow):
+            raise RuntimeError("unforeseen shape")
+
+        monkeypatch.setattr(kai_status, "_lint_and_test_names", boom)
+        assert kai_status.expected_lint_and_test_names(text=_CI_TWO) == []
+
     def test_a_non_mapping_workflow_and_a_non_string_name_are_skipped(self):
         assert kai_status.expected_lint_and_test_names(text="- a list\n") == []
         text = "jobs:\n  test:\n    name: [Lint and test]\n    strategy: nope\n"

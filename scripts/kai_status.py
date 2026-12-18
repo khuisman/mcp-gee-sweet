@@ -256,10 +256,11 @@ def _matrix_python_versions(matrix: dict) -> list[str]:
     raw = matrix.get("python-version")
     if isinstance(raw, list):
         versions = [s for v in raw if (s := scalar(v)) is not None]
-    for entry in matrix.get("include") or []:
+    include, exclude = matrix.get("include"), matrix.get("exclude")
+    for entry in include if isinstance(include, list) else []:
         if isinstance(entry, dict) and (s := scalar(entry.get("python-version"))) is not None:
             versions.append(s)
-    for entry in matrix.get("exclude") or []:
+    for entry in exclude if isinstance(exclude, list) else []:
         # A single-key exclude drops that version outright; one naming more
         # keys pins a combination, not the version, so it stays.
         if (
@@ -295,6 +296,15 @@ def expected_lint_and_test_names(
         workflow = yaml.safe_load(text)
     except (OSError, yaml.YAMLError):
         return []
+    try:
+        return _lint_and_test_names(workflow)
+    except Exception:
+        # A backstop for a shape the checks below missed: one PR's odd
+        # ci.yml must not blank the whole Open PRs section (#1903).
+        return []
+
+
+def _lint_and_test_names(workflow: object) -> list[str]:
     # A PR's copy is untrusted input (#1903): skip any node that isn't the
     # shape expected (a `fromJSON` matrix, an empty `jobs:`, a bare-string
     # job) rather than raise and blank the whole Open PRs section.
@@ -313,7 +323,12 @@ def expected_lint_and_test_names(
         # holds an unresolved template can never match a rollup, so it's
         # skipped rather than expected literally.
         candidates = (
-            (re.sub(r"\$\{\{\s*matrix\.python-version\s*\}\}", v, name) for v in versions)
+            (
+                # A function replacement, so a backslash in a PR's version
+                # string is text, not a group reference (#1903).
+                re.sub(r"\$\{\{\s*matrix\.python-version\s*\}\}", lambda _, v=v: v, name)
+                for v in versions
+            )
             if versions
             else [name]
         )
