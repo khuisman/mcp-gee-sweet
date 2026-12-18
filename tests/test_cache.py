@@ -1131,6 +1131,202 @@ class TestOpenDeletesOnlyAnUnusableFile:
             conn.close()
         assert any("replaced by another process" in r.message for r in caplog.records)
 
+    def test_a_sidecar_replaced_while_the_file_read_as_corrupt_is_left_alone(
+        self, tmp_path, monkeypatch
+    ):
+        # #1913 item 1: the -shm this process saw when the file read corrupt is
+        # gone by the unlink — another process replaced it — so what sits at
+        # that name now isn't the corrupt file's sidecar and must survive. The
+        # -shm is the sidecar that survives the failed opens (sqlite drops an
+        # invalid -wal itself), so it's the one the gate can be seen sparing.
+        db = str(tmp_path / "shared.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        shm = db + "-shm"
+        with open(shm, "wb") as f:
+            f.write(b"stale shm" * 512)
+        elsewhere = str(tmp_path / "elsewhere.db")
+        # The unlink is what must leave the replacement alone; whatever the
+        # reconnect does with the path afterwards is sqlite's own business.
+        unlinked = []
+        gate_passed = {"done": False}
+        real_remove = os.remove
+        real_corrupt = cache_module._file_reads_corrupt
+
+        def replaced_shm_while_checking(path):
+            verdict = real_corrupt(path)
+            # Another process replaced the sidecar while this process read the
+            # file: a fresh inode (created while the old one still held its
+            # own) moved into place, not the freed one reused.
+            with open(elsewhere, "wb") as f:
+                f.write(b"another process's shm" * 100)
+            if os.path.exists(shm):
+                real_remove(shm)
+            os.rename(elsewhere, shm)
+            gate_passed["done"] = True
+            return verdict
+
+        def recording_remove(path):
+            if gate_passed["done"]:
+                unlinked.append(path)
+            return real_remove(path)
+
+        monkeypatch.setattr(cache_module, "_file_reads_corrupt", replaced_shm_while_checking)
+        monkeypatch.setattr(cache_module.os, "remove", recording_remove)
+        conn = _open(db)
+        try:
+            assert conn.execute("PRAGMA database_list").fetchone()[2] == db
+            assert conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+        assert db in unlinked, "the corrupt file itself survived the delete"
+        assert shm not in unlinked, "another process's sidecar was unlinked"
+
+    def test_a_sidecar_appearing_during_the_corruption_read_is_left_alone(
+        self, tmp_path, monkeypatch
+    ):
+        # #1913 item 1: no sidecar existed when the file read corrupt, so one
+        # that exists by the unlink belongs to another process's open of that
+        # file — the corrupt file's own cleanup must not remove it.
+        db = str(tmp_path / "shared.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        shm = db + "-shm"
+        unlinked = []
+        gate_passed = {"done": False}
+        real_remove = os.remove
+        real_corrupt = cache_module._file_reads_corrupt
+
+        def shm_appears_while_checking(path):
+            verdict = real_corrupt(path)
+            # Another process's open created the -shm while this process was
+            # still reading.
+            with open(shm, "wb") as f:
+                f.write(b"another process's shm" * 100)
+            gate_passed["done"] = True
+            return verdict
+
+        def recording_remove(path):
+            if gate_passed["done"]:
+                unlinked.append(path)
+            return real_remove(path)
+
+        monkeypatch.setattr(cache_module, "_file_reads_corrupt", shm_appears_while_checking)
+        monkeypatch.setattr(cache_module.os, "remove", recording_remove)
+        conn = _open(db)
+        try:
+            assert conn.execute("PRAGMA database_list").fetchone()[2] == db
+            assert conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+        assert db in unlinked, "the corrupt file was not deleted and retried"
+        assert shm not in unlinked, "a sidecar that appeared during the read was unlinked"
+
+    def test_a_file_recreated_while_the_corrupt_one_was_deleted_keeps_its_sidecars(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        # #1913 item 1: another process deleted the corrupt file and put a
+        # fresh DB there while this process was between its own unlink and the
+        # sidecars — the fresh DB's sidecars are live files, not garbage of the
+        # corrupt one.
+        db = str(tmp_path / "shared.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        with open(db + "-wal", "wb") as f:
+            f.write(b"stale wal" * 512)
+        real_remove = os.remove
+        recreated = {"done": False}
+
+        def remove_then_recreate(path):
+            real_remove(path)
+            if path != db or recreated["done"]:
+                return
+            recreated["done"] = True
+            # Another process recreates a fresh DB the instant the corrupt
+            # file is gone, in WAL mode, so its sidecars exist right away.
+            conn = sqlite3.connect(db)
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("CREATE TABLE t (x)")
+            conn.commit()
+            conn.close()
+
+        monkeypatch.setattr(cache_module.os, "remove", remove_then_recreate)
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            conn = _open(db)
+        try:
+            assert conn.execute("PRAGMA database_list").fetchone()[2] == db
+            assert conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+        assert any(
+            "recreated while the corrupt one was deleted" in r.message for r in caplog.records
+        )
+        fresh = sqlite3.connect(db)
+        try:
+            assert (
+                fresh.execute("SELECT count(*) FROM sqlite_master WHERE name = 't'").fetchone()[0]
+                == 1
+            )
+        finally:
+            fresh.close()
+
+    def test_the_corrupt_file_s_own_sidecars_go_with_it(self, tmp_path):
+        # The narrowing must not spare the corrupt file's own sidecars: with
+        # nothing else touching them they go with the file, and only the fresh
+        # connection's own sidecars (gone again once it closes) can remain.
+        db = str(tmp_path / "shared.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        tags = {"-wal": b"stale wal" * 512, "-shm": b"stale shm" * 512}
+        for suffix, tag in tags.items():
+            with open(db + suffix, "wb") as f:
+                f.write(tag)
+
+        conn = _open(db)
+        try:
+            assert conn.execute("PRAGMA database_list").fetchone()[2] == db
+        finally:
+            conn.close()
+        assert os.path.exists(db), "the corrupt file was deleted and recreated"
+        for suffix, tag in tags.items():
+            if os.path.exists(db + suffix):
+                with open(db + suffix, "rb") as f:
+                    assert f.read() != tag, f"the corrupt file's {suffix} survived the delete"
+
+    def test_a_symlinked_sidecar_blocks_the_delete_gate(self, tmp_path, monkeypatch, caplog):
+        # #1913 item 2: _prepare refused the open, but by the corruption check
+        # another process has swapped a sidecar for a symlink — the gate
+        # lstat-checks each sidecar the way _check_own_file does, answers "not
+        # corrupt", and nothing is deleted.
+        db = str(tmp_path / "shared.db")
+        elsewhere = str(tmp_path / "elsewhere.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        with open(elsewhere, "wb") as f:
+            f.write(b"someone else's data" * 10)
+        shm = db + "-shm"
+        real_connect = cache_module._connect
+        attempts = {"n": 0}
+
+        def swap_sidecar_then_fail(path):
+            if path == ":memory:":
+                return real_connect(path)
+            attempts["n"] += 1
+            if attempts["n"] == 2:
+                os.symlink(elsewhere, shm)
+            raise sqlite3.DatabaseError("file is not a database")
+
+        monkeypatch.setattr(cache_module, "_connect", swap_sidecar_then_fail)
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            fallback = _open(db)
+        try:
+            assert fallback.execute("PRAGMA database_list").fetchone()[2] == ""
+        finally:
+            fallback.close()
+        assert os.path.islink(shm), "the symlinked sidecar was deleted"
+        assert os.path.exists(elsewhere)
+        assert not any("deleted and retrying" in r.message for r in caplog.records)
+
 
 class TestSizedCacheRaces:
     """#698: the rows_fetched sufficiency pattern shared by DriveFolderCache and
