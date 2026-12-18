@@ -1126,6 +1126,54 @@ class TestSectionDependabot:
         assert lines[1] == "pkg: 1 alert(s) (1 critical)"
         assert not [ln for ln in lines[1:] if "malware" in ln]
 
+    def test_a_same_fold_non_pip_name_is_not_marked(self, monkeypatch):
+        """#1917: the marker used pip's PEP 503 fold on every ecosystem, so
+        an npm malware alert on `foo_bar` marked npm `foo-bar` too."""
+
+        def fake_gh_json(args):
+            if "classification=malware" in " ".join(args):
+                return [[self._alert(7, ecosystem="npm", name="foo_bar")]]
+            return [[self._alert(8, ecosystem="npm", name="foo-bar")]]
+
+        monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
+        lines = kai_status.section_dependabot(lambda: [])
+        assert lines[0] == "MALWARE: npm foo_bar <= 1.2.3 GHSA-x1-07-y2 alert #7, fix 1.2.3"
+        assert lines[1] == "npm foo-bar: alert #8 (critical), fix 1.2.3"
+        assert not [ln for ln in lines[1:] if "malware" in ln]
+
+    def test_a_non_pip_marker_still_matches_case_only(self, monkeypatch):
+        """#1917: npm's own case-insensitive match survives — `Foo-Bar`
+        still marks `foo-bar`."""
+
+        def fake_gh_json(args):
+            if "classification=malware" in " ".join(args):
+                return [[self._alert(7, ecosystem="npm", name="Foo-Bar")]]
+            return [[self._alert(8, ecosystem="npm", name="foo-bar")]]
+
+        monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
+        lines = kai_status.section_dependabot(lambda: [])
+        assert lines[1] == "npm foo-bar: alert #8 (critical), fix 1.2.3"
+        assert lines[2] == (
+            "      malware: this package also has an open malware alert — "
+            "a version bump alone is not the fix"
+        )
+
+    def test_a_same_fold_pip_name_still_gets_the_marker(self, monkeypatch):
+        """#1917: pip keeps its PEP 503 fold — `foo_bar` still marks
+        `foo.bar`."""
+
+        def fake_gh_json(args):
+            if "classification=malware" in " ".join(args):
+                return [[self._alert(7, name="foo_bar")]]
+            return [[self._alert(8, name="foo.bar")]]
+
+        monkeypatch.setattr(kai_status, "gh_json", fake_gh_json)
+        monkeypatch.setattr(kai_status, "run", lambda cmd: "")
+        monkeypatch.setattr(kai_status, "package_status", lambda *a: "fixed on develop")
+        monkeypatch.setattr(kai_status, "user_reach", lambda tree: "ships")
+        lines = kai_status.section_dependabot(lambda: [])
+        assert any("malware: this package" in ln for ln in lines)
+
     def test_a_non_pip_row_with_both_alert_types_gets_the_marker(self, monkeypatch):
         """#1863: a GitHub Action with both alert types used to print a plain
         fix version; it gets the same marker its pip row would."""

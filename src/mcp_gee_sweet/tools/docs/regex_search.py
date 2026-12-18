@@ -100,11 +100,13 @@ def search_regex(
         reply: dict[str, Any] = json.loads(done.stdout)
     except ValueError as e:
         logger.warning(
-            "find_in_doc's regex process failed, exit code %s: %s",
+            "find_in_doc's %s process failed, exit code %s: %s",
+            "text search" if literal else "regex",
             done.returncode,
             done.stderr.decode(errors="replace")[-2000:].strip(),
         )
-        raise RegexSearchError(f"The regex search failed (exit code {done.returncode}).") from e
+        kind = "text" if literal else "regex"
+        raise RegexSearchError(f"The {kind} search failed (exit code {done.returncode}).") from e
     if "error" in reply:
         raise RegexSearchError(reply["error"])
     return [(i, start, end) for i, start, end in reply["spans"]]
