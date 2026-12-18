@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import threading
 import time
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -1038,6 +1039,166 @@ class TestCreateEvent:
             ctx=ctx,
         )
         assert result["recurrence"] == ["RRULE:FREQ=WEEKLY;BYDAY=MO"]
+
+
+def _meet_conference(
+    status: str = "success", link: str | None = "https://meet.google.com/abc-defg-hij"
+) -> dict[str, Any]:
+    """conferenceData as events().insert() returns it after a Meet createRequest
+    (shape captured live 2026-12-18, #161), trimmed to the fields read."""
+    conf: dict[str, Any] = {
+        "createRequest": {
+            "requestId": "r",
+            "conferenceSolutionKey": {"type": "hangoutsMeet"},
+            "status": {"statusCode": status},
+        },
+    }
+    if link:
+        conf["entryPoints"] = [{"entryPointType": "video", "uri": link}]
+    return conf
+
+
+class TestCreateEventMeetLink:
+    """create_meet_link asks for a Meet conference with conferenceDataVersion=1 (#161)."""
+
+    def _cal_svc(self, **extra):
+        mock = MagicMock()
+        mock.events.return_value.insert.return_value.execute.return_value = {
+            "id": "evt-1",
+            "summary": "Sync",
+            "start": {"dateTime": "2026-06-15T10:00:00Z"},
+            "end": {"dateTime": "2026-06-15T11:00:00Z"},
+            "htmlLink": "https://calendar.google.com/event?eid=abc",
+            "status": "confirmed",
+            **extra,
+        }
+        return mock
+
+    async def _create(self, cal_svc, **kwargs):
+        ctx = _make_ctx(calendar_service=cal_svc, calendar_cache=MagicMock())
+        return await _cal_tools["create_event"](
+            calendar_id="primary",
+            summary="Sync",
+            start="2026-06-15T10:00:00Z",
+            end="2026-06-15T11:00:00Z",
+            ctx=ctx,
+            **kwargs,
+        )
+
+    async def test_flag_sends_meet_create_request_with_conference_data_version_1(self):
+        """Google drops conferenceData silently at version 0 (checked live), so the
+        request and the version must travel together."""
+        cal_svc = self._cal_svc(
+            hangoutLink="https://meet.google.com/abc-defg-hij", conferenceData=_meet_conference()
+        )
+        await self._create(cal_svc, create_meet_link=True)
+
+        insert_kwargs = cal_svc.events.return_value.insert.call_args.kwargs
+        assert insert_kwargs["conferenceDataVersion"] == 1
+        create_request = insert_kwargs["body"]["conferenceData"]["createRequest"]
+        assert create_request["conferenceSolutionKey"] == {"type": "hangoutsMeet"}
+        assert create_request["requestId"]
+
+    async def test_each_call_gets_its_own_request_id(self):
+        """A repeated requestId is the same request to Google, so every event needs a new one."""
+        cal_svc = self._cal_svc(conferenceData=_meet_conference())
+        await self._create(cal_svc, create_meet_link=True)
+        await self._create(cal_svc, create_meet_link=True)
+
+        ids = [
+            c.kwargs["body"]["conferenceData"]["createRequest"]["requestId"]
+            for c in cal_svc.events.return_value.insert.call_args_list
+        ]
+        assert len(set(ids)) == 2
+
+    async def test_flag_off_sends_no_conference_data_and_no_version(self):
+        """The default insert is unchanged: no conferenceData, no conferenceDataVersion."""
+        cal_svc = self._cal_svc()
+        result = await self._create(cal_svc)
+
+        insert_kwargs = cal_svc.events.return_value.insert.call_args.kwargs
+        assert "conferenceDataVersion" not in insert_kwargs
+        assert "conferenceData" not in insert_kwargs["body"]
+        assert result["meet_link"] is None
+        assert "meet_link_status" not in result
+
+    async def test_success_returns_meet_link_and_status(self):
+        cal_svc = self._cal_svc(
+            hangoutLink="https://meet.google.com/abc-defg-hij", conferenceData=_meet_conference()
+        )
+        result = await self._create(cal_svc, create_meet_link=True)
+
+        assert result["meet_link"] == "https://meet.google.com/abc-defg-hij"
+        assert result["meet_link_status"] == "success"
+
+    async def test_pending_returns_status_with_no_link_yet(self):
+        """Google may still be creating the conference; the event is created and
+        the caller is told so, rather than getting an error."""
+        cal_svc = self._cal_svc(conferenceData=_meet_conference(status="pending", link=None))
+        result = await self._create(cal_svc, create_meet_link=True)
+
+        assert result["id"] == "evt-1"
+        assert result["meet_link"] is None
+        assert result["meet_link_status"] == "pending"
+
+    async def test_failure_status_is_reported(self):
+        cal_svc = self._cal_svc(conferenceData=_meet_conference(status="failure", link=None))
+        result = await self._create(cal_svc, create_meet_link=True)
+
+        assert result["meet_link"] is None
+        assert result["meet_link_status"] == "failure"
+
+    async def test_response_without_conference_data_reports_no_status(self):
+        """A response carrying no conferenceData (null included) doesn't crash."""
+        cal_svc = self._cal_svc(conferenceData=None)
+        result = await self._create(cal_svc, create_meet_link=True)
+
+        assert result["meet_link"] is None
+        assert result["meet_link_status"] is None
+
+    async def test_unsupported_conference_type_returns_error(self):
+        """A calendar that doesn't allow Meet answers 400 (message captured live);
+        the tool returns it as {"error"} like any other insert failure."""
+        resp = MagicMock()
+        resp.status = 400
+        resp.reason = "Invalid conference type value."
+        cal_svc = MagicMock()
+        cal_svc.events.return_value.insert.return_value.execute.side_effect = HttpError(
+            resp=resp, content=b'{"error": {"message": "Invalid conference type value."}}'
+        )
+        result = await self._create(cal_svc, create_meet_link=True)
+
+        assert "Invalid conference type value." in result["error"]
+
+    async def test_get_event_returns_meet_link(self):
+        """A pending link is read back later through get_event."""
+        cal_svc = MagicMock()
+        cal_svc.events.return_value.get.return_value.execute.return_value = {
+            "id": "evt-1",
+            "hangoutLink": "https://meet.google.com/abc-defg-hij",
+        }
+        ctx = _make_ctx(calendar_service=cal_svc)
+        result = await _cal_tools["get_event"](calendar_id="primary", event_id="evt-1", ctx=ctx)
+
+        assert result["meet_link"] == "https://meet.google.com/abc-defg-hij"
+
+    async def test_update_event_sends_no_conference_data_version(self):
+        """A patch without the version keeps the event's conference (checked live);
+        sending one would make Google read conferenceData from the patch."""
+        cal_svc = MagicMock()
+        cal_svc.events.return_value.patch.return_value.execute.return_value = {
+            "id": "evt-1",
+            "hangoutLink": "https://meet.google.com/abc-defg-hij",
+        }
+        ctx = _make_ctx(calendar_service=cal_svc)
+        result = await _cal_tools["update_event"](
+            calendar_id="primary", event_id="evt-1", summary="Renamed", ctx=ctx
+        )
+
+        patch_kwargs = cal_svc.events.return_value.patch.call_args.kwargs
+        assert "conferenceDataVersion" not in patch_kwargs
+        assert "conferenceData" not in patch_kwargs["body"]
+        assert result["meet_link"] == "https://meet.google.com/abc-defg-hij"
 
 
 class TestListEvents:

@@ -175,7 +175,7 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 | `remove_calendar_acl` | Revoke an access control rule from a calendar. | `calendar_id`, `rule_id` | `calendar` |
 | `list_events` | List events in a calendar. | `calendar_id`, `time_min?`, `time_max?`, `query?`, `max_results?`, `expand_recurring?` | `calendar`, `default` |
 | `get_event` | Fetch a single event by calendar ID and event ID. | `calendar_id`, `event_id` | `calendar` |
-| `create_event` | Create a new event in a calendar. | `calendar_id`, `summary`, `start`, `end`, `description?`, `location?`, `attendees?`, `timezone?`, `recurrence?` | `calendar`, `default` |
+| `create_event` | Create a new event in a calendar. | `calendar_id`, `summary`, `start`, `end`, `description?`, `location?`, `attendees?`, `timezone?`, `recurrence?`, `create_meet_link?` | `calendar`, `default` |
 | `update_event` | Update fields on an existing event using a partial update (patch semantics). Only the fields you provide are changed; omitted fields are left as-is. | `calendar_id`, `event_id`, `summary?`, `start?`, `end?`, `description?`, `location?`, `attendees?`, `timezone?`, `recurrence?` | `calendar`, `default` |
 | `delete_event` | Delete or cancel an event. | `calendar_id`, `event_id` | `calendar`, `default` |
 | `respond_to_event` | Answer an invitation: accept, decline or mark tentative. Only the signed-in account's own guest entry changes; every other guest's entry and response is left exactly as it was. | `calendar_id`, `event_id`, `response`, `comment?`, `send_updates?` | `calendar` |

@@ -236,6 +236,42 @@ def user_reach(invert_tree: str) -> str:
     return f"dev-only (group: {', '.join(groups)})"
 
 
+def _matrix_python_versions(matrix: dict) -> list[str]:
+    """The python-version values a matrix defines: the top-level list,
+    plus `include` entries that add one, minus a single-key `exclude`
+    that drops one (#1904).
+
+    YAML loads an unquoted `3.10` as the float 3.1, and the name has to
+    match what GitHub renders, so numbers pass through `str()` — best
+    available — while anything else (bools, nulls, nested structures) is
+    skipped rather than crashing the section.
+    """
+
+    def scalar(value) -> str | None:
+        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+            return None
+        return str(value)
+
+    versions: list[str] = []
+    raw = matrix.get("python-version")
+    if isinstance(raw, list):
+        versions = [s for v in raw if (s := scalar(v)) is not None]
+    for entry in matrix.get("include") or []:
+        if isinstance(entry, dict) and (s := scalar(entry.get("python-version"))) is not None:
+            versions.append(s)
+    for entry in matrix.get("exclude") or []:
+        # A single-key exclude drops that version outright; one naming more
+        # keys pins a combination, not the version, so it stays.
+        if (
+            isinstance(entry, dict)
+            and set(entry) == {"python-version"}
+            and (s := scalar(entry["python-version"])) is not None
+            and s in versions
+        ):
+            versions.remove(s)
+    return versions
+
+
 def expected_lint_and_test_names(
     ci_path: Path | None = None, *, text: str | None = None
 ) -> list[str]:
@@ -265,12 +301,17 @@ def expected_lint_and_test_names(
         if not name.startswith("Lint and test"):
             continue
         matrix = (job.get("strategy") or {}).get("matrix") or {}
-        versions = matrix.get("python-version")
-        if isinstance(versions, list):
-            names.extend(name.replace("${{ matrix.python-version }}", v) for v in versions)
-        else:
-            names.append(name)
-    return names
+        versions = _matrix_python_versions(matrix)
+        # ${{ ... }} tolerates any inner spacing (#1904); a name that still
+        # holds an unresolved template can never match a rollup, so it's
+        # skipped rather than expected literally.
+        candidates = (
+            (re.sub(r"\$\{\{\s*matrix\.python-version\s*\}\}", v, name) for v in versions)
+            if versions
+            else [name]
+        )
+        names.extend(c for c in candidates if "${{" not in c)
+    return list(dict.fromkeys(names))
 
 
 def ci_yml_at(ref: str) -> str | None:
