@@ -2539,6 +2539,25 @@ OAuth (`mcp-gee-sweet-sky`), same folder. Step 1 returned `error` (`1 of 14 row-
 
 ---
 
+### TC-D336: A chunk write that lands and times out is resent once, and the sheet matches the CSV (#1616) ⚠️ requires-oauth ⚠️ local-filesystem
+**Background:** a stall at Google timed out 10 consecutive chunk writes of a 20M-row import, and they came back in `failed_ranges`, never resent (#1616; TC-D328's 2026-12-05 shard G FAIL is the same thing). A timed-out chunk write is now resent once, in a pass after every chunk's first attempt, and the pass stops at the first resend that times out too (`docs/decisions/decision-csv-chunk-write-timeout-resend.md`). A stall can't be produced through the tool surface, so `scripts/qa_csv_timeout_resend.py` runs the branch's own `import_csv_to_sheet` in a fresh interpreter with each `values.update`'s socket timeout lowered below a normal chunk's time. The write lands at Google, and the client times out first.
+
+**Setup:** `python3 -c "[print(f'r{i:07d}') for i in range(1200000)]" > <scratch>/qa-1616.csv` (1,200,000 lines, one column: 6 chunks of 200,000 rows). Run from the PR branch's checkout with `TOKEN_PATH`/`CREDENTIALS_PATH` pointing at the OAuth token, and `DRIVE_FOLDER_ID` set or `--folder-id {FOLDER_ID}`. Don't run alongside another Sheets-writing case on the same account. The `TimeoutError` text in the output says "60 s" whatever `--low` is: the script changes the socket timeout without changing the transport's setting, which the message reads.
+
+**Steps**
+1. `uv run python scripts/qa_csv_timeout_resend.py resend <scratch>/qa-1616.csv`. Only each range's first write gets the 3 s timeout.
+2. `uv run python scripts/qa_csv_timeout_resend.py stall <scratch>/qa-1616.csv`. Every write keeps the 3 s timeout, so the resends time out too.
+
+**Checks**
+- Step 1: six `PUT #1 ... timeout=3.0` lines, then `progress 6/6: Resending 6 row write(s) that timed out`, then six `PUT #2 ... timeout=60.0` lines, each preceded by `before resend of A<n>: <count> rows already present`. At least one count is 200000, so a resend went out over a write that had landed. If every count is 0, raise `--low` (for example to 3.5) and run again.
+- Step 1's `RESULT` is `spreadsheetId`, `title`, `web_link` and `rows_written: 1200000`, with no `error` or `failed_ranges`. With `DEBUG_LEVEL=INFO` (or `DEBUG`), one `INFO` line per range says `rows <a>-<b> of spreadsheet <id> timed out and were resent`. `GRID` is `{'rowCount': 1200000, 'columnCount': 1}` and the last line is `ROWS read 1200000 expected 1200000 equal True`. So the second write over a landed one left exactly the CSV's values.
+- Step 2: six `PUT #1` lines and exactly four `PUT #2` lines. The pass stops at the first resend that times out, with at most 4 in flight.
+- Step 2's `RESULT` keeps the spreadsheet (`spreadsheetId` present, no "deleted"). Its `failed_ranges` has six entries: four whose `error` starts `Timed out, and its one resend timed out too:` and two that start `Timed out; not resent, since another resend timed out:`. The top-level `error` ends `Writing a failed range's rows again overwrites the same cells, so it can't duplicate rows, even where the failed write landed.`
+
+**Cleanup:** `delete_file(file_id=<each step's spreadsheetId>, permanent=True)`; remove the local file.
+
+---
+
 ### TC-D173: Non-existent local path (unit test)
 
 **Checks (unit test)**

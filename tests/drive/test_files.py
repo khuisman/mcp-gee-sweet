@@ -1,6 +1,7 @@
 """Tests for tools/drive/files.py (search_files, create_folder, move_file, delete_file, etc.)."""
 
 import csv
+import logging
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -2642,3 +2643,272 @@ class TestCsvRefusedChunkSplit:
         )
         messages = [c.args[2] for c in progress.await_args_list]
         assert messages == ["rows 1-10: error"]
+
+
+class TestCsvTimedOutChunkResend:
+    """#1616: a chunk write that times out is resent once, in a pass after every
+    chunk's first attempt, since resending a fixed values.update writes the same cells
+    (docs/decisions/decision-csv-chunk-write-timeout-resend.md)."""
+
+    async def _run(self, tmp_path, monkeypatch, rows, effects, progress=None):
+        """Import `rows`, one row a chunk. effects maps a range ("'Sheet1'!A3") to the
+        outcomes of its successive writes: an exception to raise, or None to succeed;
+        a write past the list succeeds. Returns (result, update, drive_svc)."""
+        monkeypatch.setattr(drive_files_module, "_CSV_CHUNK_MAX_CELLS", 1)
+        monkeypatch.setattr(drive_files_module, "_CSV_RATE_LIMIT_BASE_DELAY", 0.0)
+        monkeypatch.setattr(drive_files_module, "_CSV_RATE_LIMIT_MAX_DELAY", 0.0)
+        helper = TestImportCsvToSheet()
+        path = helper._write_csv(tmp_path, rows)
+        sheets_svc = helper._sheets_service(row_count=len(rows), column_count=len(rows[0]))
+        drive_svc = helper._drive_service()
+        remaining = {k: list(v) for k, v in effects.items()}
+
+        def _update(**kwargs):
+            m = MagicMock()
+            queue = remaining.get(kwargs["range"])
+            effect = queue.pop(0) if queue else None
+            if effect is None:
+                m.execute.return_value = {}
+            else:
+                m.execute.side_effect = effect
+            return m
+
+        update = sheets_svc.spreadsheets.return_value.values.return_value.update
+        update.side_effect = _update
+        ctx = _make_ctx(
+            drive_service=drive_svc,
+            sheets_service=sheets_svc,
+            drive_folder_cache=MagicMock(),
+            sheet_data_cache=MagicMock(),
+            cache=MagicMock(),
+            folder_id=None,
+        )
+        ctx.report_progress = progress or AsyncMock()
+        result = await _drive_tools["import_csv_to_sheet"](local_path=str(path), title="X", ctx=ctx)
+        return result, update, drive_svc
+
+    @staticmethod
+    def _calls_for(update, range_):
+        return [c for c in update.call_args_list if c.kwargs["range"] == range_]
+
+    async def test_a_timed_out_write_is_resent_and_the_import_succeeds(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        caplog.set_level(logging.INFO, logger="mcp_gee_sweet.tools.drive.files")
+        rows = [["a"], ["b"], ["c"]]
+        result, update, _ = await self._run(
+            tmp_path, monkeypatch, rows, {"'Sheet1'!A2": [TimeoutError("timed out")]}
+        )
+        assert result == {
+            "spreadsheetId": "sheet123",
+            "title": "Imported",
+            "web_link": "https://docs.google.com/spreadsheets/d/sheet123",
+            "rows_written": 3,
+        }
+        first, resend = self._calls_for(update, "'Sheet1'!A2")
+        # The resend is the same request: same range, same input option, same rows.
+        assert resend.kwargs == first.kwargs
+        assert resend.kwargs["body"]["values"] == [["b"]]
+        assert update.call_count == 4
+        # Sent after every chunk's first attempt, not inline.
+        assert update.call_args_list[-1] is resend
+        assert "rows 2-2 of spreadsheet sheet123 timed out and were resent" in caplog.text
+
+    async def test_a_resend_that_times_out_stops_the_pass(self, tmp_path, monkeypatch):
+        """One write in flight at a time, so the order is fixed: the first resend
+        times out, and the two behind it are never sent."""
+        monkeypatch.setattr(drive_files_module, "_CSV_WRITE_CONCURRENCY", 1)
+        rows = [["a"], ["b"], ["c"], ["d"]]
+        stall = [TimeoutError("first"), TimeoutError("again")]
+        result, update, drive_svc = await self._run(
+            tmp_path,
+            monkeypatch,
+            rows,
+            {
+                "'Sheet1'!A1": list(stall),
+                "'Sheet1'!A2": list(stall),
+                "'Sheet1'!A3": list(stall),
+            },
+        )
+        assert update.call_count == 5  # 4 first attempts, 1 resend
+        assert result["failed_ranges"] == [
+            {
+                "start_row": 1,
+                "end_row": 1,
+                "error": "Timed out, and its one resend timed out too: again",
+            },
+            {
+                "start_row": 2,
+                "end_row": 2,
+                "error": "Timed out; not resent, since another resend timed out: first",
+            },
+            {
+                "start_row": 3,
+                "end_row": 3,
+                "error": "Timed out; not resent, since another resend timed out: first",
+            },
+        ]
+        assert result["written_ranges"] == [{"start_row": 4, "end_row": 4}]
+        assert "overwrites the same cells, so it can't duplicate rows" in result["error"]
+        drive_svc.files.return_value.delete.assert_not_called()
+
+    async def test_a_4xx_on_every_resend_keeps_the_spreadsheet(self, tmp_path, monkeypatch):
+        """Every first attempt may have landed, so a refused resend proves nothing about
+        the rows: #1574's all-refused path must not delete the spreadsheet."""
+        rows = [["a"], ["b"]]
+        result, _, drive_svc = await self._run(
+            tmp_path,
+            monkeypatch,
+            rows,
+            {
+                "'Sheet1'!A1": [TimeoutError("t"), _http_error(403)],
+                "'Sheet1'!A2": [TimeoutError("t"), _http_error(400)],
+            },
+        )
+        assert result["spreadsheetId"] == "sheet123"
+        assert [f["start_row"] for f in result["failed_ranges"]] == [1, 2]
+        for failed in result["failed_ranges"]:
+            assert failed["error"].startswith("Timed out, and its one resend failed: ")
+        drive_svc.files.return_value.delete.assert_not_called()
+
+    async def test_a_400_on_a_resend_does_not_split(self, tmp_path, monkeypatch):
+        """A split relies on a 400 meaning nothing was written; after a timeout these
+        rows may be in the sheet, so the range is reported whole."""
+        rows = [[f"r{i}"] for i in range(6)]
+        # One chunk of all six rows.
+        monkeypatch.setattr(drive_files_module, "_csv_chunks", lambda padded: [(0, padded)])
+        result, update, _ = await self._run(
+            tmp_path,
+            monkeypatch,
+            rows,
+            {"'Sheet1'!A1": [TimeoutError("t"), _http_error(400)]},
+        )
+        assert update.call_count == 2
+        [failed] = result["failed_ranges"]
+        assert (failed["start_row"], failed["end_row"]) == (1, 6)
+        assert failed["error"].startswith("Timed out, and its one resend failed: ")
+        assert "HttpError 400" in failed["error"]
+
+    async def test_a_429_on_a_resend_goes_through_the_shared_pause(self, tmp_path, monkeypatch):
+        rows = [["a"], ["b"]]
+        result, update, _ = await self._run(
+            tmp_path,
+            monkeypatch,
+            rows,
+            {"'Sheet1'!A1": [TimeoutError("t"), _http_error(429)]},
+        )
+        assert result["rows_written"] == 2
+        # The timeout, the resend's 429, and the resend sent again after the pause.
+        assert len(self._calls_for(update, "'Sheet1'!A1")) == 3
+
+    async def test_a_timed_out_split_half_is_resent(self, tmp_path, monkeypatch):
+        """The resend covers a split half too: a 400 split the chunk, and the half
+        without the refused row timed out once."""
+        rows = [["ok0"], ["ok1"], ["BAD"], ["ok3"]]
+        monkeypatch.setattr(drive_files_module, "_csv_chunks", lambda padded: [(0, padded)])
+        result, update, _ = await self._run(
+            tmp_path,
+            monkeypatch,
+            rows,
+            {
+                "'Sheet1'!A1": [_http_error(400), TimeoutError("t")],
+                "'Sheet1'!A3": [_http_error(400), _http_error(400)],
+            },
+        )
+        assert [(f["start_row"], f["end_row"]) for f in result["failed_ranges"]] == [(3, 3)]
+        assert result["written_ranges"] == [
+            {"start_row": 1, "end_row": 2},
+            {"start_row": 4, "end_row": 4},
+        ]
+        a1 = self._calls_for(update, "'Sheet1'!A1")
+        assert [c.kwargs["body"]["values"] for c in a1] == [rows, rows[:2], rows[:2]]
+
+    @pytest.mark.parametrize(
+        "error", [_http_error(500), ConnectionError("reset")], ids=["5xx", "connection"]
+    )
+    async def test_only_a_timeout_is_resent(self, tmp_path, monkeypatch, error):
+        """Option C (a 5xx or ConnectionError) wasn't chosen: those stay failed."""
+        rows = [["a"], ["b"]]
+        result, update, _ = await self._run(tmp_path, monkeypatch, rows, {"'Sheet1'!A1": [error]})
+        assert update.call_count == 2
+        assert result["failed_ranges"][0]["error"] == str(error)
+
+    async def test_the_resend_pass_reports_progress(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(drive_files_module, "_CSV_WRITE_CONCURRENCY", 1)
+        progress = AsyncMock()
+        rows = [["a"], ["b"]]
+        await self._run(
+            tmp_path,
+            monkeypatch,
+            rows,
+            {"'Sheet1'!A1": [TimeoutError("t")], "'Sheet1'!A2": [TimeoutError("t")]},
+            progress=progress,
+        )
+        calls = [c.args for c in progress.await_args_list]
+        assert calls[2:] == [
+            (2, 2, "Resending 2 row write(s) that timed out"),
+            (2, 2, "resent rows 1-1: ok"),
+            (2, 2, "resent rows 2-2: ok"),
+        ]
+
+    async def test_a_resend_marks_the_sheet_data_cache_dirty(self, tmp_path, monkeypatch):
+        """The resend pass sits inside the import's invalidating block."""
+        rows = [["a"]]
+        monkeypatch.setattr(drive_files_module, "_CSV_CHUNK_MAX_CELLS", 1)
+        helper = TestImportCsvToSheet()
+        path = helper._write_csv(tmp_path, rows)
+        sheets_svc = helper._sheets_service(row_count=1, column_count=1)
+        sheet_data_cache = MagicMock()
+        marked_at = []
+        attempts = [0]
+
+        def _update(**kwargs):
+            m = MagicMock()
+            attempts[0] += 1
+            if attempts[0] == 1:
+                m.execute.side_effect = TimeoutError("t")
+            else:
+                m.execute.side_effect = lambda **_: (
+                    marked_at.append(sheet_data_cache.mark_dirty.call_count) or {}
+                )
+            return m
+
+        sheets_svc.spreadsheets.return_value.values.return_value.update.side_effect = _update
+        ctx = _make_ctx(
+            drive_service=helper._drive_service(),
+            sheets_service=sheets_svc,
+            drive_folder_cache=MagicMock(),
+            sheet_data_cache=sheet_data_cache,
+            cache=MagicMock(),
+            folder_id=None,
+        )
+        result = await _drive_tools["import_csv_to_sheet"](local_path=str(path), title="X", ctx=ctx)
+        assert result["rows_written"] == 1
+        # The block hadn't closed when the resend went out, and it closed after.
+        assert marked_at == [0]
+        sheet_data_cache.mark_dirty.assert_called_with("sheet123")
+
+
+async def test_a_refused_file_never_pads_its_rows(tmp_path, monkeypatch):
+    """#1638 follow-up (#1616): the grid-limit refusal stays ahead of the padding,
+    which a refused file shouldn't pay for."""
+    monkeypatch.setattr(drive_files_module, "_SHEETS_CELL_LIMIT", 5)
+    padded = []
+    monkeypatch.setattr(
+        drive_files_module, "_pad_rows", lambda rows, width: padded.append(1) or rows
+    )
+    helper = TestImportCsvToSheet()
+    path = helper._write_csv(tmp_path, [["a", "b"], ["1", "2"], ["3", "4"]])
+    drive_svc = helper._drive_service()
+    ctx = _make_ctx(
+        drive_service=drive_svc,
+        sheets_service=helper._sheets_service(),
+        drive_folder_cache=MagicMock(),
+        sheet_data_cache=MagicMock(),
+        cache=MagicMock(),
+        folder_id=None,
+    )
+    result = await _drive_tools["import_csv_to_sheet"](local_path=str(path), title="X", ctx=ctx)
+    assert set(result) == {"error"}
+    assert padded == []
+    drive_svc.files.return_value.create.assert_not_called()
