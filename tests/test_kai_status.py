@@ -158,6 +158,85 @@ class TestExpectedLintAndTestNames:
         assert kai_status.expected_lint_and_test_names(tmp_path / "missing.yml") == []
 
 
+_CI_TWO = (
+    "jobs:\n"
+    "  test:\n"
+    "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+    "    strategy:\n"
+    "      matrix:\n"
+    '        python-version: ["3.11", "3.12"]\n'
+)
+_CI_THREE = _CI_TWO.replace('"3.11", "3.12"', '"3.11", "3.12", "3.16"')
+
+
+class TestExpectedNamesForHead:
+    """#1903: each PR is checked against ci.yml at its own head, falling back
+    to origin/develop's copy, never the working tree's."""
+
+    def test_text_is_parsed_instead_of_a_path(self, tmp_path):
+        assert kai_status.expected_lint_and_test_names(tmp_path / "missing.yml", text=_CI_TWO) == [
+            "Lint and test (Python 3.11)",
+            "Lint and test (Python 3.12)",
+        ]
+
+    def test_a_pr_that_adds_a_version_expects_it(self):
+        reads = {"head": _CI_THREE, "origin/develop": _CI_TWO}
+        names = kai_status.expected_names_for_head("head", {}, reads.get)
+        assert "Lint and test (Python 3.16)" in names
+
+    def test_a_pr_that_drops_a_version_does_not_expect_it(self):
+        reads = {"head": _CI_TWO, "origin/develop": _CI_THREE}
+        names = kai_status.expected_names_for_head("head", {}, reads.get)
+        assert "Lint and test (Python 3.16)" not in names
+
+    def test_an_unreadable_head_falls_back_to_develop(self):
+        reads = {"origin/develop": _CI_THREE}
+        names = kai_status.expected_names_for_head("gone", {}, reads.get)
+        assert "Lint and test (Python 3.16)" in names
+
+    def test_no_readable_copy_yields_no_names(self):
+        # Not the working tree's copy: an empty list keeps the prefix verdict.
+        assert kai_status.expected_names_for_head("gone", {}, {}.get) == []
+
+    def test_each_sha_is_read_once(self):
+        calls: list[str] = []
+
+        def read(ref: str) -> str | None:
+            calls.append(ref)
+            return _CI_TWO
+
+        cache: dict[str, list[str]] = {}
+        for _ in range(3):
+            kai_status.expected_names_for_head("abc", cache, read)
+        assert calls == ["abc"]
+
+    def test_ci_yml_at_reads_a_local_commit(self):
+        text = kai_status.ci_yml_at("HEAD")
+        assert text is not None and "Lint and test" in text
+
+    def test_section_prs_checks_each_pr_against_its_own_head(self):
+        heads = {"a": _CI_TWO, "b": _CI_THREE}
+        cache: dict[str, list[str]] = {}
+
+        def expected_for(sha):
+            return kai_status.expected_names_for_head(sha, cache, heads.get)
+
+        rollup = [
+            {"name": "Lint and test (Python 3.11)", "conclusion": "SUCCESS"},
+            {"name": "Lint and test (Python 3.12)", "conclusion": "SUCCESS"},
+        ]
+        pr = {"author": {"login": "x"}, "headRefName": "b", "title": "t", "labels": []}
+        lines = kai_status.section_prs(
+            [
+                {**pr, "number": 1, "headRefOid": "a", "statusCheckRollup": rollup},
+                {**pr, "number": 2, "headRefOid": "b", "statusCheckRollup": rollup},
+            ],
+            expected_for,
+        )
+        assert "ABSENT" not in lines[0]
+        assert "Lint and test ABSENT: Lint and test (Python 3.16)" in lines[1]
+
+
 class TestSummarizeChecks:
     def test_flags_absent_lint_and_test(self):
         """merge-pr.md step 2: a rollup with no failures can still mean the

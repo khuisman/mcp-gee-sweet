@@ -52,6 +52,8 @@ LANE_OF_DEV = {"ash": "lane-a", "jay": "lane-b"}
 
 PROJECT_NAME = "mcp-gee-sweet"
 
+CI_YML = ".github/workflows/ci.yml"
+
 
 class CommandError(RuntimeError):
     pass
@@ -234,12 +236,16 @@ def user_reach(invert_tree: str) -> str:
     return f"dev-only (group: {', '.join(groups)})"
 
 
-def expected_lint_and_test_names(ci_path: Path | None = None) -> list[str]:
+def expected_lint_and_test_names(
+    ci_path: Path | None = None, *, text: str | None = None
+) -> list[str]:
     """Every `Lint and test` check name ci.yml defines: the matrix job's
     `name:` expanded once per python-version, plus each other job's that
     starts the same way — the same set merge-pr.md step 2 counts, each name
-    checked (#1879, #1880). An unreadable workflow yields []: the caller
-    falls back to the old any-prefix verdict rather than guessing."""
+    checked (#1879, #1880). `text` is a ci.yml's content, read instead of
+    `ci_path` (a PR head's copy, #1903). An unreadable workflow yields []:
+    the caller falls back to the old any-prefix verdict rather than
+    guessing."""
     try:
         # Lazy: PyYAML rides in with mkdocs's dev sync, which the script's own
         # `uv run` docstring already assumes, and the import stays off the
@@ -248,9 +254,9 @@ def expected_lint_and_test_names(ci_path: Path | None = None) -> list[str]:
     except ImportError:
         return []
     try:
-        workflow = yaml.safe_load(
-            (ci_path or ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        )
+        if text is None:
+            text = (ci_path or ROOT / CI_YML).read_text(encoding="utf-8")
+        workflow = yaml.safe_load(text)
     except (OSError, yaml.YAMLError):
         return []
     names: list[str] = []
@@ -265,6 +271,57 @@ def expected_lint_and_test_names(ci_path: Path | None = None) -> list[str]:
         else:
             names.append(name)
     return names
+
+
+def ci_yml_at(ref: str) -> str | None:
+    """ci.yml's content at `ref` (a commit SHA or `origin/develop`), or None
+    when it can't be read there. A local `git show` first; a fork PR's head
+    usually isn't in the local object store, so then the contents API, which
+    serves any commit in the repo's network (#1903)."""
+    try:
+        return run(["git", "show", f"{ref}:{CI_YML}"])
+    except CommandError:
+        pass
+    if ref.startswith("origin/"):
+        return None
+    try:
+        return run(
+            [
+                "gh",
+                "api",
+                "-H",
+                "Accept: application/vnd.github.raw",
+                f"repos/{{owner}}/{{repo}}/contents/{CI_YML}?ref={ref}",
+            ]
+        )
+    except CommandError:
+        return None
+
+
+def expected_names_for_head(
+    sha: str | None,
+    cache: dict[str, list[str]],
+    read: Callable[[str], str | None] = ci_yml_at,
+) -> list[str]:
+    """The `Lint and test` names a PR's head commit should report:
+    merge-pr.md step 2 takes them from ci.yml on the PR's branch, so a PR
+    that drops or adds a matrix version is checked against its own list,
+    not the local checkout's (#1903). Falls back to `origin/develop`'s
+    ci.yml, never the working tree's, which may be stale or on another
+    branch. Cached per SHA, so each ci.yml is read once per report."""
+    key = sha or "origin/develop"
+    if key not in cache:
+        text = read(sha) if sha else None
+        if text is None:
+            if "origin/develop" not in cache:
+                develop = read("origin/develop")
+                cache["origin/develop"] = (
+                    expected_lint_and_test_names(text=develop) if develop is not None else []
+                )
+            cache[key] = cache["origin/develop"]
+        else:
+            cache[key] = expected_lint_and_test_names(text=text)
+    return cache[key]
 
 
 def summarize_checks(rollup: list[dict], expected: list[str] | None = None) -> str:
@@ -697,14 +754,23 @@ def section_lanes(branches: dict[str, str], prs: list[dict], rfd: list[dict]) ->
     return lines
 
 
-def section_prs(prs: list[dict]) -> list[str]:
+def section_prs(
+    prs: list[dict], expected_for: Callable[[str | None], list[str]] | None = None
+) -> list[str]:
+    cache: dict[str, list[str]] = {}
+
+    def from_head(sha: str | None) -> list[str]:
+        return expected_names_for_head(sha, cache)
+
+    lookup = expected_for or from_head
     lines = []
     for p in prs:
+        expected = lookup(p.get("headRefOid"))
         draft = " DRAFT" if p.get("isDraft") else ""
         lines.append(
             f"#{p['number']} [{p['author']['login']}] {p['headRefName']}{draft}\n"
             f"      {p['title']}\n"
-            f"      labels: {', '.join(_labels(p)) or '-'} | CI: {summarize_checks(p.get('statusCheckRollup') or [])}"
+            f"      labels: {', '.join(_labels(p)) or '-'} | CI: {summarize_checks(p.get('statusCheckRollup') or [], expected)}"
         )
     return lines or ["none"]
 
