@@ -2482,6 +2482,9 @@ OAuth (`mcp-gee-sweet-sky`), same folder. **First run, with the old Setup's head
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Step 1 (101-char sheet_name) returned only `error`: `Setting up the sheet failed (<HttpError 400 … "The sheet name cannot be greater than 100 characters." …>). No rows were written, and the new spreadsheet was deleted.` Step 2 (one 50,001-char cell) returned only `error`: `The row write was refused (<HttpError 400 … "more than the maximum of 50000 characters in a single cell." …>). No rows were written, and the new spreadsheet was deleted.`, no `failed_ranges`. Both close `">).`. Step 3: `{"files": [], "exhaustive": true}`; `get_file_metadata` on both IDs from the error URLs → 404 File not found (deleted, not trashed).
 
+**Result (2026-12-18) ✅ PASS — PR #1930 QA round 1 (Sky) @ c60a64f7**
+OAuth (`mcp-gee-sweet-sky`), same folder, a regression check of the all-refused path with the timeout resend added (a 400 isn't resent, and stays `rejected`). Step 1 returned only `error`: `Setting up the sheet failed (` … `The sheet name cannot be greater than 100 characters.` … `). No rows were written, and the new spreadsheet was deleted.` Step 2 returned only `error`: `The row write was refused (` … `more than the maximum of 50000 characters in a single cell.` … `). No rows were written, and the new spreadsheet was deleted.`, no `failed_ranges`. Both close `">).`. Step 3: `{"files": [], "exhaustive": true}`. `get_file_metadata` on both IDs from the error URLs returned 404 `File not found`.
+
 ---
 
 ### TC-D328: A CSV of long cells goes in requests small enough to finish, and lands every row (#1577) ⚠️ requires-oauth ⚠️ local-filesystem
@@ -2537,6 +2540,9 @@ OAuth (`mcp-gee-sweet-sky`), same folder. Step 1 returned `error` (`1 of 14 row-
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Step 1 returned `error` (`1 of 14 row-range write(s) failed. …`), `spreadsheetId`, `rows_attempted: 10000`, `failed_ranges` of exactly one entry `start_row: 9000, end_row: 9000` naming `more than the maximum of 50000 characters in a single cell`, and `written_ranges` exactly `[{1,8999},{9001,10000}]`; spreadsheet kept. Step 2: `[["row-8999"],[],["row-9001"]]`. Step 3: `[["row-10000"]]`.
 
+**Result (2026-12-18) ✅ PASS — PR #1930 QA round 1 (Sky) @ c60a64f7**
+OAuth (`mcp-gee-sweet-sky`), same folder, a regression check of the 400 split with the timeout resend added. Step 1 returned `error` (`1 of 14 row-range write(s) failed. …`, now ending `Writing a failed range's rows again overwrites the same cells, so it can't duplicate rows, even where the failed write landed.`), `spreadsheetId`, `rows_attempted: 10000`, `failed_ranges` of exactly one entry `start_row: 9000, end_row: 9000` naming `more than the maximum of 50000 characters in a single cell`, with no `resend` key, and `written_ranges` exactly `[{1,8999},{9001,10000}]`; spreadsheet kept. Step 2: `[["row-8999"],[],["row-9001"]]`. Step 3: `[["row-10000"]]`. Deleted after.
+
 ---
 
 ### TC-D336: A chunk write that lands and times out is resent once, and the sheet matches the CSV (#1616) ⚠️ requires-oauth ⚠️ local-filesystem
@@ -2555,6 +2561,9 @@ OAuth (`mcp-gee-sweet-sky`), same folder. Step 1 returned `error` (`1 of 14 row-
 - Step 2's `RESULT` keeps the spreadsheet (`spreadsheetId` present, no "deleted"). Its `failed_ranges` has six entries: four whose `error` starts `Timed out, and its one resend timed out too:` and two that start `Timed out; not resent, since another resend timed out:`. The top-level `error` ends `Writing a failed range's rows again overwrites the same cells, so it can't duplicate rows, even where the failed write landed.`
 
 **Cleanup:** `delete_file(file_id=<each step's spreadsheetId>, permanent=True)`; remove the local file.
+
+**Result (2026-12-18) ✅ PASS — PR #1930 QA round 1 (Sky) @ c60a64f7**
+OAuth (the sky slot's token), {FOLDER_ID} = the Shared Drive test folder (`DRIVE_FOLDER_ID`), `--low` 3.0, `DEBUG_LEVEL=INFO`. Step 1: six `PUT #1 ... timeout=3.0`, `progress 6/6: Resending 6 row write(s) that timed out`, then six `PUT #2 ... timeout=60.0`, each preceded by `before resend of A<n>: 200000 rows already present`, so every first write had landed and every resend went out over it. Six `INFO` lines `rows <a>-<b> of spreadsheet <id> timed out and were resent`. `RESULT` was `spreadsheetId`, `title`, `web_link`, `rows_written: 1200000`, with no `error` or `failed_ranges`. `GRID {'rowCount': 1200000, 'columnCount': 1}`, `ROWS read 1200000 expected 1200000 equal True`. Step 2: six `PUT #1` and exactly four `PUT #2` lines, all at 3.0. `RESULT` kept the spreadsheet, with `failed_ranges` of six entries: rows 1–800000 (four) `Timed out, and its one resend timed out too: …`, rows 800001–1200000 (two) `Timed out; not resent, since another resend timed out: …`, `written_ranges: []`, and the top-level `error` ending with the new overwrite sentence. Its grid also read back equal to the CSV, since every timed-out write had landed. Both spreadsheets deleted, CSV removed.
 
 ---
 
