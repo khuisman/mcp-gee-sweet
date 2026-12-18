@@ -15,12 +15,21 @@ organizer (checked live). It sends the entry whole, changed only in `responseSta
 checked live), and conditionally on the read's etag (`If-Match`), so a stale copy can't
 undo a change made since; a 412 re-reads, up to `_RESPOND_ATTEMPTS`. Never patch
 `attendees` without `attendeesOmitted`: that replaces the whole guest list.
+
+`create_event`'s `create_meet_link` (#161) sends `conferenceData.createRequest` with a
+fresh request ID and `conferenceDataVersion=1`. Never drop the version: at 0, the
+default, Google accepts the request and silently discards the conference data (checked
+live), so the event is created with no link and no error. Google may answer `pending`
+and fill the link in later, so every shape reports the event's `meet_link` (its
+`hangoutLink`), and `get_event` can fetch it. A patch sent without the version keeps the
+event's existing conference (checked live), so `update_event` never sends one.
 """
 
 import asyncio
 import logging
 import os
 import re
+import uuid
 import weakref
 from datetime import UTC, datetime
 from typing import Any
@@ -319,6 +328,7 @@ def _shape_event(e: dict[str, Any], **extra: Any) -> dict[str, Any]:
         ],
         "recurrence": e.get("recurrence"),
         "html_link": e.get("htmlLink"),
+        "meet_link": e.get("hangoutLink"),
         "status": e.get("status"),
     }
     if collisions := shaped.keys() & extra.keys():
@@ -339,7 +349,20 @@ def _shape_written_event(e: dict[str, Any]) -> dict[str, Any]:
         "end": _event_time(e, "end"),
         "recurrence": e.get("recurrence"),
         "html_link": e.get("htmlLink"),
+        "meet_link": e.get("hangoutLink"),
         "status": e.get("status"),
+    }
+
+
+def _meet_create_request() -> dict[str, Any]:
+    """The conferenceData that asks Google to create a Meet link for a new event.
+    The request ID is fresh per call: Google treats a repeated one as the same
+    request, so reusing it could hand one event's conference to another."""
+    return {
+        "createRequest": {
+            "requestId": uuid.uuid4().hex,
+            "conferenceSolutionKey": {"type": "hangoutsMeet"},
+        }
     }
 
 
@@ -789,7 +812,8 @@ def register(tool):
 
         Returns:
             List of events with id, summary, start, end, location, description,
-            organizer, attendees, recurrence, html_link, and status.
+            organizer, attendees, recurrence, html_link, meet_link (the Google
+            Meet URL, or None), and status.
             Raises ValueError if the response exceeds the safety cap (set by the server's
             MAX_TOOL_RESPONSE_CHARS) — narrow the time window or lower max_results.
         """
@@ -842,7 +866,8 @@ def register(tool):
 
         Returns:
             Full event details: id, summary, start, end, location, description,
-            organizer, attendees, recurrence, html_link, status, created, updated.
+            organizer, attendees, recurrence, html_link, meet_link (the Google
+            Meet URL, or None), status, created, updated.
         """
         lc = ctx.request_context.lifespan_context
         try:
@@ -866,6 +891,7 @@ def register(tool):
         attendees: list[str] | None = None,
         timezone: NullableRef = None,
         recurrence: list[str] | None = None,
+        create_meet_link: bool = False,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -888,9 +914,20 @@ def register(tool):
                         ["RRULE:FREQ=DAILY;COUNT=5"] for 5 occurrences,
                         ["RRULE:FREQ=MONTHLY;UNTIL=20261231T000000Z"] until a date.
                         EXDATE and RDATE lines are also accepted in the array.
+            create_meet_link: When True, Google creates a Google Meet link for the
+                              event. Requires a calendar that allows Google Meet
+                              conferences; on one that doesn't, the call fails
+                              and no event is created.
 
         Returns:
-            Created event: id, summary, start, end, recurrence, html_link, status.
+            Created event: id, summary, start, end, recurrence, html_link,
+            meet_link, status. meet_link is the event's Google Meet URL, or None
+            when it has none. With create_meet_link, the result also has
+            meet_link_status: 'success' once the link exists, or 'pending' while
+            Google is still creating it (call get_event later to read meet_link;
+            if it isn't listed, through run_read_tool where available),
+            or 'failure' if Google couldn't create it (the event is created
+            without one).
         """
         lc = ctx.request_context.lifespan_context
 
@@ -917,18 +954,29 @@ def register(tool):
             body["attendees"] = [{"email": email} for email in attendees]
         if recurrence:
             body["recurrence"] = recurrence
+        insert_kwargs: dict[str, Any] = {}
+        if create_meet_link:
+            body["conferenceData"] = _meet_create_request()
+            # Without it Google drops conferenceData silently (module docstring).
+            insert_kwargs["conferenceDataVersion"] = 1
 
         # No cache invalidation: calendar_cache holds no event data (#1265).
         try:
             e = await execute_in_thread(
-                lc.calendar_service.events().insert(calendarId=calendar_id, body=body).execute,
+                lc.calendar_service.events()
+                .insert(calendarId=calendar_id, body=body, **insert_kwargs)
+                .execute,
                 lc.calendar_service,
             )
         except Exception as ex:
             return {"error": str(ex)}
 
         logger.debug("Created event %s in calendar %s", e["id"], calendar_id)
-        return _shape_written_event(e)
+        shaped = _shape_written_event(e)
+        if create_meet_link:
+            create_request = (e.get("conferenceData") or {}).get("createRequest") or {}
+            shaped["meet_link_status"] = (create_request.get("status") or {}).get("statusCode")
+        return shaped
 
     @tool(annotations=ToolAnnotations(title="Update Event", destructive_hint=True), default=True)
     async def update_event(
@@ -981,7 +1029,8 @@ def register(tool):
                         to remove recurrence and make the event a one-time occurrence.
 
         Returns:
-            Updated event: id, summary, start, end, recurrence, html_link, status.
+            Updated event: id, summary, start, end, recurrence, html_link,
+            meet_link, status. An event's Google Meet link is kept.
         """
         lc = ctx.request_context.lifespan_context
         patch: dict[str, Any] = {}
