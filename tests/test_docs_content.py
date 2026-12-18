@@ -7191,6 +7191,20 @@ class TestFindInDoc:
         assert "The regex search failed (exit code" in result["error"]
         assert "can't open file" in caplog.text
 
+    async def test_a_literal_search_that_dies_says_text_not_regex(self, monkeypatch, caplog):
+        # #1908: a long literal search's failure path kept the regex wording;
+        # its timeout and cannot-start messages already said "text".
+        monkeypatch.setattr(content_module, "_LITERAL_SEARCH_WORK_LIMIT", 0)
+        monkeypatch.setattr(regex_search, "__file__", "/nonexistent/regex_search.py")
+        doc, _ = _build_doc_body([["text\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+
+        result = await _docs_tools["find_in_doc"](doc_id="doc1", query="text", ctx=ctx)
+
+        assert "The text search failed (exit code" in result["error"]
+        assert "regex" not in result["error"]
+        assert "find_in_doc's text search process failed" in caplog.text
+
     async def test_zero_length_regex_match_is_skipped(self):
         doc, _ = _build_doc_body([["hello\n"]])
         ctx = self._ctx(self._docs_svc(doc))
