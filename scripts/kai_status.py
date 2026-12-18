@@ -295,13 +295,20 @@ def expected_lint_and_test_names(
         workflow = yaml.safe_load(text)
     except (OSError, yaml.YAMLError):
         return []
+    # A PR's copy is untrusted input (#1903): skip any node that isn't the
+    # shape expected (a `fromJSON` matrix, an empty `jobs:`, a bare-string
+    # job) rather than raise and blank the whole Open PRs section.
+    jobs = workflow.get("jobs") if isinstance(workflow, dict) else None
     names: list[str] = []
-    for job in (workflow or {}).get("jobs", {}).values():
-        name = job.get("name") or ""
-        if not name.startswith("Lint and test"):
+    for job in jobs.values() if isinstance(jobs, dict) else []:
+        if not isinstance(job, dict):
             continue
-        matrix = (job.get("strategy") or {}).get("matrix") or {}
-        versions = _matrix_python_versions(matrix)
+        name = job.get("name")
+        if not isinstance(name, str) or not name.startswith("Lint and test"):
+            continue
+        strategy = job.get("strategy")
+        matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
+        versions = _matrix_python_versions(matrix) if isinstance(matrix, dict) else []
         # ${{ ... }} tolerates any inner spacing (#1904); a name that still
         # holds an unresolved template can never match a rollup, so it's
         # skipped rather than expected literally.
@@ -315,10 +322,11 @@ def expected_lint_and_test_names(
 
 
 def ci_yml_at(ref: str) -> str | None:
-    """ci.yml's content at `ref` (a commit SHA or `origin/develop`), or None
+    """ci.yml's content at `ref` (a PR's merge ref, a commit SHA or
+    `origin/develop`), or None
     when it can't be read there. A local `git show` first; a fork PR's head
-    usually isn't in the local object store, so then the contents API, which
-    serves any commit in the repo's network (#1903)."""
+    usually isn't in the local object store, and a merge ref never is, so
+    then the contents API, which serves both (#1903)."""
     try:
         return run(["git", "show", f"{ref}:{CI_YML}"])
     except CommandError:
@@ -339,20 +347,26 @@ def ci_yml_at(ref: str) -> str | None:
         return None
 
 
-def expected_names_for_head(
+def expected_names_for_pr(
+    number: int | None,
     sha: str | None,
     cache: dict[str, list[str]],
     read: Callable[[str], str | None] = ci_yml_at,
 ) -> list[str]:
-    """The `Lint and test` names a PR's head commit should report:
-    merge-pr.md step 2 takes them from ci.yml on the PR's branch, so a PR
-    that drops or adds a matrix version is checked against its own list,
-    not the local checkout's (#1903). Falls back to `origin/develop`'s
-    ci.yml, never the working tree's, which may be stale or on another
-    branch. Cached per SHA, so each ci.yml is read once per report."""
-    key = sha or "origin/develop"
+    """The `Lint and test` names a PR's CI run should report (#1903). A
+    `pull_request` run takes its workflow from the merge commit
+    (`refs/pull/<n>/merge`, the head merged into develop), so that copy is
+    read first: a PR that adds or drops a matrix version, and a develop
+    that did since the PR branched, both count. A PR with conflicts has no
+    merge ref, so then the head's copy, then `origin/develop`'s, never the
+    working tree's, which may be stale or on another branch. Cached per PR
+    number and head SHA, so each copy is read once per report."""
+    key = f"{number}:{sha}"
     if key not in cache:
-        text = read(sha) if sha else None
+        refs = ([f"refs/pull/{number}/merge"] if number is not None else []) + (
+            [sha] if sha else []
+        )
+        text = next((t for ref in refs if (t := read(ref)) is not None), None)
         if text is None:
             if "origin/develop" not in cache:
                 develop = read("origin/develop")
@@ -796,17 +810,18 @@ def section_lanes(branches: dict[str, str], prs: list[dict], rfd: list[dict]) ->
 
 
 def section_prs(
-    prs: list[dict], expected_for: Callable[[str | None], list[str]] | None = None
+    prs: list[dict],
+    expected_for: Callable[[int | None, str | None], list[str]] | None = None,
 ) -> list[str]:
     cache: dict[str, list[str]] = {}
 
-    def from_head(sha: str | None) -> list[str]:
-        return expected_names_for_head(sha, cache)
+    def from_pr(number: int | None, sha: str | None) -> list[str]:
+        return expected_names_for_pr(number, sha, cache)
 
-    lookup = expected_for or from_head
+    lookup = expected_for or from_pr
     lines = []
     for p in prs:
-        expected = lookup(p.get("headRefOid"))
+        expected = lookup(p.get("number"), p.get("headRefOid"))
         draft = " DRAFT" if p.get("isDraft") else ""
         lines.append(
             f"#{p['number']} [{p['author']['login']}] {p['headRefName']}{draft}\n"
