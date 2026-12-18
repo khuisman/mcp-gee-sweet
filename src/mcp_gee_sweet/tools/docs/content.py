@@ -43,7 +43,9 @@ never a local path, and a protocol-relative `//host/...` is a URL fetched over h
 `Image`; never classify an unstripped one. `find_in_doc` returns UTF-16 offsets usable
 directly with `style_doc_range`. It runs a caller's regex, compile included, only
 through `regex_search.search_regex`, a child process killed at `REGEX_TIMEOUT_SECONDS`
-(#1847): never on the loop or in a thread, since a match holds the GIL. The wait for the
+(#1847): never on the loop or in a thread, since a match holds the GIL. A literal query past
+`_LITERAL_SEARCH_WORK_LIMIT` runs there too, reading the query as text (#1867),
+sharing `_MAX_REGEX_SEARCHES`. The wait for the
 child is in an anyio thread, at most `_MAX_REGEX_SEARCHES` at once, never in the default
 executor Google API calls use. `regex_search.py` is run by path, isolated (`-I`), so it
 imports only the standard library. `get_doc_structure` and `find_in_doc` read with `includeTabsContent=True` and never
