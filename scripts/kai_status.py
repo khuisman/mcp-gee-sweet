@@ -927,6 +927,19 @@ def section_dependabot(fetch_prs: Callable[[], list[dict]]) -> list[str]:
         raise SectionFailed(lines, e) from e
 
 
+def _malware_key(ecosystem: str, name: str) -> tuple[str, str]:
+    """A malware alert's identity inside the marker lookup (#1863, #1917).
+
+    pip folds `foo_bar`, `foo-bar` and `foo.bar` into one package
+    (canonicalize_name), so pip keys keep the PEP 503 rule. Other
+    ecosystems don't: npm treats `foo_bar` and `foo-bar` as two different
+    packages, so their keys compare lowercased names only.
+    """
+    if ecosystem == "pip":
+        return (ecosystem, canonicalize_name(name))
+    return (ecosystem, name.lower())
+
+
 def _dependabot_vulnerability_lines(
     alerts: list[dict], prs: list[dict], lines: list[str], malware: list[dict]
 ) -> list[str]:
@@ -937,11 +950,12 @@ def _dependabot_vulnerability_lines(
     # #1843: a package with an open malware alert still gets its version-bump
     # row below; the marker keeps that row from reading as the fix for it.
     # The match carries the ecosystem, so an npm malware alert can't mark a
-    # same-named pip package (#1863).
+    # same-named pip package (#1863), and inside npm only the PEP 503 folds
+    # of pip apply — `foo_bar` and `foo-bar` stay distinct (#1917).
     malware_keys = {
-        (
+        _malware_key(
             a["dependency"]["package"]["ecosystem"],
-            canonicalize_name(a["dependency"]["package"]["name"]),
+            a["dependency"]["package"]["name"],
         )
         for a in malware
     }
@@ -984,7 +998,7 @@ def _dependabot_vulnerability_lines(
                 )
                 lines.append(f"{pkg}: {len(pkg_alerts)} alert(s) ({_severity_text(pkg_alerts)})")
                 lines.append(f"      status: {status}")
-                if ("pip", pkg) in malware_keys:
+                if _malware_key("pip", pkg) in malware_keys:
                     lines.append(
                         "      malware: this package also has an open malware alert — "
                         "a version bump alone is not the fix"
@@ -1005,7 +1019,7 @@ def _dependabot_vulnerability_lines(
         # #1863: a non-pip package (a GitHub Action, say) with both alert
         # types used to print a plain fix version; it gets the same marker
         # its pip row would.
-        if (pkg["ecosystem"], canonicalize_name(pkg["name"])) in malware_keys:
+        if _malware_key(pkg["ecosystem"], pkg["name"]) in malware_keys:
             lines.append(
                 "      malware: this package also has an open malware alert — "
                 "a version bump alone is not the fix"
