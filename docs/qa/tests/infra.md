@@ -3101,24 +3101,27 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 ### TC-I90: an image built with Docker Compose holds no credentials or local files (issue #1948) ⚠️ local-filesystem
 
-**Background:** the Dockerfile's builder stage, which `docker-compose.yml` runs, does `COPY . .`, and `.dockerignore` left out only the `.env` at the repo root. A built image held `service_account.json` and `src/mcp_gee_sweet/.env`. `.dockerignore` now lists everything `.gitignore` does. Needs a running Docker daemon.
+**Background:** the Dockerfile's builder stage, which `docker-compose.yml` runs, does `COPY . .`, and `.dockerignore` left out only the `.env` at the repo root. A built image held `service_account.json` and `src/mcp_gee_sweet/.env`. `.dockerignore` now lists everything `.gitignore` does, and copies of the credential files under other names. OAuth files at the repo root used to reach the container only through that `COPY`, so they now go in `src/mcp_gee_sweet/`, which Compose mounts. Needs a running Docker daemon.
 
 **Setup**
 - `<scratch>`: a new clone of the head under test, outside the worktree. Clone it (`git clone`), don't copy the worktree: the build reads `.git` for the version, and a worktree's `.git` is only a pointer file.
 - Port 47000 free: don't stop a container you didn't start.
 - In `<scratch>`, create these files with dummy contents, never real credentials: `service_account.json` (`{}`), `credentials.json`, `token.json`, `.mcp.json`, `src/mcp_gee_sweet/.env` (`ENABLED_TOOLS=calendar`), `.claude/settings.local.json`, `.claude/worktrees/x/service_account.json`, `.claude/worktrees/x/src/mcp_gee_sweet/.env`, `.workspace/x.json`, `logs/x.log`, and `.env` (`MCP_SERVER_TOKEN=dummy-token`).
+- Also create these copies, as dummies too: `.env.bak`, `src/mcp_gee_sweet/.env.local`, `src/mcp_gee_sweet/..env.sync.123`, `credentials-prod.json`, `client_secret_123.json`, `token.json.bak`, `service_account-prod.json`.
 
 **Action** (all in `<scratch>`)
 1. `docker compose -p tc-i90 build`
-2. `docker run --rm --entrypoint find tc-i90-mcp-gee-sweet /app -path /app/.venv -prune -o -type f "(" -name "*.env" -o -name "service_account.json" -o -name "credentials.json" -o -name "token.json" -o -name ".mcp.json" -o -name "settings.local.json" -o -path "*/worktrees/*" -o -path "*/.workspace/*" -o -path "/app/logs/*" ")" -print`
+2. `docker run --rm --entrypoint find tc-i90-mcp-gee-sweet /app -path /app/.venv -prune -o -type f "(" -name "*.env*" -o -name "service_account*" -o -name "credentials*.json*" -o -name "client_secret*" -o -name "token*.json*" -o -name ".mcp.json" -o -name "settings.local.json" -o -path "*/worktrees/*" -o -path "*/.workspace/*" -o -path "/app/logs/*" ")" -print`
 3. `docker compose -p tc-i90 up -d`, then `docker compose -p tc-i90 logs mcp-gee-sweet`
 4. `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:47000/sse`
+5. Move `token.json` and `credentials.json` to `src/mcp_gee_sweet/`, and add the two lines from "SSE — Docker" in `docs/client-setup.md` to `src/mcp_gee_sweet/.env`. Then `docker compose -p tc-i90 exec mcp-gee-sweet uv run python -c "from mcp_gee_sweet import auth; import os; print([(p, os.path.exists(p)) for p in (auth.TOKEN_PATH, auth.CREDENTIALS_PATH)])"`
 
 **Checks**
 - 1: the build succeeds
 - 2: prints nothing. On the code before this fix it lists every file from Setup except the root `.env`
 - 3: the server starts, and its startup line names `calendar`, so the mounted `src/mcp_gee_sweet/.env` is still read
 - 4: `401`: the server is up and the token from `.env` is in force
+- 5: both paths are under `/app/src/mcp_gee_sweet/`, each with `True`
 
 **Cleanup:** `docker compose -p tc-i90 down --rmi local`, then delete `<scratch>`.
 

@@ -1,6 +1,7 @@
 """Checks on docker-compose.yml's environment block (#1369) and on what .dockerignore keeps
 out of the image it builds (#1948)."""
 
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
@@ -32,14 +33,38 @@ def test_passed_through_by_name_only(name):
     assert entries == [name]
 
 
-@pytest.mark.parametrize("name", [".env", "service_account.json", "credentials.json", "token.json"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".env",
+        ".env.bak",
+        ".env.local",
+        ".envrc",
+        "..env.sync.123",  # scripts/sync_slot_config.sh's temporary copy
+        ".token.json.sync.123",
+        "client_secret_123.apps.googleusercontent.com.json",  # as Google names the download
+        "credentials.json",
+        "credentials-prod.json",
+        "credentials.json.bak",
+        "service_account.json",
+        "service_account-prod.json",
+        "service_account.json.bak",
+        "token.json",
+        "token-work.json",
+        "token.json.bak",
+    ],
+)
 def test_credentials_stay_out_of_the_image_at_any_depth(name):
-    assert f"**/{name}" in _patterns(".dockerignore")
+    # Only a pattern starting **/ matches both at the root and below it.
+    any_depth = [p.removeprefix("**/") for p in _patterns(".dockerignore") if p.startswith("**/")]
+    assert any(fnmatchcase(name, p) for p in any_depth)
 
 
 def test_everything_git_ignores_stays_out_of_the_image():
-    wanted = {_as_dockerignore(p) for p in _patterns(".gitignore")}
-    assert wanted - set(_patterns(".dockerignore")) == set()
+    # Covered by the same pattern or a wider one: **/token*.json* covers **/token.json.
+    excluded = _patterns(".dockerignore")
+    wanted = [_as_dockerignore(p) for p in _patterns(".gitignore")]
+    assert [w for w in wanted if not any(w == p or fnmatchcase(w, p) for p in excluded)] == []
 
 
 def test_dockerignore_re_includes_nothing():

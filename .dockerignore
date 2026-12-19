@@ -2,12 +2,21 @@
 # ends up in the image (#1948). Everything .gitignore lists has to be listed here too:
 # tests/test_docker_compose.py checks it. Unlike .gitignore, a name with no leading **/
 # matches only at the repo root.
+#
+# .git is not listed, because the build reads the version from it. So an image built from a
+# checkout carries that checkout's whole history and its git config (remote URLs, unpushed
+# branches, stashes): don't share or push one.
 
-# Credentials. The container gets the ones it needs from docker-compose.yml's mounts.
-**/credentials.json
-**/token.json
-**/service_account.json
-**/.env
+# Credentials, with their backup, per-environment and as-downloaded copies. docker-compose.yml
+# mounts service_account.json and ./src, so the container sees only those: OAuth files have to
+# be under src/ (docs/client-setup.md, "SSE - Docker").
+**/credentials*.json*
+**/client_secret*.json*
+**/token*.json*
+**/service_account*.json*
+**/.env*
+# scripts/sync_slot_config.sh's temporary copies
+**/.*.sync.*
 
 # Python-generated files
 **/__pycache__
@@ -32,5 +41,3 @@ docs/qa/fixtures.local.md
 docs/qa/fixtures/**/*.local.md
 docs/qa/screenshots
 docs/qa/results/*-partial.md
-
-**/.env.template
