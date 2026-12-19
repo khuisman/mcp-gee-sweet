@@ -9420,3 +9420,29 @@ At most two regex searches run at once. A search stopped at the 5-second limit h
 **Cleanup:** `delete_file` `{DOC}`
 
 **Result (2026-12-19) ✅ PASS — PR #1945 round 3 (`dd4d9f0c`), Sky.** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, one doc per step in the Shared Drive. Step 2: "first" to "third", "quoted" and "after" all 3pt above and 12pt below; only "a" below and "b" above are 0; theme `{"space_above": 3, "space_below": 12}`. Step 3 (image through `insert_local_images`, other items after it): `1. [x]` with the image. Step 4 (border set and removed by script): 0 requests, `- [x] b` nested. Step 5: both versions kept "para" and the table in "a" and "c" nested. Corrected steps 1 and 2, which named tools that can't set indents or report spacing. The round's findings are shapes this case doesn't cover: see the PR comment.
+
+### TC-DOC326: A checked item whose `☑` is styled on its own, and a theme read of a Doc with no plain text ⚠️ requires-oauth ⚠️ destructive
+
+**Purpose:** The shapes PR #1945's third QA round sent back.
+
+**Steps**
+1. `create_doc(title="TC-DOC326", folder_id={FOLDER_ID}, content_format="markdown", content="- [ ] a\n- [x] done\n- [ ] c\n")` → `{DOC}`. `find_in_doc(doc_id={DOC}, query="☑")` → `{MARK}`
+2. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": <{MARK} start>, "end_index": <{MARK} end>, "foreground_color": {"red": 0, "green": 0.6, "blue": 0}}])`, then `get_doc_as_markdown(doc_id={DOC})`
+3. `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": <a's start>, "end_index": <c's end>}])`, then `get_doc_as_markdown(doc_id={DOC})`
+4. Repeat step 3's call with `"bullet_preset": "NUMBERED_DECIMAL_ALPHA_ROMAN"`, then `get_doc_as_markdown(doc_id={DOC})`
+5. `write_doc_content(doc_id={DOC}, content_format="markdown", content=...)`, then `get_doc_theme(doc_id={DOC})`, with:
+   ````
+   ```
+   code
+   ```
+
+   - [x] a
+   - [x] b
+   ````
+
+**Checks**
+- Steps 2 and 3: `- [ ] a`, `- [x] done`, `- [ ] c`, with no `☑` in the Markdown
+- Step 4: `1. a`, `2. [x] done`, `3. c`
+- Step 5: no `font_family` "Courier New" under `NORMAL_TEXT`
+
+**Cleanup:** `delete_file` `{DOC}`

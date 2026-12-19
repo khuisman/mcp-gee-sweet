@@ -48,7 +48,7 @@ A native checklist item (#1280) is one whose list level has `glyphType`
 HTML import has the same type and no format): a bullet task item, never a numbered
 one. The Docs API reports an open and a checked box alike, so the state is the `checked`
 key markdown_export puts on the paragraph's `bullet`, and an item without one reads as
-open. The emitter's stand-in for a checked item is read by `_literal_marker`, like a
+open. The emitter's stand-in for a checked item is found by `_stand_in_marker`, like a
 numbered one. So one source list can be up to three kinds of Docs list (plain,
 checklist, stand-in), and `one_task_list` says whether two items' kinds can be one.
 
@@ -364,27 +364,15 @@ def _paragraph_to_node(
     blockquote_depth = _infer_blockquote_depth(
         pstyle, _list_level_indent_start(bullet, level_props) if bullet else 0
     )
-    literal = None
-    # The first text: an image put at the start of a checked item doesn't make it
-    # anything else (PR #1945 QA round 2). A number after an image is only text.
-    marker_run = next((i for i, run in enumerate(runs) if isinstance(run, Run)), None)
-    if not bullet and read_literal and marker_run is not None:
-        literal = _literal_marker(pstyle, runs[marker_run].text)  # pyright: ignore[reportAttributeAccessIssue]
-        if literal and marker_run and literal.number is not None:
-            literal = None
+    literal = _stand_in_marker(para) if read_literal else None
 
     if bullet or literal:
         if literal:
-            assert marker_run is not None
-            run = runs[marker_run]
-            assert isinstance(run, Run)
-            rest = run.text[literal.length :]
-            kept = [replace(run, text=rest)] if rest else []
-            runs = [*runs[:marker_run], *kept, *runs[marker_run + 1 :]]
+            runs = _without_opening_text(runs, literal.length)
         if literal and literal.number is None:
             checked = True
         else:
-            checked = _read_task_prefix(runs)
+            checked, runs = _read_task_prefix(runs)
             if checked is None and bullet and is_checklist_level(level_props):
                 checked = bool(bullet.get("checked"))
         ordered = literal.number is not None if literal else _is_ordered_level(level_props)
@@ -490,30 +478,63 @@ def _literal_marker(pstyle: dict, text: str) -> _LiteralMarker | None:
     return _LiteralMarker(depth, number, steps - depth, match.end())
 
 
-def _element_text(element: dict) -> str:
-    return element.get("textRun", {}).get("content", "")
+def _stand_in_marker(para: dict) -> _LiteralMarker | None:
+    """The marker of a paragraph that is a list item's stand-in (#1118, #1280), else
+    None. The one place it's looked for, so the reader, create_paragraph_bullets and the
+    theme code agree on which paragraphs are items (PR #1945 QA round 3).
+
+    It's read from the text the paragraph opens with, across runs: a "☑" styled apart
+    from its text is a run of its own. An image or chip before that text doesn't matter,
+    and one after it ends it, so a marker's characters always touch in the Doc. A number
+    counts only when nothing is styled apart or put before it: such a paragraph is as
+    likely to be numbered by hand. A bulleted paragraph is never a stand-in, whatever it
+    says."""
+    if para.get("bullet"):
+        return None
+    texts: list[str] = []
+    after_image = False
+    for element in para.get("elements", []):
+        if text := element.get("textRun", {}).get("content", ""):
+            texts.append(text)
+        elif texts and "textRun" not in element:
+            break
+        elif "inlineObjectElement" in element:
+            after_image = True
+    marker = _literal_marker(para.get("paragraphStyle", {}), "".join(texts))
+    if marker is None or marker.number is None:
+        return marker
+    return None if after_image or marker.length > len(texts[0]) else marker
 
 
 def checked_stand_in(para: dict) -> tuple[int, int] | None:
     """(list level, quote depth) of a paragraph that is a checked task item's stand-in
     (#1280), else None."""
-    if para.get("bullet"):
-        return None
-    text = next((t for e in para.get("elements", []) if (t := _element_text(e))), "")
-    marker = _literal_marker(para.get("paragraphStyle", {}), text)
+    marker = _stand_in_marker(para)
     if marker is None or marker.number is not None:
         return None
     return marker.depth, marker.quote_depth
 
 
-def literal_marker_length(para: dict, text: str) -> int:
+def literal_marker_length(para: dict) -> int:
     """How much of a paragraph's text is a stand-in's marker, for matching the rest
-    (the anchor pass), or 0. A bulleted paragraph is never a stand-in, whatever it
-    says."""
-    if para.get("bullet"):
-        return 0
-    marker = _literal_marker(para.get("paragraphStyle", {}), text)
+    (the anchor pass), or 0."""
+    marker = _stand_in_marker(para)
     return marker.length if marker else 0
+
+
+def _without_opening_text(runs: list[Run | Image], length: int) -> list[Run | Image]:
+    """`runs` without the first `length` characters of their text, images kept. A run
+    left with no text goes."""
+    kept: list[Run | Image] = []
+    for run in runs:
+        if isinstance(run, Run) and length:
+            taken = min(length, len(run.text))
+            length -= taken
+            if taken == len(run.text):
+                continue
+            run = replace(run, text=run.text[taken:])
+        kept.append(run)
+    return kept
 
 
 _ROMAN_VALUES = {literal_list_marker(number, 2)[:-1]: number for number in range(1, 4000)}
@@ -543,17 +564,20 @@ def _literal_item_bullet(item: BulletItem) -> dict:
     return {"listId": list_id, "nestingLevel": item.depth}
 
 
-def _read_task_prefix(runs: list[Run | Image]) -> bool | None:
-    """A list item's checkbox state, taking the glyph off its first run (fresh from
-    _paragraph_runs), past any image before it. None when it isn't a task item."""
-    first = next((run for run in runs if isinstance(run, Run)), None)
-    if first is None:
-        return None
+def _read_task_prefix(runs: list[Run | Image]) -> tuple[bool | None, list[Run | Image]]:
+    """A list item's checkbox state, and its runs without the glyph, which can be styled
+    apart from the rest or follow an image. None, and the runs as they are, when it
+    isn't a task item."""
+    text = ""
+    for run in runs:
+        if isinstance(run, Run):
+            text += run.text
+        elif text:
+            break
     for prefix, checked in ((CHECKED_PREFIX, True), (UNCHECKED_PREFIX, False)):
-        if first.text.startswith(prefix):
-            first.text = first.text[len(prefix) :]
-            return checked
-    return None
+        if text.startswith(prefix):
+            return checked, _without_opening_text(runs, len(prefix))
+    return None, runs
 
 
 def _is_rule_paragraph(para: dict, runs: list[Run | Image]) -> bool:

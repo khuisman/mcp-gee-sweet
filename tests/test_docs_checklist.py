@@ -173,6 +173,14 @@ def _doc(*content: dict) -> dict:
     return {"body": {"content": list(content)}, "lists": _TASK_LISTS}
 
 
+def _styled_apart(marker: str, rest: str, first: int, start: int) -> dict:
+    """A paragraph whose `marker` is a run of its own, as coloring it makes it."""
+    block = _block(rest, first, start)
+    green = {"foregroundColor": {"color": {"rgbColor": {"green": 1}}}}
+    block["paragraph"]["elements"].insert(0, {"textRun": {"content": marker, "textStyle": green}})
+    return block
+
+
 def _with_image(document: dict) -> dict:
     """`document` with an inline image opening its first paragraph."""
     document["inlineObjects"] = {
@@ -287,6 +295,32 @@ class TestRead:
         (node,) = document_to_ast(_with_image(_doc(_item("☑ a", "disc"))))
         assert isinstance(node, BulletItem)
         assert (node.checked, node.runs[1]) == (True, Run("a"))
+
+    # PR #1945 QA round 3, finding 2: only the glyph was colored.
+    @pytest.mark.parametrize("image", [False, True])
+    def test_a_marker_styled_apart_from_its_text(self, image):
+        document = _doc(_styled_apart("☑", "\tdone", 18, 36))
+        (node,) = document_to_ast(_with_image(document) if image else document)
+        assert isinstance(node, BulletItem)
+        assert node.checked is True
+        assert node.runs[-1] == Run("done")
+        assert len(node.runs) == 1 + image
+
+    def test_a_task_glyph_styled_apart_from_its_text(self):
+        item = _item("", "disc")
+        item["paragraph"]["elements"] = _styled_apart("☑", " done", 0, 0)["paragraph"]["elements"]
+        (node,) = document_to_ast(_doc(item))
+        assert node == BulletItem(runs=[Run("done")], checked=True)
+
+    def test_a_number_styled_apart_from_its_text_stays_a_paragraph(self):
+        (node,) = document_to_ast(_doc(_styled_apart("1.", "\tclause", 18, 36)))
+        assert isinstance(node, Paragraph)
+
+    def test_an_image_inside_the_marker_ends_it(self):
+        document = _with_image(_doc(_styled_apart("☑", "\tdone", 18, 36)))
+        elements = document["body"]["content"][0]["paragraph"]["elements"]
+        elements[0], elements[1] = elements[1], elements[0]
+        assert isinstance(document_to_ast(document)[0], Paragraph)
 
     def test_a_quote_between_two_plain_lists_stays_at_the_margin(self):
         document = _doc(_item("b", "disc"), _block("q", 72, 72, border=True), _item("c", "disc2"))
@@ -481,6 +515,21 @@ class TestRebulletCheckedItems:
             {"deleteContentRange": {"range": {"startIndex": 3, "endIndex": 4}}},
         ]
 
+    @pytest.mark.parametrize("preset", [None, _NUMBERED])
+    async def test_a_marker_styled_apart_is_still_a_checked_items(self, preset):
+        document = _laid_out(_item("a"), _styled_apart("☑", "\tb", 18, 36), _item("c"))
+        fields = {"bullet_preset": preset} if preset else {}
+        _, requests = await self._call(document, (1, 9), **fields)
+        if preset:
+            assert requests[0] == {"insertText": {"location": {"index": 5}, "text": " "}}
+        else:
+            assert _presets(requests) == [_CHECKBOX, _CHECKBOX]
+            assert all(
+                r["createParagraphBullets"]["range"]["startIndex"] in (1, 7)
+                for r in requests
+                if "createParagraphBullets" in r
+            )
+
     async def test_a_checked_item_moves_to_the_level_asked_for(self):
         _, requests = await self._call(self._mixed(), (3, 7), nesting_level=1)
         assert _indents(requests) == [(54, 72)]
@@ -548,3 +597,23 @@ class TestThemeSpacing:
             "space_above": 3,
             "space_below": 12,
         }
+
+    @pytest.mark.parametrize("styled_apart", [False, True])
+    def test_a_code_blocks_font_isnt_the_normal_text_of_a_list(self, styled_apart):
+        # PR #1945 QA round 3: with no plain paragraph, the code block decided.
+        code = _block("code", 0, 0)
+        code["paragraph"]["elements"][0]["textRun"]["textStyle"] = {
+            "weightedFontFamily": {"fontFamily": "Courier New"}
+        }
+        code["paragraph"]["paragraphStyle"].update(
+            spaceAbove={"magnitude": 8}, spaceBelow={"magnitude": 8}
+        )
+        first = _styled_apart("☑", "\ta", 18, 36) if styled_apart else _block("☑\ta", 18, 36)
+        first["paragraph"]["paragraphStyle"]["spaceBelow"] = {"unit": "PT"}
+        second = _block("☑\tb", 18, 36)
+        second["paragraph"]["paragraphStyle"]["spaceAbove"] = {"unit": "PT"}
+        document = _laid_out(code, first, second)
+        for elem in document["body"]["content"]:
+            elem["paragraph"]["paragraphStyle"]["namedStyleType"] = "NORMAL_TEXT"
+        assert style._is_block_paragraph(code["paragraph"])
+        assert style._read_body_styles(document) == {}

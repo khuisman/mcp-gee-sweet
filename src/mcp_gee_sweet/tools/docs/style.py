@@ -332,7 +332,9 @@ def _read_body_styles(doc: dict) -> dict:
     QA rounds 1 and 2). So NORMAL_TEXT comes from body text, not a block
     (_is_block_paragraph) or a list item whose spacing holds it to a checked one
     (_tight_list_fields), and doesn't read that spacing (_body_style_entry). Only a doc
-    with no body text at all takes NORMAL_TEXT from its first block with text.
+    with no body text at all takes NORMAL_TEXT from its first such list item, whose text
+    is still the doc's own, or failing that its first block with text: a code block's
+    font isn't body text (PR #1945 QA round 3).
 
     A paragraph of any other named style carrying the emitter's collapse (text added
     after a doc's final table, then made a heading) is skipped the same way, so a later
@@ -342,6 +344,7 @@ def _read_body_styles(doc: dict) -> dict:
     theme: dict = {}
     seen: set[str] = set()
     fallbacks: dict[str, dict] = {}
+    list_fallbacks: dict[str, dict] = {}
     content = doc.get("body", {}).get("content", [])
     tight = _tight_list_fields(content)
     for elem in content:
@@ -351,20 +354,20 @@ def _read_body_styles(doc: dict) -> dict:
         style_type = para.get("paragraphStyle", {}).get("namedStyleType")
         if style_type not in _NAMED_STYLE_TYPES or style_type in seen:
             continue
-        skipped = (
-            _is_block_paragraph(para) or elem.get("startIndex", 0) in tight
+        is_block = (
+            _is_block_paragraph(para)
             if style_type == "NORMAL_TEXT"
             else _has_collapse_signature({"paragraph": para})
         )
-        if skipped:
-            if style_type not in fallbacks and _text_runs(para):
-                fallbacks[style_type] = elem
+        if is_block or elem.get("startIndex", 0) in tight:
+            if _text_runs(para):
+                (fallbacks if is_block else list_fallbacks).setdefault(style_type, elem)
             continue
         seen.add(style_type)
         entry = _body_style_entry(style_type, para)
         if entry:
             theme[style_type] = entry
-    for style_type, elem in fallbacks.items():
+    for style_type, elem in {**fallbacks, **list_fallbacks}.items():
         if style_type not in seen:
             entry = _body_style_entry(style_type, elem["paragraph"])
             for side in tight.get(elem.get("startIndex", 0), ()):

@@ -373,8 +373,9 @@ checkboxes. Clicking it doesn't uncheck it, and pressing Enter after it doesn't 
   remakes. Next to a nested task item, it remakes a numbered list only up to that item, so the
   numbers after it restart. A checked item written by this server keeps its `☑`; given a plain or
   numbered `bullet_preset`, it gets that bullet or number, with `☑` in its text.
-- A table inside a top-level item reads back outside the list when the next item is a task item of
-  the other kind, or plain beside a task item. Inside a nested item it stays in the item.
+- A table inside a top-level bullet item reads back outside the list, unless that item and the next
+  are both plain or both open (`- [ ]`): not when either is checked, or one is a task item and the
+  other isn't. Inside a nested item it stays in the item.
 - A separate `> > q` between a plain list and a task list reads back as `> q` inside the first
   list's last item, as it does between two parts of one list: in the Doc the two look the same.
 - Replacing a Doc's content (`update_doc_from_file`, `write_doc_content`, `sync_folder`) sets
