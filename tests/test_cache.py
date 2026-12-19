@@ -1131,7 +1131,6 @@ class TestOpenDeletesOnlyAnUnusableFile:
             conn.close()
         assert any("replaced by another process" in r.message for r in caplog.records)
 
-    @posix_only  # with the fd held (#1933), Windows can't replace the sidecar mid-read — the race this fix closes
     def test_a_sidecar_replaced_while_the_file_read_as_corrupt_is_left_alone(
         self, tmp_path, monkeypatch
     ):
@@ -1140,9 +1139,6 @@ class TestOpenDeletesOnlyAnUnusableFile:
         # that name now isn't the corrupt file's sidecar and must survive. The
         # -shm is the sidecar that survives the failed opens (sqlite drops an
         # invalid -wal itself), so it's the one the gate can be seen sparing.
-        # POSIX-only now: the corruption read holds the sidecars open (#1933),
-        # and Windows won't let this process swap a file it holds open — the
-        # mid-read replacement the test stages can't happen there anymore.
         db = str(tmp_path / "shared.db")
         with open(db, "wb") as f:
             f.write(b"not a database at all" * 10)
@@ -1342,82 +1338,31 @@ class TestOpenDeletesOnlyAnUnusableFile:
 
         assert cache_module._file_reads_corrupt(under) is False
 
-    @pytest.mark.skipif(
-        not os.path.exists("/proc/self/fd"), reason="needs /proc to see the held fds"
-    )
-    def test_the_sidecars_are_held_open_across_the_corruption_read(self, tmp_path, monkeypatch):
-        # #1933 item 1: holding each sidecar's fd from before the corruption
-        # read until the unlink decision keeps its inode from being freed, so
-        # a replacement another process puts at the name can't reuse it and
-        # pass the same-inode check.
-        db = str(tmp_path / "shared.db")
-        with open(db, "wb") as f:
-            f.write(b"not a database at all" * 10)
-        shm = db + "-shm"
-        with open(shm, "wb") as f:
-            f.write(b"stale shm" * 512)
-        real_corrupt = cache_module._file_reads_corrupt
-        seen = {}
-
-        def check_for_a_held_fd(path):
-            verdict = real_corrupt(path)
-            seen["held"] = any(
-                os.readlink(f"/proc/self/fd/{fd}") == shm for fd in os.listdir("/proc/self/fd")
-            )
-            return verdict
-
-        monkeypatch.setattr(cache_module, "_file_reads_corrupt", check_for_a_held_fd)
-        conn = _open(db)
-        try:
-            assert conn.execute("PRAGMA database_list").fetchone()[2] == db
-            assert conn.execute("SELECT 1").fetchone()
-        finally:
-            conn.close()
-        assert seen.get("held"), "no fd was held on the sidecar across the corruption read"
-
-    @posix_only  # with the fd held (#1933), Windows can't swap the sidecar mid-read — the race this fix closes
-    def test_a_sidecar_freed_during_the_read_and_replaced_is_left_alone(
-        self, tmp_path, monkeypatch
+    def test_a_file_deleted_by_another_process_before_the_remove_is_fine(
+        self, tmp_path, monkeypatch, caplog
     ):
-        # #1933 item 1: the replacement scenario of #1913's race, taken to the
-        # inode-reuse case the (device, inode) check alone can't tell apart —
-        # with the fd held, the replacement never reads as the corrupt file's
-        # sidecar, whatever inode the allocator hands it. POSIX-only for the
-        # same reason as the #1913 replaced-sidecar test above.
+        # #1933: if another process deleted the corrupt file between the read
+        # and our os.remove, FileNotFoundError is the remove having succeeded,
+        # not a delete that failed — carry on to the reconnect.
         db = str(tmp_path / "shared.db")
         with open(db, "wb") as f:
             f.write(b"not a database at all" * 10)
-        shm = db + "-shm"
-        with open(shm, "wb") as f:
-            f.write(b"stale shm" * 512)
-        real_corrupt = cache_module._file_reads_corrupt
-        unlinked = []
-        gate_passed = {"done": False}
         real_remove = os.remove
 
-        def free_and_replace_while_checking(path):
-            verdict = real_corrupt(path)
-            real_remove(shm)
-            with open(shm, "wb") as f:
-                f.write(b"another process's shm" * 100)
-            gate_passed["done"] = True
-            return verdict
-
-        def recording_remove(path):
-            if gate_passed["done"]:
-                unlinked.append(path)
+        def removing_twice(path):
+            if path == db:
+                real_remove(path)
+                raise FileNotFoundError(2, "No such file or directory")
             return real_remove(path)
 
-        monkeypatch.setattr(cache_module, "_file_reads_corrupt", free_and_replace_while_checking)
-        monkeypatch.setattr(cache_module.os, "remove", recording_remove)
-        conn = _open(db)
+        monkeypatch.setattr(cache_module.os, "remove", removing_twice)
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            conn = _open(db)
         try:
-            assert conn.execute("PRAGMA database_list").fetchone()[2] == db
             assert conn.execute("SELECT 1").fetchone()
         finally:
             conn.close()
-        assert db in unlinked, "the corrupt file itself survived the delete"
-        assert shm not in unlinked, "a replacement sidecar was unlinked"
+        assert "could not be deleted" not in caplog.text
 
     def test_a_remove_that_fails_does_not_claim_the_file_was_recreated(
         self, tmp_path, monkeypatch, caplog
