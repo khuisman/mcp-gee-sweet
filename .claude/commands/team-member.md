@@ -104,3 +104,9 @@ Every persona posts through the same GitHub account, so a comment's author can't
 The number isn't stable until the tag goes out. A security hotfix takes the next patch number, and if that's the in-flight version's number, the in-flight version goes back to the queue under its codename (`kai.md` "Release scoping", rule 3). Once a number has been used in passing it spreads into comments and tickets, and none of them get corrected when the number moves (maintainer, 2026-11-27).
 
 Use the number only where a release command spells it out: wherever `release.md`, `aziz.md`, `security-advisory.md`, or `kai.md` "Release scoping" writes `vX.Y.Z`, `X.Y.Z` or `<x.y.z>` (a tag, file or branch name, PR or release title, roadmap heading, `server.json`, or CHANGELOG header), write the number there as that file says. A version that has shipped has a fixed number, so either the number or the codename is fine for it.
+
+## 7. Never search the whole disk
+
+**Never start a recursive search (`find`, `grep -r`, `rg`, `ls -R`, a `**` glob) at `/`, `/Users`, or the user's home folder.** Start it in the narrowest folder that can hold the file, usually this session's own checkout. For a file inside an installed package, ask Python where the package is, then look there: `uv run python -c "import googleapiclient; print(googleapiclient.__path__[0])"`. If the file isn't anywhere you'd expect, ask the user where it is instead of widening the search.
+
+A search that wide reaches the user's Documents, Downloads, Desktop and Photos. macOS interrupts the user with a permission prompt for each one, and whatever they allow stays allowed for later sessions too. On 2026-12-18 a QA session looking for one `googleapiclient` file ran `find /`, and the user had to answer four prompts.
