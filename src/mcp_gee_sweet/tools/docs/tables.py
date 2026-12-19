@@ -4,6 +4,7 @@ from typing import Any, Literal
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
+from .emitter import _column_width_request
 from .invalidation import doc_invalidating
 from .tabs import OptionalTabId, tab_scoped_context
 
@@ -29,13 +30,16 @@ def _cell_location(table_start_index: int, dimension: str, index: int) -> dict[s
     }
 
 
-async def _send_table_request(lc, doc_id: str, request: dict[str, Any]) -> dict[str, Any] | None:
-    """Send one table edit request. Returns an {"error": ...} dict, or None once sent."""
+async def _send_table_requests(
+    lc, doc_id: str, requests: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """Send table edit requests as one batch, which Docs applies whole or not at all.
+    Returns an {"error": ...} dict, or None once sent."""
     try:
         with doc_invalidating(lc.doc_cache, doc_id):
             await execute_in_thread(
                 lc.docs_service.documents()
-                .batchUpdate(documentId=doc_id, body={"requests": [request]})
+                .batchUpdate(documentId=doc_id, body={"requests": requests})
                 .execute,
                 lc.docs_service,
             )
@@ -57,7 +61,7 @@ async def _insert_table_dimension(
         request = {"insertTableRow": {"tableCellLocation": location, "insertBelow": after}}
     else:
         request = {"insertTableColumn": {"tableCellLocation": location, "insertRight": after}}
-    error = await _send_table_request(lc, doc_id, request)
+    error = await _send_table_requests(lc, doc_id, [request])
     if error:
         return error
     logger.debug(
@@ -81,7 +85,7 @@ async def _delete_table_dimension(
         return error
     name = "deleteTableRow" if dimension == "row" else "deleteTableColumn"
     request = {name: {"tableCellLocation": _cell_location(table_start_index, dimension, index)}}
-    error = await _send_table_request(lc, doc_id, request)
+    error = await _send_table_requests(lc, doc_id, [request])
     if error:
         return error
     logger.debug(
@@ -92,6 +96,29 @@ async def _delete_table_dimension(
         doc_id,
     )
     return None
+
+
+def _parse_column_widths(columns: list[dict]) -> dict[int, float | None] | str:
+    """Each column index in `columns` with its width in points, None for evenly
+    distributed. Returns an error message for an entry that doesn't say exactly one."""
+    widths: dict[int, float | None] = {}
+    for position, column in enumerate(columns):
+        where = f"columns[{position}]"
+        index = column.get("column_index")
+        if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+            return f"{where}: column_index must be a whole number, 0 or more, got {index!r}"
+        if index in widths:
+            return f"{where}: column_index {index} is already set by an earlier entry"
+        width = column.get("width_pt")
+        even = column.get("evenly_distributed")
+        if even is not None and not isinstance(even, bool):
+            return f"{where}: evenly_distributed must be true or false, got {even!r}"
+        if (width is not None) == bool(even):
+            return f"{where}: give either width_pt or evenly_distributed: true, and not both"
+        if width is not None and (not isinstance(width, (int, float)) or isinstance(width, bool)):
+            return f"{where}: width_pt must be a number of points, got {width!r}"
+        widths[index] = width
+    return widths
 
 
 def register(tool):
@@ -391,3 +418,74 @@ def register(tool):
             "row_span": row_span,
             "column_span": column_span,
         }
+
+    @tool(annotations=ToolAnnotations(title="Set Table Column Widths", destructive_hint=True))
+    async def set_doc_table_column_widths(
+        doc_id: str,
+        table_start_index: int | list[int],
+        columns: list[dict],
+        tab_id: OptionalTabId = None,
+        ctx: ToolContext = INJECTED,
+    ) -> dict[str, Any]:
+        """
+        Set column widths on one or more existing tables in a Google Doc.
+
+        Give each column a fixed width in points, or make it evenly distributed:
+        an equal share of the width the fixed columns leave. Columns not listed
+        keep their width. To copy one table's widths to others, pass its
+        columnWidths from get_doc_structure as columns. Setting widths doesn't
+        shift document indices.
+
+        Args:
+            doc_id: The Google Doc file ID.
+            table_start_index: The startIndex of the table (from get_doc_structure),
+                or a list of them to give several tables the same widths in one
+                call.
+            columns: List of column dicts. Each has column_index (zero-based) and
+                exactly one of:
+
+                width_pt (float): fixed width in points (72 per inch), at least 5
+                evenly_distributed (bool): true for an evenly distributed column
+            tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
+                tab URL's ?tab=t.abc123, or from get_doc_structure's tabs list.
+                Indices count from the start of that tab, as get_doc_structure
+                reports them for the same tab_id. Default: the document's
+                default (first) tab.
+
+        Returns:
+            Confirmation with docId, table_start_indices (every table set) and
+            columns (the widths applied). Returns {"error"} if any table or column
+            can't be set, e.g. a column_index past the last column of one of the
+            tables; then no table is changed.
+
+        Example (a narrow label column, with the value column taking the rest):
+            columns: [{"column_index": 0, "width_pt": 120},
+                      {"column_index": 1, "evenly_distributed": true}]
+        """
+        starts = table_start_index if isinstance(table_start_index, list) else [table_start_index]
+        if not starts:
+            return {"error": "table_start_index list is empty"}
+        if not columns:
+            return {"error": "columns list is empty"}
+        widths = _parse_column_widths(columns)
+        if isinstance(widths, str):
+            return {"error": widths}
+
+        error = await _send_table_requests(
+            tab_scoped_context(ctx.request_context.lifespan_context, tab_id),
+            doc_id,
+            [
+                _column_width_request(start, index, width)
+                for start in starts
+                for index, width in widths.items()
+            ],
+        )
+        if error:
+            return error
+        logger.debug(
+            "set_doc_table_column_widths: %d columns in %d tables in doc %s",
+            len(widths),
+            len(starts),
+            doc_id,
+        )
+        return {"docId": doc_id, "table_start_indices": starts, "columns": columns}

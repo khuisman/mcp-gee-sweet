@@ -102,7 +102,8 @@ as the quoted table (`> | a | b |`).
 ### `get_doc_structure` — top-level body elements only
 
 **What:** `get_doc_structure` reports elements in the document body at the top level only.
-Content inside nested table cells (tables within table cells) is not exposed.
+Content inside nested table cells (tables within table cells) is not exposed, and neither are a
+nested table's column widths.
 
 **Why:** The tool walks the body content array one level deep. Deeply nested structures require
 recursive traversal that is not currently implemented.

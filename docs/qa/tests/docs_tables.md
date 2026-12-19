@@ -356,3 +356,47 @@ Layout copies: "L layout copy" ({DOC_A}: DOC68/70/74) and "L layout content copy
 **Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — Steps 2–5 returned `{docId, table_start_index, dimension, index}` each: an empty row 0, then an empty column first, then both deleted back to a|b over 1|2. Step 6 `dimension="cell"` refused by validation ("Input should be 'row' or 'column'"), table unchanged. Doc trashed.
 
 ---
+
+## `set_doc_table_column_widths` (#809)
+
+### TC-DOC320: Set column widths on two tables and copy them to a third ⚠️ destructive
+**Playwright: required**
+
+**Purpose:** Column widths can be set on existing tables, several per call, and `get_doc_structure`'s `columnWidths` reads them back in the form the tool takes.
+
+**Steps**
+1. `create_doc(title="TC-DOC320", folder_id={FOLDER_ID}, content_format="markdown", content="| Label | Value |\n|---|---|\n| one | first |\n\nMiddle\n\n| Label | Value |\n|---|---|\n| two | second |\n\nEnd\n\n| Label | Value |\n|---|---|\n| three | third |\n")` → `{DOC}`; `get_doc_structure(doc_id={DOC})` → the tables' `startIndex` values `{T1}`, `{T2}`, `{T3}`
+2. `set_doc_table_column_widths(doc_id={DOC}, table_start_index=[{T1}, {T2}], columns=[{"column_index": 0, "width_pt": 100}, {"column_index": 1, "evenly_distributed": true}])`, then `get_doc_structure`
+3. `set_doc_table_column_widths(doc_id={DOC}, table_start_index={T3}, columns=<{T1}'s columnWidths from step 2>)`, then `get_doc_structure`
+4. Open `{DOC}` in the browser and look at the three tables
+5. `set_doc_table_column_widths(doc_id={DOC}, table_start_index={T1}, columns=[{"column_index": 0, "evenly_distributed": true}])`, then `get_doc_structure`
+
+**Checks**
+- Step 1: every table's `columnWidths` is `[{"column_index": 0, "evenly_distributed": true}, {"column_index": 1, "evenly_distributed": true}]`
+- Step 2: `{docId, table_start_indices: [{T1}, {T2}], columns}` with the columns passed; `{T1}` and `{T2}` report `[{"column_index": 0, "width_pt": 100}, {"column_index": 1, "evenly_distributed": true}]`, `{T3}` is unchanged, and no table's `startIndex` moved
+- Step 3: `{T3}` reports the same `columnWidths` as `{T1}`
+- Step 4: each table has a narrow first column and a wide second one, and still spans the full text width
+- Step 5: `{T1}` is back to both columns evenly distributed; `{T2}` and `{T3}` keep their widths
+
+**Cleanup:** `delete_file` the doc
+
+### TC-DOC321: A bad column or table changes nothing
+**Setup:** `create_doc(title="TC-DOC321", folder_id={FOLDER_ID}, content_format="markdown", content="| a | b |\n|---|---|\n| 1 | 2 |\n")` → `{DOC}`; `get_doc_structure` → the table's `startIndex` `{T}`
+
+**Steps**
+1. `set_doc_table_column_widths(doc_id={DOC}, table_start_index={T}, columns=[{"column_index": 0, "width_pt": 100}, {"column_index": 9, "width_pt": 100}])`
+2. `set_doc_table_column_widths(doc_id={DOC}, table_start_index=[{T}, 9999], columns=[{"column_index": 0, "width_pt": 100}])`
+3. `set_doc_table_column_widths(doc_id={DOC}, table_start_index={T}, columns=[{"column_index": 0, "width_pt": 4}])`
+4. `set_doc_table_column_widths(doc_id={DOC}, table_start_index={T}, columns=[{"column_index": 0}])`
+5. `get_doc_structure(doc_id={DOC})`
+
+**Checks**
+- Step 1: `{"error"}` holding Docs' `Invalid column index 9`
+- Step 2: `{"error"}` holding a Docs error about the second table's start location or index
+- Step 3: `{"error"}` naming the minimum column width, 5
+- Step 4: `{"error": "columns[0]: give either width_pt or evenly_distributed: true, and not both"}`
+- Step 5: both columns are still evenly distributed
+
+**Cleanup:** `delete_file` the doc
+
+---

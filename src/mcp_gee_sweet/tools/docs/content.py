@@ -1993,6 +1993,19 @@ def _structure_cells(table: dict, table_start: int) -> Iterator[tuple[int, int, 
             cell_offset = row["endIndex"]
 
 
+def _structure_column_widths(table: dict) -> list[dict[str, Any]]:
+    """Each column's width, as an entry set_doc_table_column_widths takes back."""
+    widths: list[dict[str, Any]] = []
+    properties = (table.get("tableStyle") or {}).get("tableColumnProperties") or []
+    for index, column in enumerate(properties):
+        if column.get("widthType") == "FIXED_WIDTH":
+            width = (column.get("width") or {}).get("magnitude")
+            widths.append({"column_index": index, "width_pt": width})
+        else:
+            widths.append({"column_index": index, "evenly_distributed": True})
+    return widths
+
+
 def _structure_cell_runs(cell: dict, cell_start: int) -> list[dict[str, Any]]:
     """The runs of every paragraph directly in a table cell, in order, the same
     shape as a body paragraph's (`_structure_runs`), so an image in a cell has an
@@ -2444,7 +2457,13 @@ def register(tool):
             sibling paragraphs that should differ in depth but share
             the same nestingLevel — then fix it with create_paragraph_bullets
             (if it isn't listed, through run_tool where available).
-            Tables include rows, columns, and a cells list (each cell has row, col,
+            Tables include rows, columns, columnWidths (one entry per column:
+            {column_index, width_pt} for a fixed width in points, or
+            {column_index, evenly_distributed: true} for an equal share of the
+            width the fixed columns leave; to give other tables the same widths,
+            pass the list as columns to set_doc_table_column_widths (if it isn't
+            listed, through run_tool where available)),
+            and a cells list (each cell has row, col,
             startIndex, endIndex, paragraphStartIndex, text, and runs: the runs
             of the cell's own paragraphs, shaped as above, so an image in a cell
             has an index too; a table nested in the cell isn't included).
@@ -2538,6 +2557,7 @@ def register(tool):
                         "endIndex": elem_end,
                         "rows": table.get("rows", 0),
                         "columns": table.get("columns", 0),
+                        "columnWidths": _structure_column_widths(table),
                         "cells": cells,
                     }
                 )
