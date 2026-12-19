@@ -7096,6 +7096,70 @@ class TestFindInDoc:
 
         assert peak == content_module._MAX_REGEX_SEARCHES
 
+    async def test_a_search_waiting_for_a_busy_slot_errors_once_the_wait_is_over(self, monkeypatch):
+        # #1907: waiting for one of the _MAX_REGEX_SEARCHES slots had no time
+        # limit, so two searches that keep hitting the 5-second stop over and
+        # over could park every other search for as long as they kept coming —
+        # before #1886 a large literal search ran in process, in milliseconds.
+        monkeypatch.setattr(content_module, "_SEARCH_SLOT_WAIT_SECONDS", 0.05, raising=False)
+        limiter = content_module._regex_limiter()
+        held = []
+        both_slots_held = asyncio.Event()
+
+        async def hold_a_slot():
+            await limiter.acquire()
+            held.append(1)
+            if len(held) == content_module._MAX_REGEX_SEARCHES:
+                both_slots_held.set()
+            try:
+                await asyncio.sleep(1)
+            finally:
+                limiter.release()
+
+        holders = [asyncio.ensure_future(hold_a_slot()) for _ in range(2)]
+        await both_slots_held.wait()
+        try:
+            doc, _ = _build_doc_body([["text\n"]])
+            ctx = self._ctx(self._docs_svc(doc))
+            started = time.monotonic()
+            result = await _docs_tools["find_in_doc"](
+                doc_id="doc1", query="text", regex=True, ctx=ctx
+            )
+            waited = time.monotonic() - started
+        finally:
+            for holder in holders:
+                holder.cancel()
+            await asyncio.gather(*holders, return_exceptions=True)
+
+        assert isinstance(result, dict), "the search ran instead of giving up on the busy slots"
+        assert "could not start" in result["error"]
+        assert "busy" in result["error"]
+        assert waited < 1, f"the wait limit wasn't enforced ({waited:.2f} s)"
+
+    async def test_a_search_that_waits_and_gets_a_slot_still_runs(self):
+        # #1907: the wait limit must not eat searches that get a slot — here
+        # both slots are held for a moment, then freed, and the queued search
+        # proceeds with its results intact.
+        limiter = content_module._regex_limiter()
+
+        async def hold_a_slot():
+            await limiter.acquire()
+            try:
+                await asyncio.sleep(0.1)
+            finally:
+                limiter.release()
+
+        holders = [asyncio.ensure_future(hold_a_slot()) for _ in range(2)]
+        doc, _ = _build_doc_body([["needle\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+
+        results = await _docs_tools["find_in_doc"](
+            doc_id="doc1", query="needle", regex=True, ctx=ctx
+        )
+
+        await asyncio.gather(*holders)
+        assert [r["matched_text"] for r in results] == ["needle"]
+
     async def test_literal_search_stops_reading_at_max_results(self, monkeypatch):
         read = []
 
