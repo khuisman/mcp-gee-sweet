@@ -2521,6 +2521,8 @@ Run 2 (ash).
 
 **Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Every check met: all 8 headings, images in Cases 1–7 (raw read and Playwright, URL-verified), Case 8 reads "unreachable image", and the final paragraph is present. Wording sent back on PR #1953: check 3 says `get_doc_structure` doesn't surface inline images, but it returned an `inlineObject` run for each image in Cases 1–6; only Case 7's nested table isn't reported. Doc trashed.
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 2 (Rio) @ 1c32ef2e, `mcp-gee-sweet-rio` (OAuth)** — `get_doc_structure` lists an `inlineObject` run for each image in Cases 1–6, and none for Case 7; a raw read has all 8 images. Headings, Case 8's alt text and the final paragraph as listed. Playwright (URL-verified): an image in each of Cases 1–7. Doc trashed.
+
 ---
 
 ### TC-DOC103: Markdown image conversion shares the same drop as the HTML path ⚠️ requires-oauth ⚠️ destructive

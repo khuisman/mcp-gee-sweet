@@ -197,6 +197,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 
 **Result (2026-12-05) ✅ PASS — 16/16 case×EP cells pass; failures: none — ankylosaurus release pass, shard N1 on `mcp-gee-sweet-oauth`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
 
+**Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 2 (Rio) @ 1c32ef2e, `mcp-gee-sweet-rio` (OAuth)** — One run, the badge check only. EP-3: "Build", link-styled. EP-5 to EP-7: an empty line, with no image and no alt text (raw read and Playwright, URL-verified). Not run: the other checks, EP-1, EP-2, EP-4, EP-8 and the second run. Docs trashed.
+
 ### TC-MD005: Status report ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -885,6 +887,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 **Result (2026-12-05) ✅ PASS — 111/111 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
 
 **Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — One run, changed rows only. IM-05, IM-10 and IM-15 on EP-8: no file found, alt text written, so N/A is right; on EP-3 all three embed. IM-11 on EP-5 to EP-7: an empty line, as written; on EP-3 and EP-8, `fallback_text: "Build status"`. Wording sent back on PR #1953: IM-12 says "as IM-11" for EP-5 to EP-7, which now means an empty line, but it shows a gap in the sentence ("Before   after."). Not run: the other rows, EP-1, EP-2, EP-4 and the second run.
+
+**Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 2 (Rio) @ 1c32ef2e, `mcp-gee-sweet-rio` (OAuth)** — IM-12's reworded EP-5 to EP-7 text only, checked against round 1's docs: all three read "Before   after.", with no image and no alt text. Not re-run this round.
 
 ### TC-MD113: Tables ⚠️ destructive
 **Prompt**

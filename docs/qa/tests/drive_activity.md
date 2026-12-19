@@ -106,6 +106,8 @@ Run 1 (kai-oauth); D166 ran live and returned an error dict, not a raise.
 
 **Result (2026-12-19) ❌ FAIL — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — `list_file_activity("invalidid123xyz")` returned `{"file_id": "invalidid123xyz", "activities": []}`, with no `error`, both times. The raw API answered `{}` for four bad IDs, twice each, as OAuth and as the service account. It answered 500 on 2026-11-08 and 2026-12-05, so Google's answer to a bad ID isn't fixed and this expectation can't be. Sent back on PR #1953.
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 2 (Rio) @ 1c32ef2e, `mcp-gee-sweet-rio` (OAuth)** — Came back as an empty `activities` list, with no exception. `test_http_error_returns_error_dict` passes.
+
 ---
 
 ### TC-D168: list_file_activity response-size cap — code path only, no dedicated live fixture (issue #242)
