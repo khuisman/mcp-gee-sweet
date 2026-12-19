@@ -60,9 +60,10 @@ reads `_read_body_styles`, `_read_named_styles`, or both (#1527).
   zeroes `indentStart`/`indentFirstLine` between its delete and its tab inserts; without
   it, re-bulleting a listed paragraph compounds its level (#1069).
 
-- A run's preset comes from the doc's own `lists` map (`glyphType` = numbered,
-  `glyphSymbol` = bulleted) unless the caller passed `bullet_preset`; explicit always
-  wins. Conflicting explicit presets joined by a shared context paragraph return
+- A run's preset comes from the doc's own `lists` map (`glyphType` = numbered, or a
+  checklist when it's unspecified, #1280; `glyphSymbol` = bulleted) unless the caller
+  passed `bullet_preset`; explicit always wins. Remaking a checklist unchecks its boxes
+  (checked live), so the walk above never takes a nested one in. Conflicting explicit presets joined by a shared context paragraph return
   `{"error": ...}` instead of picking one.
 
 - A run with no level-0 paragraph is wrapped with a throwaway 0-tab anchor paragraph
@@ -139,7 +140,12 @@ from typing import Any, Literal
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from .doc_to_ast import _infer_blockquote_depth, _list_level_indent_start, _quote_bar_wrapped
+from .doc_to_ast import (
+    _infer_blockquote_depth,
+    _list_level_indent_start,
+    _quote_bar_wrapped,
+    is_checklist_level,
+)
 from .emitter import (
     _BLOCK_SPACING_PT,
     PARAGRAPH_GAP_PT,
@@ -2079,7 +2085,8 @@ def register(tool):
                     names; failing that, the kind (numbered or bulleted) of the
                     first item of an existing list in it whose level has a
                     numbered or symbol glyph, remade with the matching preset
-                    above; failing that, "BULLET_DISC_CIRCLE_SQUARE". Adjacent
+                    above, or a checklist, remade with "BULLET_CHECKBOX" and
+                    every box unchecked (the Docs API can't check one); failing that, "BULLET_DISC_CIRCLE_SQUARE". Adjacent
                     ranges with different presets become separate lists.
                 nesting_level (int, optional): 0 = top-level (default), 1 =
                     one level indented, etc. Must be >= 0.
@@ -2128,6 +2135,8 @@ def register(tool):
                 if level >= len(levels):
                     return None
                 info = levels[level]
+                if is_checklist_level(info):
+                    return "BULLET_CHECKBOX"
                 if "glyphType" in info:
                     return "NUMBERED_DECIMAL_ALPHA_ROMAN"
                 if "glyphSymbol" in info:

@@ -4099,7 +4099,7 @@ Re-run at head `959ad211` (dedupe by `id`, `pageSize` default 1000, clearer page
 
 **Checks**
 - Call 1 returns `fileId`, `name: "qa-302-run1.md"`, `parent`, `web_link`, and `images` with one entry for `/tmp/qa-302/red.png`: a `fileId`, `shared: false` (the temporary share was revoked after embedding; `true` would mean it was left in place), no `error` or `revoke_error`.
-- Call 3: "nested item" has `bullet.nestingLevel` 1 and "deeper item" 2, in the same `listId` as "top item" (level 0). The two task items have a `bullet`, and their text starts with the `☐ ` / `☑ ` glyph (#336's convention), not `[ ]` or `[x]`. The run `https://example.com` has `link_url` `https://example.com`. One paragraph has an inline-image run.
+- Call 3: "nested item" has `bullet.nestingLevel` 1 and "deeper item" 2, in the same `listId` as "top item" (level 0). "open task" has a `bullet` and no glyph in its text (a native checkbox), and "done task" has no `bullet` and starts with `☑` and a tab (#1280); neither has `[ ]` or `[x]`. The run `https://example.com` has `link_url` `https://example.com`. One paragraph has an inline-image run.
 - Call 4: all three exports are identical apart from the image's temporary `docs-images-rt` URL, which differs per Doc. Each has the nested list at three levels, `- [ ] open task` and `- [x] done task`, `` `code span` ``, the linked URL, and the code block as a ```` ``` ```` fence (the export fences a paragraph only when it's set in Courier New, so this confirms the code font on every run).
 - Call 6's HTML has `<li>nested item` inside a nested `<ul>`, and `<a href="https://example.com">`. Before the fix, Python-Markdown's 2-space sub-bullet came out as a sibling item.
 

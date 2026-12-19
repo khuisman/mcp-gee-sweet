@@ -31,6 +31,14 @@ event loop. It walks `documents().get()` into the same AST the write side uses a
 serializes that to Markdown, instead of cleaning up Google's styled HTML export
 (`docs/design/doc-to-markdown.md`).
 
+The Docs API doesn't say whether a checklist's box is checked (#1280), but Drive's own
+Markdown export does, so for a document with a native checklist in any tab
+`_read_document` reads that export too and records each state on its paragraph's `bullet`
+(`_record_checkbox_states`), in the resource it caches. The export lists every tab's
+checklist items in order, so states pair with items by position, and only when the two
+counts match: a guess would mark work done that isn't. When they can't be read, every
+box reads as open, the result says so (`checkbox_note`), and the document isn't cached.
+
 The read side is three modules, doc_to_ast.py, ast_to_markdown.py and
 markdown_export.py, and each one's docstring holds the rules for its own part.
 
@@ -41,6 +49,7 @@ import asyncio
 import functools
 import hashlib
 import logging
+import re
 from typing import Any
 
 import anyio
@@ -64,7 +73,7 @@ from ..response_limits import enforce_response_size_cap, write_capped_result_to_
 from .anchors import _github_style_slugify, _slugs_with_dedup
 from .ast import BulletItem, Heading, NamedBlock, Run
 from .ast_to_markdown import ast_to_markdown
-from .doc_to_ast import _paragraph_to_node, document_to_ast
+from .doc_to_ast import _paragraph_to_node, checklist_bullets, document_to_ast
 from .tabs import OptionalTabId, iter_tabs, select_tab, tab_report
 
 logger = logging.getLogger(__name__)
@@ -331,6 +340,62 @@ async def export_doc_revision_markdown(
     return result
 
 
+_CHECKBOX_NOTE = (
+    "This document has a checklist, but which of its boxes are checked couldn't be read, "
+    "so every native checkbox is written as open ([ ])."
+)
+_TASK_LINE = re.compile(r"[ >]*[-*+] \[([ xX])\](?:\s|$)")
+_FENCE_LINE = re.compile(r"[ >]*(?:[-*+] |\d+\. )?(`{3,}|~{3,})")
+
+
+def _exported_checkbox_states(markdown: str) -> list[bool]:
+    """Each checklist item's state in Drive's Markdown export, in order. The export
+    escapes a "- [x]" that is only text, except in a fenced code block, skipped here."""
+    states: list[bool] = []
+    fence: str | None = None
+    for line in markdown.splitlines():
+        if match := _FENCE_LINE.match(line):
+            if fence is None:
+                fence = match.group(1)
+            elif match.group(1).startswith(fence):
+                fence = None
+        elif fence is None and (match := _TASK_LINE.match(line)):
+            states.append(match.group(1) != " ")
+    return states
+
+
+async def _record_checkbox_states(drive_service, doc_id: str, document: dict) -> bool:
+    """Set `checked` on the `bullet` of every native checklist item in `document`, in
+    place, from Drive's Markdown export (#1280). False when the document has checklist
+    items whose states couldn't be read."""
+    tabs = [tab.get("documentTab") or {} for tab in iter_tabs(document)] or [document]
+    bullets = [bullet for tab in tabs for bullet in checklist_bullets(tab)]
+    if not bullets:
+        return True
+    try:
+        exported = await execute_in_thread(
+            drive_service.files().export(fileId=doc_id, mimeType="text/markdown").execute,
+            drive_service,
+        )
+        states = _exported_checkbox_states(exported.decode("utf-8"))
+    except Exception as e:
+        # Best-effort: an export Drive refuses (over 10 MB, or downloads turned off for
+        # viewers) mustn't fail a read the Docs API already answered.
+        logger.warning("Couldn't read checkbox states of %s: %s", doc_id, e)
+        return False
+    if len(states) != len(bullets):
+        logger.warning(
+            "Checkbox states of %s not used: %d checklist items, %d in Drive's export",
+            doc_id,
+            len(bullets),
+            len(states),
+        )
+        return False
+    for bullet, checked in zip(bullets, states, strict=True):
+        bullet["checked"] = checked
+    return True
+
+
 def _has_inline_objects(document: dict) -> bool:
     """Whether any tab of `document` (or the document itself, read without tabs)
     holds an image, whose URLs expire."""
@@ -339,10 +404,12 @@ def _has_inline_objects(document: dict) -> bool:
     )
 
 
-async def _read_document(lc, doc_id: str) -> dict:
+async def _read_document(lc, doc_id: str) -> tuple[dict, bool]:
     """The Docs API document resource for get_doc_as_markdown, every tab's content
     included (#1203), from the doc cache when it holds a current one (#1527), else
-    fetched and stored.
+    fetched and stored. With it, whether its checkboxes' states are known
+    (_record_checkbox_states); one whose states aren't is never stored, so the next
+    read tries again.
 
     When CACHE_VALIDATE_MODIFIED_TIME is on, a cached document is served only if
     the Docs API still reports the revisionId it was stored at. Not Drive's
@@ -366,11 +433,11 @@ async def _read_document(lc, doc_id: str) -> dict:
         if revision_id is not None:
             document = doc_cache.get_document(doc_id, current_revision_id=revision_id)
             if document is not None:
-                return document
+                return document, True
     else:
         document = doc_cache.get_document(doc_id)
         if document is not None:
-            return document
+            return document, True
     # After the cache read, not before it: a lookup that finds an expired row marks
     # it dirty itself, which would also cancel this call's own store. Before the
     # fetch, so an edit's mark_dirty landing during it stops the pre-edit document
@@ -382,13 +449,15 @@ async def _read_document(lc, doc_id: str) -> dict:
         docs_service.documents().get(documentId=doc_id, includeTabsContent=True).execute,
         docs_service,
     )
+    if not await _record_checkbox_states(lc.drive_service, doc_id, document):
+        return document, False
     doc_cache.store_document(
         doc_id,
         document,
         max_age=_IMAGE_DOCUMENT_MAX_AGE if _has_inline_objects(document) else _REVISION_ID_MAX_AGE,
         epoch=epoch,
     )
-    return document
+    return document, True
 
 
 def register(tool):
@@ -443,6 +512,8 @@ def register(tool):
             nestingLevel, child tabs right after their parent); without tab_id
             it has a note naming the tabs that weren't exported. A document with
             one tab, read without tab_id, returns only the fields above.
+            A checkbox_note is added when the document has a checklist whose
+            checked boxes couldn't be read; every box is then written as open.
             Returns {"error"} if the document can't be read, or if tab_id names
             no tab of the document. The
             document is cached, comments aside, which are read on every call;
@@ -474,10 +545,13 @@ def register(tool):
             check_write(local_path)
         lc = ctx.request_context.lifespan_context
         try:
-            document, tabs, read_tab_id = select_tab(await _read_document(lc, doc_id), tab_id)
+            whole_document, states_read = await _read_document(lc, doc_id)
+            document, tabs, read_tab_id = select_tab(whole_document, tab_id)
         except Exception as e:
             return {"error": str(e)}
         tab_fields = tab_report(tabs, read_tab_id, tab_id, id_key="tab_id")
+        if not states_read and checklist_bullets(document):
+            tab_fields["checkbox_note"] = _CHECKBOX_NOTE
 
         nodes = document_to_ast(document)
 

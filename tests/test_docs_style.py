@@ -1255,6 +1255,21 @@ class TestCreateParagraphBulletsTool:
         )
         assert create_req["bulletPreset"] == "NUMBERED_DECIMAL_ALPHA_ROMAN"
 
+    async def test_a_checklist_item_stays_a_checklist(self):
+        # #1280: its glyphType is GLYPH_TYPE_UNSPECIFIED, which read as numbered.
+        tools = self._setup()
+        entry = {"listProperties": {"nestingLevels": [{"glyphType": "GLYPH_TYPE_UNSPECIFIED"}] * 2}}
+        doc = self._doc([(1, 10, "Item\n", {"listId": "L1"})], lists={"L1": entry})
+        mock_docs, ctx = self._mocks(doc)
+        await tools["create_paragraph_bullets"](
+            doc_id="doc123", ranges=[{"start_index": 1, "end_index": 10}], ctx=ctx
+        )
+        reqs = mock_docs.documents().batchUpdate.call_args[1]["body"]["requests"]
+        create_req = next(
+            r["createParagraphBullets"] for r in reqs if "createParagraphBullets" in r
+        )
+        assert create_req["bulletPreset"] == "BULLET_CHECKBOX"
+
     async def test_nesting_level_on_isolated_paragraph_inserts_tabs(self):
         # A single paragraph with no same-list neighbors in the doc at all —
         # nothing to expand, tabs inserted directly for the target itself.

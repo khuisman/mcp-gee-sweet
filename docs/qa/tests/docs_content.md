@@ -1480,8 +1480,9 @@ Run 2 (ash).
 > "Write this markdown to doc {DOC_ID} using content_format='markdown': `- [x] Done item\n- [ ] Pending item\n- Plain item\n`"
 
 **Checks**
-- Doc contains `☑ Done item` and `☐ Pending item` as bullet items
-- Plain item has no checkbox glyph
+- "Done item" is an unbulleted paragraph reading `☑`, a tab, `Done item` (#1280)
+- "Pending item" is a list item whose text has no glyph, and "Plain item" is a list item in a different `listId`
+- `get_doc_as_markdown` returns the prompt's three items, states included
 
 **Cleanup:** write fixture content back
 
@@ -1574,7 +1575,7 @@ Run 2 (ash).
 
 **Checks**
 - `docId` and `web_link` returned with no `error`
-- `get_doc_structure` shows HEADING_1 "QA Test Document", paragraphs with bold/italic runs, bullet items with `☑` and `☐` glyphs, and a table (Col A/Col B, one/two)
+- `get_doc_structure` shows HEADING_1 "QA Test Document", paragraphs with bold/italic runs, a `☑`-and-tab paragraph for the checked task, a list item with no glyph for the open one (a native checkbox, #1280), and a table (Col A/Col B, one/two)
 - 🔍 Visual check in Google Docs: heading, bold/italic text, task checkboxes, and table all render correctly
 
 **Cleanup:** delete the created doc
@@ -4532,7 +4533,7 @@ Run 2 (ash).
 
 **Checks**
 - Returned `docId` equals `{DOC_ID}`, `web_link` present, no `error`
-- `get_doc_structure` shows HEADING_1 "QA Test Document", bold/italic runs, `☑`/`☐` bullet items, and the Col A/Col B table from the fixture — matching what TC-DOC44 confirms `create_doc_from_file` produces from the same file
+- `get_doc_structure` shows HEADING_1 "QA Test Document", bold/italic runs, the task items, and the Col A/Col B table from the fixture — matching what TC-DOC44 confirms `create_doc_from_file` produces from the same file
 - `get_file_metadata(file_id={DOC_ID})` afterward shows the same `name`/`parents`/`webViewLink` as the Setup snapshot — confirms the doc's identity and Drive location were preserved (no new Doc was minted), only its content changed
 
 **Cleanup:** write fixture content back over `{DOC_ID}`
@@ -7235,7 +7236,7 @@ Run against PR #1149's merge in an isolated service-account sandbox on a Shared 
 - `- a\n\n- b` is two items in one bullet list, and `1. a\n\n2. b` is one `DECIMAL` list.
 - The quoted list is one list whose paragraphs carry the quote's left border.
 - `- a / a1 / b` is one list with levels 0, 1, 0.
-- The task items read `☑ done` and `☐ todo`.
+- "done" reads `☑`, a tab, `done`, unbulleted; "todo" is a native checklist item with no glyph (its list level's `glyphType` is `GLYPH_TYPE_UNSPECIFIED`, #1280).
 - The tight list is unchanged: two items in one list.
 - No empty paragraph sits between the items of any list. In the Markdown Doc, the only empty paragraphs are the five `---` separators and the body's final paragraph, which every Doc ends with. In the HTML Doc, the only one is the body's final paragraph.
 - Item text is `a\n` and `b\n`, with no leading or trailing newline, tab or space from the HTML's indentation (`tc-doc242-loose.html` included).
@@ -8130,7 +8131,7 @@ Step 2 matches G1. Playwright (URL-verified, tc-doc267a/b): each caption sits di
 - K6: one paragraph, `a\vb`
 - K7 and K8: step 4's two parses are identical
 - Step 2: the same as K1
-- Step 3: one bulleted paragraph `☐ details`, the same shape as the control, with no empty first line
+- Step 3: one native checklist item `details` (#1280), the same shape as the control, with no empty first line
 - 🔍 On screen: K1 and K2 read on three lines
 
 **Cleanup:** `delete_file` all four docs
@@ -8700,7 +8701,7 @@ Playwright (URL-verified, tc-doc296.png): B1 and B4 read as separate paragraphs.
 **Checks** (raw `documents().get()`, and on screen)
 - C1 and C2: two bullets, `c` and `d`, with no empty bullet between them
 - C3: one bullet, `text`
-- C4: an empty unchecked checkbox item and an empty checked one
+- C4: an empty native checklist item, then an unbulleted paragraph holding `☑` and a tab (#1280)
 - C5: a blank paragraph stays between `before` and `after`
 - R1 and R2: two bullets, `a` and `b`, with no empty bullet
 - 🔍 On screen: no empty bullet in any group
@@ -9260,3 +9261,45 @@ Docs reads `tabId: ""` as no tab and edits the first tab, so a blank `tab_id` mu
 **Cleanup:** `delete_file` `{DOC}`
 
 **Result (2026-12-16) ✅ PASS — Sky, PR #1916 round 2 (`fea129fa`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, doc in the Shared Drive. Steps 1–5 each raised a validation error naming `tab_id` (`parent_tab_id` in step 4) and pattern `\S`. Step 6: Markdown `Alpha needle\n\n`, two tabs. Then `insert_doc_text(tab_id={SECOND})` still wrote to `Second` only.
+
+## Native checklists (#1280)
+
+### TC-DOC323: Task lists are native checkboxes, and their states read back ⚠️ requires-oauth ⚠️ destructive
+
+**Purpose:** `- [ ]` is a native Docs checkbox. The Docs API can't check a box, so `- [x]` is a `☑` marker in its place. `get_doc_as_markdown` reads a native box's state from Drive's Markdown export.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC323", folder_id={FOLDER_ID}, content_format="markdown", content=...)` → `{DOC}`, with:
+   ````
+   - [ ] open one
+   - [x] done one
+     - [ ] open child
+     - [x] done child
+   - plain
+
+   1. step
+      - [x] sub done
+      - [ ] sub open
+   2. step two
+   3. [x] numbered done
+
+   > - [ ] quoted open
+   > - [x] quoted done
+   ````
+2. `get_doc_as_markdown(doc_id={DOC})`
+3. In the browser, open `{DOC}` and screenshot it. Click the "open one" and "sub open" checkboxes.
+4. `refresh_cache(doc_id={DOC})`, then `get_doc_as_markdown(doc_id={DOC})`
+5. `add_doc_tab(doc_id={DOC}, title="Second")` → `{SECOND}`, then `write_doc_content(doc_id={DOC}, tab_id={SECOND}, content_format="markdown", content="- [ ] second tab task")`
+6. `get_doc_as_markdown(doc_id={DOC}, tab_id={SECOND})`, then `get_doc_as_markdown(doc_id={DOC})`
+7. `get_doc_structure(doc_id={DOC})`, then `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": <open one's start>, "end_index": <open one's end>}])` and `get_doc_as_markdown(doc_id={DOC})`
+
+**Checks**
+- Step 2: the Markdown has every item with the state step 1 gave it, numbered 1 to 3, and no `checkbox_note`
+- 🔍 Step 3, before clicking: each open bullet task shows one empty checkbox, with no bullet or second glyph. Each checked one shows `☑` in the checkboxes' column, with its text lined up with theirs. "plain" has a bullet. "step two" is numbered 2 and "numbered done" 3
+- Step 4: "open one" and "sub open" are now `- [x]`; nothing else changed
+- Step 6: the second tab reads `- [ ] second tab task`, and the first tab still has step 4's states
+- Step 7: "open one" is still a checkbox item, not a numbered one, and reads `- [ ]`, since remaking a checklist unchecks it (`docs/known-limitations.md`)
+
+**Cleanup:** `delete_file` `{DOC}`
