@@ -284,24 +284,24 @@ def expected_lint_and_test_names(
     the caller falls back to the old any-prefix verdict rather than
     guessing."""
     try:
-        # Lazy: PyYAML rides in with mkdocs's dev sync, which the script's own
-        # `uv run` docstring already assumes, and the import stays off the
-        # module-import path (#1871's shown_path precedent).
-        import yaml
-    except ImportError:
-        return []
-    try:
         if text is None:
             text = (ci_path or ROOT / CI_YML).read_text(encoding="utf-8")
-        workflow = yaml.safe_load(text)
-    except (OSError, yaml.YAMLError):
-        return []
-    try:
-        return _lint_and_test_names(workflow)
+        return _parse_lint_and_test_names(text)
     except Exception:
-        # A backstop for a shape the checks below missed: one PR's odd
-        # ci.yml must not blank the whole Open PRs section (#1903).
+        # Any failure, PyYAML missing included: a ci.yml that can't be read
+        # or parsed must not blank the whole Open PRs section (#1903).
         return []
+
+
+def _parse_lint_and_test_names(text: str) -> list[str]:
+    """The names in a ci.yml's content. Raises on one it can't parse, so a
+    caller with another copy to try can tell that from "defines none"."""
+    # Lazy: PyYAML rides in with mkdocs's dev sync, which the script's own
+    # `uv run` docstring already assumes, and the import stays off the
+    # module-import path (#1871's shown_path precedent).
+    import yaml
+
+    return _lint_and_test_names(yaml.safe_load(text))
 
 
 def _lint_and_test_names(workflow: object) -> list[str]:
@@ -338,10 +338,10 @@ def _lint_and_test_names(workflow: object) -> list[str]:
 
 def ci_yml_at(ref: str) -> str | None:
     """ci.yml's content at `ref` (a PR's merge ref, a commit SHA or
-    `origin/develop`), or None
-    when it can't be read there. A local `git show` first; a fork PR's head
-    usually isn't in the local object store, and a merge ref never is, so
-    then the contents API, which serves both (#1903)."""
+    `origin/develop`), or None when it can't be read there. A local
+    `git show` first; a fork PR's head usually isn't in the local object
+    store, and a merge ref never is, so then the contents API, which serves
+    both (#1903)."""
     try:
         return run(["git", "show", f"{ref}:{CI_YML}"])
     except CommandError:
@@ -373,24 +373,30 @@ def expected_names_for_pr(
     (`refs/pull/<n>/merge`, the head merged into develop), so that copy is
     read first: a PR that adds or drops a matrix version, and a develop
     that did since the PR branched, both count. A PR with conflicts has no
-    merge ref, so then the head's copy, then `origin/develop`'s, never the
+    merge ref, so then the head's copy, then `origin/develop`'s; a copy that
+    can't be read or parsed is passed over the same way. Never the
     working tree's, which may be stale or on another branch. Cached per PR
     number and head SHA, so each copy is read once per report."""
+
+    def names_at(ref: str) -> list[str] | None:
+        # One backstop over the read and the parse: a PR's ci.yml is
+        # untrusted, and any failure on it means "try the next copy".
+        try:
+            text = read(ref)
+            return None if text is None else _parse_lint_and_test_names(text)
+        except Exception:
+            return None
+
     key = f"{number}:{sha}"
     if key not in cache:
-        refs = ([f"refs/pull/{number}/merge"] if number is not None else []) + (
-            [sha] if sha else []
-        )
-        text = next((t for ref in refs if (t := read(ref)) is not None), None)
-        if text is None:
+        refs = [f"refs/pull/{number}/merge"] if number is not None else []
+        refs += [sha] if sha else []
+        names = next((n for ref in refs if (n := names_at(ref)) is not None), None)
+        if names is None:
             if "origin/develop" not in cache:
-                develop = read("origin/develop")
-                cache["origin/develop"] = (
-                    expected_lint_and_test_names(text=develop) if develop is not None else []
-                )
-            cache[key] = cache["origin/develop"]
-        else:
-            cache[key] = expected_lint_and_test_names(text=text)
+                cache["origin/develop"] = names_at("origin/develop") or []
+            names = cache["origin/develop"]
+        cache[key] = names
     return cache[key]
 
 

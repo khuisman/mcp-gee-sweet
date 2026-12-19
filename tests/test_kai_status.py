@@ -306,6 +306,28 @@ class TestExpectedNamesForPr:
         names = kai_status.expected_names_for_pr(7, "gone", {}, reads.get)
         assert "Lint and test (Python 3.16)" in names
 
+    def test_a_copy_that_fails_to_parse_falls_back(self):
+        # Deep nesting: RecursionError in yaml.safe_load, not a YAMLError.
+        reads = {"refs/pull/7/merge": "[" * 5000 + "]" * 5000, "origin/develop": _CI_THREE}
+        names = kai_status.expected_names_for_pr(7, "gone", {}, reads.get)
+        assert "Lint and test (Python 3.16)" in names
+
+    def test_a_copy_that_fails_to_read_falls_back(self):
+        # A non-UTF-8 byte: run() decodes strictly, so the read itself raises.
+        def read(ref: str) -> str | None:
+            if ref == "origin/develop":
+                return _CI_THREE
+            return b"\xff".decode("utf-8")
+
+        names = kai_status.expected_names_for_pr(7, "head", {}, read)
+        assert "Lint and test (Python 3.16)" in names
+
+    def test_every_copy_failing_yields_no_names(self):
+        def read(ref: str) -> str | None:
+            return b"\xff".decode("utf-8")
+
+        assert kai_status.expected_names_for_pr(7, "head", {}, read) == []
+
     def test_no_readable_copy_yields_no_names(self):
         # Not the working tree's copy: an empty list keeps the prefix verdict.
         assert kai_status.expected_names_for_pr(7, "gone", {}, {}.get) == []
@@ -399,6 +421,10 @@ class TestUntrustedCiYmlShapes:
             "        python-version: ['3\\1']\n"
         )
         assert kai_status.expected_lint_and_test_names(text=text) == ["Lint and test (Python 3\\1)"]
+
+    def test_a_deeply_nested_file_yields_no_names(self):
+        text = "[" * 5000 + "]" * 5000
+        assert kai_status.expected_lint_and_test_names(text=text) == []
 
     def test_any_other_failure_yields_no_names(self, monkeypatch):
         def boom(workflow):
