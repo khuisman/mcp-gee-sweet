@@ -165,8 +165,9 @@ class Table:
 # blockquote_path), so the emitter can tell which list the block belongs to.
 
 # literal_item_level (#1118): set by the emitter on the node standing in for an
-# item of a list whose start number the Docs API can't set: the item's depth. Its
-# runs start with the written number and a tab, and it takes that list level's
+# item of a list whose start number the Docs API can't set, or for a checked task item
+# (#1280): the item's depth. Its runs start with the written number or CHECKED_MARKER
+# and a tab, and it takes that list level's
 # hanging indent. None for every other node. Never set by html_parser.
 # literal_item_gap is the room its marker needs before its text, in points: a list
 # level's own gap, or more for a marker that wouldn't clear the tab stop.
@@ -175,8 +176,12 @@ class Table:
 # emitter tells a stand-in's list from another by it (#1389).
 
 
-# The glyph and space a task item's text starts with, in the Doc: a literal prefix, not
-# a BULLET_CHECKBOX preset (#336). The emitter writes them, doc_to_ast reads them back.
+# A bullet task item in the Doc (#1280): an open one is a native checkbox
+# (BULLET_CHECKBOX), and a checked one a stand-in (literal_item_level) whose marker is
+# this glyph, since the Docs API can't check a box.
+CHECKED_MARKER = "☑"
+# The glyph and space the text of any other task item starts with: a numbered one's, and
+# every one written before #1280. The emitter writes them, doc_to_ast reads them back.
 CHECKED_PREFIX = "☑ "
 UNCHECKED_PREFIX = "☐ "
 
@@ -220,7 +225,7 @@ class BulletItem:
     runs: list[Run | Image]
     depth: int = 0
     ordered: bool = False
-    checked: bool | None = None  # None = not a task item; True/False = ☑/☐
+    checked: bool | None = None  # None = not a task item; True/False = checked/open
     paragraph_style: ParagraphStyle | None = None
     blockquote_depth: int = 0  # 0 = not in a blockquote; N = nesting depth (#476)
     blockquote_path: tuple[int, ...] = field(default=(), compare=False)  # #1098, see above Heading

@@ -358,6 +358,43 @@ margins. See `docs/design/list-start-numbers.md`.
 
 ---
 
+### A checked task item is a `☑` character, not a checkbox you can click
+
+**What:** In Markdown or HTML content written to a Doc, `- [ ] item` becomes a native Docs
+checkbox, but `- [x] item` becomes a paragraph that opens with a `☑` character, lined up with the
+checkboxes. Clicking it doesn't uncheck it, and pressing Enter after it doesn't add a list item.
+`get_doc_as_markdown` reads both back, as `- [ ]` and `- [x]`. Related cases:
+
+- A numbered task item (`1. [ ] item`) keeps its number, with `☐` or `☑` in its text.
+- A checked item that's both quoted and nested in a list keeps its bullet, with `☑` in its text.
+- `get_doc_structure` shows a native checkbox item as a list item, with nothing saying it's a
+  checkbox or whether it's checked.
+- `create_paragraph_bullets` on an item of a checklist unchecks the boxes of the list items it
+  remakes. Next to a nested task item, it remakes a numbered list only up to that item, so the
+  numbers after it restart. A checked item written by this server keeps its `☑`; given a plain or
+  numbered `bullet_preset`, it gets that bullet or number, with `☑` in its text.
+- A table inside a top-level item reads back outside the list when the next item is a task item of
+  the other kind, or plain beside a task item. Inside a nested item it stays in the item.
+- Replacing a Doc's content (`update_doc_from_file`, `write_doc_content`, `sync_folder`) sets
+  every box from the new content, so a box someone checked in Docs is lost unless the content has it.
+- `export_revision` shows a native checkbox as a plain bullet, checked or not: a revision is read
+  through a DOCX export, which has no checkboxes.
+
+`get_doc_as_markdown` gets the state of native checkboxes from Drive's own Markdown export, one
+more request for a Doc that has a checklist. When Drive refuses it (a Doc over the 10 MB export
+limit, or one whose owner turned off downloads for viewers), or its checklist items don't match
+the Doc's, or the Doc keeps being edited during the read, every native checkbox is exported as `- [ ]` and the result has a `checkbox_note`.
+
+**Why:** The Docs API can create a checkbox, but has no field that sets or reports whether it's
+checked (confirmed live, #1280). Writing every item as a native checkbox would show finished work
+as open.
+
+**Workaround:** For boxes that are all clickable, create the Doc through Drive's Markdown import
+(`upload_local_file(convert=True)`), which does set the checked state but renders other content
+differently (below).
+
+---
+
 ### The gap between paragraphs is set on each paragraph
 
 **What:** `create_doc`, `write_doc_content`, `create_doc_from_file`, `update_doc_from_file`, and
@@ -600,7 +637,8 @@ use this server's converter instead. The same Markdown comes out differently:
 - **Inline code** is green monospace rather than Courier New, so `get_doc_as_markdown` reads it
   back as plain text, without backticks.
 - **Blockquotes** are indented but have no left border.
-- **Task lists** become native Docs checklists rather than `☐` / `☑` text. A numbered task list
+- **Task lists** become native Docs checklists, checked items included; this server's
+  converter writes a checked item as `☑` text. A numbered task list
   loses its numbers, and a plain item after its task items restarts at 1. A task list two quotes
   deep isn't a checklist at all: it shows dash bullets with the literal `[ ]` / `[x]` text (one
   quote deep it's a checklist).

@@ -43,6 +43,15 @@ indent also reads as a deeper margin quote wait: they're inside an item only whe
 list goes on after them (an item of a list open at that depth, a sublist nested under
 the last item, or a plainly in-item block), else outside as read.
 
+A native checklist item (#1280) is one whose list level has `glyphType`
+`GLYPH_TYPE_UNSPECIFIED` and a `glyphFormat` (`is_checklist_level`; a list from Drive's
+HTML import has the same type and no format): a bullet task item, never a numbered
+one. The Docs API reports an open and a checked box alike, so the state is the `checked`
+key markdown_export puts on the paragraph's `bullet`, and an item without one reads as
+open. The emitter's stand-in for a checked item is read by `_literal_marker`, like a
+numbered one. So one source list can be up to three kinds of Docs list (plain,
+checklist, stand-in), and `one_task_list` says whether two items' kinds can be one.
+
 The read side is three modules, doc_to_ast.py, ast_to_markdown.py and
 markdown_export.py, and each one's docstring holds the rules for its own part.
 
@@ -53,8 +62,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from typing import Literal
 
 from .ast import (
+    CHECKED_MARKER,
     CHECKED_PREFIX,
     UNCHECKED_PREFIX,
     BulletItem,
@@ -157,6 +168,11 @@ class _ListItemContext:
     nested under the last item (of either type, which #1072 gives its own listId),
     or a block that is plainly inside an item, comes before anything that ends the
     list. Otherwise it's outside: a table at the margin, a quote at its margin depth.
+    A task list's items don't share a listId (#1280): a plain item, an open one and a
+    checked one's stand-in are each in a list of their own kind, and a change of kind
+    goes on with the list (`one_task_list`). At the top level only a quote counts as
+    inside then: a table between two lists is far more often outside both than in an
+    item. A nested one counts too, since its parent item goes on.
     So such a block in a list's last item, with nothing in the item after it, reads
     as outside the list.
 
@@ -177,16 +193,28 @@ class _ListItemContext:
         list_id = bullet.get("listId")
         depth = bullet.get("nestingLevel", 0)
         continues = bool(self._lists) and (
-            depth >= len(self._lists) or self._lists[depth] == list_id
+            depth >= len(self._lists)
+            or (self._lists[depth] == list_id and list_id != _CHECKED_LIST_ID)
         )
         if continues:
             self._settle_pending(min(self._depth, depth))
+        elif self._lists and one_task_list(
+            self._kind(self._lists[depth], depth), self._kind(list_id, depth)
+        ):
+            if depth == 0:
+                self._pending = [(node, match) for node, match in self._pending if match]
+            self._settle_pending(depth)
         else:
             self.close()
         del self._lists[depth:]
         self._lists.extend([None] * (depth - len(self._lists)))
         self._lists.append(list_id)
         self._depth = depth
+
+    def _kind(self, list_id: str | None, depth: int) -> ListKind | None:
+        if list_id == _CHECKED_LIST_ID:
+            return "checked"
+        return list_kind({"listId": list_id, "nestingLevel": depth}, self._document)
 
     def block(self, node: Heading | Paragraph | NamedBlock | Table, para: dict) -> None:
         if not self._lists:
@@ -342,8 +370,13 @@ def _paragraph_to_node(
             # A literal marker is read only from a first run that is a Run (above).
             rest = runs[0].text[literal.length :]  # pyright: ignore[reportAttributeAccessIssue]
             runs = [replace(runs[0], text=rest), *runs[1:]] if rest else runs[1:]
-        checked = _read_task_prefix(runs)
-        ordered = literal is not None or _is_ordered_level(level_props)
+        if literal and literal.number is None:
+            checked = True
+        else:
+            checked = _read_task_prefix(runs)
+            if checked is None and bullet and is_checklist_level(level_props):
+                checked = bool(bullet.get("checked"))
+        ordered = literal.number is not None if literal else _is_ordered_level(level_props)
         if literal:
             depth, number = literal.depth, literal.number
             blockquote_depth = literal.quote_depth
@@ -382,18 +415,20 @@ def _paragraph_to_node(
 
 # The text emitter._literal_item opens a stand-in with. Bounded, since int32 needs no
 # more, so reading one stays cheap on any text.
-_LITERAL_MARKER = re.compile(r"(-?[0-9]{1,10}|[a-z]{1,15})\.\t")
+_LITERAL_MARKER = re.compile(rf"(?:(-?[0-9]{{1,10}}|[a-z]{{1,15}})\.|{CHECKED_MARKER})\t")
 # listId of a stand-in's level in _ListItemContext: no doc's lists map has it, so a
 # block inside it is placed by the indents emitter.py writes.
 _LITERAL_LIST_ID = "literal-list-item"
+_CHECKED_LIST_ID = "literal-checked-item"  # the same, for a checked item's (#1280)
 
 
 @dataclass
 class _LiteralMarker:
-    """The opening of emitter.py's stand-in for a list item (#1118)."""
+    """The opening of emitter.py's stand-in for a list item: a numbered one (#1118), or
+    a checked task item (#1280), whose `number` is None."""
 
     depth: int
-    number: int
+    number: int | None
     quote_depth: int
     length: int  # of the marker and its tab, in characters
 
@@ -401,8 +436,8 @@ class _LiteralMarker:
 def _literal_marker(pstyle: dict, text: str) -> _LiteralMarker | None:
     """What a paragraph's text and style say if it's a stand-in, else None: unbulleted
     (the caller's check), its text at a list level's indentStart, its first line at
-    least the list's gap left of that, starting with a number that level writes and
-    a tab. A marker too wide for the indentStart moves it instead, with the first line
+    least the list's gap left of that, starting with a number that level writes, or
+    CHECKED_MARKER, and a tab. A marker too wide for the indentStart moves it instead, with the first line
     at the margin (emitter._deferred_indent_request).
 
     The marker has to be one its level writes, or a hanging paragraph that merely
@@ -411,7 +446,8 @@ def _literal_marker(pstyle: dict, text: str) -> _LiteralMarker | None:
     them: neither the marker (a roman numeral is letters too) nor the open list (the
     stand-in can have a quote its list doesn't). So a quoted one reads only at level 0,
     with a digit marker, and a nested one stays a paragraph (known-limitations.md).
-    Never try to recover its level: each attempt moved the failure (PR #1368)."""
+    Never try to recover its level: each attempt moved the failure (PR #1368). A quoted
+    nested checked item is never written as a stand-in, for the same reason."""
     match = _LITERAL_MARKER.match(text)
     start = pstyle.get("indentStart", {}).get("magnitude")
     # Docs leaves a zero indent out of the response.
@@ -432,10 +468,26 @@ def _literal_marker(pstyle: dict, text: str) -> _LiteralMarker | None:
         depth = 0
     else:
         depth = steps
+    if depth > _MAX_LIST_NESTING_LEVEL:
+        return None
+    if match.group(1) is None:
+        return _LiteralMarker(depth, None, steps - depth, match.end())
     number = _literal_number(match.group(1), depth)
-    if depth > _MAX_LIST_NESTING_LEVEL or number is None:
+    if number is None:
         return None
     return _LiteralMarker(depth, number, steps - depth, match.end())
+
+
+def checked_stand_in(para: dict) -> tuple[int, int] | None:
+    """(list level, quote depth) of a paragraph that is a checked task item's stand-in
+    (#1280), else None."""
+    if para.get("bullet"):
+        return None
+    text = "".join(e.get("textRun", {}).get("content", "") for e in para.get("elements", []))
+    marker = _literal_marker(para.get("paragraphStyle", {}), text)
+    if marker is None or marker.number is not None:
+        return None
+    return marker.depth, marker.quote_depth
 
 
 def literal_marker_length(para: dict, text: str) -> int:
@@ -471,7 +523,8 @@ def _literal_number(marker: str, depth: int) -> int | None:
 
 def _literal_item_bullet(item: BulletItem) -> dict:
     """A `bullet` for a stand-in, for _ListItemContext (#1118)."""
-    return {"listId": _LITERAL_LIST_ID, "nestingLevel": item.depth}
+    list_id = _LITERAL_LIST_ID if item.ordered else _CHECKED_LIST_ID
+    return {"listId": list_id, "nestingLevel": item.depth}
 
 
 def _read_task_prefix(runs: list[Run | Image]) -> bool | None:
@@ -586,7 +639,56 @@ def _is_ordered_level(level_props: dict | None) -> bool:
     """Mirrors style.py's create_paragraph_bullets `infer_preset` — a list's
     nesting-level glyph info is the only signal for ordered vs. unordered,
     since `bullet` itself carries no preset field of its own."""
-    return level_props is not None and "glyphType" in level_props
+    return (
+        level_props is not None
+        and "glyphType" in level_props
+        and not is_checklist_level(level_props)
+    )
+
+
+def is_checklist_level(level_props: dict | None) -> bool:
+    """Whether a list level draws checkboxes (#1280). The API has no glyph type for
+    one and reports GLYPH_TYPE_UNSPECIFIED, for BULLET_CHECKBOX's list and for one from
+    Drive's Markdown import alike. Every list from Drive's HTML import, plain or
+    numbered, has that type too, but no glyphFormat, which a checklist's level has
+    (checked live, PR #1945 QA round 1)."""
+    props = level_props or {}
+    return props.get("glyphType") == "GLYPH_TYPE_UNSPECIFIED" and "glyphFormat" in props
+
+
+ListKind = Literal["plain", "open", "checked"]
+
+
+def list_kind(bullet: dict, document: dict) -> ListKind | None:
+    """Which kind of unordered Docs list a listed paragraph is in: plain bullets or a
+    native checklist ("open", whatever its boxes show). None for a numbered one, or one
+    the doc doesn't define. A checked item's stand-in, which has no bullet, is
+    "checked"."""
+    props = _nesting_level(bullet, document)
+    if is_checklist_level(props):
+        return "open"
+    return None if props is None or _is_ordered_level(props) else "plain"
+
+
+def one_task_list(before: ListKind | None, after: ListKind | None) -> bool:
+    """Whether two items at the same level, of these kinds, can be neighbours in one
+    source list although they share no listId (#1280). Two plain or two native lists
+    with different ids really are two lists."""
+    if before is None or after is None:
+        return False
+    return before != after or before == "checked"
+
+
+def checklist_bullets(document: dict) -> list[dict]:
+    """The `bullet` of each native checklist item in a document's body (or one tab's
+    documentTab), in order. Not a table cell's: cells hold no list items here, and
+    Drive's Markdown export writes none in them either (checked live)."""
+    return [
+        bullet
+        for elem in document.get("body", {}).get("content", [])
+        if (bullet := elem.get("paragraph", {}).get("bullet"))
+        and is_checklist_level(_nesting_level(bullet, document))
+    ]
 
 
 def _list_level_indent_start(bullet: dict, level_props: dict | None) -> float:

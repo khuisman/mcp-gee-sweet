@@ -60,10 +60,21 @@ reads `_read_body_styles`, `_read_named_styles`, or both (#1527).
   zeroes `indentStart`/`indentFirstLine` between its delete and its tab inserts; without
   it, re-bulleting a listed paragraph compounds its level (#1069).
 
-- A run's preset comes from the doc's own `lists` map (`glyphType` = numbered,
-  `glyphSymbol` = bulleted) unless the caller passed `bullet_preset`; explicit always
-  wins. Conflicting explicit presets joined by a shared context paragraph return
-  `{"error": ...}` instead of picking one.
+- A run's preset comes from the doc's own `lists` map (`glyphType` = numbered, or a
+  checklist when it's unspecified, #1280; `glyphSymbol` = bulleted) unless the caller
+  passed `bullet_preset`; explicit always wins. Remaking a checklist unchecks its boxes
+  (checked live), so the walk above never takes a nested one in. Conflicting explicit
+  presets joined by a shared context paragraph return `{"error": ...}` instead of
+  picking one.
+
+- A checked task item's stand-in (#1280) is never bulleted as a checkbox, which would
+  show it as open: in a run that becomes a checklist it stays a stand-in
+  (`_without_checked_items`), and in any other its marker becomes the glyph
+  (`_marker_to_glyph_requests`). `_is_item` counts it as the item a block is inside.
+
+- The sides of a list item and a stand-in that face each other carry 0 spacing
+  (`emitter._tight_between`). `_tight_list_fields` finds them, so a theme read leaves
+  them out and `apply_theme`'s overwrite keeps them at 0.
 
 - A run with no level-0 paragraph is wrapped with a throwaway 0-tab anchor paragraph
   (insert `"\n"`, create over the range +1, delete the anchor), the same fix as
@@ -130,6 +141,7 @@ reads `_read_body_styles`, `_read_named_styles`, or both (#1527).
 History: docs/design/module-history.md#toolsdocsstylepy
 """
 
+import itertools
 import logging
 import math
 from collections.abc import Callable
@@ -139,7 +151,17 @@ from typing import Any, Literal
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
-from .doc_to_ast import _infer_blockquote_depth, _list_level_indent_start, _quote_bar_wrapped
+from .ast import CHECKED_MARKER
+from .doc_to_ast import (
+    _infer_blockquote_depth,
+    _list_level_indent_start,
+    _quote_bar_wrapped,
+    checked_stand_in,
+    is_checklist_level,
+    list_kind,
+    literal_marker_length,
+    one_task_list,
+)
 from .emitter import (
     _BLOCK_SPACING_PT,
     PARAGRAPH_GAP_PT,
@@ -155,6 +177,7 @@ from .indices import (
     _paragraph_end,
     element_spans,
     isolated_bullet_run_wrap_requests,
+    utf16_len,
 )
 from .invalidation import doc_invalidating
 from .links import REASON_UNSAFE_SCHEME, link_refusal, storable_link_url
@@ -319,7 +342,9 @@ def _read_body_styles(doc: dict) -> dict:
     theme: dict = {}
     seen: set[str] = set()
     fallbacks: dict[str, dict] = {}
-    for elem in doc.get("body", {}).get("content", []):
+    content = doc.get("body", {}).get("content", [])
+    tight = _tight_list_fields(content)
+    for elem in content:
         para = elem.get("paragraph")
         if not para:
             continue
@@ -337,6 +362,9 @@ def _read_body_styles(doc: dict) -> dict:
             continue
         seen.add(style_type)
         entry = _body_style_entry(style_type, para)
+        # Written to keep a list together, not the doc's spacing (PR #1945).
+        for side in tight.get(elem.get("startIndex", 0), ()):
+            entry.pop("space_above" if side == "spaceAbove" else "space_below", None)
         if entry:
             theme[style_type] = entry
     for style_type, para in fallbacks.items():
@@ -387,6 +415,30 @@ def _read_named_styles(doc: dict) -> dict:
         if entry:
             theme[style_type] = entry
     return theme
+
+
+def _tight_list_fields(content: list[dict]) -> dict[int, set[str]]:
+    """The sides of NORMAL_TEXT list items facing a stand-in (#1118, #1280) or the
+    reverse, startIndex -> "spaceAbove"/"spaceBelow": the ones emitter._tight_between
+    sets to 0, so the list doesn't come apart at a stand-in. They aren't the doc's own
+    spacing, and a theme's doesn't apply there."""
+
+    def is_stand_in(para: dict) -> bool:
+        text = "".join(e.get("textRun", {}).get("content", "") for e in para.get("elements", []))
+        return literal_marker_length(para, text) > 0
+
+    tight: dict[int, set[str]] = {}
+    for first, second in itertools.pairwise(content):
+        paras = [e.get("paragraph") or {} for e in (first, second)]
+        if not all((p.get("bullet") or is_stand_in(p)) for p in paras):
+            continue
+        if all(p.get("bullet") for p in paras):
+            continue
+        for elem, side in ((first, "spaceBelow"), (second, "spaceAbove")):
+            style = elem["paragraph"].get("paragraphStyle", {})
+            if style.get("namedStyleType", "NORMAL_TEXT") == "NORMAL_TEXT":
+                tight.setdefault(elem.get("startIndex", 0), set()).add(side)
+    return tight
 
 
 def _own_paragraph_spacing_fields(doc: dict) -> set[str]:
@@ -1235,6 +1287,7 @@ async def _read_for_run_looks(docs_service, doc_id: str) -> dict:
 
 _BULLET_PRESET = "BULLET_DISC_CIRCLE_SQUARE"
 _NUMBERED_PRESET = "NUMBERED_DECIMAL_ALPHA_ROMAN"
+_CHECKLIST_PRESET = "BULLET_CHECKBOX"
 _LIST_SIGNATURE_FIELDS = (
     "glyphSymbol",
     "glyphType",
@@ -1299,7 +1352,7 @@ def _body_paragraphs(doc: dict) -> list[dict]:
     """The body's top-level paragraphs in order, each with its range, bullet, quote
     depth, indents, the text indent its list gives each level up to its own
     (`text_indents`, from the doc's `lists` map as doc_to_ast reads it), its list's
-    exact preset, whether it opens with a tab and with how many (`_leading_tab_count`),
+    exact preset, its list's kind (`kind`, `doc_to_ast.list_kind`), whether it opens with a tab and with how many (`_leading_tab_count`),
     the text style its named style gives it (`named_text_style`), and the range
     and own text style of each element that has one (`styled`). All of it is read here, from
     the document as fetched, since every request after the bullet delete moves the
@@ -1308,7 +1361,11 @@ def _body_paragraphs(doc: dict) -> list[dict]:
     A quote needs a left border with a width: Docs keeps the key when a border is set
     to width 0 (checked live). An unlisted quoted paragraph inside a list item counts
     its quote from the item's text indent, since its own indent holds that too
-    (`_inside_quote_depth`)."""
+    (`_inside_quote_depth`).
+
+    A checked task item's stand-in (#1280) has no bullet, but is an item here too: `kind`
+    is "checked" and `checked_level` its list level (None for any other paragraph), with
+    the text indents and quote depth of that level."""
     doc_lists = doc.get("lists", {})
     named_text_styles = {
         s.get("namedStyleType"): s.get("textStyle") or {}
@@ -1332,14 +1389,19 @@ def _body_paragraphs(doc: dict) -> list[dict]:
                 props = levels[level] if level < len(levels) else None
                 text_indents.append(_list_level_indent_start({"nestingLevel": level}, props))
         quoted = _border_width(style, "borderLeft") > 0
+        stand_in = checked_stand_in(para)
+        if stand_in:
+            text_indents = [list_level_indents(level)[1] for level in range(stand_in[0] + 1)]
         paragraph = {
             "start": elem.get("startIndex", 0),
             "end": elem.get("endIndex", 0),
             "bullet": bullet,
             "preset": preset,
+            "kind": "checked" if stand_in else list_kind(bullet, doc) if bullet else None,
+            "checked_level": stand_in[0] if stand_in else None,
             "text_indents": text_indents,
             "quoted": quoted,
-            "quote_depth": 0,
+            "quote_depth": stand_in[1] if stand_in else 0,
             "indents": (
                 _magnitude(style, "indentFirstLine") or 0,
                 _magnitude(style, "indentStart") or 0,
@@ -1364,7 +1426,7 @@ def _body_paragraphs(doc: dict) -> list[dict]:
         paragraphs.append(paragraph)
     # An unlisted one goes second, since it can read its quote from an item before it.
     for i, paragraph in enumerate(paragraphs):
-        if paragraph["quoted"] and not paragraph["bullet"]:
+        if paragraph["quoted"] and not _is_item(paragraph):
             depth = _inside_quote_depth(paragraphs, i)
             if depth is None:
                 depth = _infer_blockquote_depth(paragraph["style"], 0)
@@ -1374,20 +1436,28 @@ def _body_paragraphs(doc: dict) -> list[dict]:
 
 def _inside_quote_depth(paragraphs: list[dict], i: int) -> int | None:
     """The quote depth of unlisted quoted paragraph `i` when it reads as a block inside
-    the list item it follows (through touching unlisted paragraphs), else None. As
+    the list item it follows (through touching unlisted paragraphs), else None. A
+    checked item's stand-in is an item here (`_is_item`). As
     doc_to_ast._ListItemContext reads a quote at an item's text indent, it's inside
     only when the list goes on after it (PR #1662 QA round 2: `- A` / `> x` is a quote
     after the list, not a block in A): the next touching listed paragraph past the
-    blocks inside the same item is in a list open at the item, or nested deeper."""
+    blocks inside the same item is in a list open at the item or goes on with one
+    (`one_task_list`), or is nested deeper."""
     item = None
     open_lists: set = set()
+    # The kind of the list open at each level, the nearest item of each.
+    open_kinds: dict[int, Any] = {}
     for j in range(i - 1, -1, -1):
         if paragraphs[j]["end"] != paragraphs[j + 1]["start"]:
             break
-        if paragraphs[j]["bullet"]:
+        if _is_item(paragraphs[j]):
             if item is None:
                 item = paragraphs[j]
-            open_lists.add(paragraphs[j]["bullet"].get("listId"))
+            if paragraphs[j]["bullet"]:
+                open_lists.add(paragraphs[j]["bullet"].get("listId"))
+            level = _nesting_level(paragraphs[j])
+            if all(level < seen for seen in open_kinds):
+                open_kinds[level] = paragraphs[j]["kind"]
         elif item is not None and _block_quote_depth(paragraphs[j], item) is None:
             break
     if item is None:
@@ -1399,15 +1469,27 @@ def _inside_quote_depth(paragraphs: list[dict], i: int) -> int | None:
         if paragraphs[k - 1]["end"] != paragraphs[k]["start"]:
             return None
         after = paragraphs[k]
-        if after["bullet"]:
-            continues = after["bullet"].get("listId") in open_lists
-            return depth if continues or _nesting_level(after) > _nesting_level(item) else None
+        if _is_item(after):
+            level = _nesting_level(after)
+            continues = (
+                level > _nesting_level(item)
+                or (after["bullet"] or {}).get("listId") in open_lists
+                or one_task_list(open_kinds.get(level), after["kind"])
+            )
+            return depth if continues else None
         if _block_quote_depth(after, item) is None:
             return None
     return None
 
 
+def _is_item(paragraph: dict) -> bool:
+    """A listed paragraph, or a checked task item's stand-in (#1280)."""
+    return bool(paragraph["bullet"]) or paragraph["checked_level"] is not None
+
+
 def _nesting_level(paragraph: dict) -> int:
+    if paragraph["checked_level"] is not None:
+        return paragraph["checked_level"]
     return (paragraph["bullet"] or {}).get("nestingLevel", 0)
 
 
@@ -1578,6 +1660,36 @@ def _bullet_requests(units: list[dict], preset: str, *, barrier: bool) -> list[d
             isolated_bullet_run_wrap_requests(start, end + total_tabs, preset, barrier=barrier)
         )
     return requests
+
+
+def _without_checked_items(run: list[dict]) -> tuple[list[list[dict]], list[dict]]:
+    """`run`, about to become a checklist, as the stretches between its checked items'
+    stand-ins (#1280), and the requests for the stand-ins. A native box can't be
+    checked, so bulleting one showed a finished item as an open box with the "☑" left in
+    its text (PR #1945 QA round 1): it stays as it is, moved to the level asked for."""
+    stretches: list[list[dict]] = [[]]
+    requests = []
+    for unit in run:
+        if unit["checked_level"] is None:
+            stretches[-1].append(unit)
+            continue
+        stretches.append([])
+        if unit["nesting_level"] != unit["checked_level"]:
+            rng = {"startIndex": unit["start"], "endIndex": unit["end"]}
+            indents = _block_indents(unit["quote_depth"], item_level=unit["nesting_level"])
+            requests.append(_indent_style_request(rng, indents, border=False))
+    return [s for s in stretches if s], requests
+
+
+def _marker_to_glyph_requests(unit: dict) -> list[dict]:
+    """Requests that turn a checked stand-in's "☑" and tab into CHECKED_PREFIX, the text
+    a task item in a plain or numbered list opens with. The same length, so no position
+    moves."""
+    tab = unit["start"] + utf16_len(CHECKED_MARKER)
+    return [
+        {"insertText": {"location": {"index": tab + 1}, "text": " "}},
+        {"deleteContentRange": {"range": {"startIndex": tab, "endIndex": tab + 1}}},
+    ]
 
 
 def _consumed_tab_map(run: list[dict]):
@@ -2079,8 +2191,13 @@ def register(tool):
                     names; failing that, the kind (numbered or bulleted) of the
                     first item of an existing list in it whose level has a
                     numbered or symbol glyph, remade with the matching preset
-                    above; failing that, "BULLET_DISC_CIRCLE_SQUARE". Adjacent
-                    ranges with different presets become separate lists.
+                    above, or a checklist, remade with "BULLET_CHECKBOX" and
+                    every box unchecked (the Docs API can't check one); failing
+                    that, "BULLET_DISC_CIRCLE_SQUARE". Adjacent ranges with
+                    different presets become separate lists. A checked item this
+                    server wrote ("☑" in place of a bullet) counts as a checklist's:
+                    it keeps its "☑" in a checklist, and with any other preset gets
+                    the bullet or number, with "☑ " opening its text.
                 nesting_level (int, optional): 0 = top-level (default), 1 =
                     one level indented, etc. Must be >= 0.
             tab_id: Optional ID of the document tab to edit, e.g. "t.abc123" from a
@@ -2128,6 +2245,8 @@ def register(tool):
                 if level >= len(levels):
                     return None
                 info = levels[level]
+                if is_checklist_level(info):
+                    return _CHECKLIST_PRESET
                 if "glyphType" in info:
                     return "NUMBERED_DECIMAL_ALPHA_ROMAN"
                 if "glyphSymbol" in info:
@@ -2145,6 +2264,7 @@ def register(tool):
                     "existing_bullet": p["bullet"],
                     "list_preset": p["preset"],
                     "quote_depth": p["quote_depth"],
+                    "checked_level": p["checked_level"],
                     "indents": p["indents"],
                     "leading_tabs": p["leading_tabs"],
                     "styled": p["styled"],
@@ -2239,10 +2359,8 @@ def register(tool):
                     runs.append([u])
 
             requests: list[dict] = []
-            # Runs applied in descending document-position order so one
-            # run's tab insertions never invalidate a not-yet-processed
-            # run's own indices — same convention as insert_doc_text.
-            for run in sorted(runs, key=lambda run: run[0]["start"], reverse=True):
+            resolved: list[tuple[list[dict], str]] = []
+            for run in runs:
                 explicit_presets = {u["preset"] for u in run if explicit(u)}
                 if len(explicit_presets) > 1:
                     return {
@@ -2257,11 +2375,44 @@ def register(tool):
                             inferred
                             for u in run
                             if u["role"] == "item"
-                            and (inferred := infer_preset(u["existing_bullet"])) is not None
+                            and (
+                                inferred := _CHECKLIST_PRESET
+                                if u["checked_level"] is not None
+                                else infer_preset(u["existing_bullet"])
+                            )
+                            is not None
                         ),
                         "BULLET_DISC_CIRCLE_SQUARE",
                     )
 
+                # A checked item's stand-in (#1280). None of these requests moves a
+                # position, so they can all go before the runs' own.
+                if resolved_preset == _CHECKLIST_PRESET:
+                    for u in run:
+                        if u["checked_level"] is not None and (
+                            u["quote_depth"] and u["nesting_level"]
+                        ):
+                            return {
+                                "error": f"the paragraph at index {u['start']} is a checked "
+                                "task item in a quote, which can't be nested in a "
+                                "checklist. Pass bullet_preset "
+                                f'"{_BULLET_PRESET}" for it, or nesting_level 0.'
+                            }
+                    stretches, stand_in_requests = _without_checked_items(run)
+                    requests.extend(stand_in_requests)
+                    resolved.extend((stretch, resolved_preset) for stretch in stretches)
+                else:
+                    for u in run:
+                        if u["checked_level"] is not None:
+                            requests.extend(_marker_to_glyph_requests(u))
+                    resolved.append((run, resolved_preset))
+
+            # Runs applied in descending document-position order so one
+            # run's tab insertions never invalidate a not-yet-processed
+            # run's own indices — same convention as insert_doc_text.
+            for run, resolved_preset in sorted(
+                resolved, key=lambda entry: entry[0][0]["start"], reverse=True
+            ):
                 first = index_of[(run[0]["start"], run[0]["end"])]
                 previous = paragraphs[first - 1] if first else None
                 follows_list = bool(
@@ -2313,6 +2464,10 @@ def register(tool):
                 for u in run:
                     if u["role"] != "block":
                         requests.extend(_marker_restore_requests(u, mapped))
+
+            # Only checked items, already at the level asked for: nothing to change.
+            if not requests:
+                return {"docId": doc_id, "requests": 0}
 
             with doc_invalidating(lc.doc_cache, doc_id):
                 await execute_in_thread(
@@ -2628,6 +2783,7 @@ def register(tool):
             # A theme font keeps each run's own bold and weight unless the entry sets
             # bold, as style_doc_range's does (#1038 review).
             looks = _RunLooks.from_document(doc)
+            tight = _tight_list_fields(doc.get("body", {}).get("content", []))
 
             # Table cells too, nested tables included (#1682), through the walk
             # _RunLooks reads, so both see the same paragraphs at the same spans. A
@@ -2659,6 +2815,9 @@ def register(tool):
                     if "space_below" in entry:
                         ps["spaceBelow"] = {"magnitude": entry["space_below"], "unit": "PT"}
                         ps_fields.append("spaceBelow")
+                for side in tight.get(item_start, ()):
+                    if side in ps:
+                        ps[side] = {"magnitude": 0, "unit": "PT"}
                 if ps_fields:
                     requests.append(
                         {
