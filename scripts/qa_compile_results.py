@@ -136,6 +136,11 @@ def read_text(path: Path) -> str:
         return f.read()
 
 
+def read_input(path: Path) -> str:
+    """A report or spec, with Windows line endings made "\n" so none reach a test file."""
+    return read_text(path).replace("\r\n", "\n")
+
+
 def expand_ids(token: str) -> list[str]:
     ids = []
     for part in token.split(","):
@@ -159,7 +164,7 @@ def expand_ids(token: str) -> list[str]:
 def parse_spec(path: Path) -> dict[str, dict]:
     files: dict[str, dict] = {}
     current = None
-    for lineno, raw in enumerate(read_text(path).split("\n"), 1):
+    for lineno, raw in enumerate(read_input(path).split("\n"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -200,7 +205,7 @@ def parse_report(path: Path, tag: str) -> tuple[list[Entry], list[str], list[str
     entries: list[Entry] = []
     left_out: list[str] = []
     problems: list[str] = []
-    lines = split_lines(read_text(path))
+    lines = split_lines(read_input(path))
     fenced, unclosed = fenced_lines(lines)
     if unclosed is not None:
         problems.append(f"{path.name}:{unclosed + 1}: code fence never closed")

@@ -205,6 +205,19 @@ class TestReports:
             assert f"  {heading}\n" in out
         assert_only_added(ALPHA, text)
 
+    def test_windows_line_endings_stay_out_of_the_test_files(self, tests_dir, tmp_path):
+        report = tmp_path / "a.md"
+        body = f"## TC-D07: Seven\n{result()}\n\n- more\n\n---\n\n## Cleanup\nx\n"
+        report.write_bytes(body.replace("\n", "\r\n").encode())
+        args = [str(report), "--date", DATE, "--tag", TAG, "--tests-dir", str(tests_dir)]
+        before = (tests_dir / "beta.md").read_bytes()
+        (tests_dir / "alpha.md").write_bytes(ALPHA.encode())
+        assert qc.main(args) == 0
+        added = (tests_dir / "alpha.md").read_bytes()
+        assert b"\r" not in added
+        assert f"{result()}\n\n- more\n\n### TC-D08".encode() in added
+        assert (tests_dir / "beta.md").read_bytes() == before
+
     def test_unreported_case_is_printed_and_pending_only_with_full(self, run, tests_dir, capsys):
         report = f"## TC-D07: Seven\n{result()}\n"
         assert run(a_md=report) == 0
