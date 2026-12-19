@@ -397,7 +397,7 @@ How a release pass's shard reports get into `docs/qa/tests/*.md`. `scripts/qa_co
 - Copy the title, don't paraphrase it: some IDs are used by two cases, and the title decides which one gets the result.
 - Write every ID in full when one result covers several cases: `## TC-S27 / TC-S28: ...`.
 - Put notes that aren't a case's result (stale wording, cleanup, side findings) under their own heading. They stay out of the test files.
-- No Drive IDs and no home-directory paths in a result. Use a placeholder such as `<doc>`.
+- No Drive or calendar IDs and no home-directory paths in a result. Use a placeholder such as `<doc>`.
 
 **Compiling**, once every shard has reported, on test files that don't have this pass's results yet:
 

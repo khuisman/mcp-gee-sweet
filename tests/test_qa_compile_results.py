@@ -278,6 +278,97 @@ class TestReports:
         assert "already has a different" in capsys.readouterr().err
         assert (tests_dir / "alpha.md").read_bytes() == once
 
+    @pytest.mark.parametrize("old", ["\n\n- wrong extra claim", "\n\n- one\n- two"])
+    def test_shortened_entry_on_a_rerun_is_refused(self, run, tests_dir, capsys, old):
+        assert run(a_md=f"## TC-D07: Seven\n{result()}{old}\n") == 0
+        once = (tests_dir / "alpha.md").read_bytes()
+        assert run(a_md=f"## TC-D07: Seven\n{result()}\n") == 1
+        assert "already has a different" in capsys.readouterr().err
+        assert (tests_dir / "alpha.md").read_bytes() == once
+
+    def test_result_dropped_from_a_report_on_a_rerun_is_refused(self, run, capsys):
+        one, two = result(note="as SA"), result("❌ FAIL", "wrong case", "2026-12-06")
+        assert run(a_md=f"## TC-D07: Seven\n{one}\n\n{two}\n") == 0
+        assert run(a_md=f"## TC-D07: Seven\n{one}\n") == 1
+        assert "already has a different" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("marker", ["- ", "1. ", "* - "])
+    def test_fence_on_a_list_item_hides_nothing(self, run, tests_dir, marker):
+        fence = f"{marker}```json\n  # not a heading\n  ```"
+        report = (
+            f"## TC-D07: Seven\n{result()}\n\n{fence}\n\n"
+            f"## TC-D08: Eight\n{result('❌ FAIL', 'broken, #5')}\n\n"
+            f"## TC-D09: Nine\n{result()}\n\n{fence}\n"
+        )
+        assert run(a_md=report) == 0
+        text = (tests_dir / "alpha.md").read_text(encoding="utf-8")
+        assert "broken, #5" in section(text, "### TC-D08")
+        assert "broken, #5" not in section(text, "### TC-D07")
+        assert text.count("✅ PASS") == 2
+
+    def test_inline_code_in_triple_backticks_opens_no_fence(self, run, tests_dir):
+        report = f"## TC-D07: Seven\n{result()}\n\n```x``` it said\n\n## TC-D08: E\n{result()}\n"
+        assert run(a_md=report) == 0
+        assert (tests_dir / "alpha.md").read_text(encoding="utf-8").count(TAG) == 2
+
+    @pytest.mark.parametrize(
+        "heading",
+        [
+            "TC-D07 and TC-D08: x",
+            "TC-D07 & TC-D08: x",
+            "TC-D07 + TC-D08: x",
+            "TC-D07 \u2013 TC-D09: x",
+            "TC-D07-TC-D09: x",
+            "TC-D07, TC-D08 and TC-D09: x",
+            "TC-D07 and D08: x",
+            "TC-D07 \u2013 D09",
+        ],
+    )
+    def test_joined_ids_are_refused(self, run, tests_dir, capsys, heading):
+        assert run("--full", a_md=f"## {heading}\n{result()}\n") == 1
+        assert "write every ID in full" in capsys.readouterr().err
+        assert (tests_dir / "alpha.md").read_text(encoding="utf-8") == ALPHA
+
+    @pytest.mark.parametrize(
+        "heading", ["TC-D07: Seven, same as TC-D08", "TC-D07 \u2014 3 rows", "TC-D07 (alpha.md): x"]
+    )
+    def test_other_ids_and_numbers_in_a_title_are_fine(self, run, tests_dir, heading):
+        assert run(a_md=f"## {heading}\n{result()}\n") == 0
+        text = (tests_dir / "alpha.md").read_text(encoding="utf-8")
+        assert text.count(TAG) == 1
+        assert TAG in section(text, "### TC-D07")
+
+    def test_same_file_name_in_two_folders(self, tests_dir, tmp_path, capsys):
+        paths = []
+        for folder, tc, note in (("a", "TC-D07", "First"), ("b", "TC-D08", "Second")):
+            (tmp_path / folder).mkdir()
+            path = tmp_path / folder / "report.md"
+            path.write_text(f"## {tc}: x\n{result()}\n\n## {note} defect\nx\n", encoding="utf-8")
+            paths.append(str(path))
+        args = ["--date", DATE, "--tag", TAG, "--tests-dir", str(tests_dir)]
+        assert qc.main([*paths, *args]) == 0
+        out = capsys.readouterr().out
+        for path, note in zip(paths, ("First", "Second"), strict=True):
+            assert f"Left out of {path} (not a case result):\n  ## {note} defect" in out
+
+    @pytest.mark.parametrize(
+        ("status", "kept"),
+        [("⏭️ SKIP", "⏭️ SKIP"), ("❌ FAIL", "❌ FAIL"), ("⏳ pending", "⏳ pending")],
+    )
+    @pytest.mark.parametrize("spec_first", [True, False])
+    def test_a_report_beats_a_specs_default(self, run, tests_dir, status, kept, spec_first):
+        inputs = {
+            "s_txt": "@alpha.md default PASS whole file\n",
+            "a_md": f"## TC-D07: Seven\n{result(status, 'what the shard saw')}\n",
+        }
+        names = list(inputs) if spec_first else list(reversed(inputs))
+        assert run(**{n: inputs[n] for n in names}) == 0
+        text = (tests_dir / "alpha.md").read_text(encoding="utf-8")
+        seven = section(text, "### TC-D07")
+        assert kept in seven
+        assert "whole file" not in seven
+        assert text.count("whole file") == 2
+
     @pytest.mark.parametrize(
         ("report", "message"),
         [
@@ -293,6 +384,13 @@ class TestReports:
             (f"## TC-D07: Seven\n{result(note='id 1AbC' + 'dE5f' * 8)}\n", "placeholder"),
             (f"## TC-D07: Seven\n{result()}\n```\nopen\n", "code fence never closed"),
             ("# Shard A\nnothing ran\n", "no results found"),
+            (f"## TC-D07: Seven\n{result()}\n```\n## TC-D08: x\n```\n", "inside a code fence"),
+            (f"## TC-D07: Seven\n{result()}\n```\n{result()}\n```\n", "inside a code fence"),
+            (f"## TC-D07: Seven\n{result(note='on 0A' + 'bC3dE' * 3 + 'VA')}\n", "placeholder"),
+            (
+                f"## TC-D07: Seven\n{result(note='c_0a1b2c@group.calendar.google.com')}\n",
+                "placeholder",
+            ),
         ],
     )
     def test_problems_write_nothing(self, run, tests_dir, capsys, report, message):

@@ -29,9 +29,9 @@ Spec (any other extension), one entry per line; blank lines and `#` ignored:
     <TC-IDs> <STATUS> <note>               # one or more IDs, comma-separated
 
   IDs may be ranges with a shared prefix: `TC-D217..TC-D232` or `TC-D217..D232`.
-  STATUS is PASS, FAIL, SKIP, or PARTIAL. A file-level default applies to every
-  TC in that file not listed explicitly; set one only when a shard reported
-  running the whole file.
+  STATUS is PASS, FAIL, SKIP, PARTIAL or pending. A file-level default applies to
+  every TC in that file that no spec line and no report covers; set one only when
+  a shard reported running the whole file.
 
 A case no input reports is printed, so nothing is recorded as run when it wasn't.
 It also gets a `pending` entry in a file that a spec names, and, with --full, in
@@ -39,7 +39,8 @@ every file that a report touches.
 
 Run it once, with every input, on test files that don't have this pass's entries
 yet. An identical re-run adds nothing. If an input changed since, restore the
-test files first: a different entry with the same date and tag is an error.
+test files first: a case that holds an entry of this pass that the inputs don't
+have, word for word, is an error.
 
 Usage:
     uv run python scripts/qa_compile_results.py INPUT [INPUT ...] \
@@ -68,14 +69,24 @@ ID_RE = re.compile(r"^(TC-[A-Z]+)(\d+)([a-z]?)$")
 REPORT_HEAD_RE = re.compile(rf"^##+ ({TC_ID}(?:\s*[/,]\s*{TC_ID})*)(.*)$")
 FILE_HINT_RE = re.compile(r"^\s*\(([\w-]+\.md)\)")
 ANY_HEAD_RE = re.compile(r"^#{1,6} ")
-FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+# A heading that names more cases than REPORT_HEAD_RE read: "/ D08", "..D09", "-09".
+SHORT_ID_RE = re.compile(
+    r"\s*(?:[/,]\s*[A-Z]*\d|\.\.|-\d"
+    r"|(?:[&+\u2013\u2014-]|and\b|to\b|through\b)\s*[A-Z]*\d+[a-z]?\s*(?:[:(]|$))"
+)
+# A fence can open on a list item ("- ```"). Backticks after the opening ones make it
+# inline code instead.
+FENCE_RE = re.compile(r"^\s*((?:(?:[-*+]|\d+[.)])\s+)*)(`{3,}(?=[^`]*$)|~{3,})")
 RESULT_RE = re.compile(
     r"^\*\*Result \((\d{4}-\d{2}-\d{2})\) \W*(PASS|FAIL|PARTIAL|SKIP|pending)\b", re.I
 )
 # What PR #1806's review found copied into the test files: a user's home path, and
-# Drive IDs (25+ characters mixing upper case, lower case and digits).
+# Drive IDs (25+ characters mixing upper case, lower case and digits). A Shared
+# Drive's ID is shorter: 19 characters, starting 0A.
 HOME_RE = re.compile(r"/(?:Users|home)/\w+")
 LONG_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{25,}")
+SHARED_DRIVE_RE = re.compile(r"(?<![\w-])0A[\w-]{17}(?![\w-])")
+CALENDAR_RE = re.compile(r"[\w.+-]+@(?:group|resource|import)\.calendar\.google\.com")
 
 
 class CompileError(Exception):
@@ -116,10 +127,10 @@ def fenced_lines(lines: list[str]) -> tuple[set[int], int | None]:
         m = FENCE_RE.match(line)
         if fence:
             inside.add(i)
-            if m and m.group(1).startswith(fence) and not line.strip().strip(fence[0]):
+            if m and m.group(2).startswith(fence) and not line.strip().strip(fence[0]):
                 fence, opened = "", None
         elif m:
-            fence, opened = m.group(1), i
+            fence, opened = m.group(2), i
             inside.add(i)
     return inside, opened
 
@@ -192,15 +203,31 @@ def parse_spec(path: Path) -> dict[str, dict]:
 
 
 def leaks(block: str) -> list[str]:
-    """Strings a tracked file must not hold: home paths and Drive IDs."""
-    found = HOME_RE.findall(block)
+    """Strings a tracked file must not hold: home paths, Drive IDs and calendar IDs."""
+    found = [s for r in (HOME_RE, SHARED_DRIVE_RE, CALENDAR_RE) for s in r.findall(block)]
     for token in LONG_TOKEN_RE.findall(block):
         if all(re.search(p, token) for p in (r"[A-Z]", r"[a-z]", r"\d")):
             found.append(token)
     return found
 
 
-def parse_report(path: Path, tag: str) -> tuple[list[Entry], list[str], list[str]]:
+def trim(lines: list[str]) -> str:
+    """One entry's text, without the blank lines and rules that follow it."""
+    end = len(lines)
+    while end and lines[end - 1].strip() in ("", "---"):
+        end -= 1
+    return "\n".join(lines[:end]).rstrip()
+
+
+def entry_blocks(section: list[str], tag: str) -> list[str]:
+    """The entries of this pass that a case in a test file already has."""
+    fenced, _ = fenced_lines(section)
+    starts = [i for i, ln in enumerate(section) if i not in fenced and ln.startswith("**Result")]
+    ends = [*starts, len(section)][1:]
+    return [trim(section[a:b]) for a, b in zip(starts, ends, strict=True) if tag in section[a]]
+
+
+def parse_report(path: Path, source: str, tag: str) -> tuple[list[Entry], list[str], list[str]]:
     """(entries, headings whose text was left out, problems) of one shard report."""
     entries: list[Entry] = []
     left_out: list[str] = []
@@ -208,11 +235,16 @@ def parse_report(path: Path, tag: str) -> tuple[list[Entry], list[str], list[str
     lines = split_lines(read_input(path))
     fenced, unclosed = fenced_lines(lines)
     if unclosed is not None:
-        problems.append(f"{path.name}:{unclosed + 1}: code fence never closed")
+        problems.append(f"{source}:{unclosed + 1}: code fence never closed")
+    problems.extend(
+        f"{source}:{i + 1}: inside a code fence, so it would be missed: {lines[i]}"
+        for i in sorted(fenced)
+        if REPORT_HEAD_RE.match(lines[i]) or lines[i].startswith("**Result")
+    )
     heads = [i for i, ln in enumerate(lines) if i not in fenced and ANY_HEAD_RE.match(ln)]
     for n, i in enumerate(heads):
         stop = heads[n + 1] if n + 1 < len(heads) else len(lines)
-        where = f"{path.name}:{i + 1}"
+        where = f"{source}:{i + 1}"
         results = [
             j for j in range(i + 1, stop) if j not in fenced and lines[j].startswith("**Result")
         ]
@@ -224,8 +256,12 @@ def parse_report(path: Path, tag: str) -> tuple[list[Entry], list[str], list[str
                 left_out.append(lines[i])
             continue
         ids, rest = re.findall(TC_ID, m.group(1)), m.group(2)
-        if re.match(r"\s*(?:[/,]\s*(?:TC-|[A-Z]*\d)|\.\.|-\d)", rest):
-            problems.append(f"{where}: write every ID in full: {lines[i]}")
+        # Past the colon is the title, which may mention another case.
+        if SHORT_ID_RE.match(rest) or re.search(TC_ID, rest.partition(":")[0]):
+            problems.append(
+                f"{where}: write every ID in full, with ' / ' between them, "
+                f"and a colon before the title: {lines[i]}"
+            )
             continue
         if any(ln.strip() for ln in lines[i + 1 : results[0]]):
             left_out.append(f"{lines[i]} (the text above its result)")
@@ -233,22 +269,21 @@ def parse_report(path: Path, tag: str) -> tuple[list[Entry], list[str], list[str
         title = rest[hint.end() :] if hint else rest
         for k, start in enumerate(results):
             end = results[k + 1] if k + 1 < len(results) else stop
-            block = "\n".join(lines[start:end]).rstrip().removesuffix("\n---").rstrip()
+            block = trim(lines[start:end])
             first = lines[start]
             r = RESULT_RE.match(first)
             if not r:
-                problems.append(f"{path.name}:{start + 1}: can't read the date and status: {first}")
+                problems.append(f"{source}:{start + 1}: can't read the date and status: {first}")
                 continue
             if tag not in first:
-                problems.append(f"{path.name}:{start + 1}: no {tag!r} on the result's first line")
+                problems.append(f"{source}:{start + 1}: no {tag!r} on the result's first line")
             problems.extend(
-                f"{path.name}:{start + 1}: replace this with a placeholder: {s}"
-                for s in leaks(block)
+                f"{source}:{start + 1}: replace this with a placeholder: {s}" for s in leaks(block)
             )
             status = r.group(2).upper() if r.group(2).lower() != "pending" else "pending"
             entries.extend(
                 Entry(
-                    path.name,
+                    source,
                     tc,
                     title.strip(" :—-"),
                     hint and hint.group(1),
@@ -349,13 +384,26 @@ def make_plan(inputs: list[Path], tests_dir: Path, date: str, tag: str, full: bo
     case_by_id = {id(c): c for cs in cases.values() for c in cs}
     touched: set[str] = set()
     need_pending: set[str] = set()
+    defaults: list[tuple[str, Case, tuple[str, str]]] = []
 
+    def add_spec_entry(source: str, case: Case, status: str, note: str) -> None:
+        block = spec_block(date, tag, status, note)
+        problems.extend(
+            f"{source}: {case.tc}: replace this with a placeholder: {s}" for s in leaks(block)
+        )
+        reported[id(case)].append(
+            Entry(source, case.tc, case.title, case.file, status, date, block)
+        )
+
+    names = Counter(path.name for path in inputs)
     for path in inputs:
+        # Two shards can use one file name in different folders.
+        source = path.name if names[path.name] == 1 else str(path)
         if path.suffix == ".md":
-            entries, left_out[path.name], bad = parse_report(path, tag)
+            entries, left_out[source], bad = parse_report(path, source, tag)
             problems.extend(bad)
             if not entries and not bad:
-                problems.append(f"{path.name}: no results found")
+                problems.append(f"{source}: no results found")
             for entry in entries:
                 case = place(entry, by_id)
                 if isinstance(case, str):
@@ -371,24 +419,23 @@ def make_plan(inputs: list[Path], tests_dir: Path, date: str, tag: str, full: bo
             continue
         for name, section in spec.items():
             if name not in cases:
-                problems.append(f"{path.name}: no test file {name}")
+                problems.append(f"{source}: no test file {name}")
                 continue
             touched.add(name)
             need_pending.add(name)
             unknown = sorted(set(section["entries"]) - {c.tc for c in cases[name]})
             if unknown:
-                problems.append(f"{path.name}: not in {name}: {', '.join(unknown)}")
+                problems.append(f"{source}: not in {name}: {', '.join(unknown)}")
             for case in cases[name]:
-                hit = section["entries"].get(case.tc) or section["default"]
-                if hit:
-                    block = spec_block(date, tag, *hit)
-                    problems.extend(
-                        f"{path.name}: {case.tc}: replace this with a placeholder: {s}"
-                        for s in leaks(block)
-                    )
-                    reported[id(case)].append(
-                        Entry(path.name, case.tc, case.title, name, hit[0], date, block)
-                    )
+                if hit := section["entries"].get(case.tc):
+                    add_spec_entry(source, case, *hit)
+                elif section["default"]:
+                    defaults.append((source, case, section["default"]))
+    # Only once every input is read: what a shard said about a case beats a default.
+    covered = set(reported)
+    for source, case, default in defaults:
+        if id(case) not in covered:
+            add_spec_entry(source, case, *default)
     if full:
         need_pending |= touched
 
@@ -408,33 +455,25 @@ def make_plan(inputs: list[Path], tests_dir: Path, date: str, tag: str, full: bo
         counts = added.setdefault(name, Counter())
         for case in cases[name]:
             section = texts[name][case.start : case.end]
-            mine = [ln for ln in section if ln.startswith("**Result") and tag in ln]
+            mine = entry_blocks(section, tag)
             if not case.blocks:
-                if any("pending" not in ln for ln in mine):
+                if any("pending" not in b.split("\n")[0] for b in mine):
                     continue
                 unreported.setdefault(name, []).append(case.tc)
                 if name in need_pending:
                     note = "not reported by any shard"
                     case.blocks = [spec_block(date, tag, "pending", note)]
-            joined = "\n".join(section) + "\n"
-            new = [b for b in case.blocks if f"{b}\n" not in joined]
-            for block in new:
-                stamp = block[: block.index(")") + 1]
-                clash = [ln for ln in mine if ln.startswith(stamp)]
-                if clash:
-                    problems.append(
-                        f"{name}: {case.tc} already has a different {date_of(stamp)} {tag!r} entry. "
-                        "Restore the test files, then compile from every input at once"
-                    )
+            if case.blocks and any(b not in case.blocks for b in mine):
+                problems.append(
+                    f"{name}: {case.tc} already has a different {tag!r} entry. "
+                    "Restore the test files, then compile from every input at once"
+                )
+            new = [b for b in case.blocks if b not in mine]
             case.blocks = new
             counts.update(status_of(b) for b in new)
     if problems:
         raise CompileError("\n".join(problems))
     return Plan(texts, cases, added, unreported, left_out, several)
-
-
-def date_of(stamp: str) -> str:
-    return stamp[stamp.index("(") + 1 : -1]
 
 
 def status_of(block: str) -> str:

@@ -93,7 +93,7 @@ def test_skips_broken_lines_and_other_records(add_shard):
 
 def test_table_is_in_start_order_with_a_total_and_no_transcript_text(add_shard, tmp_path, capsys):
     add_shard("a1", "Shard B | late", [message("m1", 30, out=1000)])
-    add_shard("a2", "Shard A", [message("m1", 0, out=2000, read=5000)])
+    add_shard("a2", "Shard A", [message("m2", 0, out=2000, read=5000)])
     add_shard("a3", "Empty", [{"type": "user"}])
     assert run(tmp_path, SESSION[:8]) == 0
     out = capsys.readouterr().out
@@ -103,6 +103,19 @@ def test_table_is_in_start_order_with_a_total_and_no_transcript_text(add_shard, 
     assert lines[3].startswith("| Shard B \\| late |")
     assert lines[4] == "| **Total (2)** | 3,002 | 3,000 | 5,000 | 7,001 | 0 | 30 min |"
     assert "SECRET" not in out
+
+
+def test_a_message_in_two_transcripts_counts_once(add_shard, tmp_path, capsys):
+    shared = message("m1", 0, fresh=0, out=1000, tools=["t1"])
+    own = message("m2", 5, fresh=0, out=500, tools=["t2"])
+    forked = message("m3", 10, fresh=0, out=1000, read=1000, tools=["t3"])
+    add_shard("a1", "Shard A", [shared, own])
+    add_shard("a2", "Shard A fork", [shared, forked])
+    assert run(tmp_path, SESSION) == 0
+    lines = capsys.readouterr().out.strip().split("\n")
+    assert lines[2].startswith("| Shard A | 1,500 | 1,500 | 0 | 1,000 | 2 |")
+    assert lines[3].startswith("| Shard A fork | 1,000 | 1,000 | 1,000 | 2,000 | 1 |")
+    assert lines[4].startswith("| **Total (2)** | 2,500 | 2,500 | 1,000 | 2,000 | 3 |")
 
 
 def test_only_filters_by_name_and_a_repeated_session_counts_once(add_shard, tmp_path, capsys):

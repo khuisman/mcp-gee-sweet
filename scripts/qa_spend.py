@@ -8,7 +8,8 @@ size of the shard's context at that stop: it falls when the context is compacted
 and it leaves out every earlier turn's re-read of the context. `tool_uses` and
 `duration_ms` beside it restart each time the shard is resumed with SendMessage.
 So this script reads the shard's own transcript and adds up every API message's
-usage, across resumes and compactions:
+usage, across resumes and compactions. A message that two transcripts share (a forked agent's
+starts with its parent's) counts once, for the shard that started first:
 
   New tokens   input + cache writes + output: what the shard added
   Output       the output part of New tokens
@@ -78,8 +79,13 @@ def shard_name(transcript: Path) -> str:
         return transcript.stem
 
 
-def read_transcript(path: Path) -> Spend | None:
-    """One shard's totals, or None if its transcript has no API message."""
+def read_transcript(path: Path, seen: set[str] | None = None) -> Spend | None:
+    """One shard's totals, or None if its transcript has no API message.
+
+    Messages and tool calls whose ID is in `seen` are left out of the sums, and this
+    shard's are added to it. The peak still covers them: they're in its context.
+    """
+    seen = set() if seen is None else seen
     spend = Spend(shard_name(path))
     # A message is logged once per content block, each time with its usage so far,
     # so the last record of an ID is the one to count.
@@ -107,14 +113,16 @@ def read_transcript(path: Path) -> Spend | None:
                     tools.add(block["id"])
     if not usage:
         return None
-    for u in usage.values():
+    for mid, u in usage.items():
         fresh, written, read = (u.get(k) or 0 for k in INPUT_KEYS)
         out = u.get("output_tokens") or 0
-        spend.new += fresh + written + out
-        spend.output += out
-        spend.cache_reads += read
         spend.peak = max(spend.peak, fresh + written + read + out)
-    spend.tools = len(tools)
+        if mid not in seen:
+            spend.new += fresh + written + out
+            spend.output += out
+            spend.cache_reads += read
+    spend.tools = len(tools - seen)
+    seen |= usage.keys() | tools
     return spend
 
 
@@ -152,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--projects-dir", type=Path, default=Path.home() / ".claude" / "projects")
     args = ap.parse_args(argv)
 
-    shards: list[Spend] = []
+    found: list[tuple[Spend, Path]] = []
     try:
         folders = dict.fromkeys(find_session(args.projects_dir, s) for s in args.sessions)
     except ValueError as e:
@@ -162,12 +170,14 @@ def main(argv: list[str] | None = None) -> int:
         for path in folder.rglob("agent-*.jsonl"):
             spend = read_transcript(path)
             if spend and (args.only is None or args.only.search(spend.name)):
-                shards.append(spend)
-    if not shards:
+                found.append((spend, path))
+    if not found:
         print("!! no shard matches", file=sys.stderr)
         return 1
-    shards.sort(key=lambda s: (s.first is None, s.first and s.first.timestamp(), s.name))
-    print(table(shards))
+    found.sort(key=lambda f: (f[0].first is None, f[0].first and f[0].first.timestamp(), f[0].name))
+    # Read again in start order, so a shared message goes to the shard that started first.
+    seen: set[str] = set()
+    print(table([s for _, path in found if (s := read_transcript(path, seen))]))
     return 0
 
 
