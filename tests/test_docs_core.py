@@ -2189,10 +2189,12 @@ class TestTaskListEmitter:
         insert = next(r for r in requests if "insertText" in r)
         assert "☑" in insert["insertText"]["text"]
 
-    def test_unchecked_item_inserts_ballot_glyph(self):
+    def test_unchecked_item_is_a_native_checkbox_with_no_glyph(self):
         requests, _ = _to_doc_requests("<ul><li>[ ] Todo</li></ul>")
         insert = next(r for r in requests if "insertText" in r)
-        assert "☐" in insert["insertText"]["text"]
+        assert insert["insertText"]["text"] == "Todo\n"
+        bullets = next(r for r in requests if "createParagraphBullets" in r)
+        assert bullets["createParagraphBullets"]["bulletPreset"] == "BULLET_CHECKBOX"
 
     def test_normal_item_no_glyph(self):
         requests, _ = _to_doc_requests("<ul><li>Plain</li></ul>")
@@ -2202,7 +2204,7 @@ class TestTaskListEmitter:
 
     def test_run_style_offset_skips_glyph(self):
         # Bold run inside a checked item — its updateTextStyle range must NOT overlap the glyph.
-        # The glyph is 2 chars (☑ + space) at doc_start; the bold run starts at doc_start + 2.
+        # The glyph is 2 chars (☑ + tab) at doc_start; the bold run starts at doc_start + 2.
         requests, _ = _to_doc_requests("<ul><li>[x] <b>task</b></li></ul>")
         insert = next(r for r in requests if "insertText" in r)
         insert_idx = insert["insertText"]["location"]["index"]  # typically 1
@@ -2213,7 +2215,7 @@ class TestTaskListEmitter:
         ]
         assert len(bold_reqs) == 1
         bold_start = bold_reqs[0]["updateTextStyle"]["range"]["startIndex"]
-        # glyph "☑ " is 2 chars; bold run must start at least 2 chars after insert_idx
+        # the marker "☑\t" is 2 chars; bold run must start at least 2 chars after insert_idx
         assert bold_start >= insert_idx + 2
 
 

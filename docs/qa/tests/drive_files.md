@@ -276,7 +276,9 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 ---
 
-### TC-D249: (retired)
+### TC-D342: (retired)
+
+_Was TC-D249 until #1674, when another case kept that ID._
 
 Retired by #1621: `list_spreadsheets` was removed. `search_files`' `max_results` is covered by TC-D305 (a cap of 1 gives `exhaustive: false`) and TC-D304 (`max_results=1000`); it has no folder fallback to bound. Don't reuse this ID.
 
@@ -343,13 +345,15 @@ Run 1 (kai-oauth), throwaway folder under the Shared Drive.
 
 ---
 
-### TC-D250: (retired)
+### TC-D343: (retired)
+
+_Was TC-D250 until #1674, when another case kept that ID._
 
 Retired by #1621: `list_folders` was removed. `search_files`' `max_results` is covered by TC-D305 and TC-D304; it has no folder fallback to bound. Don't reuse this ID.
 
-**Result (2026-09-12) ✅ PASS** — `list_folders(max_results=2)` returned exactly 1 folder (`mcp-gee-sweet-qa-fixtures`), no error; fallback resolves to the configured `DRIVE_FOLDER_ID` on this deployment (same caveat as TC-D27/TC-D249). Confirmed the tool's own live description text still shows the stale Args wording flagged by code review — same blocking PR finding as TC-D249, not duplicated as a separate issue. `pageSize`-level clamp/boundary behavior is exercised by `tests/drive/test_files.py::TestListFolders` (78-test suite passes).
+**Result (2026-09-12) ✅ PASS** — `list_folders(max_results=2)` returned exactly 1 folder (`mcp-gee-sweet-qa-fixtures`), no error; fallback resolves to the configured `DRIVE_FOLDER_ID` on this deployment (same caveat as TC-D27/TC-D342). Confirmed the tool's own live description text still shows the stale Args wording flagged by code review — same blocking PR finding as TC-D342, not duplicated as a separate issue. `pageSize`-level clamp/boundary behavior is exercised by `tests/drive/test_files.py::TestListFolders` (78-test suite passes).
 
-**Result (2026-09-13) ✅ PASS (re-verification, fix `802b799`)** — same fix commit as TC-D249. Re-ran live post-`/mcp reconnect`: `list_folders(max_results=2)` unchanged behavior (1 folder, no error). Verification rests on the confirmed source diff (`git show`) plus unchanged correct runtime behavior, same reasoning as TC-D249's re-verification note. `tests/drive/test_files.py` (78 tests) passes.
+**Result (2026-09-13) ✅ PASS (re-verification, fix `802b799`)** — same fix commit as TC-D342. Re-ran live post-`/mcp reconnect`: `list_folders(max_results=2)` unchanged behavior (1 folder, no error). Verification rests on the confirmed source diff (`git show`) plus unchanged correct runtime behavior, same reasoning as TC-D342's re-verification note. `tests/drive/test_files.py` (78 tests) passes.
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 1 (kai-oauth).
@@ -2356,15 +2360,18 @@ import_csv_to_sheet; 12k-row import verified at every chunk boundary.
 
 ---
 
-### TC-D324: The grid is sized to exactly the data, not padded to 1000x26 (#1573) ⚠️ requires-oauth ⚠️ local-filesystem
+### TC-D346: The grid is sized to exactly the data, not padded to 1000x26 (#1573) ⚠️ requires-oauth ⚠️ local-filesystem
+
+_Was TC-D324 until #1674, when another case kept that ID._
+
 **Background:** the grid was `max(rows, 1000)` × `max(columns, 26)`. The padding counts against the workbook's 20M-cell limit, so a 1-column file over ~769k rows was refused as 26 cells a row. The grid now matches the data on both axes.
 
 **Setup:** in a scratch directory write `qa-grid-short.csv` as `a,b\n1,2\n`, and `qa-grid-narrow.csv` as a header plus 1500 rows of one column: `(echo h; seq 1 1500) > <scratch>/qa-grid-narrow.csv`.
 
 **Steps**
-1. `import_csv_to_sheet(local_path="<scratch>/qa-grid-short.csv", title="QA TC-D324 short", folder_id={FOLDER_ID})`
+1. `import_csv_to_sheet(local_path="<scratch>/qa-grid-short.csv", title="QA TC-D346 short", folder_id={FOLDER_ID})`
 2. Read the resource `spreadsheet://<step 1's spreadsheetId>/info`
-3. `import_csv_to_sheet(local_path="<scratch>/qa-grid-narrow.csv", title="QA TC-D324 narrow", folder_id={FOLDER_ID})`
+3. `import_csv_to_sheet(local_path="<scratch>/qa-grid-narrow.csv", title="QA TC-D346 narrow", folder_id={FOLDER_ID})`
 4. Read the resource `spreadsheet://<step 3's spreadsheetId>/info`
 5. `get_sheet_data(spreadsheet_id=<step 3's spreadsheetId>, sheet="Sheet1", range="A1499:A1501")`
 
@@ -2384,6 +2391,8 @@ Ran from the `sky` checkout on `mcp-gee-sweet-sky` (OAuth), into the Shared Driv
 Re-ran on `mcp-gee-sweet-sky` after a reconnect, with the fix that routes the rename-and-resize `batchUpdate` through the same rate-limit pause. Step 1: `rows_written: 2`, grid 2 x 2. Step 3: `rows_written: 1501`, grid 1501 x 1. Step 5: `[["1498"],["1499"],["1500"]]`.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Step 1 rows_written=2; step 3 rows_written=1501; step 5 `[["1498"],["1499"],["1500"]]`. Steps 2/4: this client has no MCP resource reader, so gridProperties were read with a read-only `spreadsheets.get` scratch script from Aziz's worktree instead of `spreadsheet://…/info`: short = rowCount 2 / columnCount 2, narrow = rowCount 1501 / columnCount 1.
+
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — `rows_written` 2 and 1501, no error. The info resource gives 2×2 and 1501×1. `A1499:A1501` is `[["1498"],["1499"],["1500"]]`.
 
 ---
 
@@ -2447,15 +2456,18 @@ OAuth (`mcp-gee-sweet-sky`), same folder, after reconnecting to this head. 800,0
 
 ---
 
-### TC-D327: An import that fails before any row lands leaves no spreadsheet behind (#1574) ⚠️ requires-oauth ⚠️ local-filesystem
+### TC-D347: An import that fails before any row lands leaves no spreadsheet behind (#1574) ⚠️ requires-oauth ⚠️ local-filesystem
+
+_Was TC-D327 until #1674, when another case kept that ID._
+
 **Background:** the spreadsheet is created first, then its sheet is renamed and resized, then the rows are written. A failure in the rename or resize raised a raw `HttpError` out of the tool (`Error executing tool ...`) and left an empty spreadsheet in the folder, with no ID to find it by. A file whose every row write Sheets refused returned `failed_ranges` and also left the empty spreadsheet. Now both remove it: deleted, or moved to the trash when the identity can't delete it (a service account that is a Content manager on a Shared Drive). A chunk that may have landed (a 5xx, a timeout) still keeps the spreadsheet and returns `failed_ranges`, which unit tests cover.
 
-**Setup:** in a scratch directory write `qa-1574-ok.csv` as `a,b\n1,2\n`, and `qa-1574-cell.csv` as a single row of one cell of 50,001 characters, over Sheets' 50,000-character cell limit: `python3 -c "print('x' * 50001)" > <scratch>/qa-1574-cell.csv`. One row only: since PR #1615 a refused chunk of several rows is split and resent, so a header row would land on its own and the import would keep the spreadsheet (TC-D329 covers that).
+**Setup:** in a scratch directory write `qa-1574-ok.csv` as `a,b\n1,2\n`, and `qa-1574-cell.csv` as a single row of one cell of 50,001 characters, over Sheets' 50,000-character cell limit: `python3 -c "print('x' * 50001)" > <scratch>/qa-1574-cell.csv`. One row only: since PR #1615 a refused chunk of several rows is split and resent, so a header row would land on its own and the import would keep the spreadsheet (TC-D349 covers that).
 
 **Steps**
-1. `import_csv_to_sheet(local_path="<scratch>/qa-1574-ok.csv", title="QA TC-D327 setup", folder_id={FOLDER_ID}, sheet_name="<101 characters, e.g. 's' repeated 101 times>")`
-2. `import_csv_to_sheet(local_path="<scratch>/qa-1574-cell.csv", title="QA TC-D327 cell", folder_id={FOLDER_ID})`
-3. `search_files(query="QA TC-D327", folder_id={FOLDER_ID})`
+1. `import_csv_to_sheet(local_path="<scratch>/qa-1574-ok.csv", title="QA TC-D347 setup", folder_id={FOLDER_ID}, sheet_name="<101 characters, e.g. 's' repeated 101 times>")`
+2. `import_csv_to_sheet(local_path="<scratch>/qa-1574-cell.csv", title="QA TC-D347 cell", folder_id={FOLDER_ID})`
+3. `search_files(query="QA TC-D347", folder_id={FOLDER_ID})`
 
 **Checks**
 - Step 1 returns a tool result, not a protocol error, whose only key is `error`. It starts `Setting up the sheet failed (`, names Sheets' `The sheet name cannot be greater than 100 characters.` inside the parentheses, and ends `No rows were written, and the new spreadsheet was deleted.`
@@ -2484,6 +2496,8 @@ OAuth (`mcp-gee-sweet-sky`), same folder. **First run, with the old Setup's head
 
 **Result (2026-12-18) ✅ PASS — PR #1930 QA round 1 (Sky) @ c60a64f7**
 OAuth (`mcp-gee-sweet-sky`), same folder, a regression check of the all-refused path with the timeout resend added (a 400 isn't resent, and stays `rejected`). Step 1 returned only `error`: `Setting up the sheet failed (` … `The sheet name cannot be greater than 100 characters.` … `). No rows were written, and the new spreadsheet was deleted.` Step 2 returned only `error`: `The row write was refused (` … `more than the maximum of 50000 characters in a single cell.` … `). No rows were written, and the new spreadsheet was deleted.`, no `failed_ranges`. Both close `">).`. Step 3: `{"files": [], "exhaustive": true}`. `get_file_metadata` on both IDs from the error URLs returned 404 `File not found`.
+
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Steps 1 and 2 each returned only `error`, with the expected start, quoted cause closing `">).`, and ending. Step 3: `{"files": [], "exhaustive": true}`. `get_file_metadata` on both IDs from the error URLs: 404.
 
 ---
 
@@ -2516,13 +2530,16 @@ OAuth (`mcp-gee-sweet-sky`), same folder, after reconnecting to this head (bytes
 
 ---
 
-### TC-D329: One cell over Sheets' 50,000-character limit fails only its own row (PR #1615) ⚠️ requires-oauth ⚠️ local-filesystem
+### TC-D349: One cell over Sheets' 50,000-character limit fails only its own row (PR #1615) ⚠️ requires-oauth ⚠️ local-filesystem
+
+_Was TC-D329 until #1674, when another case kept that ID._
+
 **Background:** Sheets refuses a whole `values.update` with a 400, writing nothing, when any one cell is over 50,000 characters. With chunks of up to 200,000 cells, a 10,000-row one-column file is a single chunk, so one such cell refused every row, and the import deleted the spreadsheet as if nothing could be written (PR #1615 QA round 1). A refused chunk is now split and resent until the refused row stands alone.
 
 **Setup:** `python3 -c "[print('x' * 50001 if r == 9000 else f'row-{r}') for r in range(1, 10001)]" > <scratch>/qa-1577-badcell.csv` (10,000 lines, one column; row 9,000 is 50,001 characters).
 
 **Steps**
-1. `import_csv_to_sheet(local_path="<scratch>/qa-1577-badcell.csv", title="QA TC-D329 bad cell", folder_id={FOLDER_ID})`
+1. `import_csv_to_sheet(local_path="<scratch>/qa-1577-badcell.csv", title="QA TC-D349 bad cell", folder_id={FOLDER_ID})`
 2. `get_sheet_data(spreadsheet_id=<step 1's spreadsheetId>, sheet="Sheet1", range="A8999:A9001")`
 3. `get_sheet_data(spreadsheet_id=<step 1's spreadsheetId>, sheet="Sheet1", range="A10000")`
 
@@ -2542,6 +2559,8 @@ OAuth (`mcp-gee-sweet-sky`), same folder. Step 1 returned `error` (`1 of 14 row-
 
 **Result (2026-12-18) ✅ PASS — PR #1930 QA round 1 (Sky) @ c60a64f7**
 OAuth (`mcp-gee-sweet-sky`), same folder, a regression check of the 400 split with the timeout resend added. Step 1 returned `error` (`1 of 14 row-range write(s) failed. …`, now ending `Writing a failed range's rows again overwrites the same cells, so it can't duplicate rows, even where the failed write landed.`), `spreadsheetId`, `rows_attempted: 10000`, `failed_ranges` of exactly one entry `start_row: 9000, end_row: 9000` naming `more than the maximum of 50000 characters in a single cell`, with no `resend` key, and `written_ranges` exactly `[{1,8999},{9001,10000}]`; spreadsheet kept. Step 2: `[["row-8999"],[],["row-9001"]]`. Step 3: `[["row-10000"]]`. Deleted after.
+
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — One `failed_ranges` entry, row 9000, naming the 50000-character limit; `written_ranges` 1–8999 and 9001–10000; spreadsheet kept. Step 2: `[["row-8999"],[],["row-9001"]]`. Step 3: `[["row-10000"]]`.
 
 ---
 

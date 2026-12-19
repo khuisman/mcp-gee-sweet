@@ -856,7 +856,9 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 ---
 
-### TC-DOC191: `create_paragraph_bullets` — an all-`nesting_level>=1` run renders the correct nested glyph, not the disc (#713) ⚠️ destructive
+### TC-DOC331: `create_paragraph_bullets` — an all-`nesting_level>=1` run renders the correct nested glyph, not the disc (#713) ⚠️ destructive
+
+_Was TC-DOC191 until #1674, when another case kept that ID._
 
 **Background:** issue #713 — `create_paragraph_bullets` (`style.py`) has the same collapse-to-`nestingLevel 0` bug that `emitter.py` had under #439 (fixed in PR #711, covered by `docs_content.md` TC-DOC190). `createParagraphBullets` assigns each covered paragraph `nestingLevel = (its leading-tab count) − (the minimum leading-tab count across the whole call's range)`, so a formed run in which every paragraph sits at `nesting_level >= 1` — no level-0 member to anchor the inference — collapsed entirely to `nestingLevel 0`: the per-level indent was bumped so it *looked* nested, but the rendered glyph was the depth-0 disc (●) instead of the depth-1 circle (○). Reachable either by passing only `nesting_level >= 1` ranges, or when the same-`listId` contiguous-neighbour expansion pulls in only paragraphs already at level >= 1. Fixed by wrapping such a run with a throwaway 0-tab anchor paragraph (`insertText "\n"` at `run_start` → `createParagraphBullets` over the range extended by 1 → `deleteContentRange` the anchor), mirroring `emitter.py`'s #439 fix — the insert (+1) and delete (−1) cancel, so positions outside the run are unaffected.
 
@@ -895,9 +897,13 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Before: one listId, all L0. `create_paragraph_bullets([1,18], nesting_level 1)` → `requests: 8`, no error. Raw: all three L1 in one (new) list, level-1 glyph '○', texts "Alpha\n"/"Beta\n"/"Gamma\n" with no tab/anchor, trailing empty paragraph unlisted. Playwright (tc-doc191.png, URL-verified): three hollow-circle bullets at one indented level.
 
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Throwaway doc. Before: one `listId`, all level 0. `create_paragraph_bullets([1,18], nesting_level 1)` → `requests: 8`, no error. Raw read: all three at level 1 on one new `listId`, its level-1 glyph `○`, text and indices unchanged, trailing empty paragraph unlisted. Playwright (URL-verified): three hollow-circle bullets at one indented level.
+
 ---
 
-### TC-DOC234: `create_paragraph_bullets` sets `nesting_level` absolutely on already-listed paragraphs (#1069) ⚠️ destructive
+### TC-DOC328: `create_paragraph_bullets` sets `nesting_level` absolutely on already-listed paragraphs (#1069) ⚠️ destructive
+
+_Was TC-DOC234 until #1674, when another case kept that ID._
 
 **Background:** issue #1069. `deleteParagraphBullets` leaves a level-N item indented 36pt × N, and `createParagraphBullets` counts that leftover indent as depth on top of the tabs the tool inserts. So on a paragraph that was already a list item, the tool added the requested level to the current one: re-running the same 0/1/2 call gave 0/2/4, and a call naming one paragraph moved its untouched expanded neighbours too. Fixed by zeroing `indentStart`/`indentFirstLine` over each run after its `deleteParagraphBullets` and before the tab inserts, so the tabs alone set the level.
 
@@ -928,6 +934,8 @@ Then: "Flatten Gamma to level 1, then put it back at level 2." Tool calls: `crea
 **Result (2026-10-24) ✅ PASS (PR #1216 round 1, head `5de64c4`, Sky)** — Run on a throwaway doc (created via `create_doc`, trashed afterward) instead of the shared fixture, so no fixture cleanup was needed. All steps as written: the first numbered call gave 0/1/2 on one `listId`; the repeated call gave 0/1/2 (not 0/2/4); the Beta-only call gave 0/1/2 with Gamma kept at 2; flattening Gamma gave 0/1/1, and putting it back gave 0/1/2 (not 3). Every call returned 5 requests and no error. No tab leaked into any `text`, and no paragraph was added: the trailing empty paragraph came from the markdown write and was there before the first call. Extra probes: (a) an emitter-written 0/1/2 list (`- pa` / 4-space `- pb` / 8-space `- pc`), re-bulleting only `pb` at level 1, gave 0/1/2, and a raw `documents().get()` showed the preset indents 36/18, 72/54, 108/90, so the explicit 0pt reset doesn't survive the bullet. (b) `delete_paragraph_bullets` over the three left `pa` with no indent and `pb`/`pc` at 36/36 and 72/72, as the new docstring says. Then `create_paragraph_bullets` on `pb`@1 + `pc`@2 (the #713 anchor path, starting from leftover indent) gave 1/2, with the anchor removed (7 requests), and the same result again on a repeat. (c) A quoted list item (72/54 + `borderLeft`) came out at 36/18 with the border kept; that's the pre-existing #1090, not this PR. `get_doc_as_markdown` still printed the `>`. Note for the next run: this markdown parser needs 4-space list nesting, and a 2-space nested item is written flat at level 0, quoted or not.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard D on `mcp-gee-sweet-ash`** — Throwaway doc. First numbered call → 0/1/2 on one listId; the repeat stays 0/1/2 (indents 36/72/108, not doubled); Beta-only → 0/1/2 with Gamma kept at 2; flattening Gamma → 0/1/1, back to 2 → 0/1/2. Every call returned `requests: 5` and no error, with one shared listId each time, no leaked tab and no extra paragraph. Intermediate states read through a raw `documents().get()`, the last two through `get_doc_structure`.
+
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Throwaway doc. Levels 0/1/2 after the first call's repeat and after the Beta-only call, 0/1/1 after flattening Gamma, 0/1/2 after putting it back. The levels right after the first call weren't read separately. Every call returned `requests: 5` with no error, and each read showed one shared `listId`, no leaked tab and no extra paragraph.
 
 ---
 Cleanup: run folder QA-orn-D-2026-11-08 trashed (not permanent), along with every doc in it. No case failed, so nothing was kept. The fixture doc was only read. Totals: 31 PASS, 0 FAIL, 0 PARTIAL, 0 SKIP.
@@ -1481,12 +1489,14 @@ Raw reads from a fresh interpreter, each paragraph's `namedStyleType` included. 
 
 ## A table cell border needs a color and a width (#1789)
 
-### TC-DOC300: `style_doc_table_cells` and `apply_theme` refuse a border with no color or no width, naming the key; the borderless recipe still applies ⚠️ destructive
+### TC-DOC330: `style_doc_table_cells` and `apply_theme` refuse a border with no color or no width, naming the key; the borderless recipe still applies ⚠️ destructive
+
+_Was TC-DOC300 until #1674, when another case kept that ID._
 
 **Background:** #1789. Docs refuses a table cell border with no color as "transparent" ("To hide a table cell border, make its width 0"), even at width 0, and one with no width as "Unsupported dimension unit:UNIT_UNSPECIFIED" (both checked live). Neither error names the key that's missing. Both tools now refuse such a border before any request, naming the edges and the key. Read cell styles from a fresh interpreter with a raw `documents().get()`.
 
 **Steps**
-1. `create_doc(title="TC-DOC300", folder_id={FOLDER_ID}, content="<p>x</p>")` → `{DOC}`; `insert_doc_table(doc_id={DOC}, index=2, rows=2, columns=2)` → `{T}` (its `tableStartIndex`). Raw read.
+1. `create_doc(title="TC-DOC330", folder_id={FOLDER_ID}, content="<p>x</p>")` → `{DOC}`; `insert_doc_table(doc_id={DOC}, index=2, rows=2, columns=2)` → `{T}` (its `tableStartIndex`). Raw read.
 2. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 0, "column_index": 0, "border_width": 0, "padding_top": 0, "padding_right": 0, "padding_bottom": 0, "padding_left": 0}])`
 3. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 0, "column_index": 0, "border_color": {"red": 0, "green": 0, "blue": 1}, "border_width": 1}, {"row_index": 1, "column_index": 0, "border_color": {"red": 0, "green": 0, "blue": 1}}])`
 4. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 0, "column_index": 0, "border_bottom": {"width": 2}}])`
@@ -1517,6 +1527,8 @@ Steps 2–5 each returned `{"error"}` alone with the expected wording: step 2 `c
 Steps 2–5 returned the same `{"error"}` texts as round 1, and step 6 read every cell at its step-1 style, with HEADING_1 at 20pt. Step 7: `requests: 1`, cell [0,0] four blue borders at width 0 and paddings 0. Step 8: all three calls returned `{"error"}` alone, the first `cells[0]: ... with no color: give border_color, ...`, the second `cells[0]: ... with no width: give border_width, ...`, the third `theme['table']: ... with no color: give border_color, ...`. Before step 9's read, an extra probe ran: `style_doc_table_cells` on cell [1,1] with a red 2pt uniform border and `border_bottom: {"color": null, "width": null}` returned `requests: 1`. In step 9's read, [1,1]'s four borders are red at 2pt, the bottom included, so a null per-edge field fell back to the uniform value. Every other change from step 7 is the shared edge of that probe: [0,1]'s bottom and [1,0]'s right. No border is black, and none is at width 0 apart from [0,0]'s step-7 ones. Doc trashed.
 
 **Result (2026-12-06) ✅ PASS — ankylosaurus release pass, #1789 (merged 2aa0726c after the commit the shards tested) checked by Aziz @ 8f78474e, the release commit, a throwaway stdio server from its source, service account; raw `documents().get()` from a fresh interpreter on the same source** — Step 1: table at index 3, every cell paddings 5pt, no borders; HEADING_1 20pt. Step 2: `{"error"}` alone, `cells[0]: the top, right, bottom and left borders would be sent with no color: give border_color, …`, no "make its width 0". Step 3: `{"error"}` alone, `cells[1]: … with no width: give border_width, …`. Step 4: `{"error"}` alone, `cells[0]: the bottom border would be sent with no color: …`. Step 5: `{"error"}` alone, `theme['table']: … with no color: give border_color, …`. Step 6: every cell's style identical to step 1, HEADING_1 still 20pt. Step 7: `requests: 1`; cell [0,0] has all four borders `"width": {"unit": "PT"}`, `rgbColor {"blue": 1}`, and its four paddings `{"unit": "PT"}` (the neighbours [0,1] and [1,0] show the shared edge in blue, as a Docs shared border reads). Step 8: three `{"error"}`-alone results, naming `with no color: give border_color`, `with no width: give border_width`, and `theme['table']: ` + `with no color: give border_color`. Step 9: every cell identical to step 7, [1,1] still borderless. Doc trashed.
+
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Table at index 3. Steps 2–5 and step 8's three calls each returned `{"error"}` alone with the expected wording. Raw read after all seven: identical to step 1's, same `revisionId`, HEADING_1 still 20pt. Step 7, run after step 8: `requests: 1`; cell [0,0] has four blue borders at width 0 and four paddings at 0.
 
 ---
 

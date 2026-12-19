@@ -511,7 +511,9 @@ The same `{"error"}` text as round 1. `list_permissions` afterward showed only t
 
 ---
 
-### TC-D328: `send_notification` schema admits only `true` (#1181)
+### TC-D348: `send_notification` schema admits only `true` (#1181)
+
+_Was TC-D328 until #1674, when another case kept that ID._
 
 **Prompt**
 > List the server's tools and read `transfer_ownership`'s input schema; then call `transfer_ownership(file_id="fakefileid999", new_owner_email="qa-nonexistent-placeholder@example.com", send_notification=false)`.
@@ -530,6 +532,8 @@ Listed schema: `send_notification` = `{"const": true, "default": true, "title": 
 The schema is unchanged (`const: true`). `send_notification=false` → `literal_error` naming `send_notification`, with no Drive request; omitted → Drive's 404.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — schema `{"const": true, "default": true, "type": "boolean"}`; `false` → validation error `Input should be True [type=literal_error]` naming send_notification, no Drive 404; omitted → Drive 404 (D235).
+
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Listed schema: `{"const": true, "default": true, "type": "boolean"}`. `false` → `literal_error` naming `send_notification`, no Drive 404. Omitted → Drive's 404.
 
 ---
 

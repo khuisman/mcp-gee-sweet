@@ -114,10 +114,20 @@ Three gaps were kept **as documented limitations, not implementation shortcuts**
   An AST built by the write side has no number and renders `1.`. Writing a resumed list back
   still restarts it at 1 when a paragraph interrupts it, because the write side ignores a list's
   start number (#1118).
-- **Checkbox state**: the write side has no `BULLET_CHECKBOX` preset — it prepends a literal
-  `"☑ "`/`"☐ "` glyph to the item's own text (see emitter.py's comment on this). Read-back
-  detects that exact prefix on the item's first run and strips it back off, setting
-  `BulletItem.checked` — a direct inverse, not a new convention.
+- **Checkbox state**: an item can be a task item in three ways.
+  - A native checklist item (#1280), whose list level has `glyphType: GLYPH_TYPE_UNSPECIFIED`.
+    The Docs API returns the same JSON for an open and a checked box (checked live), but Drive's
+    `text/markdown` export writes `- [ ]` or `- [x]`. So for a document with a checklist,
+    `get_doc_as_markdown` also reads that export and takes only the states from it, pairing them
+    with the items in document order, across every tab. A list from Drive's HTML import has the same
+    glyph type, but no `glyphFormat`, so it isn't taken for a checklist. The `revisionId` is read
+    again after the export (the whole text, for someone who can't edit the Doc and so gets no
+    `revisionId`): after an edit in between, both are read once more. If the counts differ, the
+    export fails or the Doc changes again, every box reads as open and the result carries a `checkbox_note`.
+  - The write side's stand-in for a checked item: an unbulleted paragraph at a list level's
+    hanging indent that opens with `☑` and a tab.
+  - A literal `"☑ "`/`"☐ "` at the start of a list item's text: a numbered task item, or any
+    task item written before #1280. Read-back strips it.
 - **Blockquote depth**: emitter.py's `_blockquote_style_request` writes a specific
   `indentStart` (36pt × depth) + `borderLeft`. Read-back requires *both* to be present
   (`borderLeft` alone signals "this was our blockquote styling"; `indentStart` alone is

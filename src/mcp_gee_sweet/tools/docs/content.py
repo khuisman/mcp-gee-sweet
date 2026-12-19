@@ -46,9 +46,10 @@ through `regex_search.search_regex`, a child process killed at `REGEX_TIMEOUT_SE
 (#1847): never on the loop or in a thread, since a match holds the GIL. A literal query past
 `_LITERAL_SEARCH_WORK_LIMIT` runs there too, reading the query as text (#1867),
 sharing `_MAX_REGEX_SEARCHES`. The wait for the
-child is in an anyio thread, at most `_MAX_REGEX_SEARCHES` at once, that wait
-itself bounded by `_SEARCH_SLOT_WAIT_SECONDS` (#1907), never in the default
-executor Google API calls use. `regex_search.py` is run by path, isolated (`-I`), so it
+child is in an anyio thread, never in the default executor Google API calls use, at
+most `_MAX_REGEX_SEARCHES` at once. The wait for one of those slots is bounded by
+`_SEARCH_SLOT_WAIT_SECONDS` (#1907), which must stay longer than the child's limit, or
+a search queued behind stopped ones gives up just before a slot frees (#1941). `regex_search.py` is run by path, isolated (`-I`), so it
 imports only the standard library. `get_doc_structure` and `find_in_doc` read with `includeTabsContent=True` and never
 drop a tab silently (#1203): `get_doc_structure` maps one tab (`tabs.select_tab`) and
 reports the rest with `tabs.tab_report`; `find_in_doc` searches every tab unless
@@ -344,8 +345,10 @@ def _regex_limiter() -> anyio.CapacityLimiter:
 # (#1907): without a limit, two searches that keep hitting the child's time
 # limit can hold both slots for as long as they keep coming, and every other
 # search waits behind them — before #1886 a large literal search ran in
-# process, in milliseconds.
-_SEARCH_SLOT_WAIT_SECONDS = REGEX_TIMEOUT_SECONDS
+# process, in milliseconds. The margin over the child's limit covers killing
+# and reaping a stopped child, which happens before its slot frees: with equal
+# limits, a search queued behind two stopped ones gave up just short (#1941).
+_SEARCH_SLOT_WAIT_SECONDS = REGEX_TIMEOUT_SECONDS + 1.0
 
 
 async def _search_regex_in_child(
@@ -1789,7 +1792,7 @@ def _walk_headings_and_anchor_runs(
             if is_heading and heading_id:
                 # A list item's stand-in (#1118) has its number in the heading's text.
                 text = "".join(text_parts)
-                text = text[literal_marker_length(para, text) :]
+                text = text[literal_marker_length(para) :]
                 headings.append((text.strip(), heading_id))
         elif "table" in elem:
             for row in elem["table"].get("tableRows", []):
@@ -2680,12 +2683,13 @@ def register(tool):
 
             Returns {"error": ...} when tab_id names no tab of the document, when
             query is an invalid regex, when the Docs API call fails (e.g. doc_id
-            doesn't exist), or when the search runs longer than 5 seconds. The
-            time limit covers every regex search, a literal search with a
-            long query or a large document, and the wait for a free search
-            slot when the server is busy with other searches. Raises
-            ValueError if the response exceeds a safety cap (set by the server's
-            MAX_TOOL_RESPONSE_CHARS) and local_path is not set: lower
+            doesn't exist), when the search runs longer than 5 seconds, or when
+            no search slot frees up within 6 seconds because the server is busy
+            with other searches. Both limits cover every regex search and a
+            literal search with a long query or a large document. Each is
+            counted separately, so such a search can take about 11 seconds in
+            total. Raises ValueError if the response exceeds a safety cap (set by
+            the server's MAX_TOOL_RESPONSE_CHARS) and local_path is not set: lower
             max_results, or pass local_path.
         """
         if local_path:
