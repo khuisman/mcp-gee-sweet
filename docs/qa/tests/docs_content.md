@@ -6866,6 +6866,8 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — No error. Raw read: unbordered empty separator between each listed pair, none inside "Same quote" or between List one A/B. Only "Quote one" has spaceAbove 8; spaceBelow 8 on all eight listed paragraphs; Quoted H1 HEADING_1 + borderLeft, no own spacing; List one A/B share a listId, List two A differs. "Same quote, first" carries spaceBelow 10 (the #1382 paragraph gap), not 8. Stale wording: "Same quote, first has no spaceBelow" predates #1382's 10pt paragraph gap, which is intended. Playwright (URL-verified, tc-doc230.png): separate bars with gaps, one bar for the same quote, separate inner and list bars, Quoted H1's gap visibly larger.
 
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Scratch doc made with `create_doc` from step 1's HTML. Raw read: an unbordered empty paragraph at each of the six listed places and nowhere else between quotes; only "Quote one" has `spaceAbove` 8; `spaceBelow` 8 on the eight listed paragraphs; "Quoted H1" is HEADING_1 with a border and no spacing of its own; the list IDs are as listed. "Same quote, first" has `spaceBelow` 10, the intended #1382 paragraph gap (the check's wording predates it). Playwright (URL-verified): separate bars with gaps, one unbroken bar for "Same quote", and a larger gap above "Quoted H1".
+
 ---
 
 ### TC-DOC231: Consecutive code blocks and consecutive tables stay separate ⚠️ destructive
@@ -8553,6 +8555,8 @@ print(len(reqs), 'links set')
 - **Playwright** (URL-verified, tc-doc291.png): the refused targets are plain text, and phone, ok and "pa" render as links.
 
 The observation-only click on `js` was not done, since the driver can't click a text run.
+
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Part A: `dropped_links` exactly as listed; only `phone` and `ok` are linked, and the image has no link. Part B: all ten refused calls returned the expected `{"error"}`, and the raw read afterward was identical, `revisionId` included. Step 5 linked characters 1–3 to `https://www.example.com/x`. Part C: `7 links set`; the export has `js`, `data` and `padded` as plain lines, a bare image, and no `javascript` or `vbscript`. Part D: the body is `<p>click vbscript:msgbox <a href="https://example.com/ok">ok</a></p>`. Playwright (URL-verified): `phone`, `ok` and "pa" render as links and the rest as plain text, except `nbsp`, which Docs' link chip covered (the raw read shows it has no link). The observation-only click on `js` wasn't done.
 
 ### TC-DOC294: A container inside an open block keeps every piece of text in its own block (#1699) ⚠️ destructive
 

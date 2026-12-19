@@ -2392,6 +2392,8 @@ Re-ran on `mcp-gee-sweet-sky` after a reconnect, with the fix that routes the re
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Step 1 rows_written=2; step 3 rows_written=1501; step 5 `[["1498"],["1499"],["1500"]]`. Steps 2/4: this client has no MCP resource reader, so gridProperties were read with a read-only `spreadsheets.get` scratch script from Aziz's worktree instead of `spreadsheet://…/info`: short = rowCount 2 / columnCount 2, narrow = rowCount 1501 / columnCount 1.
 
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — `rows_written` 2 and 1501, no error. The info resource gives 2×2 and 1501×1. `A1499:A1501` is `[["1498"],["1499"],["1500"]]`.
+
 ---
 
 ### TC-D325: A CSV wider than Sheets' 18,278 columns returns an error, creating nothing (#1573) ⚠️ local-filesystem
@@ -2495,6 +2497,8 @@ OAuth (`mcp-gee-sweet-sky`), same folder. **First run, with the old Setup's head
 **Result (2026-12-18) ✅ PASS — PR #1930 QA round 1 (Sky) @ c60a64f7**
 OAuth (`mcp-gee-sweet-sky`), same folder, a regression check of the all-refused path with the timeout resend added (a 400 isn't resent, and stays `rejected`). Step 1 returned only `error`: `Setting up the sheet failed (` … `The sheet name cannot be greater than 100 characters.` … `). No rows were written, and the new spreadsheet was deleted.` Step 2 returned only `error`: `The row write was refused (` … `more than the maximum of 50000 characters in a single cell.` … `). No rows were written, and the new spreadsheet was deleted.`, no `failed_ranges`. Both close `">).`. Step 3: `{"files": [], "exhaustive": true}`. `get_file_metadata` on both IDs from the error URLs returned 404 `File not found`.
 
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Steps 1 and 2 each returned only `error`, with the expected start, quoted cause closing `">).`, and ending. Step 3: `{"files": [], "exhaustive": true}`. `get_file_metadata` on both IDs from the error URLs: 404.
+
 ---
 
 ### TC-D328: A CSV of long cells goes in requests small enough to finish, and lands every row (#1577) ⚠️ requires-oauth ⚠️ local-filesystem
@@ -2555,6 +2559,8 @@ OAuth (`mcp-gee-sweet-sky`), same folder. Step 1 returned `error` (`1 of 14 row-
 
 **Result (2026-12-18) ✅ PASS — PR #1930 QA round 1 (Sky) @ c60a64f7**
 OAuth (`mcp-gee-sweet-sky`), same folder, a regression check of the 400 split with the timeout resend added. Step 1 returned `error` (`1 of 14 row-range write(s) failed. …`, now ending `Writing a failed range's rows again overwrites the same cells, so it can't duplicate rows, even where the failed write landed.`), `spreadsheetId`, `rows_attempted: 10000`, `failed_ranges` of exactly one entry `start_row: 9000, end_row: 9000` naming `more than the maximum of 50000 characters in a single cell`, with no `resend` key, and `written_ranges` exactly `[{1,8999},{9001,10000}]`; spreadsheet kept. Step 2: `[["row-8999"],[],["row-9001"]]`. Step 3: `[["row-10000"]]`. Deleted after.
+
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — One `failed_ranges` entry, row 9000, naming the 50000-character limit; `written_ranges` 1–8999 and 9001–10000; spreadsheet kept. Step 2: `[["row-8999"],[],["row-9001"]]`. Step 3: `[["row-10000"]]`.
 
 ---
 

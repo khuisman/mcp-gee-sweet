@@ -505,6 +505,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"A8:B10": [["hello","world"],[],[]]}` → updatedRange `Sales!A8:B10`, updatedCells 6. Re-read A7:D12: row 8 hello/world, A9 (was "Batch2") and A10 blank, no appended duplicate row.
 
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — On a copy of the fixture spreadsheet, with A9:B10 filled first: `updatedRange` `Sales!A8:B10`, 6 cells. Re-read: row 8 is `hello`/`world`, rows 9 and 10 are blank, and nothing was appended.
+
 ---
 
 ### TC-W42: Malformed range key returns a clean error, not a raw exception (issue #757)

@@ -533,6 +533,8 @@ The schema is unchanged (`const: true`). `send_notification=false` → `literal_
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — schema `{"const": true, "default": true, "type": "boolean"}`; `false` → validation error `Input should be True [type=literal_error]` naming send_notification, no Drive 404; omitted → Drive 404 (D235).
 
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Listed schema: `{"const": true, "default": true, "type": "boolean"}`. `false` → `literal_error` naming `send_notification`, no Drive 404. Omitted → Drive's 404.
+
 ---
 
 ### TC-D329: Transfer between two personal accounts returns a clear error (#1181) ⚠️ requires-oauth

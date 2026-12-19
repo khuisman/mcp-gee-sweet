@@ -3040,8 +3040,11 @@ revision separate (#814), so the diff below uses one.
    ![logo](https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png)
    ````
    Then `list_revisions(file_id="<rev-id>")` and take the last `revisionId` as R.
-2. `upload_file(name="qa-959-diff.md", source_format="markdown", convert_to_doc=True,
-   content="# Notes\n\nIntro with **bold** text.\n\n## Next\n\nClosing paragraph.\n")`.
+2. Write a local `qa-959-diff.md` holding
+   `# Notes\n\nIntro with **bold** text.\n\n## Next\n\nClosing paragraph.\n`, then
+   `upload_local_file(local_path="<scratch>/qa-959-diff.md", parent_folder_id={FOLDER_ID}, convert=True)`.
+   It has to be a Drive import: since #1102 `upload_file` writes the content after creating an
+   empty Doc, so its first revision is empty.
    Then `find_in_doc(doc_id="<diff-id>", query="Intro with")` and
    `insert_doc_text(doc_id="<diff-id>", insertions=[{"index": <start_index + 6>, "text": "EDITED "}])`.
 3. Wait about a minute, then `list_revisions(file_id="<diff-id>")`: A is the first revision
@@ -3076,6 +3079,8 @@ revision separate (#814), so the diff below uses one.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — `qa-959-rev` revisions 1,5 (R=5). Call 1 returned revisionId, modifiedTime, markdown, no `images` key; markdown has the heading, bold/italic, `` `inline code` ``, fenced code, `> ` quote, numbered list, both task items, the table and `![](image:sha256-9237fdb37f9592f6)` (same hash as earlier passes). Call 2 matches call 1 byte for byte except the image line. Calls 3/4 as written: `qa-959-diff.md` via `upload_file(markdown, convert_to_doc)` listed revisions 1 and 4 (the content write merged into the edit), and revision 1 exports as `"\n"` (the empty Doc before content), so the diff isn't one line — stale setup, since #1102 `upload_file` Markdown is written by create_doc's path, not a Drive import. Re-ran calls 3/4 on a real Drive-import Doc (`upload_local_file(convert=True)` of the same .md, same EDITED insert): revisions 1 and 2 differ in exactly one line, `Intro with` → `Intro EDITED with`. Call 5 `search_files("export_revision temp")` → `[]`.
+
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — `qa-959-rev` has revisions 1 and 5; R=5. Call 1 has every listed construct, the image as `![](image:sha256-9237fdb37f9592f6)`, and no `images` key; call 2 matches except the image line. Setup 2 as it was written (`upload_file`) still gives a first revision that exports as `"\n"`, as on 2026-12-05, so it now uses `upload_local_file(convert=True)`: revisions 1 and 2 then differ in exactly one line, `Intro with` → `Intro EDITED with`. Call 5: no files.
 
 ---
 
@@ -4155,6 +4160,8 @@ Trash each `{FOLDER_ID}` with its contents, then `rm -rf /tmp/qa-304`.
 **Result (2026-12-06) ✅ PASS — PR #1800 QA round 2, head `2e69dd6b` (4 at once, anyio task group), via `mcp-gee-sweet-kit` (OAuth) on the Shared Drive.** All three runs, each into a fresh folder: call 1 uploaded all 24, with `failed` and `skipped_unverified` empty, in 47.2 s, 44.2 s and 46.4 s. These ran alongside TC-D331's 1,005-file upload on the same server. At +60 s all 72 Sheets read `2023-01-01T08:00:00.000Z`, and each call 3 planned all 24 `skip` "in sync".
 
 **Result (2026-12-06) ✅ PASS — ankylosaurus release pass, Kit's update for #1416 checked by Aziz @ bf953110, a throwaway stdio server from that source, service account on the Shared Drive; local files under the job's scratch dir instead of /tmp** — 24 CSVs (21 `rowNN.csv` + `報告書.csv`, `データ.csv`, `表格.csv`), mtime 2023-01-01 local. Three runs, each into a fresh folder: call 1 took 47 s, 49 s, 47 s (well under a minute, as the updated case expects), 24 in `uploaded` each time, `failed` and `skipped_unverified` empty. Call 2 (after 65 s, `refresh_cache` + `list_files`): 24 Google Sheets each run, none named `.csv`, every `modified_time` `2023-01-01T08:00:00.000Z`. Call 3 (bidirectional dry run): 24 actions, all `skip` "in sync". 72 Sheets, none drifted. Folders trashed. (A first attempt stopped after run 1's call 1, 24 uploaded in 56 s, on a harness parsing mistake; its folder was trashed and the case run again in full.)
+
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Local files under the job's scratch folder instead of `/tmp`. Three runs, each into a fresh folder: 24 in `uploaded`, `failed` and `skipped_unverified` empty. All 72 Sheets have no `.csv` in their names and read `2023-01-01T08:00:00.000Z` (run 1 through `list_files`, runs 2 and 3 through a raw Drive listing). Each call 3 planned 24 `skip` "in sync". Call times weren't measured.
 
 ### TC-D331: A large `upload_local_folder` finishes through the client, and a failed file is logged (#1416) ⚠️ local-filesystem
 
