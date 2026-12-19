@@ -390,7 +390,7 @@ How a release pass's shard reports get into `docs/qa/tests/*.md`. `scripts/qa_co
 
 ```
 ## <TC-ID>: <the case's title, copied from its heading>
-**Result (<YYYY-MM-DD>) ✅ PASS|❌ FAIL|⚠️ PARTIAL|⏭️ SKIP — <tag>, shard <X> on `<prefix>`** — <what was observed>
+**Result (<YYYY-MM-DD>) ✅ PASS|❌ FAIL|⚠️ PARTIAL|⏭️ SKIP|⏳ pending — <tag>, shard <X> on `<prefix>`** — <what was observed>
 ```
 
 - The tag goes on the first line of every result, a SKIP included.
@@ -403,11 +403,11 @@ How a release pass's shard reports get into `docs/qa/tests/*.md`. `scripts/qa_co
 
 1. Dry run, with every report in one command: `uv run python scripts/qa_compile_results.py <report.md> [<report.md> ...] --date <YYYY-MM-DD> --tag "<tag>" --dry-run`. Add `--full` when every file the reports touch was run in full: a case no shard reported then gets a `pending` entry. Without it, such cases are only printed.
 2. If it lists problems, nothing was written. Fix the reports and repeat. Don't change what a report says was observed.
-3. Read what it prints: cases not reported, cases with more than one result, and headings left out. A finding left out this way still needs a home (an issue or the run file).
+3. Read what it prints: cases not reported, cases with more than one result, and headings left out. A finding left out this way still needs a home (an issue or the run file). After step 4, read the diff for shard notes that weren't under their own heading.
 4. Run it without `--dry-run`, then run the same command again. The second run must add 0 entries.
 5. `git diff --numstat -- docs/qa/tests` must show 0 in its second column (deleted lines).
 
-To compile again after a report changes, restore the test files first (`git restore docs/qa/tests`, only while the pass's results are the sole uncommitted change there), then compile from every report at once.
+To compile again after a report changes or a case is re-checked, put the test files back to how they were before this pass's first compile, then compile from every report at once, the new one included. While the results are uncommitted and are the only change there, that's `git restore docs/qa/tests`. Once they're committed, it's `git restore --source=<the commit before the first compile commit> docs/qa/tests`. If anything else has changed those files since that commit (`git log <that commit>..HEAD -- docs/qa/tests`), stop and ask the user: the restore would drop it.
 
 The summary table it prints goes into `docs/qa/results/<YYYY-MM-DD>.md`. It counts entries, so a case with two kept results counts twice; say so there if any do.
 
