@@ -3716,6 +3716,25 @@ def _has_cell_alignment(tables: list[Table]) -> bool:
     )
 
 
+def _column_width_request(table_start: int, column_index: int, width_pt: float | None) -> dict:
+    """The updateTableColumnProperties request that fixes one column at `width_pt`
+    points, or, for None, makes it evenly distributed."""
+    properties: dict = {"widthType": "EVENLY_DISTRIBUTED"}
+    if width_pt is not None:
+        properties = {
+            "widthType": "FIXED_WIDTH",
+            "width": {"magnitude": width_pt, "unit": "PT"},
+        }
+    return {
+        "updateTableColumnProperties": {
+            "tableStartLocation": {"index": table_start},
+            "columnIndices": [column_index],
+            "tableColumnProperties": properties,
+            "fields": "width,widthType",
+        }
+    }
+
+
 def _build_width_requests(live_doc: dict, ast_tables: list[Table]) -> list[dict]:
     """Build updateTableColumnProperties requests for tables with col_widths. A quoted
     table's widths go on the table inside its wrapper (#1122), not on the wrapper."""
@@ -3744,19 +3763,7 @@ def _build_width_requests(live_doc: dict, ast_tables: list[Table]) -> list[dict]
         for col_idx, width_pt in enumerate(ast_table.col_widths[:num_cols]):
             if width_pt is None:
                 continue
-            requests.append(
-                {
-                    "updateTableColumnProperties": {
-                        "tableStartLocation": {"index": table_start},
-                        "columnIndices": [col_idx],
-                        "tableColumnProperties": {
-                            "widthType": "FIXED_WIDTH",
-                            "width": {"magnitude": width_pt, "unit": "PT"},
-                        },
-                        "fields": "width,widthType",
-                    }
-                }
-            )
+            requests.append(_column_width_request(table_start, col_idx, width_pt))
 
     return requests
 
