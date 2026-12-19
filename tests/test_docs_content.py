@@ -2332,7 +2332,9 @@ class TestToDocRequestsMarkdown:
     async def test_markdown_task_list_unchecked(self):
         requests, _ = _to_doc_requests("- [ ] Todo\n", "markdown")
         insert = next(r for r in requests if "insertText" in r)
-        assert "☐" in insert["insertText"]["text"]
+        assert insert["insertText"]["text"] == "Todo\n"
+        bullets = next(r for r in requests if "createParagraphBullets" in r)
+        assert bullets["createParagraphBullets"]["bulletPreset"] == "BULLET_CHECKBOX"
 
     async def test_markdown_fenced_code_emits_font_family(self):
         requests, _ = _to_doc_requests("```\nx = 1\n```\n", "markdown")

@@ -1480,8 +1480,9 @@ Run 2 (ash).
 > "Write this markdown to doc {DOC_ID} using content_format='markdown': `- [x] Done item\n- [ ] Pending item\n- Plain item\n`"
 
 **Checks**
-- Doc contains `☑ Done item` and `☐ Pending item` as bullet items
-- Plain item has no checkbox glyph
+- "Done item" is an unbulleted paragraph reading `☑`, a tab, `Done item` (#1280)
+- "Pending item" is a list item whose text has no glyph, and "Plain item" is a list item in a different `listId`
+- `get_doc_as_markdown` returns the prompt's three items, states included
 
 **Cleanup:** write fixture content back
 
@@ -1501,6 +1502,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — Bullets "☑ Done item", "☐ Pending item", "Plain item" (no glyph), all on one listId, nestingLevel 0.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — "☑ Done item", "☐ Pending item", "Plain item" (no glyph), all bullets on one listId. (Runs report bold:null here, so the case's note that Docs bolds list runs is stale.)
+
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** Same content through `create_doc` into a throwaway doc, not `{DOC_ID}`. "Done item" is unbulleted `☑`, tab, text; "Pending item" and "Plain item" are list items with no glyph, in different `listId`s. The export returns the three items with their states.
 
 ---
 
@@ -1574,7 +1577,7 @@ Run 2 (ash).
 
 **Checks**
 - `docId` and `web_link` returned with no `error`
-- `get_doc_structure` shows HEADING_1 "QA Test Document", paragraphs with bold/italic runs, bullet items with `☑` and `☐` glyphs, and a table (Col A/Col B, one/two)
+- `get_doc_structure` shows HEADING_1 "QA Test Document", paragraphs with bold/italic runs, a `☑`-and-tab paragraph for the checked task, a list item with no glyph for the open one (a native checkbox, #1280), and a table (Col A/Col B, one/two)
 - 🔍 Visual check in Google Docs: heading, bold/italic text, task checkboxes, and table all render correctly
 
 **Cleanup:** delete the created doc
@@ -1597,6 +1600,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — create_doc_from_file(tc-d195-create-doc.md, run folder): docId + web_link, no error. Structure: HEADING_1 "QA Test Document"; "bold" bold:true and "italic" italic:true runs; "☑ Task complete"/"☐ Task pending"/"Plain item" bullets on one list; 2×2 table Col A/Col B, one/two. Screenshot (shardA/2026-11-08-tc-doc44.png) shows all of it rendered correctly. Trashed.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — create_doc_from_file(tc-d195-create-doc.md, run folder): docId + web_link, no error. Markdown read-back: H1 "QA Test Document", **bold**/*italic*, task items [x]/[ ] + Plain item, Col A/Col B | one/two table. Browser (shots/tc-doc44-crop.png, URL-verified): heading, bold/italic, ☑/☐ glyphs on bullets, table all render.
+
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** Raw read: HEADING_1, the bold/italic paragraph, unbulleted `☑`, tab, `Task complete`, native checklist item `Task pending`, disc item `Plain item`, the table. Playwright (URL-verified): all of it renders, with the `☑` in the checkbox's column. Trashed.
 
 ---
 
@@ -4532,7 +4537,7 @@ Run 2 (ash).
 
 **Checks**
 - Returned `docId` equals `{DOC_ID}`, `web_link` present, no `error`
-- `get_doc_structure` shows HEADING_1 "QA Test Document", bold/italic runs, `☑`/`☐` bullet items, and the Col A/Col B table from the fixture — matching what TC-DOC44 confirms `create_doc_from_file` produces from the same file
+- `get_doc_structure` shows HEADING_1 "QA Test Document", bold/italic runs, the task items, and the Col A/Col B table from the fixture — matching what TC-DOC44 confirms `create_doc_from_file` produces from the same file
 - `get_file_metadata(file_id={DOC_ID})` afterward shows the same `name`/`parents`/`webViewLink` as the Setup snapshot — confirms the doc's identity and Drive location were preserved (no new Doc was minted), only its content changed
 
 **Cleanup:** write fixture content back over `{DOC_ID}`
@@ -4555,6 +4560,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS (markdown export + metadata; get_doc_structure not yet run) — ornithomimus release pass, shard B on `oauth`** — name, parents, link unchanged.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — (fixture-doc copy) docId matched, web_link, no error. Structure: H1 "QA Test Document", bold "bold"/italic "italic", "☑ Task complete"/"☐ Task pending"/"Plain item" bullets, Col A/Col B table (one/two). get_file_metadata name/parents/web_link identical before and after.
+
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** Run on a throwaway doc, not `{DOC_ID}`. Same `docId`, `web_link`, no `error`. The raw paragraphs match TC-DOC44's doc from the same file. `name`, `parents` and `web_link` are the same before and after.
 
 ### TC-DOC169: `update_doc_from_file` with a local .html file ⚠️ destructive
 **Prompt**
@@ -7235,7 +7242,7 @@ Run against PR #1149's merge in an isolated service-account sandbox on a Shared 
 - `- a\n\n- b` is two items in one bullet list, and `1. a\n\n2. b` is one `DECIMAL` list.
 - The quoted list is one list whose paragraphs carry the quote's left border.
 - `- a / a1 / b` is one list with levels 0, 1, 0.
-- The task items read `☑ done` and `☐ todo`.
+- "done" reads `☑`, a tab, `done`, unbulleted; "todo" is a native checklist item with no glyph (its list level's `glyphType` is `GLYPH_TYPE_UNSPECIFIED`, #1280).
 - The tight list is unchanged: two items in one list.
 - No empty paragraph sits between the items of any list. In the Markdown Doc, the only empty paragraphs are the five `---` separators and the body's final paragraph, which every Doc ends with. In the HTML Doc, the only one is the body's final paragraph.
 - Item text is `a\n` and `b\n`, with no leading or trailing newline, tab or space from the HTML's indentation (`tc-doc242-loose.html` included).
@@ -7255,6 +7262,8 @@ Run against PR #1164's merge in an isolated service-account sandbox on a Shared 
 Run in an isolated service-account sandbox on a Shared Drive, HTML fixture only (`create_doc_from_file`), raw `documents().get()`. `a\n`/`b\n` are one list with no padding. `styled` is a `SUBTITLE` paragraph with no bullet, and no empty bulleted paragraph sits before it. `plain` is a bullet item, then the final empty paragraph. The Markdown fixture wasn't re-run (#1414 doesn't touch it). TC-DOC257 has #1414's other shapes. Doc trashed.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Markdown doc: `a`/`b` one bullet list; `1. a`/`2. b` one DECIMAL list; quoted list one list with borderLeft on both; `a`/`a1`/`b` one list at levels 0,1,0; `☑ done`/`☐ todo`; tight `t1`/`t2` one list. The only empty paragraphs are the five `---` rules and the final one; item text `a\n`, `b\n` clean. HTML doc: `a`/`b` one list, no stray whitespace; `styled` is SUBTITLE with no bullet (indented 36pt under the list, the #1414 behaviour); only the final empty paragraph.
+
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** Every check matched in the raw read: one `listId` per group, the quoted list with its left border, `a`/`a1`/`b` at levels 0/1/0, unbulleted `☑`, tab, `done`, and `todo` at a `GLYPH_TYPE_UNSPECIFIED` level with no glyph. The only empty paragraphs are the five separators and the final one. In the HTML doc, `styled` is an unbulleted `SUBTITLE`. Trashed.
 
 ---
 
@@ -8130,7 +8139,7 @@ Step 2 matches G1. Playwright (URL-verified, tc-doc267a/b): each caption sits di
 - K6: one paragraph, `a\vb`
 - K7 and K8: step 4's two parses are identical
 - Step 2: the same as K1
-- Step 3: one bulleted paragraph `☐ details`, the same shape as the control, with no empty first line
+- Step 3: one native checklist item `details` (#1280), the same shape as the control, with no empty first line
 - 🔍 On screen: K1 and K2 read on three lines
 
 **Cleanup:** `delete_file` all four docs
@@ -8151,6 +8160,8 @@ One doc with K1–K4 and K6. `get_doc_structure`: K1 `x\vy\vz\n`. K2 one bullet,
 - K7: `abc`. K8: cell `abc`.
 
 Step 2 matches K1 (`x`/`y`/`z`). Step 3: `☐ details`, one bulleted paragraph, the same as the control. Step 4: `html_to_ast` on K7 and K8 from `git archive` exports of f1feeea7 (the #1470 merge) and its first parent gives identical output. Playwright (URL-verified, tc-doc268.png): K1 and K2 each read on three lines.
+
+**Result (2026-12-18) ⚠️ PARTIAL — PR #1945 round 1 (`84705cce`), Sky.** Step 3 only, the one step this PR changes, with `create_doc` in place of `write_doc_content`: one native checklist item `details`, the same shape as the control, with no empty first line. Steps 1, 2 and 4 not run. Trashed.
 
 ### TC-DOC269: An NBSP or tab in a heading is dropped from its GitHub anchor, not turned into a hyphen (#1460) ⚠️ destructive
 
@@ -8700,7 +8711,7 @@ Playwright (URL-verified, tc-doc296.png): B1 and B4 read as separate paragraphs.
 **Checks** (raw `documents().get()`, and on screen)
 - C1 and C2: two bullets, `c` and `d`, with no empty bullet between them
 - C3: one bullet, `text`
-- C4: an empty unchecked checkbox item and an empty checked one
+- C4: an empty native checklist item, then an unbulleted paragraph holding `☑` and a tab (#1280)
 - C5: a blank paragraph stays between `before` and `after`
 - R1 and R2: two bullets, `a` and `b`, with no empty bullet
 - 🔍 On screen: no empty bullet in any group
@@ -8718,6 +8729,8 @@ Raw read: C1 bullets `c\n`, `d\n`. C2 bullets `c\n`, `d\n`. C3 one bullet `text\
 - C5: a whitespace-only paragraph (`'  '`) stays between `before` and `after`.
 
 Playwright (URL-verified, tc-doc297.png): no empty bullet in any group.
+
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** Step 1's content passed straight to `create_doc`. C1 and C2 `c`, `d`; C3 `text`; C4 an empty native checklist item, then unbulleted `☑` and a tab; R1 and R2 `a`, `b`. C5: a whitespace-only paragraph stays between `before` and `after`. Playwright (URL-verified): no empty bullet in any group of step 1's doc. Trashed.
 
 ### TC-DOC298: Text after a hidden element keeps its own edges, and a second comment doesn't bring back the padding (#1710) ⚠️ destructive
 
@@ -9280,3 +9293,158 @@ At most two regex searches run at once. A search stopped at the 5-second limit h
 **Cleanup:** `delete_file` the doc
 
 **Result (2026-12-19) ✅ PASS — Kit, PR #1944 round 1 (`4aeae1e6`).** Live on `mcp-gee-sweet-kit` after `/mcp reconnect`, Shared Drive default folder. The first two calls returned the "took longer than 5 seconds" error; the third returned one match, `test@example.com`. The client sent the calls about a second apart, so the third waited only about 3.8 s (returned 0.07 s after the first was stopped), which doesn't test the margin. So a script on this branch's code (in-process MCP client, same doc, OAuth) started a queued search as soon as both slots were taken: at the new 6 s wait it succeeded in 3 of 3 trials, after 5.01–5.08 s; with the wait set back to 5 s it failed in 1 of 2 with "could not start" at 5.001 s. `pgrep` listed no `regex_search.py` process afterward. Doc trashed.
+
+## Native checklists (#1280)
+
+### TC-DOC323: Task lists are native checkboxes, and their states read back ⚠️ requires-oauth ⚠️ destructive
+
+**Purpose:** `- [ ]` is a native Docs checkbox. The Docs API can't check a box, so `- [x]` is a `☑` marker in its place. `get_doc_as_markdown` reads a native box's state from Drive's Markdown export.
+
+**Playwright: required**
+
+**Steps**
+1. `create_doc(title="TC-DOC323", folder_id={FOLDER_ID}, content_format="markdown", content=...)` → `{DOC}`, with:
+   ````
+   - [ ] open one
+   - [x] done one
+     - [ ] open child
+     - [x] done child
+   - plain
+
+   1. step
+      - [x] sub done
+      - [ ] sub open
+   2. step two
+   3. [x] numbered done
+
+   > - [ ] quoted open
+   > - [x] quoted done
+   ````
+2. `get_doc_as_markdown(doc_id={DOC})`
+3. In the browser, open `{DOC}` and screenshot it. Click the "open one" and "sub open" checkboxes.
+4. `refresh_cache(doc_id={DOC})`, then `get_doc_as_markdown(doc_id={DOC})`
+5. `add_doc_tab(doc_id={DOC}, title="Second")` → `{SECOND}`, then `write_doc_content(doc_id={DOC}, tab_id={SECOND}, content_format="markdown", content="- [ ] second tab task")`
+6. `get_doc_as_markdown(doc_id={DOC}, tab_id={SECOND})`, then `get_doc_as_markdown(doc_id={DOC})`
+7. `get_doc_structure(doc_id={DOC})`, then `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": <open one's start>, "end_index": <open one's end>}])` and `get_doc_as_markdown(doc_id={DOC})`
+
+**Checks**
+- Step 2: the Markdown has every item with the state step 1 gave it, numbered 1 to 3, and no `checkbox_note`
+- 🔍 Step 3, before clicking: each open bullet task shows one empty checkbox, with no bullet or second glyph. Each checked one shows `☑` in the checkboxes' column, with its text lined up with theirs. "plain" has a bullet. "step two" is numbered 2 and "numbered done" 3
+- Step 4: "open one" and "sub open" are now `- [x]`; nothing else changed
+- Step 6: the second tab reads `- [ ] second tab task`, and the first tab still has step 4's states
+- Step 7: "open one" is still a checkbox item, not a numbered one, and reads `- [ ]`, since remaking a checklist unchecks it (`docs/known-limitations.md`)
+
+**Cleanup:** `delete_file` `{DOC}`
+
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, doc in the Shared Drive. Step 2 returned every item with its state, numbered 1 to 3, and no `checkbox_note`. Step 3 (Playwright, URL-verified): one empty box per open bullet task, `☑` in the same column with its text lined up, a bullet on "plain", numbers 2 and 3. After the clicks, step 4 changed only "open one" and "sub open" to `- [x]`. Steps 6 and 7 as expected. The PR's send-backs this round are shapes this case doesn't cover: see the PR comment.
+
+### TC-DOC324: Checked items beside blocks, other lists, paragraph spacing, and re-bulleting ⚠️ requires-oauth ⚠️ destructive
+
+**Purpose:** The shapes PR #1945's first QA round sent back. A checked item is a paragraph, not a list item, so anything that follows a list across it needs checking.
+
+**Playwright: required**
+
+**Steps**
+1. Save `list.html` locally: `<ol start="3"><li>Three</li><li>Four</li></ol><p>x</p><ul><li>disc</li></ul>`. `upload_local_file(local_path=<list.html>, convert=True, parent_folder_id={FOLDER_ID})` → `{HTML_DOC}`, then `get_doc_as_markdown(doc_id={HTML_DOC})`
+2. `create_doc(title="TC-DOC324", folder_id={FOLDER_ID}, content_format="markdown", content=...)` → `{DOC}`, then `get_doc_as_markdown(doc_id={DOC})`, with:
+   ````
+   - a
+     - [x] b
+
+       | t | u |
+       | --- | --- |
+       | 1 | 2 |
+     - [x] c
+   - d
+
+   para
+
+   - e
+
+     > q
+   - [x] f
+     - g
+
+       > q2
+     - [x] h
+     - [ ] i
+   ````
+3. `write_doc_content(doc_id={DOC}, content_format="markdown", content="- [ ] a\n- [x] b\n- [ ] c\n")`. `get_doc_structure(doc_id={DOC})`, then `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": <a's start>, "end_index": <c's end>}])` and `get_doc_as_markdown(doc_id={DOC})`
+4. Repeat the `create_paragraph_bullets` call on the same three items with `"bullet_preset": "NUMBERED_DECIMAL_ALPHA_ROMAN"`, then `get_doc_as_markdown(doc_id={DOC})`
+5. `write_doc_content(doc_id={DOC}, content_format="markdown", content="- [x] a\n\n  > q\n- [ ] b\n")`. `get_doc_structure(doc_id={DOC})`, then `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": <q's start>, "end_index": <q's end>, "bullet_preset": "BULLET_DISC_CIRCLE_SQUARE"}])` and `get_doc_as_markdown(doc_id={DOC})`
+6. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"space_below": 10}})`, then `write_doc_content(doc_id={DOC}, content_format="markdown", content="- [ ] a\n- [x] b\n- [x] c\n- [ ] d\n- [ ] e\n\npara\n")`. Screenshot `{DOC}` in the browser
+7. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"space_below": 10}}, overwrite=True)`. Screenshot it again
+
+**Checks**
+- Step 1: no `- [ ]` and no `checkbox_note`; the first list is numbered 3 and 4. Each item has a `> ` in front, which `develop` does too
+- Step 2: the same nesting and states as step 2's content. The table is inside "b", "q" inside "e", and "q2" inside "g"
+- Step 3: `- [ ] a`, `- [x] b`, `- [ ] c`, with no `☑` in the Markdown
+- Step 4: `1. [ ] a` is not expected, since a native box's state doesn't survive a new preset: `1. a`, `2. [x] b`, `3. c`
+- Step 5: `> - q` (one quote level), not `> > - q`
+- 🔍 Steps 6 and 7: "a" to "e" are evenly spaced, with no gap around "b" and "c", and there's a gap before "para"
+
+**Cleanup:** `delete_file` `{DOC}` and `{HTML_DOC}`
+
+**Result (2026-12-18) ✅ PASS — PR #1945 round 2 (`810db9fd`), Sky.** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, docs in the Shared Drive. Step 1: `> 3. Three`, `> 4. Four`, `> 1. disc`, no `checkbox_note`. Step 2: same nesting and states, with the table inside "b" and each quote inside its item. Step 3: `- [ ] a`, `- [x] b`, `- [ ] c`. Step 4: `1. a`, `2. [x] b`, `3. c`. Step 5: `> - q`. Steps 6 and 7 (Playwright, URL-verified): "a" to "e" evenly spaced, with a gap before "para". Also checked: a checklist made in the Docs UI (Cmd+Shift+9) reads as task items, and boxes ticked there show on the next read without `refresh_cache`. The round's send-backs are shapes this case doesn't cover: see the PR comment.
+
+### TC-DOC325: Checked items with themes, images, removed quote borders, and tables in a parent item ⚠️ requires-oauth ⚠️ destructive
+
+**Purpose:** The shapes PR #1945's second QA round sent back.
+
+**Steps**
+1. `create_doc(title="TC-DOC325", folder_id={FOLDER_ID}, content_format="markdown", content="- [ ] a\n- [x] b\n\nbody\n\n> - [x] quoted\n\n- after\n")` → `{DOC}`. `insert_doc_text` three paragraphs at the end, `1.<tab>first`, `2.<tab>second`, `3.<tab>third`, then give them `indentStart` 36 and `indentFirstLine` 18 with a raw `updateParagraphStyle` request from a script (no tool sets indents)
+2. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"space_above": 3, "space_below": 12}}, overwrite=True)`, then read each paragraph's `spaceAbove` and `spaceBelow` from a raw `documents().get()` (`get_doc_structure` doesn't report spacing), and `get_doc_theme(doc_id={DOC})`
+3. `write_doc_content(doc_id={DOC}, content_format="markdown", content="- [x] done\n")`, then `insert_inline_image` at index 1 with any public image. `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": <the item's end>, "bullet_preset": "NUMBERED_DECIMAL_ALPHA_ROMAN"}])`, then `get_doc_as_markdown(doc_id={DOC})`
+4. `write_doc_content(doc_id={DOC}, content_format="markdown", content="- a\n  - [x] b\n")`. Give "b" a left border, then remove it in the browser (Format > Paragraph styles > Borders and shading) or set its width to 0. `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": <b's start>, "end_index": <b's end>, "nesting_level": 1}])`
+5. `write_doc_content(doc_id={DOC}, content_format="markdown", content=...)`, then `get_doc_as_markdown(doc_id={DOC})`, with the content below. Repeat with `- [x] c` changed to `- c`:
+   ````
+   - a
+     - b
+
+     para
+
+     | t | u |
+     | --- | --- |
+     | 1 | 2 |
+
+     - [x] c
+   - d
+   ````
+
+**Checks**
+- Step 2: "first" to "third" each have 3pt above and 12pt below. So do the facing sides of "quoted" and "after". Only "a" below and "b" above are 0. The theme is `space_above` 3 and `space_below` 12
+- Step 3: one numbered item with the image and `[x] done`
+- Step 4: no error, and "b" still reads `- [x] b`, nested and not quoted
+- Step 5: both times, "para" and the table are inside "a", and "c" is nested in "a"
+
+**Cleanup:** `delete_file` `{DOC}`
+
+**Result (2026-12-19) ✅ PASS — PR #1945 round 3 (`dd4d9f0c`), Sky.** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, one doc per step in the Shared Drive. Step 2: "first" to "third", "quoted" and "after" all 3pt above and 12pt below; only "a" below and "b" above are 0; theme `{"space_above": 3, "space_below": 12}`. Step 3 (image through `insert_local_images`, other items after it): `1. [x]` with the image. Step 4 (border set and removed by script): 0 requests, `- [x] b` nested. Step 5: both versions kept "para" and the table in "a" and "c" nested. Corrected steps 1 and 2, which named tools that can't set indents or report spacing. The round's findings are shapes this case doesn't cover: see the PR comment.
+
+### TC-DOC326: A checked item whose `☑` is styled on its own, and a theme read of a Doc with no plain text ⚠️ requires-oauth ⚠️ destructive
+
+**Purpose:** The shapes PR #1945's third QA round sent back.
+
+**Steps**
+1. `create_doc(title="TC-DOC326", folder_id={FOLDER_ID}, content_format="markdown", content="- [ ] a\n- [x] done\n- [ ] c\n")` → `{DOC}`. `find_in_doc(doc_id={DOC}, query="☑")` → `{MARK}`
+2. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": <{MARK} start>, "end_index": <{MARK} end>, "foreground_color": {"red": 0, "green": 0.6, "blue": 0}}])`, then `get_doc_as_markdown(doc_id={DOC})`
+3. `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": <a's start>, "end_index": <c's end>}])`, then `get_doc_as_markdown(doc_id={DOC})`
+4. Repeat step 3's call with `"bullet_preset": "NUMBERED_DECIMAL_ALPHA_ROMAN"`, then `get_doc_as_markdown(doc_id={DOC})`
+5. `write_doc_content(doc_id={DOC}, content_format="markdown", content=...)`, then `get_doc_theme(doc_id={DOC})`, with:
+   ````
+   ```
+   code
+   ```
+
+   - [x] a
+   - [x] b
+   ````
+
+**Checks**
+- Steps 2 and 3: `- [ ] a`, `- [x] done`, `- [ ] c`, with no `☑` in the Markdown
+- Step 4: `1. a`, `2. [x] done`, `3. c`
+- Step 5: no `font_family` "Courier New" under `NORMAL_TEXT`
+
+**Cleanup:** `delete_file` `{DOC}`
+
+**Result (2026-12-19) ✅ PASS — PR #1945 round 4 (`65b61614`), Sky.** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, docs in the Shared Drive, step 5 in a doc of its own. Steps 2 and 3: `- [ ] a`, `- [x] done`, `- [ ] c`. Step 4: `1. a`, `2. [x] done`, `3. c`. Step 5: theme `{}`. Also checked: the mark restyled on bold, struck-through, code, nested, quoted, heading and numbered items reads back the same.

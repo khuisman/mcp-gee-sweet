@@ -45,7 +45,7 @@ A one-tab document read without `tab_id` returns exactly the result it did befor
 `tabs` key, so the existing single-tab results don't change.
 
 `get_doc_as_markdown`'s doc cache stores the whole tabbed resource, under a new key
-(`<doc_id>:document-tabs`), so an entry a pre-tabs server stored (the first tab alone) is never
+(`<doc_id>:document-tabs`, since #1280 `<doc_id>:document-checkboxes`), so an entry a pre-tabs server stored (the first tab alone) is never
 served as the whole document.
 
 ## Writes: a tab-scoped Docs service
