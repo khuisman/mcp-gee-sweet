@@ -20,6 +20,16 @@ same organization as the current owner"), whose own text is clear and which has 
 back under more than one reason. The live results and the consumer `pendingOwner` flow:
 `docs/decisions/decision-transfer-ownership-refusals.md`
 (docs/decisions/decision-transfer-ownership-refusals.md).
+
+Expirations (#1059, checked live on My Drive and Shared Drive items, which behave the
+same). Drive validates them itself and its refusals go to the caller as they are. An
+expiration must never be dropped without the caller hearing of it, since that leaves a
+permanent grant where a temporary one was asked for: `share_file` refuses an entry that
+spells the key another way, and passes every given value on, "" included, for Drive to
+refuse. `permissions().create` for someone who already has access is an upsert that
+never lowers: sharing a permanent writer as a reader with an expiration answers 200 and
+changes nothing. So `share_file` reports the role and expiration from Drive's response,
+never the request's, and warns when a requested expiration isn't there.
 """
 
 import asyncio
@@ -33,6 +43,7 @@ from mcp.types import ToolAnnotations
 from ...auth import INJECTED, ToolContext, execute_in_thread
 from ..concurrency import report_progress_safe
 from ..http_errors import http_error_has_reason
+from ..params import NullableRef
 from . import _user_fields
 
 logger = logging.getLogger(__name__)
@@ -94,18 +105,27 @@ def register(tool):
         file_id: str,
         permission_id: str,
         role: str,
+        expiration_time: NullableRef = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
-        Change the role on an existing permission for a file or folder.
+        Change the role, and optionally the expiration, of an existing permission
+        for a file or folder.
 
         Args:
             file_id: The Google Drive file or folder ID.
             permission_id: The permission ID to update (from list_permissions).
-            role: New role. One of: 'reader', 'commenter', 'writer'.
+            role: New role. One of: 'reader', 'commenter', 'writer'. Pass the current
+                  role to change only the expiration.
+            expiration_time: When the permission expires and access ends, RFC 3339
+                  with an offset, e.g. '2026-06-01T09:00:00Z'. Must be in the future,
+                  at most one year ahead. Only a 'user' or 'group' permission can
+                  expire, and on a folder only with role 'reader'. If omitted, an
+                  expiration the permission already has is kept; to make it
+                  permanent, remove the permission and share again.
 
         Returns:
-            Updated permissionId and role.
+            Updated permissionId, role and expiration_time (null if it doesn't expire).
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
 
@@ -113,21 +133,29 @@ def register(tool):
         if role not in _VALID_ROLES:
             return {"error": f"Invalid role '{role}'. Must be one of: {', '.join(_VALID_ROLES)}"}
 
+        body = {"role": role}
+        if expiration_time is not None:
+            body["expirationTime"] = expiration_time
+
         result = await execute_in_thread(
             drive_service.permissions()
             .update(
                 fileId=file_id,
                 permissionId=permission_id,
-                body={"role": role},
+                body=body,
                 supportsAllDrives=True,
-                fields="id,role",
+                fields="id,role,expirationTime",
             )
             .execute,
             drive_service,
         )
 
         logger.debug("Updated permission %s on %s → %s", permission_id, file_id, role)
-        return {"permissionId": result.get("id"), "role": result.get("role")}
+        return {
+            "permissionId": result.get("id"),
+            "role": result.get("role"),
+            "expiration_time": result.get("expirationTime"),
+        }
 
     @tool(annotations=ToolAnnotations(title="Remove Permission", destructive_hint=True))
     async def remove_permission(
@@ -290,16 +318,28 @@ def register(tool):
                          type values: 'user', 'group', 'domain', 'anyone'
                          role values: 'reader', 'commenter', 'writer'
 
+                         Optional 'expiration_time' makes the share temporary: when
+                         access ends, RFC 3339 with an offset, in the future and at
+                         most one year ahead. Only for type 'user' or 'group', and on
+                         a folder only with role 'reader'; Drive refuses the entry
+                         otherwise.
+
                          Example:
                          [
                              {'type': 'user', 'email_address': 'alice@example.com', 'role': 'writer'},
                              {'type': 'domain', 'domain': 'example.com', 'role': 'reader'},
                              {'type': 'anyone', 'role': 'reader'},
+                             {'type': 'user', 'email_address': 'bob@example.com',
+                              'expiration_time': '2026-06-01T09:00:00Z'},
                          ]
             send_notification: Send notification email to user/group recipients (default True).
 
         Returns:
-            Dictionary with 'successes' and 'failures' lists.
+            Dictionary with 'successes' and 'failures' lists. A success has the
+            role, and the expiration_time if any, that Drive now holds. These can
+            differ from the request for someone who already had access: sharing
+            never lowers an existing role, and can keep an existing expiration. A
+            'warning' says when a requested expiration_time wasn't applied.
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
 
@@ -320,6 +360,9 @@ def register(tool):
                 role = perm.get("role", "reader")
                 email_address = perm.get("email_address")
                 domain = perm.get("domain")
+                # Read as a misspelled expiration_time: ignoring it would grant
+                # permanent access where the caller asked for temporary.
+                misspelled = [k for k in perm if "expir" in k.lower() and k != "expiration_time"]
 
                 if perm_type not in _VALID_TYPES:
                     item_result = {
@@ -347,6 +390,13 @@ def register(tool):
                         "entry": perm,
                         "error": "'domain' required for type='domain'",
                     }
+                elif misspelled:
+                    item_result = {
+                        "_kind": "failure",
+                        "entry": perm,
+                        "error": f"Unknown field '{misspelled[0]}'. Use 'expiration_time' "
+                        "to make a share temporary.",
+                    }
                 else:
                     body: dict[str, str] = {"type": perm_type, "role": role}
                     # The elif chain above refused a missing email_address or domain.
@@ -354,6 +404,9 @@ def register(tool):
                         body["emailAddress"] = email_address  # pyright: ignore[reportArgumentType]
                     elif perm_type == "domain":
                         body["domain"] = domain  # pyright: ignore[reportArgumentType]
+                    expiration_time = perm.get("expiration_time")
+                    if expiration_time is not None:
+                        body["expirationTime"] = expiration_time
 
                     api_result = await execute_in_thread(
                         drive_service.permissions()
@@ -363,7 +416,7 @@ def register(tool):
                             sendNotificationEmail=send_notification
                             and perm_type in ("user", "group"),
                             supportsAllDrives=True,
-                            fields="id",
+                            fields="id,role,expirationTime",
                         )
                         .execute,
                         drive_service,
@@ -371,9 +424,20 @@ def register(tool):
                     entry: dict[str, Any] = {
                         "_kind": "success",
                         "type": perm_type,
-                        "role": role,
+                        "role": api_result.get("role", role),
                         "permissionId": api_result.get("id"),
                     }
+                    granted_expiration = api_result.get("expirationTime")
+                    if granted_expiration:
+                        entry["expiration_time"] = granted_expiration
+                    elif expiration_time is not None:
+                        entry["expiration_time"] = None
+                        entry["warning"] = (
+                            "expiration_time was not applied: this access does not "
+                            f"expire. {email_address} already had access, and sharing "
+                            "never lowers it. Use update_permission with this "
+                            "permissionId to set the role and expiration."
+                        )
                     if email_address:
                         entry["email_address"] = email_address
                     if domain:

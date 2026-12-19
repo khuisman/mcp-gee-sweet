@@ -811,4 +811,70 @@ Both entries in successes; progress notifications aren't visible in this client.
 
 ---
 
+### TC-D337: Temporary share with `expiration_time` (#1059)
+
+**Approval:** a share to `TEST_PERMISSION_EMAIL` (see the note at the top of this file). Run on a throwaway spreadsheet in the Shared Drive, and again on one in My Drive if this server's identity has one. `{FUTURE}` is an RFC 3339 time a few days ahead, e.g. `2026-06-01T09:00:00Z`.
+
+**Prompt**
+> 1. `share_file({SPREADSHEET_ID}, [{"type": "user", "email_address": "{TEST_PERMISSION_EMAIL}", "role": "writer", "expiration_time": "{FUTURE}"}], send_notification=False)`
+> 2. `list_permissions({SPREADSHEET_ID})`
+
+**Checks**
+- Step 1: one entry in `successes`, with `expiration_time` equal to `{FUTURE}` and no `warning`
+- Step 2: the same permission ID shows the same `expiration_time`
+
+**Teardown:** `remove_permission`.
+
+---
+
+### TC-D338: `update_permission` sets an expiration, and a role change keeps it (#1059)
+
+**Approval:** as TC-D337. **Setup:** share a throwaway spreadsheet with `{TEST_PERMISSION_EMAIL}` as reader, with no expiration and `send_notification=False`; note `{PERMISSION_ID}`.
+
+**Prompt**
+> 1. `update_permission({SPREADSHEET_ID}, {PERMISSION_ID}, "reader", expiration_time="{FUTURE}")`
+> 2. `update_permission({SPREADSHEET_ID}, {PERMISSION_ID}, "commenter")`
+
+**Checks**
+- Step 1 returns `role: "reader"` and `expiration_time` equal to `{FUTURE}`
+- Step 2 returns `role: "commenter"` and the same `expiration_time`
+
+**Teardown:** `remove_permission`.
+
+---
+
+### TC-D339: An expiration Drive doesn't apply is reported, not claimed (#1059)
+
+**Background:** sharing with someone who already has access never lowers it. Drive answers a reader share with an expiration to a permanent writer with a success, and changes nothing.
+
+**Approval:** as TC-D337. **Setup:** share a throwaway spreadsheet with `{TEST_PERMISSION_EMAIL}` as writer, with no expiration and `send_notification=False`.
+
+**Prompt**
+> `share_file({SPREADSHEET_ID}, [{"type": "user", "email_address": "{TEST_PERMISSION_EMAIL}", "role": "reader", "expiration_time": "{FUTURE}"}], send_notification=False)`
+
+**Checks**
+- The entry in `successes` has `role: "writer"`, `expiration_time: null` and a `warning` that the expiration was not applied
+- `list_permissions` shows `writer` with `expiration_time: null`
+
+**Teardown:** `remove_permission`.
+
+---
+
+### TC-D340: Refused expirations grant nothing (#1059)
+
+**Approval:** as TC-D337, plus the "anyone with the link" share, though a correct run grants nothing. **Setup:** a throwaway spreadsheet and a throwaway folder in the Shared Drive.
+
+**Prompt** (every call with `send_notification=False`)
+> 1. `share_file({SPREADSHEET_ID}, ...)` with four entries: `{TEST_PERMISSION_EMAIL}` with a past `expiration_time`; `{TEST_PERMISSION_EMAIL}` with the date only (`2026-06-01`); `{TEST_PERMISSION_EMAIL}` with the key spelled `expirationTime`; and `type: "anyone"` with `{FUTURE}`
+> 2. `share_file({FOLDER_ID}, ...)` with `{TEST_PERMISSION_EMAIL}` as `writer` and `{FUTURE}`
+> 3. The same on the folder as `reader`
+
+**Checks**
+- Step 1: all four in `failures` and none in `successes`; `list_permissions` shows no new entry
+- The errors say, in order: the expiration must be in the future; invalid format; unknown field `expirationTime`, use `expiration_time`; expirations can't be set on domain or anyone permissions
+- Step 2: a failure, "Expiration dates cannot be set on this item."
+- Step 3: a success with `expiration_time` equal to `{FUTURE}`
+
+**Teardown:** `remove_permission` on the folder; trash both items.
+
 ---
