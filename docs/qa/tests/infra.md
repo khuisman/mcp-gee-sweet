@@ -486,6 +486,8 @@ Needs a tool-filtered restart.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M on a throwaway stdio SA server** — `--include-tools get_sheet_data,list_sheets`: `list_tools` = get_sheet_data, list_sheets plus the three tool-search tools (search_tools, run_read_tool, run_tool — expected since #1750, which registers them whenever the selection hides tools); `instructions` says "loads 2 of 154 tools". `list_files` → `is_error=True`, `Unknown tool: list_files`; `get_sheet_data` (Sales!A1:B2) and `list_sheets` worked. Stale wording: "only specified tools registered" should allow the three search tools.
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Throwaway stdio server: 5 tools, the two named plus the three search tools. `list_files` → `Unknown tool: list_files`; `get_sheet_data` and `list_sheets` work.
+
 ---
 
 ### TC-I06: ENABLED_TOOLS env var — same behavior as CLI flag
@@ -2021,6 +2023,8 @@ Needs SSE, a LOCAL_FILE_ACCESS change, an invalid startup setting, or an HTTP tr
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M** — `--transport sse`, SA in place. 1: exit 1, `mcp-gee-sweet: LOCAL_FILE_ACCESS='everything' isn't valid (use full, roots, or off)`, preceded by `ERROR mcp_gee_sweet.local_files Local file access is off: <same>`, no traceback. 2: exit 1, `... LOCAL_FILE_ACCESS=roots needs LOCAL_FILE_ROOTS, a ':'-separated list of directories, or LOCAL_FILE_ROOT, one directory` (+ the ERROR line). 3: exit 1, `... LOCAL_FILE_ROOTS entry '/no/such/dir' isn't an existing directory` (+ ERROR line). 4: started (SIGTERM'd); `WARNING ... LOCAL_FILE_ROOTS is set but ignored: it applies only when LOCAL_FILE_ACCESS=roots`. 5: started; `LOCAL_FILE_ACCESS=off: not registering local-only tools named in ENABLED_TOOLS: sync_folder`; `list_tools` = get_sheet_data + search_tools/run_read_tool/run_tool. 6: `auth --help` exit 0, usage printed. 7: `scripts/gen_tool_docs.py` exit 0, `gen_tool_docs: docs already up to date`, working tree clean for docs/tools.md and docs/configuration.md. Stale wording: step 5's "returns only `get_sheet_data`" should allow the three tool-search tools (#1750).
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Steps 1–3 exit 1 with the listed messages and no traceback; 4 and 5 start with the listed warnings, and 5 lists `get_sheet_data` plus the three search tools; 6 exits 0 with usage; 7 reports docs up to date with a clean tree.
+
 ---
 
 ### TC-I60: an HTTP request reaching a defaulted `full` policy is refused (issue #796) ⚠️ requires-oauth ⚠️ local-filesystem
@@ -2420,6 +2424,8 @@ All seven steps met their checks. Probes outside the steps found defects (below)
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard M (SDK stdio, SA in place, `DEBUG_LEVEL`/`LOG_FILE` empty)** — Steps 1 and 5 superseded (TC-I71). 2: `ENABLED_TOOLS=all` → 156 tools (154 + 2 aliases), no smaller-default line. 3: `--include-tools all,get_sheet_data` → 156, no line. 4: `get_sheet_data,list_sheets` → 5 tools (the 2 + search_tools/run_read_tool/run_tool), no line. 6: `auth --no-browser` (dummy client JSON, scratch TOKEN_PATH) → `Scopes` includes `gmail.modify`, URL printed, no line. Didn't run: step 7 (`claude mcp add` writes Claude Code MCP config, which this pass doesn't edit). Stale wording: check 4's "2 tools" (now 5 since #1750).
 
+**Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — 2 and 3: 132 tools, the `all` count. 4: 5 tools. None logs the `smaller default` line. 6: Scopes include `gmail.modify`. Not run: step 7 (it edits Claude Code's MCP config). Steps 1 and 5 are superseded by TC-I71.
+
 ---
 
 ### TC-I70: `--include-tools=<value>` filters like the space form, and a tool named beside `all` still gets the local-only warning (issue #1363)
@@ -2453,6 +2459,8 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S6 on throwaway stdio SA servers + dummy OAuth client for the CLI steps** — `DEBUG_LEVEL`/`LOG_FILE` set empty. 1: `--include-tools=get_sheet_data` → 1 tool, no smaller-default line. 2: `--include-tools=all` → 143, no line. 3: `LOCAL_FILE_ACCESS=off`, `ENABLED_TOOLS=all,sync_folder` → 134, `... not registering local-only tools named in ENABLED_TOOLS: sync_folder` (only that tool). 4: `off` + `all` → 134, no local-only line. 5: `auth --no-browser --include-tools=get_sheet_data` → `Scopes` has the 4 base scopes, no `gmail.modify`. 6: `auth --no-browser --include get_sheet_data` → exit 2, `unrecognized arguments: --include get_sheet_data`, no URL.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M (SDK stdio, SA in place; dummy OAuth client for the CLI steps)** — 1: `--include-tools=get_sheet_data` → get_sheet_data + the three search tools (4), no smaller-default line. 2: `--include-tools=all` → 156, no line. 3: off + `all,sync_folder` → 147 (145 + 2 aliases), `LOCAL_FILE_ACCESS=off: not registering local-only tools named in ENABLED_TOOLS: sync_folder` (only that tool). 4: off + `all` → 147, no such line. 5: `auth --no-browser --include-tools=get_sheet_data` → Scopes without `gmail.modify`. 6: `--include get_sheet_data` → exit 2, `unrecognized arguments: --include get_sheet_data`, no URL. Stale wording: checks 1/3/4's counts (1 → 4 since #1750; 134 → 147).
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — 1: 4 tools. 2: 132. 3: 123 (132 − 9), with the warning naming only `sync_folder`. 4: 123, no warning. 5: no `gmail.modify`. 6: exit 2, `unrecognized arguments`, no URL.
 
 ---
 
@@ -2539,6 +2547,8 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M (SDK stdio, SA in place, run folder as `<folder>`)** — 1: 50 tools (47 + 3); all five spreadsheet tools, `get_sheet_data`, `update_cells` listed; no `list_files`, `upload_local_file`, Docs, Gmail or Calendar tool; instructions `Tools: this server loads 47 of 154 tools (the sheets tool group). ...`; no ignoring line. 2: create → spreadsheetId; `search_spreadsheets` and `list_spreadsheets(folder_id)` both include `zz-1511-sheets-group`; import → spreadsheetId, `rows_written: 2`; `share_spreadsheet(recipients=[])` → `{"successes": [], "failures": []}`; `get_sheet_data` → `[["a","b"],["1","2"]]` (the share and read ran on a second fresh `sheets` server). 3: `drive` → 48 (45 + 3), includes the five and `list_files`. 4: sheets + off → 49 (46 + 3), `import_csv_to_sheet` absent, no not-registering line. Stale wording: check 1 says `share_file` isn't listed, but it's declared `groups=("sheets",)` (the replacement for the deprecated `share_spreadsheet`, #665) and the table's 47 counts it.
 
 **Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — SDK stdio, worktree code, `<folder>` = `DRIVE_FOLDER_ID`. 1: `sheets` 32 + the three = 35, including `create_spreadsheet`, `import_csv_to_sheet`, `search_files`, `share_file`, `get_sheet_data`, `update_cells`; no Docs/Gmail/Calendar tool, no `list_files`/`upload_local_file`; `instructions` `Tools: this server loads 32 of 126 tools (the sheets tool group).`; no `ignoring` line. 2: `create_spreadsheet` returned an ID; `search_files(query=...)` and `search_files(folder_id=..., mime_type=spreadsheet)` both returned `zz-1511-sheets-group`; `import_csv_to_sheet` returned an ID (`rows_written: 2`); `share_file(permissions=[], send_notification=false)` → `{"successes": [], "failures": []}`; `get_sheet_data` → `[["a","b"],["1","2"]]`. 3: `drive` 37 + 3 = 40, the four tools and `list_files` among them. 4: `sheets` + `LOCAL_FILE_ACCESS=off`: 31 + 3, no `import_csv_to_sheet`, no `not registering` line. Cleanup: both spreadsheets deleted permanently.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Counts without the three search tools: `sheets` 32, `drive` 37, `sheets` with local files off 31 and no `import_csv_to_sheet`, with no warning line. Every step 2 call returned its normal result. Both spreadsheets trashed.
 
 
 ---

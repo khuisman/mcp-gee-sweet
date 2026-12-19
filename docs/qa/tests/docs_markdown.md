@@ -884,6 +884,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 
 **Result (2026-12-05) ✅ PASS — 111/111 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
 
+**Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — One run, changed rows only. IM-05, IM-10 and IM-15 on EP-8: no file found, alt text written, so N/A is right; on EP-3 all three embed. IM-11 on EP-5 to EP-7: an empty line, as written; on EP-3 and EP-8, `fallback_text: "Build status"`. Wording sent back on PR #1953: IM-12 says "as IM-11" for EP-5 to EP-7, which now means an empty line, but it shows a gap in the sentence ("Before   after."). Not run: the other rows, EP-1, EP-2, EP-4 and the second run.
+
 ### TC-MD113: Tables ⚠️ destructive
 **Prompt**
 **Playwright: required**
@@ -936,6 +938,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 **Result (2026-11-08) ✅ PASS — 144/144 case×EP cells pass; failures: none — ornithomimus release pass, shard M4 + R4a + R4b**
 
 **Result (2026-12-05) ✅ PASS — 72/72 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
+
+**Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — One run, BR-09 only. EP-3 and EP-8: 2 paragraphs, 10pt `spaceBelow` on the first. EP-5 to EP-7: 3 paragraphs, the middle one empty (raw read and Playwright); the 2-paragraph form didn't appear. Not run: BR-01 to BR-08, EP-1, EP-2, EP-4 and the second run.
 
 ### TC-MD115: Escapes and entities ⚠️ destructive
 **Prompt**

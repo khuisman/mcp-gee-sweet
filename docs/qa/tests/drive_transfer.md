@@ -257,6 +257,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — Google Doc created. Screenshot shots/tc-d92.png (URL-verified) shows "Table Test" Heading 1 above a real table: bold header Col A/Col B, rows 1/2 and 3/4. Stale wording (already noted in the ornithomimus pass): the "markdown[extra]" check refers to the old Python-Markdown converter; it's markdown-it now.
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Playwright (URL-verified): a real table, bold header Col A/Col B and two data rows, under the heading. Doc trashed.
+
 ---
 
 ## `upload_local_file`
@@ -2105,6 +2107,8 @@ Unit-tested: the named tests pass.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — per the case's own instruction (large live fixture impractical), ran `tests/drive/test_transfer.py -k TestSyncFolderResponseSizeCap` in Aziz's worktree: 9 passed. No live large-tree run.
 
+**Result (2026-12-19) ❌ FAIL — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Run live on a stdio server with `MAX_TOOL_RESPONSE_CHARS=40000`, from a local tree against an empty Drive folder. 22 subfolders and 440 files, over twice the size the prompt asks for, came to 39,766 characters and raised nothing. 880 files (79,366) raised, and that message names the size, the cap, `result_local_path` and a narrower scope. The code is right; the prompt's size estimate is too small. Sent back on PR #1953. The unit tests pass too.
+
 ---
 
 ### TC-D244: dry_run's flat lists stay empty — `actions` alone is the complete, non-redundant preview (issue #512) ⚠️ local-filesystem
@@ -3345,6 +3349,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — All named unit tests pass (revision-export, test_files, transfer, docs_content, docs_images quota tests). Fresh interpreter in Aziz's worktree: OAuth-built service → `_USER_QUOTA_ERROR`, SA-built → `_SA_QUOTA_ERROR`. Live SA quota: the case's literal step (`files().create()` with no `parents`, metadata only) did NOT fail — it created a 0-byte file in the SA's My Drive root (storageQuota limit 0, usage 0); I deleted it at once. With a 5-byte media body the same create returned 403 `storageQuotaExceeded`, `is_storage_quota_error` True, `_quota_error_detail(e, service) == _SA_QUOTA_ERROR`. Stale wording: the live step needs a media body (a metadata-only create succeeds for an SA).
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard D on `kai-sa`** — the six named unit tests pass (9 passed), as does every `-k quota` test (35 passed); a fresh-interpreter SA-built Drive service gives `_quota_error_text == _SA_QUOTA_ERROR`. Not run: the OAuth-token identity check (needs OAuth, deferred to Aziz). Didn't reproduce: the "live SA quota error". `files().create()` with no `parents` **succeeded**: a 0-byte `qa-d291-probe.txt` landed in the SA's own root. So Drive no longer returns 403 `storageQuotaExceeded` for a metadata-only create, and the case's premise is stale. I permanently deleted the probe file.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — The quota unit tests pass. Identity text is right for both real services. `files().create()` with a media body and no `parents` as the service account: 403 `storageQuotaExceeded`, `is_storage_quota_error` True, detail `_SA_QUOTA_ERROR`. Wording sent back on PR #1953: a metadata-only create succeeds only for a non-Google type (`text/plain` or none); with the Google Doc type it gets the same 403, as `run.md`'s snippet says. Probes deleted.
 
 ---
 

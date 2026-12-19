@@ -664,6 +664,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Created QA-Summary-183-B/-C in the run folder (A1 `marker-B`/`marker-C`). One call over [copy, B, C] returned 3 entries in order, each with its own title and headers (marker-B/colB + rowB; marker-C/colC + rowC). No errors. Both throwaways trashed. Ran on the service account per assignment despite the requires-oauth tag.
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — A copy of the fixture spreadsheet plus B and C in one call: 3 entries in order, each with its own title and marker, no errors. This run was OAuth, so the dropped `requires-oauth` tag rests on the 2026-12-05 service-account result. All three trashed.
+
 ---
 
 ### TC-R17: Cache hit — second call skips API

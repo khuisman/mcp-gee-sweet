@@ -678,6 +678,8 @@ Run against PR #1026's merge in an isolated service-account sandbox on a Shared 
 
 Bullet cases DOC155/156/157/191/234 each ran on their own throwaway doc in the run folder (create_doc markdown with the case's content, in place of write_doc_content on the fixture). Raw reads via H/scripts/summ.py.
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Step 1 `requests: 2`, step 2 `requests: 5`. Raw read: Alpha Roboto Mono, Beta Georgia and still bold, Gamma bold 18pt Georgia, Delta italic Courier New. Doc trashed.
+
 ---
 
 ## `style_doc_range`: `link_url: null` now actually clears a link (issue #408)

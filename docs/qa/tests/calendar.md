@@ -1184,6 +1184,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 
 **Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — created 'QA-Timed-Test' 2026-07-01 10:00–11:00 PT, `status: confirmed`. New Cleanup followed: left in place for TC-CAL24/74, deleted at TC-CAL74. Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — `status: confirmed`, start/end 10:00–11:00 at -07:00; the next `list_events` for the day includes it. Playwright: `html_link` opens Calendar on the event's week with the event open.
+
 ---
 
 ### TC-CAL21: All-day event ⚠️ destructive
@@ -1282,6 +1284,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — response summary `QA-anky-J-Timed-Updated`; `get_event` start/end/location/description unchanged. Playwright (URL-verified, `J/shots/tc-cal24-26.png`, taken after CAL25's move): chip "QA-anky-J-Timed-Updated ... July 1". `mark_dirty` check stale as noted in CAL20.
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — `summary` is `QA-Timed-Updated`; `get_event` shows start, end, location and description unchanged. Playwright: the week view shows the new title.
+
 ---
 
 ### TC-CAL25: Update start and end ⚠️ destructive
@@ -1377,6 +1381,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on `mcp-gee-sweet-oauth`** — deleted `QA-AllDay-Test`: `{"calendar_id": ..., "event_id": ..., "action": "deleted"}`; `list_events` for Jul 2 now `[]`; the delete path marks the cache dirty (`mark_dirty` logged for every event write this run). Playwright: week of Jul 1 shows QA-Timed-Updated, QA-S2-Cal2-Overlap, QA-Full-Test and no all-day chip (`.playwright-mcp/S2/2026-11-08-tc-cal28.png`).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — deleted `QA-anky-J-AllDay-Test`: `{"calendar_id": ..., "event_id": ..., "action": "deleted"}`; `list_events` for Jul 2 → `[]`. Playwright (URL-verified, `J/shots/tc-cal28.png`): week of Jul 1 shows "No all day events, Thursday, July 2" and the remaining shard-J timed events. `mark_dirty` check stale as noted in CAL20.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — An all-day event made for this run on Jul 2: the delete returned `action: deleted`, and `list_events` for that day is empty. Playwright (week view, after the delete): nothing on Jul 2.
 
 ---
 
@@ -1745,6 +1751,8 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on `mcp-gee-sweet-kai-oauth`** — started 2026-07-06 (the Monday; the case's 07-07 is a Tuesday — stale wording) 09:00–09:30 America/Los_Angeles: response `recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]`, html_link present, master id has no date suffix; `get_event` master recurrence non-null; expanded list shows Monday instances. Playwright (URL-verified, `J/shots/tc-cal36-40.png`): July month view shows QA-anky-J-Weekly-Standup on Jul 6/13/20/27.
 
 **Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, `mcp-gee-sweet-rio` (OAuth)** — created 'QA-Weekly-Standup' from 2026-07-06 with `RRULE:FREQ=WEEKLY;BYDAY=MO`. The Cleanup note's "TC-CAL75 reuse this series" doesn't hold: TC-CAL42 removes the recurrence first (see TC-CAL75). Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Starts Monday 2026-07-06, `RRULE:FREQ=WEEKLY;BYDAY=MO` in the response and from `get_event`; `list_events` expands to Jul 6, 13, 20 and 27. Playwright (month view): Jul 20 and 27 show the event; a Calendar promo covered Jul 6 and 13. Series deleted.
 
 ---
 

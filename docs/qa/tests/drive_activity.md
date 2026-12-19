@@ -103,6 +103,8 @@ Run 1 (kai-oauth); D166 ran live and returned an error dict, not a raise.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — live `list_file_activity("invalidid123xyz")` → `{"error": "<HttpError 500 … Internal error encountered.>"}`, a dict, not a raise (the API answers 500 for a bad ID).
 
+**Result (2026-12-19) ❌ FAIL — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — `list_file_activity("invalidid123xyz")` returned `{"file_id": "invalidid123xyz", "activities": []}`, with no `error`, both times. The raw API answered `{}` for four bad IDs, twice each, as OAuth and as the service account. It answered 500 on 2026-11-08 and 2026-12-05, so Google's answer to a bad ID isn't fixed and this expectation can't be. Sent back on PR #1953.
+
 ---
 
 ### TC-D168: list_file_activity response-size cap — code path only, no dedicated live fixture (issue #242)

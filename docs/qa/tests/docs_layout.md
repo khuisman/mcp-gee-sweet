@@ -37,6 +37,8 @@ Run 2 (sa) on a throwaway doc.
 
 **Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `create_header_or_footer(kind="header")` on a fixture copy returned `{docId, kind: "header", headerId}`, no error.
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Returned `docId`, `kind: "header"` and `headerId`. After `insert_doc_text` with that ID as `segment_id` (index 0), Playwright (URL-verified) shows the text in the page header. Run on a scratch doc, trashed afterward.
+
 ---
 
 ### TC-DOC69: (retired)
@@ -85,6 +87,8 @@ Run 2 (sa) on a throwaway doc.
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on `oauth`** — `create_footer` (deprecated alias, no content) → `{docId, footerId: "kix.bb7e3d970qkt"}`. Empty footer isn't drawn, so I inserted "L footer probe" into the returned footerId (`insert_doc_text` segment_id, `insertions: 1`); after scrolling the editor, it renders at the page bottom (`tc-doc70.png`, URL-verified).
 
 **Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS** — `kind="footer"` returned `{docId, kind: "footer", footerId}`; text inserted into it renders at the page's foot (layout-footer.png, URL-verified).
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Returned `docId`, `kind: "footer"` and `footerId`. After `insert_doc_text` with that ID as `segment_id` (index 0), Playwright (URL-verified, 1500px-high window) shows the text in the page footer. Run on a scratch doc, trashed afterward.
 
 ---
 

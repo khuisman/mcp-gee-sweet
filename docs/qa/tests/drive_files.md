@@ -2335,6 +2335,8 @@ import_csv_to_sheet; 12k-row import verified at every chunk boundary.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard G on `mcp-gee-sweet-kai-oauth`** — Bytes confirmed `efbb bf63`. Step 1: rows_written=2, no error. Step 2: `[["case","value"],["x","1"]]`. Step 3 as written failed: `HttpError 400 "Range (Sheet1!C1:D1) exceeds grid limits. Max rows: 2, max columns: 2"`, because since #1573 the grid is sized exactly to the data (correct behavior; stale case wording). Added 2 columns at index 2 with `add_rows_or_columns`, reran step 3, and step 4 = `[["4","TRUE"]]`: A1 is exactly `case`.
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Bytes start `efbb bf63`. Step 1 `rows_written: 2`; step 2 `[["case","value"],["x","1"]]`; step 3 as now written works; step 4 `[["4","TRUE"]]`. Spreadsheet trashed, not permanently deleted.
+
 ---
 
 ### TC-D323: A non-UTF-8 CSV or a directory named `.csv` returns an error, creating nothing (PR #1580) ⚠️ local-filesystem

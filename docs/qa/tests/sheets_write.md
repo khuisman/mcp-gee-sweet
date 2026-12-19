@@ -107,6 +107,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Warm summary (rows_to_fetch=10) showed row 7 "Test"; `update_cells(A7, CacheTest)`; same summary then showed "CacheTest". Log: `Marked all sheet data dirty for <copy W>` at 14:56:35, then fresh `Cached sheet data …/0, /456535548, /547522895` at 14:56:38 for the re-fetch. (Stale wording, as noted before: default rows_to_fetch=5 doesn't reach A7.)
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — On a copy of the fixture: warmed with `rows_to_fetch=10`, wrote A7, and the next summary with `rows_to_fetch=10` shows "CacheTest". With the default 5, row 7 isn't returned. Copy trashed.
+
 ---
 
 ### TC-W05: Non-existent sheet name
