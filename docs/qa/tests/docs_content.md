@@ -6837,7 +6837,10 @@ Re-run after the `develop` merge (with #1088 and the google-auth bump), on a scr
 
 ---
 
-### TC-DOC230: Adjacent separate quotes render as separate quotes, with space around each ⚠️ destructive
+### TC-DOC327: Adjacent separate quotes render as separate quotes, with space around each ⚠️ destructive
+
+_Was TC-DOC230 until #1674, when another case kept that ID._
+
 **Purpose:** Regression test for #1098. Docs joins the left borders of adjacent paragraphs with the same border and indents, so two separate quotes in a row showed one continuous bar, and a quote touched the paragraphs around it. The emitter now puts a collapsed, unbordered paragraph between two separate quotes and gives each quote 8pt where it meets other content; a separator is spaced on one side only, below the quote before it. A quoted heading keeps its named style's own spacing. HTML input, because Python-Markdown merges `> a`, a blank line, `> b` into one quote before the emitter sees it (#1116). The quoted heading was added in round 2 (PR #1199 QA round 1 found its HEADING_1 spacing overwritten).
 
 **Prompt**
@@ -7197,7 +7200,7 @@ Run against PR #1138's merge in an isolated service-account sandbox on a Shared 
 - The padded HTML target is stored as `https://example.com/x`.
 - Both `#target-heading` anchors (body and table cell) resolve to the heading's `headingId`.
 - The linked image keeps its link.
-- TC-DOC291 covers the script schemes at the other entry points.
+- TC-DOC329 covers the script schemes at the other entry points.
 
 **Cleanup:** `delete_file` each doc.
 
@@ -8462,7 +8465,10 @@ Step 2 matches C1. Step 3 (TC-DOC267 re-run) gives the same G1–G9 as recorded 
 
 ## One link rule at every entry point (#1238)
 
-### TC-DOC291: Script-scheme, drive-letter and host:port links: the converter writes them as text, the editing tools refuse them, and get_doc_as_markdown renders a stored one as text ⚠️ destructive
+### TC-DOC329: Script-scheme, drive-letter and host:port links: the converter writes them as text, the editing tools refuse them, and get_doc_as_markdown renders a stored one as text ⚠️ destructive
+
+_Was TC-DOC291 until #1674, when another case kept that ID._
+
 **Purpose:** One helper (`tools/docs/links.py`) decides which link targets a Doc may hold (#1238). `javascript:`, `vbscript:` and `data:` targets are refused, with the scheme read the way a browser reads it: case-insensitive, padded, or with a tab or newline inside the scheme (#1189). A drive path (`C:\x`) or host:port (`localhost:3000/x`) isn't a scheme (#1191). The converter writes a refused target as plain text and reports it in `dropped_links`. `style_doc_range` and `insert_softbreak_paragraph` return `{"error"}` and change nothing (#1189, #1179). `get_doc_as_markdown` renders a script link that's already stored as its text (#1237). TC-DOC241 covers the Markdown fixture's script links (#1290).
 
 **Setup:** none.
@@ -8470,7 +8476,7 @@ Step 2 matches C1. Step 3 (TC-DOC267 re-run) gives the same G1–G9 as recorded 
 **Playwright: required**
 
 **Steps (part A, the converter)**
-1. `create_doc(title="QA-TC-DOC291-convert", folder_id={FOLDER_ID}, content='<p><a href=" javascript:alert(1)">padded</a></p><p><a href="&nbsp;javascript:alert(1)">nbsp</a></p><p><a href="java&#9;script:alert(1)">tabbed</a></p><p><a href="JavaScript:alert(1)">mixed</a></p><p><a href="data:text/html,hi">data</a></p><p><a href="vbscript:msgbox"><img src="https://www.gstatic.com/images/branding/product/2x/docs_48dp.png" alt="pixel"></a></p><p><a href="C:\docs\guide.md">drive</a></p><p><a href="localhost:3000/x">local</a></p><p><a href="example.com:8080">port</a></p><p><a href="tel:911">phone</a></p><p><a href="https://example.com/ok">ok</a></p>')`
+1. `create_doc(title="QA-TC-DOC329-convert", folder_id={FOLDER_ID}, content='<p><a href=" javascript:alert(1)">padded</a></p><p><a href="&nbsp;javascript:alert(1)">nbsp</a></p><p><a href="java&#9;script:alert(1)">tabbed</a></p><p><a href="JavaScript:alert(1)">mixed</a></p><p><a href="data:text/html,hi">data</a></p><p><a href="vbscript:msgbox"><img src="https://www.gstatic.com/images/branding/product/2x/docs_48dp.png" alt="pixel"></a></p><p><a href="C:\docs\guide.md">drive</a></p><p><a href="localhost:3000/x">local</a></p><p><a href="example.com:8080">port</a></p><p><a href="tel:911">phone</a></p><p><a href="https://example.com/ok">ok</a></p>')`
 
 **Checks (part A)** (raw `documents().get()`)
 - No error. `dropped_links` is exactly `[{"url": "javascript:alert(1)", "reason": "unsafe_scheme"}, {"url": "java\tscript:alert(1)", "reason": "unsafe_scheme"}, {"url": "JavaScript:alert(1)", "reason": "unsafe_scheme"}, {"url": "data:text/html,hi", "reason": "unsafe_scheme"}, {"url": "vbscript:msgbox", "reason": "unsafe_scheme"}, {"url": "C:\\docs\\guide.md", "reason": "no_scheme"}, {"url": "localhost:3000/x", "reason": "no_scheme"}, {"url": "example.com:8080", "reason": "no_scheme"}]`.
@@ -8480,7 +8486,7 @@ Step 2 matches C1. Step 3 (TC-DOC267 re-run) gives the same G1–G9 as recorded 
 **Steps (part B, the editing tools)** — on the part A doc, `{DOC}`. Note its `revisionId` from `documents().get()` first.
 2. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "bold": true}, {"start_index": 1, "end_index": 3, "link_url": "javascript:alert(1)"}])`
 3. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "link_url": "./guide.md"}])`, then the same with `"link_url": "localhost:3000"`, then with `"link_url": " VBScript:x"`. Then the same once each with `"link_url"` set to `"\u00a0javascript:alert(1)"` (a no-break space in front, written as that JSON escape), `"#intro"`, `"localhost:"`, `"example.com:123456"` and `"localhost:3000abc"` (PR #1692 QA round 1).
-4. `insert_softbreak_paragraph(doc_id={DOC}, index=1, lines=[{"text": "TC-DOC291 one"}, {"text": "two", "link_url": "data:text/plain,hi"}])`
+4. `insert_softbreak_paragraph(doc_id={DOC}, index=1, lines=[{"text": "TC-DOC329 one"}, {"text": "two", "link_url": "data:text/plain,hi"}])`
 5. `style_doc_range(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": 3, "link_url": "www.example.com/x"}])`
 
 **Checks (part B)**
@@ -8490,7 +8496,7 @@ Step 2 matches C1. Step 3 (TC-DOC267 re-run) gives the same G1–G9 as recorded 
 - Step 5 succeeds, and the raw read shows characters 1–3 linked to `https://www.example.com/x`, not `http://`.
 
 **Steps (part C, a script link already stored)** — the tools no longer write one, so plant it with a scratch script from the checkout under test, using the same OAuth token as the server under test.
-6. `create_doc(title="QA-TC-DOC291-read", folder_id={FOLDER_ID}, content="<h2>Target</h2><p>js</p><p>data</p><p>padded</p><p>pic</p><p>ok</p><p>phone</p><p>jump</p>")`. Call its ID `{READ_DOC}`.
+6. `create_doc(title="QA-TC-DOC329-read", folder_id={FOLDER_ID}, content="<h2>Target</h2><p>js</p><p>data</p><p>padded</p><p>pic</p><p>ok</p><p>phone</p><p>jump</p>")`. Call its ID `{READ_DOC}`.
 7. `insert_inline_image(doc_id={READ_DOC}, index=<the start of the "pic" paragraph>, uri="https://www.gstatic.com/images/branding/product/2x/docs_48dp.png")`, then `refresh_cache(doc_id={READ_DOC})`.
 8. Run, with `{READ_DOC}` filled in. It links each paragraph's text (the image, in `pic`'s paragraph) to its target, and `jump` to the heading:
 ```
@@ -8524,7 +8530,7 @@ print(len(reqs), 'links set')
 - `[ok](https://example.com/ok)`, `[phone](tel:+15555550100)` and `[jump](https://docs.google.com/document/d/{READ_DOC}/edit?tab=t.0#heading=<the heading's headingId>)` are unchanged.
 
 **Steps (part D, an HTML upload of raw Markdown)**
-10. `upload_file(name="QA-TC-DOC291-upload.html", folder_id={FOLDER_ID}, source_format="markdown", content="[click](javascript:alert(1)) <vbscript:msgbox> [ok](https://example.com/ok)")`, then `download_file(file_id=<its id>, local_path=<a scratch directory>)` and read the downloaded file.
+10. `upload_file(name="QA-TC-DOC329-upload.html", folder_id={FOLDER_ID}, source_format="markdown", content="[click](javascript:alert(1)) <vbscript:msgbox> [ok](https://example.com/ok)")`, then `download_file(file_id=<its id>, local_path=<a scratch directory>)` and read the downloaded file.
 
 **Checks (part D)**
 - The file's body has `click` and `vbscript:msgbox` as plain text, with no `<a href="javascript:` or `<a href="vbscript:`, and `<a href="https://example.com/ok">ok</a>`.
@@ -8822,7 +8828,7 @@ Raw read, markdown doc: C1 bullets `x`, `y`. C2 and C3 bullets `item`, `z`. C4 o
 
 **Result (2026-12-06) ✅ PASS — Sky, PR #1799 round 3 (`599f905f`).** Same setup and reads as round 2. Steps 3 and 4 were created through a stdio session of the same server. Steps 1–3 match round 2 exactly. Step 4's doc: `a b`, Courier New `c\u000bd`, `x`, `e`, `f`, then only the Doc's closing paragraph. Separate probe, outside this case: a `&#13;` reference still reaches the Docs API as a CR. `<p>a&#13;b</p>` gave `ab` and `<pre>c&#13;d</pre>` gave `cd`. With both in one doc, plus a following `<p>end</p>`, `create_doc` failed with a 400 (`deleteParagraphBullets: Index 12 must be less than the end index`) and left an empty doc. That was sent back in this round. Run folder trashed.
 
-**Result (2026-12-06) ✅ PASS — ankylosaurus release pass, Aziz @ 8f78474e (release commit), a throwaway stdio server from its source, service account; `get_doc_structure` + raw `documents().get()` on the same source** — Main: `a`, `b`, `Hello`, `World` (no leading spaces, no empty paragraph between), HEADING_1 `Title`, HEADING_2 `link` linked to https://example.com, three bullets in one list `one`, `[x]` (text), `☐ task`, no empty bullet; `quoted` (quote border) with nothing empty around it; `before spacer`, one empty paragraph, ` x`; Courier New `  code` (two spaces, no empty line before), `end`, then only the closing paragraph. Bare: `x`, `line1`, empty, `line2`, closing paragraph. Round 1: Courier New `\vxcode`, a table whose cell is Courier New `cell code` (no break before; the empty paragraph before the table is the one Docs keeps before an inserted table), `cr`, `x`, `  line1`, `  line2`. Round 2: `a b`, Courier New `c\vd`, `x`, `e`, `f`. Round 3: no error; `a b`, Courier New `c d`, `end`. Docs trashed. (Run because #1229 added it; the case ID TC-DOC300 is also used by #1789's case in docs_style.md.)
+**Result (2026-12-06) ✅ PASS — ankylosaurus release pass, Aziz @ 8f78474e (release commit), a throwaway stdio server from its source, service account; `get_doc_structure` + raw `documents().get()` on the same source** — Main: `a`, `b`, `Hello`, `World` (no leading spaces, no empty paragraph between), HEADING_1 `Title`, HEADING_2 `link` linked to https://example.com, three bullets in one list `one`, `[x]` (text), `☐ task`, no empty bullet; `quoted` (quote border) with nothing empty around it; `before spacer`, one empty paragraph, ` x`; Courier New `  code` (two spaces, no empty line before), `end`, then only the closing paragraph. Bare: `x`, `line1`, empty, `line2`, closing paragraph. Round 1: Courier New `\vxcode`, a table whose cell is Courier New `cell code` (no break before; the empty paragraph before the table is the one Docs keeps before an inserted table), `cr`, `x`, `  line1`, `  line2`. Round 2: `a b`, Courier New `c\vd`, `x`, `e`, `f`. Round 3: no error; `a b`, Courier New `c d`, `end`. Docs trashed. (Run because #1229 added it.)
 
 ### TC-DOC301: Text in a leading inline tag with no block around it reaches the Doc with its style (#1795) ⚠️ destructive
 

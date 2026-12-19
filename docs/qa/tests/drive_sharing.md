@@ -511,7 +511,9 @@ The same `{"error"}` text as round 1. `list_permissions` afterward showed only t
 
 ---
 
-### TC-D328: `send_notification` schema admits only `true` (#1181)
+### TC-D348: `send_notification` schema admits only `true` (#1181)
+
+_Was TC-D328 until #1674, when another case kept that ID._
 
 **Prompt**
 > List the server's tools and read `transfer_ownership`'s input schema; then call `transfer_ownership(file_id="fakefileid999", new_owner_email="qa-nonexistent-placeholder@example.com", send_notification=false)`.

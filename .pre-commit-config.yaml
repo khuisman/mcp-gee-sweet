@@ -44,6 +44,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(docs/qa/fixtures/md/.*|docs/qa/tests/docs_markdown\.md|scripts/qa_gen_md_fixtures\.py)$
+      - id: check-tc-ids
+        name: Check QA test case IDs are unique
+        entry: uv run --frozen python scripts/check_tc_ids.py
+        language: system
+        pass_filenames: false
+        files: ^(docs/qa/tests/.*\.md|scripts/check_tc_ids\.py)$
       - id: check-supports-all-drives
         name: Check supportsAllDrives on Drive API calls
         entry: uv run --frozen python scripts/check_supports_all_drives.py

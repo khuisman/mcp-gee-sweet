@@ -486,7 +486,9 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Warm summary (rows_to_fetch=10) showed A8 "Batch1"; `batch_update_cells(A8=dirty)`; next summary showed "dirty".
 
-### TC-W10: Trailing empty-array rows are normalized
+### TC-W47: Trailing empty-array rows are normalized
+
+_Was TC-W10 until #1674, when another case kept that ID._
 
 **Prompt**
 > "In {SPREADSHEET_ID}, batch update Sales!A8:B10 with these values: row 1 is ['hello', 'world'], rows 2 and 3 are empty (no data). Check that updatedRange in the response covers all three rows (A8:B10), not just the first."
@@ -501,7 +503,7 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — `add_rows(Sales, 1)` → row 1 blank, "Product" header now row 2. inheritFromBefore=False per code (structure.py:896, `start_row is not None and start_row > 0`); not separately observable live.
 
-**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"A8:B10": [["hello","world"],[],[]]}` → updatedRange `Sales!A8:B10`, updatedCells 6. Re-read A7:D12: row 8 hello/world, A9 (was "Batch2") and A10 blank, no appended duplicate row. (Stale: the ID TC-W10 is used twice in this file — also for add_rows' first case below.)
+**Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — `{"A8:B10": [["hello","world"],[],[]]}` → updatedRange `Sales!A8:B10`, updatedCells 6. Re-read A7:D12: row 8 hello/world, A9 (was "Batch2") and A10 blank, no appended duplicate row.
 
 ---
 

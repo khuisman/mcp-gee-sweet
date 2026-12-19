@@ -856,7 +856,9 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 ---
 
-### TC-DOC191: `create_paragraph_bullets` — an all-`nesting_level>=1` run renders the correct nested glyph, not the disc (#713) ⚠️ destructive
+### TC-DOC326: `create_paragraph_bullets` — an all-`nesting_level>=1` run renders the correct nested glyph, not the disc (#713) ⚠️ destructive
+
+_Was TC-DOC191 until #1674, when another case kept that ID._
 
 **Background:** issue #713 — `create_paragraph_bullets` (`style.py`) has the same collapse-to-`nestingLevel 0` bug that `emitter.py` had under #439 (fixed in PR #711, covered by `docs_content.md` TC-DOC190). `createParagraphBullets` assigns each covered paragraph `nestingLevel = (its leading-tab count) − (the minimum leading-tab count across the whole call's range)`, so a formed run in which every paragraph sits at `nesting_level >= 1` — no level-0 member to anchor the inference — collapsed entirely to `nestingLevel 0`: the per-level indent was bumped so it *looked* nested, but the rendered glyph was the depth-0 disc (●) instead of the depth-1 circle (○). Reachable either by passing only `nesting_level >= 1` ranges, or when the same-`listId` contiguous-neighbour expansion pulls in only paragraphs already at level >= 1. Fixed by wrapping such a run with a throwaway 0-tab anchor paragraph (`insertText "\n"` at `run_start` → `createParagraphBullets` over the range extended by 1 → `deleteContentRange` the anchor), mirroring `emitter.py`'s #439 fix — the insert (+1) and delete (−1) cancel, so positions outside the run are unaffected.
 
@@ -897,7 +899,9 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 ---
 
-### TC-DOC234: `create_paragraph_bullets` sets `nesting_level` absolutely on already-listed paragraphs (#1069) ⚠️ destructive
+### TC-DOC328: `create_paragraph_bullets` sets `nesting_level` absolutely on already-listed paragraphs (#1069) ⚠️ destructive
+
+_Was TC-DOC234 until #1674, when another case kept that ID._
 
 **Background:** issue #1069. `deleteParagraphBullets` leaves a level-N item indented 36pt × N, and `createParagraphBullets` counts that leftover indent as depth on top of the tabs the tool inserts. So on a paragraph that was already a list item, the tool added the requested level to the current one: re-running the same 0/1/2 call gave 0/2/4, and a call naming one paragraph moved its untouched expanded neighbours too. Fixed by zeroing `indentStart`/`indentFirstLine` over each run after its `deleteParagraphBullets` and before the tab inserts, so the tabs alone set the level.
 
@@ -1481,12 +1485,14 @@ Raw reads from a fresh interpreter, each paragraph's `namedStyleType` included. 
 
 ## A table cell border needs a color and a width (#1789)
 
-### TC-DOC300: `style_doc_table_cells` and `apply_theme` refuse a border with no color or no width, naming the key; the borderless recipe still applies ⚠️ destructive
+### TC-DOC330: `style_doc_table_cells` and `apply_theme` refuse a border with no color or no width, naming the key; the borderless recipe still applies ⚠️ destructive
+
+_Was TC-DOC300 until #1674, when another case kept that ID._
 
 **Background:** #1789. Docs refuses a table cell border with no color as "transparent" ("To hide a table cell border, make its width 0"), even at width 0, and one with no width as "Unsupported dimension unit:UNIT_UNSPECIFIED" (both checked live). Neither error names the key that's missing. Both tools now refuse such a border before any request, naming the edges and the key. Read cell styles from a fresh interpreter with a raw `documents().get()`.
 
 **Steps**
-1. `create_doc(title="TC-DOC300", folder_id={FOLDER_ID}, content="<p>x</p>")` → `{DOC}`; `insert_doc_table(doc_id={DOC}, index=2, rows=2, columns=2)` → `{T}` (its `tableStartIndex`). Raw read.
+1. `create_doc(title="TC-DOC330", folder_id={FOLDER_ID}, content="<p>x</p>")` → `{DOC}`; `insert_doc_table(doc_id={DOC}, index=2, rows=2, columns=2)` → `{T}` (its `tableStartIndex`). Raw read.
 2. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 0, "column_index": 0, "border_width": 0, "padding_top": 0, "padding_right": 0, "padding_bottom": 0, "padding_left": 0}])`
 3. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 0, "column_index": 0, "border_color": {"red": 0, "green": 0, "blue": 1}, "border_width": 1}, {"row_index": 1, "column_index": 0, "border_color": {"red": 0, "green": 0, "blue": 1}}])`
 4. `style_doc_table_cells(doc_id={DOC}, table_start_index={T}, cells=[{"row_index": 0, "column_index": 0, "border_bottom": {"width": 2}}])`
