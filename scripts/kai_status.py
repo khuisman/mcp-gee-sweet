@@ -236,40 +236,68 @@ def user_reach(invert_tree: str) -> str:
     return f"dev-only (group: {', '.join(groups)})"
 
 
+# `${{ matrix.python-version }}`, with any inner spacing (#1904), in either of
+# GitHub's spellings (`matrix['python-version']`) and in any case, since its
+# contexts are case-insensitive (#1934).
+_PYTHON_VERSION_TEMPLATE = re.compile(
+    r"\$\{\{\s*matrix(?:\.python-version|\[\s*'python-version'\s*\])\s*\}\}", re.IGNORECASE
+)
+
+
+# A PR's ci.yml is untrusted, and YAML aliases and a template repeated in a name
+# let a small file expand to gigabytes, so each step from the text to the
+# printed line has its own bound (#1934): the text, every matrix list, the
+# number of names, each name or version before it's expanded, and the names
+# printed. `_parse_lint_and_test_names` refuses merge keys too. Past any bound
+# but the last, the copy counts as one that can't be parsed. GitHub itself
+# allows at most 256 jobs per matrix; this repo's ci.yml is about 2 KB.
+CI_YML_MAX_CHARS = 64 * 1024
+CI_NAMES_MAX = 256
+CI_NAME_MAX_CHARS = 200
+CI_NAMES_SHOWN = 10
+
+
+def _bounded(value, limit: int):
+    """`value` (a string or a list), or ValueError when it's longer than `limit`."""
+    if len(value) > limit:
+        raise ValueError(f"ci.yml holds a {type(value).__name__} longer than {limit}")
+    return value
+
+
 def _matrix_python_versions(matrix: dict) -> list[str]:
     """The python-version values a matrix defines: the top-level list,
-    plus `include` entries that add one, minus a single-key `exclude`
-    that drops one (#1904).
+    minus a single-key `exclude` that drops one, plus `include` entries
+    that add one (#1904). In that order, as GitHub does it: an `include`
+    survives an `exclude` of the same version (#1934).
 
     YAML loads an unquoted `3.10` as the float 3.1, and the name has to
     match what GitHub renders, so numbers pass through `str()` — best
     available — while anything else (bools, nulls, nested structures) is
-    skipped rather than crashing the section.
+    skipped rather than crashing the section. Raises ValueError on a list or
+    a version past its bound.
     """
 
     def scalar(value) -> str | None:
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
             return None
-        return str(value)
+        return _bounded(str(value), CI_NAME_MAX_CHARS)
 
-    versions: list[str] = []
-    raw = matrix.get("python-version")
-    if isinstance(raw, list):
-        versions = [s for v in raw if (s := scalar(v)) is not None]
-    include, exclude = matrix.get("include"), matrix.get("exclude")
-    for entry in include if isinstance(include, list) else []:
+    def entries(key: str) -> list:
+        value = matrix.get(key)
+        return _bounded(value, CI_NAMES_MAX) if isinstance(value, list) else []
+
+    versions = [s for v in entries("python-version") if (s := scalar(v)) is not None]
+    # A single-key exclude drops that version outright; one naming more keys
+    # pins a combination, not the version, so it stays.
+    dropped = {
+        scalar(entry["python-version"])
+        for entry in entries("exclude")
+        if isinstance(entry, dict) and set(entry) == {"python-version"}
+    }
+    versions = [v for v in versions if v not in dropped]
+    for entry in entries("include"):
         if isinstance(entry, dict) and (s := scalar(entry.get("python-version"))) is not None:
             versions.append(s)
-    for entry in exclude if isinstance(exclude, list) else []:
-        # A single-key exclude drops that version outright; one naming more
-        # keys pins a combination, not the version, so it stays.
-        if (
-            isinstance(entry, dict)
-            and set(entry) == {"python-version"}
-            and (s := scalar(entry["python-version"])) is not None
-            and s in versions
-        ):
-            versions.remove(s)
     return versions
 
 
@@ -279,7 +307,8 @@ def expected_lint_and_test_names(
     """Every `Lint and test` check name ci.yml defines: the matrix job's
     `name:` expanded once per python-version, plus each other job's that
     starts the same way — the same set merge-pr.md step 2 counts, each name
-    checked (#1879, #1880). `text` is a ci.yml's content, read instead of
+    checked (#1879, #1880). A name whose template can't be expanded is kept
+    as written, `${{` included (#1934). `text` is a ci.yml's content, read instead of
     `ci_path` (a PR head's copy, #1903). An unreadable workflow yields []:
     the caller falls back to the old any-prefix verdict rather than
     guessing."""
@@ -296,12 +325,22 @@ def expected_lint_and_test_names(
 def _parse_lint_and_test_names(text: str) -> list[str]:
     """The names in a ci.yml's content. Raises on one it can't parse, so a
     caller with another copy to try can tell that from "defines none"."""
+    _bounded(text, CI_YML_MAX_CHARS)
     # Lazy: PyYAML rides in with mkdocs's dev sync, which the script's own
     # `uv run` docstring already assumes, and the import stays off the
     # module-import path (#1871's shown_path precedent).
     import yaml
 
-    return _lint_and_test_names(yaml.safe_load(text))
+    class Loader(yaml.SafeLoader):
+        """SafeLoader without `<<` merge keys, which GitHub doesn't accept in a
+        workflow: nested, each line doubles the work, so 500 bytes can hang
+        the parse. With no flattening step, a `<<` key is an unknown tag and
+        raises."""
+
+        def flatten_mapping(self, node):
+            pass
+
+    return _lint_and_test_names(yaml.load(text, Loader=Loader))
 
 
 def _lint_and_test_names(workflow: object) -> list[str]:
@@ -316,23 +355,19 @@ def _lint_and_test_names(workflow: object) -> list[str]:
         name = job.get("name")
         if not isinstance(name, str) or not name.startswith("Lint and test"):
             continue
+        _bounded(name, CI_NAME_MAX_CHARS)
         strategy = job.get("strategy")
         matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
         versions = _matrix_python_versions(matrix) if isinstance(matrix, dict) else []
-        # ${{ ... }} tolerates any inner spacing (#1904); a name that still
-        # holds an unresolved template can never match a rollup, so it's
-        # skipped rather than expected literally.
-        candidates = (
-            (
-                # A function replacement, so a backslash in a PR's version
-                # string is text, not a group reference (#1903).
-                re.sub(r"\$\{\{\s*matrix\.python-version\s*\}\}", lambda _, v=v: v, name)
-                for v in versions
-            )
-            if versions
-            else [name]
+        if len(names) + max(len(versions), 1) > CI_NAMES_MAX:
+            raise ValueError(f"ci.yml defines more than {CI_NAMES_MAX} Lint and test jobs")
+        # A function replacement, so a backslash in a PR's version string is
+        # text, not a group reference (#1903). A name that still holds a
+        # template stays in the list: `summarize_checks` reports it as
+        # unchecked rather than dropping it silently (#1934).
+        names.extend(
+            [_PYTHON_VERSION_TEMPLATE.sub(lambda _, v=v: v, name) for v in versions] or [name]
         )
-        names.extend(c for c in candidates if "${{" not in c)
     return list(dict.fromkeys(names))
 
 
@@ -405,7 +440,8 @@ def summarize_checks(rollup: list[dict], expected: list[str] | None = None) -> s
     which merge-pr.md step 2 treats as not-run, not as passing. The expected
     names come from ci.yml and each is checked by name (#1880): with six
     `Lint and test` jobs, one GitHub left out of the rollup once read as all
-    green."""
+    green. A name still holding a `${{` template can't be matched, so it's
+    listed as unchecked (#1934)."""
     if expected is None:
         expected = expected_lint_and_test_names()
     counts: dict[str, int] = {}
@@ -419,12 +455,22 @@ def summarize_checks(rollup: list[dict], expected: list[str] | None = None) -> s
         counts[state] = counts.get(state, 0) + 1
     parts = [f"{n} {s.lower()}" for s, n in sorted(counts.items())]
     summary = ", ".join(parts) or "no checks"
-    if not expected:
-        # Nothing to check against: keep the old prefix verdict.
-        return summary if present else f"{summary}; Lint and test ABSENT"
-    return summary + "".join(
-        f"; Lint and test ABSENT: {name}" for name in expected if name not in present
-    )
+    checkable = [n for n in expected if "${{" not in n]
+    if not checkable and not present:
+        # No name to check against: keep the old prefix verdict.
+        summary += "; Lint and test ABSENT"
+    absent = [n for n in checkable if n not in present]
+    unchecked = [n for n in expected if "${{" in n]
+    return summary + _name_list("Lint and test ABSENT", absent) + _name_list("unchecked", unchecked)
+
+
+def _name_list(label: str, names: list[str]) -> str:
+    """`; <label>: <name>` per name, for job names from a PR's ci.yml: each is
+    made safe for one line, and only the first few are listed, so the file
+    can't forge a line of the report or flood it."""
+    text = "".join(f"; {label}: {clean_text(n)}" for n in names[:CI_NAMES_SHOWN])
+    hidden = len(names) - CI_NAMES_SHOWN
+    return f"{text}; {label}: {hidden} more" if hidden > 0 else text
 
 
 def solo_only_conflict(rfd: list[dict]) -> bool:
