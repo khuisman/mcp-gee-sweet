@@ -771,7 +771,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 - [x] Drive's Markdown import: two list differences (TC-MD108 LX-05, LX-24) go in `docs/known-limitations.md`. Docs, Amy. Found in the v0.9.6 re-run ([#1444](https://github.com/khuisman/mcp-gee-sweet/issues/1444)) (PR #1866)
 - [x] Docs: `upload_local_file` should say how to get a converted Doc's title without `.md`; after community PR #1361. Docs, Amy; can go ahead of #1412/#1463 ([#1411](https://github.com/khuisman/mcp-gee-sweet/issues/1411)) (PR #1856)
 - [ ] Live client checks for tool groups: VS Code, Cursor, Claude Code `all`, Codex tool search, ChatGPT's tool budget. From PR #1510's review ([#1515](https://github.com/khuisman/mcp-gee-sweet/issues/1515))
-- [ ] `qa`: `search_files` has no unit test coverage for the error-dict path ([#573](https://github.com/khuisman/mcp-gee-sweet/issues/573))
+- [x] `qa`: `search_files` has no unit test coverage for the error-dict path ([#573](https://github.com/khuisman/mcp-gee-sweet/issues/573)) (already covered on `develop`)
 
 **On hold**
 
