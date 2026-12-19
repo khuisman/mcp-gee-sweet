@@ -40,7 +40,8 @@ every file that a report touches.
 Run it once, with every input, on test files that don't have this pass's entries
 yet. An identical re-run adds nothing. If an input changed since, restore the
 test files first: a case that holds an entry of this pass that the inputs don't
-have, word for word, is an error.
+have, word for word, is an error. Only a pending entry of a case that's still
+unreported may stay.
 
 Usage:
     uv run python scripts/qa_compile_results.py INPUT [INPUT ...] \
@@ -69,10 +70,14 @@ ID_RE = re.compile(r"^(TC-[A-Z]+)(\d+)([a-z]?)$")
 REPORT_HEAD_RE = re.compile(rf"^##+ ({TC_ID}(?:\s*[/,]\s*{TC_ID})*)(.*)$")
 FILE_HINT_RE = re.compile(r"^\s*\(([\w-]+\.md)\)")
 ANY_HEAD_RE = re.compile(r"^#{1,6} ")
-# A heading that names more cases than REPORT_HEAD_RE read: "/ D08", "..D09", "-09".
-SHORT_ID_RE = re.compile(
-    r"\s*(?:[/,]\s*[A-Z]*\d|\.\.|-\d"
-    r"|(?:[&+\u2013\u2014-]|and\b|to\b|through\b)\s*[A-Z]*\d+[a-z]?\s*(?:[:(]|$))"
+# More cases than REPORT_HEAD_RE read, named before the title's colon: an ID in full or
+# short ("D08") anywhere there, or a bare number joined on ("/ 08", "..09", "-09"). A
+# number after a dash may be the title's ("\u2014 3 rows"), unless the list goes on.
+MORE_IDS_RE = re.compile(rf"{TC_ID}|\b[A-Z]+\d+[a-z]?\b")
+MORE_NUMBERS_RE = re.compile(
+    r"\s*(?:(?:[/,;&+]|\.\.|(?:and|or|to|through)\b)\s*[a-z]*\d|-\d"
+    r"|[\u2013\u2014-]\s*[a-z]*\d+[a-z]?\s*(?:[(/,;&+]|(?:and|or)\b|$))",
+    re.I,
 )
 # A fence can open on a list item ("- ```"). Backticks after the opening ones make it
 # inline code instead.
@@ -256,8 +261,11 @@ def parse_report(path: Path, source: str, tag: str) -> tuple[list[Entry], list[s
                 left_out.append(lines[i])
             continue
         ids, rest = re.findall(TC_ID, m.group(1)), m.group(2)
+        hint = FILE_HINT_RE.match(rest)
+        title = rest[hint.end() :] if hint else rest
         # Past the colon is the title, which may mention another case.
-        if SHORT_ID_RE.match(rest) or re.search(TC_ID, rest.partition(":")[0]):
+        before_colon = title.partition(":")[0]
+        if MORE_IDS_RE.search(before_colon) or MORE_NUMBERS_RE.match(before_colon):
             problems.append(
                 f"{where}: write every ID in full, with ' / ' between them, "
                 f"and a colon before the title: {lines[i]}"
@@ -265,8 +273,6 @@ def parse_report(path: Path, source: str, tag: str) -> tuple[list[Entry], list[s
             continue
         if any(ln.strip() for ln in lines[i + 1 : results[0]]):
             left_out.append(f"{lines[i]} (the text above its result)")
-        hint = FILE_HINT_RE.match(rest)
-        title = rest[hint.end() :] if hint else rest
         for k, start in enumerate(results):
             end = results[k + 1] if k + 1 < len(results) else stop
             block = trim(lines[start:end])
@@ -451,13 +457,21 @@ def make_plan(inputs: list[Path], tests_dir: Path, date: str, tag: str, full: bo
 
     added: dict[str, Counter] = {}
     unreported: dict[str, list[str]] = {}
-    for name in sorted(touched):
-        counts = added.setdefault(name, Counter())
+    for name in cases:
+        if name in touched:
+            added[name] = Counter()
         for case in cases[name]:
-            section = texts[name][case.start : case.end]
-            mine = entry_blocks(section, tag)
+            mine = entry_blocks(texts[name][case.start : case.end], tag)
             if not case.blocks:
-                if any("pending" not in b.split("\n")[0] for b in mine):
+                # Every file is checked, touched or not: a corrected report can move a
+                # result to the other case with that ID, in another file.
+                if any(not is_pending(b) for b in mine):
+                    problems.append(
+                        f"{name}: {case.tc} has a {tag!r} entry that no input has. "
+                        "Restore the test files, then compile from every input at once"
+                    )
+                    continue
+                if name not in touched:
                     continue
                 unreported.setdefault(name, []).append(case.tc)
                 if name in need_pending:
@@ -470,10 +484,16 @@ def make_plan(inputs: list[Path], tests_dir: Path, date: str, tag: str, full: bo
                 )
             new = [b for b in case.blocks if b not in mine]
             case.blocks = new
-            counts.update(status_of(b) for b in new)
+            if name in touched:
+                added[name].update(status_of(b) for b in new)
     if problems:
         raise CompileError("\n".join(problems))
     return Plan(texts, cases, added, unreported, left_out, several)
+
+
+def is_pending(block: str) -> bool:
+    m = RESULT_RE.match(block)
+    return m is not None and m.group(2).lower() == "pending"
 
 
 def status_of(block: str) -> str:

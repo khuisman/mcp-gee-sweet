@@ -292,6 +292,28 @@ class TestReports:
         assert run(a_md=f"## TC-D07: Seven\n{one}\n") == 1
         assert "already has a different" in capsys.readouterr().err
 
+    @pytest.mark.parametrize(
+        ("wrong", "right"),
+        [("TC-D07: Seven", "TC-D08: Eight"), ("TC-D09: Nine", "TC-D09: A different nine")],
+    )
+    def test_result_moved_to_another_case_on_a_rerun_is_refused(
+        self, run, tests_dir, capsys, wrong, right
+    ):
+        # The second pair moves it to another file, so no input touches the first one.
+        fail = result("❌ FAIL", "still pending a fix, #5")
+        assert run(a_md=f"## {wrong}\n{fail}\n") == 0
+        once = {p.name: p.read_bytes() for p in tests_dir.iterdir()}
+        assert run(a_md=f"## {right}\n{fail}\n") == 1
+        assert f"alpha.md: {wrong[:6]} has a {TAG!r} entry" in capsys.readouterr().err
+        assert {p.name: p.read_bytes() for p in tests_dir.iterdir()} == once
+
+    def test_pending_entry_of_a_still_unreported_case_may_stay(self, run, tests_dir):
+        report = f"## TC-D07: Seven\n{result()}\n"
+        assert run("--full", a_md=report) == 0
+        once = (tests_dir / "alpha.md").read_bytes()
+        assert run(a_md=report) == 0
+        assert (tests_dir / "alpha.md").read_bytes() == once
+
     @pytest.mark.parametrize("marker", ["- ", "1. ", "* - "])
     def test_fence_on_a_list_item_hides_nothing(self, run, tests_dir, marker):
         fence = f"{marker}```json\n  # not a heading\n  ```"
@@ -322,6 +344,16 @@ class TestReports:
             "TC-D07, TC-D08 and TC-D09: x",
             "TC-D07 and D08: x",
             "TC-D07 \u2013 D09",
+            "TC-D07 and D08, D09: x",
+            "TC-D07 and D08 / D09: x",
+            "TC-D07 & D08 & D09: x",
+            "TC-D07 and D08 both: x",
+            "TC-D07 (alpha.md) and D08: x",
+            "TC-D07 or D08: x",
+            "TC-D07; D08: x",
+            "TC-D07 and 08, 09: x",
+            "TC-D07 \u2013 08, 09: x",
+            "TC-D07 (alpha.md) / 08: x",
         ],
     )
     def test_joined_ids_are_refused(self, run, tests_dir, capsys, heading):
@@ -330,7 +362,14 @@ class TestReports:
         assert (tests_dir / "alpha.md").read_text(encoding="utf-8") == ALPHA
 
     @pytest.mark.parametrize(
-        "heading", ["TC-D07: Seven, same as TC-D08", "TC-D07 \u2014 3 rows", "TC-D07 (alpha.md): x"]
+        "heading",
+        [
+            "TC-D07: Seven, same as TC-D08",
+            "TC-D07: Seven, like D08 and D09",
+            "TC-D07 \u2014 3 rows",
+            "TC-D07 (alpha.md): x",
+            "TC-D07 (alpha.md), steps 2 and 3 only",
+        ],
     )
     def test_other_ids_and_numbers_in_a_title_are_fine(self, run, tests_dir, heading):
         assert run(a_md=f"## {heading}\n{result()}\n") == 0
