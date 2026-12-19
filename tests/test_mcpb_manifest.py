@@ -239,6 +239,40 @@ class TestUserConfig:
         assert policy.mode is LocalFileAccess.OFF
         assert "LOCAL_FILE_ROOTS" in (policy.error or "")
 
+    def test_gmail_send_names_exactly_the_modes(self):
+        # #1397: as for local_file_access, the description is the only guide.
+        from mcp_gee_sweet.tools.gmail import _GMAIL_SEND_MODES
+
+        description = _manifest()["user_config"]["gmail_send"]["description"]
+        listed = re.search(r"send mail: ([^.]+)\.", description)
+        assert listed, description
+        assert listed.group(1).split(" or ") == list(_GMAIL_SEND_MODES)
+
+    def test_gmail_send_says_what_direct_does(self):
+        # The maintainer's condition for offering `direct` in a one-click install.
+        description = _manifest()["user_config"]["gmail_send"]["description"]
+        assert (
+            "direct: send the mail as soon as the tool is called, with no draft and no "
+            "confirmation from this server."
+        ) in description
+
+    @pytest.mark.parametrize(
+        ("entered", "mode"),
+        [
+            ({}, "confirm"),
+            ({"gmail_send": ""}, "confirm"),
+            ({"gmail_send": "confirm"}, "confirm"),
+            ({"gmail_send": "Direct"}, "direct"),
+            ({"gmail_send": "yes"}, "confirm"),
+        ],
+    )
+    def test_gmail_send_reaches_the_server(self, monkeypatch, entered, mode):
+        from mcp_gee_sweet.tools.gmail import _gmail_send_mode
+
+        env = self._host_env({"credentials_path": "/c.json", **entered})
+        monkeypatch.setenv("GMAIL_SEND", env["GMAIL_SEND"])
+        assert _gmail_send_mode() == mode
+
     def test_oauth_only(self):
         env = _manifest()["server"]["mcp_config"]["env"]
         assert env["AUTH_METHOD"] == "oauth"

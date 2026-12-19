@@ -16,7 +16,11 @@ services:
       - MCP_SERVER_TOKEN=${MCP_SERVER_TOKEN}
       - DEBUG_LEVEL=${DEBUG_LEVEL:-DEBUG}
       - SERVICE_ACCOUNT_PATH=/run/secrets/service_account
-      - DRIVE_FOLDER_ID=${DRIVE_FOLDER_ID}
+      # No "=": Compose passes these only when the shell or .env next to this file sets
+      # them. "=${ENABLED_TOOLS:-}" would pass "" otherwise, which hides a value set in
+      # src/mcp_gee_sweet/.env.
+      - DRIVE_FOLDER_ID
+      - ENABLED_TOOLS
     volumes:
       - ./service_account.json:/run/secrets/service_account:ro
       - ./src:/app/src

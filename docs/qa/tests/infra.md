@@ -36,6 +36,8 @@ Most infrastructure behaviours are verified by unit tests rather than live QA pr
 | TC-I76 (runner notes in `default` docstrings, issue #1768) | Every `default` tool's pointer to a tool the default view hides is checked for the right runner note (`run_read_tool` for a read-only tool, `run_tool` for one that changes data or writes local files) by `tests/test_tool_search.py::TestDefaultDocstringsNameTheRunner`, with the descriptive mentions it exempts pinned by phrase. Live QA reads the descriptions a real client off the lazy-loading list is sent and runs two of the pointed-to tools through their runners, since only that shows the note leads somewhere — see TC-I76 below |
 | TC-I77 (bundle Local file access setting, issue #1770) | `tests/test_mcpb_manifest.py` fills in the manifest's env as the reference host does and runs it through `resolve_policy` for each mode, a folder taken whole and `roots` with no folder; `tests/test_local_files.py` covers `LOCAL_FILE_ROOT` itself. Live QA runs the built bundle through uv with each setting, after a real consent, since only a signed-in server reaches `run_tool`'s refusal and an upload — see TC-I77 below |
 | TC-I78 (`unregistered_tools` under `off`, issue #1778) | `tests/test_server.py::TestUnregisteredToolsAtImport` reads `local_file_access.unregistered_tools` in fresh interpreters for each selection, `TOOL_SEARCH=off` included (the one case it's empty), and `TestLocalOnlyRegistration` covers the registration side. Live QA runs the built bundle with each **Enabled tools** value the install dialog can take, since the bundle's env only shows there — see TC-I78 below |
+| TC-I88 (bundle Gmail sending setting, issue #1397) | `tests/test_mcpb_manifest.py` fills in the manifest's env as the reference host does and runs it through `_gmail_send_mode` for the default, each mode and an unknown value. Live QA sends through the built bundle in each mode, since only that shows what reaches a mailbox — see TC-I88 below |
+| TC-I89 (Compose passes `ENABLED_TOOLS`, issue #1369) | `tests/test_docker_compose.py` pins the name-only entry. Live QA runs Compose with the value in each `.env`, since the precedence between them is Compose's and the container's — see TC-I89 below |
 | TC-I68 (MCP Bundle install and OAuth, issue #1036) | `manifest.json`'s identity and `user_config` wiring, the build's version stamping, and its staging of committed files from an allowlist are unit-tested in `tests/test_mcpb_manifest.py`. The `MCP Bundle` workflow packs the bundle and installs it with uv on every PR that touches it. Consent needs a person at a browser, and the Claude Desktop install needs macOS with Claude Desktop, so both are manual — see TC-I68 below |
 
 ---
@@ -2346,7 +2348,7 @@ Step 1: a fresh 157286400-byte upload into `{TEST_FOLDER_ID}` succeeded (OAuth, 
 2. `uv run python scripts/qa_launch_mcpb.py dist/mcp-gee-sweet-<version>.mcpb --credentials <client.json> --home <scratch> --wait-for-consent`. Open the printed `accounts.google.com` link in a browser and approve it before the deadline in the message.
 3. `ls -l <scratch>/.mcp-gee-sweet-token.json`
 4. Repeat step 2's command with the same `--home`, without `--wait-for-consent`.
-5. Open `dist/mcp-gee-sweet-<version>.mcpb` in Claude Desktop (double-click, or drag it onto Settings → Customize). Pick `<client.json>` for **OAuth client file**, leave **Enabled tools**, **Local file access** and **Local file folder** as they are, and save. The extension stays **Disabled** after that: turn it on from its page under Settings → Customize.
+5. Open `dist/mcp-gee-sweet-<version>.mcpb` in Claude Desktop (double-click, or drag it onto Settings → Customize). Pick `<client.json>` for **OAuth client file**, leave **Enabled tools**, **Local file access**, **Local file folder** and **Gmail sending** as they are, and save. The extension stays **Disabled** after that: turn it on from its page under Settings → Customize.
 6. In a new chat, ask Claude to call `list_calendars`. Open the consent link from the result, approve it, and ask again.
 7. Quit and reopen Claude Desktop, then ask Claude to call `list_calendars` once more.
 
@@ -2355,7 +2357,7 @@ Step 1: a fresh 157286400-byte upload into `{TEST_FOLDER_ID}` succeeded (OAuth, 
 - 2: `env` shows `AUTH_METHOD` `oauth`, `TOKEN_PATH` `<scratch>/.mcp-gee-sweet-token.json` and `ENABLED_TOOLS` empty; `server:` and the tool count print (the `default` group plus `search_tools`, `run_read_tool` and `run_tool`, the view this script's `mcp` client gets); `token file before the call: False`; the first call's error contains the consent link; after approval, `token file written, mode 0o600`, and a `retry N` line (at most 3) has `is_error=False` with the calendar list
 - 3: the file exists, mode `-rw-------`
 - 4: `token file before the call: True`, and the first call has `is_error=False`, with no consent link
-- 5: Claude Desktop installs the extension, shows its name, version and icon, asks for the OAuth client file before enabling it, shows **Local file access** filled with `full` and **Local file folder** with a folder picker, and lists the server's tools
+- 5: Claude Desktop installs the extension, shows its name, version and icon, asks for the OAuth client file before enabling it, shows **Local file access** filled with `full`, **Local file folder** with a folder picker and **Gmail sending** filled with `confirm`, and lists the server's tools
 - 6: the first result carries a Google consent link; after approval the second call returns the calendar list, and `~/.mcp-gee-sweet-token.json` exists with mode `-rw-------`
 - 7: the call returns the calendar list with no consent link
 
@@ -3036,3 +3038,59 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Cleanup:** stop the holder if it's still running; delete `<scratch>`.
 
 **Result (2026-12-16) ✅ PASS — PR #1923 QA round 1 (Sky) @ 319e4ff0, fresh stdio server from the worktree, OAuth.** 2: `list_sheets` returned the fixture's three tabs (`Sales`, `Notes & Misc`, `Empty`), not `is_error`; the call took 9.5 s end to end, of which the lock wait was about 5.2 s (`_connect` timed alone against the held file in a fresh interpreter: 5.15 s), the rest server start and auth. 3: `cache.db` still present, `0600`, and `sqlite_master` still lists `t`. 4: `server.log` holds exactly one `Cache open failed (database is locked), another connection holds the file, not retrying or deleting it, falling back to :memory:` line (one cache opened during the call), then `"TOOL list_sheets" 200`; no `deleted and retrying` or `passes quick_check` line.
+
+---
+
+### TC-I88: the bundle's Gmail sending setting reaches the server, and only `direct` sends at once (issue #1397) ⚠️ requires-oauth
+
+**Background:** `manifest.json` maps an optional `user_config` key, `gmail_send` (a string, default `confirm`), to `GMAIL_SEND`. Before, a bundle user stayed on `confirm` with no way to change it, and Claude Desktop doesn't show the confirmation form. `scripts/qa_launch_mcpb.py`'s client can't show a form either, so under `confirm` it gets the same held draft.
+
+**Setup**
+- This slot's OAuth client JSON, `<client.json>`, and an empty scratch directory, `<scratch>`, under `$CLAUDE_JOB_DIR/tmp`. Copy this slot's token to `<scratch>/home/.mcp-gee-sweet-token.json` (mode `0600`), or add `--wait-for-consent` to step 2 and approve the link.
+- `{QA+tag}` is as in `gmail.md` "Conventions".
+- Below, `launch <subject>` stands for `uv run python scripts/qa_launch_mcpb.py dist/mcp-gee-sweet-<version>.mcpb --credentials <client.json> --home <scratch>/home --tool send_message --tool-args '{"to": ["{QA+tc-i88}"], "subject": "<subject>", "body": "test"}'`.
+
+**Action**
+1. `uv run python scripts/build_mcpb.py --smoke`
+2. `launch "[mcp-qa:tc-i88] default"`
+3. `launch "[mcp-qa:tc-i88] direct" --config gmail_send=direct`
+4. `launch "[mcp-qa:tc-i88] unknown" --config gmail_send=yes`, stderr captured.
+5. `list_messages` with `query` `in:sent subject:tc-i88`, and `list_drafts` with `query` `subject:tc-i88`.
+
+**Checks**
+- 1: `Manifest schema validation passes!` and the `smoke:` line
+- 2: `env` shows `GMAIL_SEND` `confirm`; the result has `sent: false`, `reason: no_elicitation` and a `draft_id`
+- 3: `env` shows `GMAIL_SEND` `direct`; the result has `sent: true`, label `SENT` and no `draft_id`
+- 4: the result has `sent: false`, as in 2, and stderr has `Ignoring GMAIL_SEND='yes': expected confirm or direct; using confirm`
+- 5: only the `direct` message was sent; the drafts are `default` and `unknown`
+
+**Cleanup:** trash the sent message, delete both drafts, then delete `<scratch>`.
+
+---
+
+### TC-I89: Docker Compose passes `ENABLED_TOOLS` to the container, and a value only in `src/mcp_gee_sweet/.env` still works (issue #1369) ⚠️ local-filesystem
+
+**Background:** `docker-compose.yml` didn't name `ENABLED_TOOLS`, so a value in the `.env` next to it was silently ignored. It's now named with no `=`: Compose sets it in the container only when the shell or that `.env` sets it, so a value in `src/mcp_gee_sweet/.env` is read otherwise. `DRIVE_FOLDER_ID` was passed as `""` when unset, which hid a value in `src/mcp_gee_sweet/.env`; it's named the same way now. Steps 1–3 need only the `docker compose` CLI; steps 4–5 need a running Docker daemon.
+
+**Setup**
+- `ENABLED_TOOLS` and `DRIVE_FOLDER_ID` unset in the shell. Port 47000 free: don't stop a container you didn't start.
+- Back up this worktree's `.env` and `src/mcp_gee_sweet/.env` if they exist. "`.env`" below is the one next to `docker-compose.yml`; keep its other lines and make sure it sets `MCP_SERVER_TOKEN`.
+- For steps 4–5, `service_account.json` at the worktree root. The startup line needs no Google access, so a file holding `{}` is enough if there's none.
+
+**Action**
+1. With no `ENABLED_TOOLS` or `DRIVE_FOLDER_ID` line in `.env`: `docker compose config --format json`
+2. Add `ENABLED_TOOLS=sheets` to `.env`, and repeat.
+3. Change the line to `ENABLED_TOOLS=` and repeat.
+4. Set `.env` to `ENABLED_TOOLS=sheets` and `src/mcp_gee_sweet/.env` to `ENABLED_TOOLS=calendar`. `docker compose up -d --build`, then `docker compose logs mcp-gee-sweet`.
+5. Remove the line from `.env`, `docker compose up -d`, then read the logs again.
+
+**Checks**
+- 1: `ENABLED_TOOLS` and `DRIVE_FOLDER_ID` are `null` (not set in the container), not `""`
+- 2: `ENABLED_TOOLS` is `sheets`
+- 3: `ENABLED_TOOLS` is `""`, which the docs say counts as setting it
+- 4: the startup line naming the loaded tools names `sheets`, not `calendar`
+- 5: the container is recreated, and its startup line names `calendar`
+
+**Cleanup:** `docker compose down`, restore both `.env` files, and delete `service_account.json` if you made it.
+
+---
