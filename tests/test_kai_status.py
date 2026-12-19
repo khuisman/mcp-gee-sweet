@@ -262,6 +262,183 @@ class TestExpectedLintAndTestNames:
         assert kai_status.expected_lint_and_test_names(ci) == ["Lint and test (Python 3.11)"]
 
 
+_CI_TWO = (
+    "jobs:\n"
+    "  test:\n"
+    "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+    "    strategy:\n"
+    "      matrix:\n"
+    '        python-version: ["3.11", "3.12"]\n'
+)
+_CI_THREE = _CI_TWO.replace('"3.11", "3.12"', '"3.11", "3.12", "3.16"')
+
+
+class TestExpectedNamesForPr:
+    """#1903: each PR is checked against the ci.yml its CI run used: the merge
+    ref's, else the head's, else origin/develop's, never the working tree's."""
+
+    def test_text_is_parsed_instead_of_a_path(self, tmp_path):
+        assert kai_status.expected_lint_and_test_names(tmp_path / "missing.yml", text=_CI_TWO) == [
+            "Lint and test (Python 3.11)",
+            "Lint and test (Python 3.12)",
+        ]
+
+    def test_the_merge_ref_wins_over_the_head(self):
+        # develop dropped 3.16 after the PR branched: the run on the merge
+        # commit has no 3.16 job, so none is expected.
+        reads = {"refs/pull/7/merge": _CI_TWO, "head": _CI_THREE}
+        names = kai_status.expected_names_for_pr(7, "head", {}, reads.get)
+        assert "Lint and test (Python 3.16)" not in names
+
+    def test_a_version_develop_added_is_expected(self):
+        reads = {"refs/pull/7/merge": _CI_THREE, "head": _CI_TWO}
+        names = kai_status.expected_names_for_pr(7, "head", {}, reads.get)
+        assert "Lint and test (Python 3.16)" in names
+
+    def test_no_merge_ref_falls_back_to_the_head(self):
+        # A PR with conflicts has no merge ref.
+        reads = {"head": _CI_THREE, "origin/develop": _CI_TWO}
+        names = kai_status.expected_names_for_pr(7, "head", {}, reads.get)
+        assert "Lint and test (Python 3.16)" in names
+
+    def test_nothing_on_the_pr_falls_back_to_develop(self):
+        reads = {"origin/develop": _CI_THREE}
+        names = kai_status.expected_names_for_pr(7, "gone", {}, reads.get)
+        assert "Lint and test (Python 3.16)" in names
+
+    def test_a_copy_that_fails_to_parse_falls_back(self):
+        # Deep nesting: RecursionError in yaml.safe_load, not a YAMLError.
+        reads = {"refs/pull/7/merge": "[" * 5000 + "]" * 5000, "origin/develop": _CI_THREE}
+        names = kai_status.expected_names_for_pr(7, "gone", {}, reads.get)
+        assert "Lint and test (Python 3.16)" in names
+
+    def test_a_copy_that_fails_to_read_falls_back(self):
+        # A non-UTF-8 byte: run() decodes strictly, so the read itself raises.
+        def read(ref: str) -> str | None:
+            if ref == "origin/develop":
+                return _CI_THREE
+            return b"\xff".decode("utf-8")
+
+        names = kai_status.expected_names_for_pr(7, "head", {}, read)
+        assert "Lint and test (Python 3.16)" in names
+
+    def test_every_copy_failing_yields_no_names(self):
+        def read(ref: str) -> str | None:
+            return b"\xff".decode("utf-8")
+
+        assert kai_status.expected_names_for_pr(7, "head", {}, read) == []
+
+    def test_no_readable_copy_yields_no_names(self):
+        # Not the working tree's copy: an empty list keeps the prefix verdict.
+        assert kai_status.expected_names_for_pr(7, "gone", {}, {}.get) == []
+
+    def test_each_pr_is_read_once(self):
+        calls: list[str] = []
+
+        def read(ref: str) -> str | None:
+            calls.append(ref)
+            return _CI_TWO
+
+        cache: dict[str, list[str]] = {}
+        for _ in range(3):
+            kai_status.expected_names_for_pr(7, "abc", cache, read)
+        assert calls == ["refs/pull/7/merge"]
+
+    def test_ci_yml_at_reads_a_local_commit(self):
+        text = kai_status.ci_yml_at("HEAD")
+        assert text is not None and "Lint and test" in text
+
+    def test_section_prs_checks_each_pr_against_its_own_copy(self):
+        merges = {"refs/pull/1/merge": _CI_TWO, "refs/pull/2/merge": _CI_THREE}
+        cache: dict[str, list[str]] = {}
+
+        def expected_for(number, sha):
+            return kai_status.expected_names_for_pr(number, sha, cache, merges.get)
+
+        rollup = [
+            {"name": "Lint and test (Python 3.11)", "conclusion": "SUCCESS"},
+            {"name": "Lint and test (Python 3.12)", "conclusion": "SUCCESS"},
+        ]
+        pr = {"author": {"login": "x"}, "headRefName": "b", "title": "t", "labels": []}
+        lines = kai_status.section_prs(
+            [
+                {**pr, "number": 1, "headRefOid": "a", "statusCheckRollup": rollup},
+                {**pr, "number": 2, "headRefOid": "b", "statusCheckRollup": rollup},
+            ],
+            expected_for,
+        )
+        assert "ABSENT" not in lines[0]
+        assert "Lint and test ABSENT: Lint and test (Python 3.16)" in lines[1]
+
+
+class TestUntrustedCiYmlShapes:
+    """#1903: a PR's ci.yml is untrusted, so an unexpected YAML shape is
+    skipped, never raised (that blanked the whole Open PRs section)."""
+
+    def test_a_fromjson_matrix_is_skipped(self):
+        text = (
+            "jobs:\n"
+            "  test:\n"
+            "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+            "    strategy:\n"
+            "      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}\n"
+            "  windows:\n"
+            "    name: Lint and test (Windows, Python 3.13)\n"
+        )
+        assert kai_status.expected_lint_and_test_names(text=text) == [
+            "Lint and test (Windows, Python 3.13)"
+        ]
+
+    def test_an_empty_jobs_key_yields_nothing(self):
+        assert kai_status.expected_lint_and_test_names(text="jobs:\n") == []
+
+    def test_a_bare_string_job_is_skipped(self):
+        text = "jobs:\n  test: just a string\n  other:\n    name: Lint and test (Linux)\n"
+        assert kai_status.expected_lint_and_test_names(text=text) == ["Lint and test (Linux)"]
+
+    def test_a_non_list_include_or_exclude_is_ignored(self):
+        for key in ("include", "exclude"):
+            text = (
+                "jobs:\n"
+                "  test:\n"
+                "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+                "    strategy:\n"
+                "      matrix:\n"
+                '        python-version: ["3.11"]\n'
+                f"        {key}: 1\n"
+            )
+            assert kai_status.expected_lint_and_test_names(text=text) == [
+                "Lint and test (Python 3.11)"
+            ]
+
+    def test_a_backslash_in_a_version_is_text(self):
+        text = (
+            "jobs:\n"
+            "  test:\n"
+            "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            "        python-version: ['3\\1']\n"
+        )
+        assert kai_status.expected_lint_and_test_names(text=text) == ["Lint and test (Python 3\\1)"]
+
+    def test_a_deeply_nested_file_yields_no_names(self):
+        text = "[" * 5000 + "]" * 5000
+        assert kai_status.expected_lint_and_test_names(text=text) == []
+
+    def test_any_other_failure_yields_no_names(self, monkeypatch):
+        def boom(workflow):
+            raise RuntimeError("unforeseen shape")
+
+        monkeypatch.setattr(kai_status, "_lint_and_test_names", boom)
+        assert kai_status.expected_lint_and_test_names(text=_CI_TWO) == []
+
+    def test_a_non_mapping_workflow_and_a_non_string_name_are_skipped(self):
+        assert kai_status.expected_lint_and_test_names(text="- a list\n") == []
+        text = "jobs:\n  test:\n    name: [Lint and test]\n    strategy: nope\n"
+        assert kai_status.expected_lint_and_test_names(text=text) == []
+
+
 class TestSummarizeChecks:
     def test_flags_absent_lint_and_test(self):
         """merge-pr.md step 2: a rollup with no failures can still mean the
