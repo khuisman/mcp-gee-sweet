@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from mcp_gee_sweet.cache import DocContentCache
-from mcp_gee_sweet.tools.docs import markdown_export
+from mcp_gee_sweet.tools.docs import markdown_export, style
 from mcp_gee_sweet.tools.docs.ast import BulletItem, Paragraph, Run, Table
 from mcp_gee_sweet.tools.docs.ast_to_markdown import ast_to_markdown
 from mcp_gee_sweet.tools.docs.content import _md_to_html
@@ -99,6 +99,28 @@ class TestWrite:
         # "2." after another list is literal (#1118), whatever the list holds.
         assert _text(_requests("1. a\n\n- [x] b\n\n2. c\n")) == "a\n☑\tb\n2.\tc\n"
 
+    def test_the_sides_between_a_checked_item_and_its_neighbours_have_no_space(self):
+        # PR #1945 QA round 1: Docs closes up real list items only, so a doc whose
+        # normal text has spacing showed gaps around each checked item.
+        def spacing(markdown_text: str) -> dict[int, set[str]]:
+            found: dict[int, set[str]] = {}
+            for request in _requests(markdown_text):
+                style = request.get("updateParagraphStyle", {})
+                for field, value in style.get("paragraphStyle", {}).items():
+                    if field.startswith("space") and value["magnitude"] == 0:
+                        rng = style["range"]
+                        # a 2, b 4 and c 2 units long: the paragraph the range is in.
+                        line = sum(rng["startIndex"] >= edge for edge in (3, 7))
+                        found.setdefault(line, set()).add(field)
+            return found
+
+        assert spacing("- [ ] a\n- [x] b\n- [ ] c\n") == {
+            0: {"spaceBelow"},
+            1: {"spaceAbove", "spaceBelow"},
+            2: {"spaceAbove"},
+        }
+        assert spacing("- [ ] a\n- [ ] b\n") == {}
+
     def test_the_callers_nodes_are_left_alone(self):
         nodes = [BulletItem(runs=[Run("a")], checked=True)]
         ast_to_requests(nodes)
@@ -106,7 +128,13 @@ class TestWrite:
 
 
 _TASK_LISTS = {
-    "task": {"listProperties": {"nestingLevels": [{"glyphType": "GLYPH_TYPE_UNSPECIFIED"}] * 3}},
+    "task": {
+        "listProperties": {
+            "nestingLevels": [{"glyphType": "GLYPH_TYPE_UNSPECIFIED", "glyphFormat": "%0"}] * 3
+        }
+    },
+    # Any list from Drive's HTML import, a plain one included (read live).
+    "html": {"listProperties": {"nestingLevels": [{"glyphType": "GLYPH_TYPE_UNSPECIFIED"}] * 3}},
     "disc": {"listProperties": {"nestingLevels": [{"glyphSymbol": "●"}] * 3}},
 }
 
@@ -192,6 +220,31 @@ class TestRead:
         assert isinstance(nodes[1], Table)
         assert nodes[1].list_depth is None
 
+    # PR #1945 QA round 1, findings 1, 3 and 4.
+    def test_a_list_from_drives_html_import_is_not_a_checklist(self):
+        (node,) = document_to_ast(_doc(_item("a", "html")))
+        assert isinstance(node, BulletItem)
+        assert node.checked is None
+
+    @pytest.mark.parametrize("parent", ["disc", "task"])
+    @pytest.mark.parametrize("first", [_item("b", "disc", 1), _block("☑\tb", 54, 72)])
+    def test_a_table_in_a_nested_item_before_a_checked_one_stays_in_it(self, parent, first):
+        nodes = document_to_ast(
+            _doc(_item("a", parent), first, _table(), _block("☑\tc", 54, 72), _item("d", parent))
+        )
+        assert [getattr(n, "list_depth", None) for n in nodes if isinstance(n, Table)] == [1]
+        assert [n.depth for n in nodes if isinstance(n, BulletItem)] == [0, 1, 1, 0]
+
+    @pytest.mark.parametrize("after", [_block("☑\tc", 18, 36), _item("c")])
+    def test_a_quote_in_a_plain_item_before_a_task_stays_in_it(self, after):
+        nodes = document_to_ast(_doc(_item("b", "disc"), _block("q", 72, 72, border=True), after))
+        assert (nodes[1].list_depth, nodes[1].blockquote_depth) == (0, 1)
+
+    def test_a_quote_between_two_plain_lists_stays_at_the_margin(self):
+        document = _doc(_item("b", "disc"), _block("q", 72, 72, border=True), _item("c", "disc2"))
+        document["lists"] = {**_TASK_LISTS, "disc2": _TASK_LISTS["disc"]}
+        assert document_to_ast(document)[1].blockquote_depth == 2
+
 
 class TestExportedStates:
     @pytest.mark.parametrize(
@@ -219,7 +272,9 @@ class TestGetDocAsMarkdown:
     def _setup(self, monkeypatch, *tabs, export):
         monkeypatch.setattr(markdown_export, "CACHE_VALIDATE_MODIFIED_TIME", False)
         # A fresh copy per read, as the API returns: the states are recorded in place.
-        source = json.dumps({"documentId": "d", "title": "T", "tabs": list(tabs)})
+        source = json.dumps(
+            {"documentId": "d", "title": "T", "revisionId": "r1", "tabs": list(tabs)}
+        )
         self.docs, self.drive, ctx = MagicMock(), MagicMock(), MagicMock()
         self.read = self.docs.documents.return_value.get.return_value.execute
         self.read.side_effect = lambda **_: json.loads(source)
@@ -248,7 +303,8 @@ class TestGetDocAsMarkdown:
         assert first["markdown"] == "- [ ] a\n- [x] b\n"
         assert "checkbox_note" not in first
         assert await call() == first
-        assert self.export.call_count == self.read.call_count == 1
+        # The document, then its revisionId once the export is in.
+        assert (self.export.call_count, self.read.call_count) == (1, 2)
         assert self.drive.files.return_value.export.call_args.kwargs == {
             "fileId": "d",
             "mimeType": "text/markdown",
@@ -278,6 +334,30 @@ class TestGetDocAsMarkdown:
         assert second["markdown"] == "- [x] a\n"
         assert "checkbox_note" not in second
 
+    @pytest.mark.parametrize("can_edit", [True, False])
+    @pytest.mark.parametrize("settles", [True, False])
+    async def test_an_edit_during_the_read_never_pairs_old_items_with_new_states(
+        self, monkeypatch, can_edit, settles
+    ):
+        # PR #1945 QA round 1: the two items swapped between the reads, so the counts
+        # still matched. Someone who can't edit the Doc gets no revisionId.
+        call = self._setup(monkeypatch, export=[b"- [ ] b\n- [x] a\n"] * 3)
+
+        def version(n: int) -> dict:
+            items = [_item("a"), _item("b")][:: 1 if n % 2 else -1]
+            revision = {"revisionId": f"r{n}"} if can_edit else {}
+            return {"documentId": "d", "title": "T", **revision, "tabs": [_tab("t.0", *items)]}
+
+        versions = [1, 2, 2, 2] if settles else [1, 2, 3, 4]
+        self.read.side_effect = [version(n) for n in versions]
+        result = await call()
+        if settles:
+            assert result["markdown"] == "- [ ] b\n- [x] a\n"
+            assert "checkbox_note" not in result
+        else:
+            assert result["markdown"] == "- [ ] a\n- [ ] b\n"
+            assert result["checkbox_note"] == markdown_export._CHECKBOX_NOTE
+
     async def test_the_note_is_only_for_a_tab_with_a_checklist(self, monkeypatch):
         call = self._setup(
             monkeypatch,
@@ -286,3 +366,104 @@ class TestGetDocAsMarkdown:
             export=RuntimeError("boom"),
         )
         assert "checkbox_note" not in await call(tab_id="t.0")
+
+
+def _laid_out(*content: dict) -> dict:
+    """A document whose body elements have their indices."""
+    at = 1
+    for elem in content:
+        runs = elem["paragraph"]["elements"]
+        length = sum(len(r["textRun"]["content"]) for r in runs)
+        elem.update(startIndex=at, endIndex=at + length)
+        at += length
+    return _doc(*content)
+
+
+class TestRebulletCheckedItems:
+    """create_paragraph_bullets around a checked item's stand-in (PR #1945 QA round 1)."""
+
+    async def _call(self, document, *ranges, **fields):
+        docs, ctx, captured = MagicMock(), MagicMock(), {}
+        docs.documents.return_value.get.return_value.execute.return_value = document
+        ctx.request_context.lifespan_context.docs_service = docs
+        ctx.request_context.lifespan_context.doc_cache = DocContentCache(
+            db_path=":memory:", ttl=60, principal="test"
+        )
+
+        def tool(**_):
+            return lambda func: captured.setdefault(func.__name__, func)
+
+        style.register(tool)
+        result = await captured["create_paragraph_bullets"](
+            doc_id="d",
+            ranges=[{"start_index": lo, "end_index": hi, **fields} for lo, hi in ranges],
+            ctx=ctx,
+        )
+        update = docs.documents.return_value.batchUpdate
+        return result, update.call_args.kwargs["body"]["requests"] if update.called else []
+
+    def _mixed(self):
+        return _laid_out(_item("a"), _block("☑\tb", 18, 36), _item("c"))
+
+    async def test_a_checked_item_stays_checked_in_a_checklist(self):
+        _, requests = await self._call(self._mixed(), (1, 9))
+        assert _presets(requests) == [_CHECKBOX, _CHECKBOX]
+        bulleted = [r["createParagraphBullets"]["range"] for r in requests if _presets([r])]
+        assert bulleted == [{"startIndex": 7, "endIndex": 9}, {"startIndex": 1, "endIndex": 3}]
+        assert not any("deleteContentRange" in r or "insertText" in r for r in requests)
+
+    @pytest.mark.parametrize("preset", [_NUMBERED, _DISC])
+    async def test_another_preset_keeps_the_state_as_text(self, preset):
+        _, requests = await self._call(self._mixed(), (1, 9), bullet_preset=preset)
+        assert _presets(requests) == [preset]
+        # The tab after the glyph becomes a space: "☑ b".
+        assert requests[:2] == [
+            {"insertText": {"location": {"index": 5}, "text": " "}},
+            {"deleteContentRange": {"range": {"startIndex": 4, "endIndex": 5}}},
+        ]
+
+    async def test_a_checked_item_moves_to_the_level_asked_for(self):
+        _, requests = await self._call(self._mixed(), (3, 7), nesting_level=1)
+        assert _indents(requests) == [(54, 72)]
+        assert _presets(requests) == []
+
+    async def test_a_checked_item_already_there_sends_nothing(self):
+        result, requests = await self._call(self._mixed(), (3, 7))
+        assert result == {"docId": "d", "requests": 0}
+        assert requests == []
+
+    async def test_a_quoted_checked_item_cant_be_nested_in_a_checklist(self):
+        document = _laid_out(_block("☑\tb", 54, 72, border=True))
+        result, requests = await self._call(document, (1, 5), nesting_level=1)
+        assert "in a quote" in result["error"]
+        assert requests == []
+
+    @pytest.mark.parametrize("first", [_block("☑\ta", 18, 36), _item("a"), _item("a", "disc")])
+    @pytest.mark.parametrize("after", [_block("☑\tb", 18, 36), _item("b")])
+    async def test_a_quote_inside_an_item_gets_that_items_indent(self, first, after):
+        document = _laid_out(
+            json.loads(json.dumps(first)), _block("q", 72, 72, border=True), dict(after)
+        )
+        lo = document["body"]["content"][1]["startIndex"]
+        _, requests = await self._call(document, (lo, lo + 2), bullet_preset=_DISC)
+        assert _indents(requests)[-1] == (54, 72)
+
+
+class TestThemeSpacing:
+    """The 0 spacing that holds a list together at a checked item isn't the doc's."""
+
+    def _document(self):
+        normal = {"namedStyleType": "NORMAL_TEXT"}
+        document = _laid_out(_item("a"), _block("☑\tb", 18, 36), _block("text", 0, 0))
+        first, second, last = (e["paragraph"] for e in document["body"]["content"])
+        first["paragraphStyle"] = {**normal, "spaceBelow": {"magnitude": 0}}
+        second["paragraphStyle"].update(normal, spaceAbove={"magnitude": 0})
+        last["paragraphStyle"].update(normal)
+        return document
+
+    def test_a_theme_read_leaves_it_out(self):
+        assert style._read_body_styles(self._document()).get("NORMAL_TEXT", {}) == {}
+
+    def test_only_the_facing_sides_are_held(self):
+        content = self._document()["body"]["content"]
+        assert style._tight_list_fields(content) == {1: {"spaceBelow"}, 3: {"spaceAbove"}}

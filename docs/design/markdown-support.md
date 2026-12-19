@@ -205,6 +205,11 @@ open item with struck-out text, and a bullet with a `☑` in the text is the dou
 reported. A numbered task item keeps its number and a `☐`/`☑` in its text, since a checklist has
 no numbers.
 
+Docs leaves out paragraph spacing between real list items, not beside a stand-in. So the sides of
+a stand-in and of the list item next to it that face each other are set to 0, or a Doc whose
+normal text has spacing would show a gap around each checked item (`_tight_between`). A theme read
+skips those zeros, and `apply_theme(overwrite=True)` keeps them.
+
 A blank line between two paragraphs is 10pt of `spaceBelow` on the first (#1382), what Docs'
 own "Add space after paragraph" adds, close to the 8pt around code blocks and quotes. Drive's
 import makes the same gap with an empty paragraph instead, which would read back as content.

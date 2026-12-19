@@ -371,7 +371,10 @@ checkboxes. Clicking it doesn't uncheck it, and pressing Enter after it doesn't 
   checkbox or whether it's checked.
 - `create_paragraph_bullets` on an item of a checklist unchecks the boxes of the list items it
   remakes. Next to a nested task item, it remakes a numbered list only up to that item, so the
-  numbers after it restart.
+  numbers after it restart. A checked item written by this server keeps its `☑`; given a plain or
+  numbered `bullet_preset`, it gets that bullet or number, with `☑` in its text.
+- A table inside a top-level item reads back outside the list when the next item is a task item of
+  the other kind, or plain beside a task item. Inside a nested item it stays in the item.
 - Replacing a Doc's content (`update_doc_from_file`, `write_doc_content`, `sync_folder`) sets
   every box from the new content, so a box someone checked in Docs is lost unless the content has it.
 - `export_revision` shows a native checkbox as a plain bullet, checked or not: a revision is read
@@ -380,7 +383,7 @@ checkboxes. Clicking it doesn't uncheck it, and pressing Enter after it doesn't 
 `get_doc_as_markdown` gets the state of native checkboxes from Drive's own Markdown export, one
 more request for a Doc that has a checklist. When Drive refuses it (a Doc over the 10 MB export
 limit, or one whose owner turned off downloads for viewers), or its checklist items don't match
-the Doc's, every native checkbox is exported as `- [ ]` and the result has a `checkbox_note`.
+the Doc's, or the Doc keeps being edited during the read, every native checkbox is exported as `- [ ]` and the result has a `checkbox_note`.
 
 **Why:** The Docs API can create a checkbox, but has no field that sets or reports whether it's
 checked (confirmed live, #1280). Writing every item as a native checkbox would show finished work

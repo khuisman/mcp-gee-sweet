@@ -9337,3 +9337,50 @@ At most two regex searches run at once. A search stopped at the 5-second limit h
 **Cleanup:** `delete_file` `{DOC}`
 
 **Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, doc in the Shared Drive. Step 2 returned every item with its state, numbered 1 to 3, and no `checkbox_note`. Step 3 (Playwright, URL-verified): one empty box per open bullet task, `☑` in the same column with its text lined up, a bullet on "plain", numbers 2 and 3. After the clicks, step 4 changed only "open one" and "sub open" to `- [x]`. Steps 6 and 7 as expected. The PR's send-backs this round are shapes this case doesn't cover: see the PR comment.
+
+### TC-DOC324: Checked items beside blocks, other lists, paragraph spacing, and re-bulleting ⚠️ requires-oauth ⚠️ destructive
+
+**Purpose:** The shapes PR #1945's first QA round sent back. A checked item is a paragraph, not a list item, so anything that follows a list across it needs checking.
+
+**Playwright: required**
+
+**Steps**
+1. Save `list.html` locally: `<ol start="3"><li>Three</li><li>Four</li></ol><p>x</p><ul><li>disc</li></ul>`. `upload_local_file(local_path=<list.html>, convert=True, folder_id={FOLDER_ID})` → `{HTML_DOC}`, then `get_doc_as_markdown(doc_id={HTML_DOC})`
+2. `create_doc(title="TC-DOC324", folder_id={FOLDER_ID}, content_format="markdown", content=...)` → `{DOC}`, then `get_doc_as_markdown(doc_id={DOC})`, with:
+   ````
+   - a
+     - [x] b
+
+       | t | u |
+       | --- | --- |
+       | 1 | 2 |
+     - [x] c
+   - d
+
+   para
+
+   - e
+
+     > q
+   - [x] f
+     - g
+
+       > q2
+     - [x] h
+     - [ ] i
+   ````
+3. `write_doc_content(doc_id={DOC}, content_format="markdown", content="- [ ] a\n- [x] b\n- [ ] c\n")`. `get_doc_structure(doc_id={DOC})`, then `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": <a's start>, "end_index": <c's end>}])` and `get_doc_as_markdown(doc_id={DOC})`
+4. Repeat the `create_paragraph_bullets` call on the same three items with `"bullet_preset": "NUMBERED_DECIMAL_ALPHA_ROMAN"`, then `get_doc_as_markdown(doc_id={DOC})`
+5. `write_doc_content(doc_id={DOC}, content_format="markdown", content="- [x] a\n\n  > q\n- [ ] b\n")`. `get_doc_structure(doc_id={DOC})`, then `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": <q's start>, "end_index": <q's end>, "bullet_preset": "BULLET_DISC_CIRCLE_SQUARE"}])` and `get_doc_as_markdown(doc_id={DOC})`
+6. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"space_below": 10}})`, then `write_doc_content(doc_id={DOC}, content_format="markdown", content="- [ ] a\n- [x] b\n- [x] c\n- [ ] d\n- [ ] e\n\npara\n")`. Screenshot `{DOC}` in the browser
+7. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"space_below": 10}}, overwrite=True)`. Screenshot it again
+
+**Checks**
+- Step 1: no `- [ ]` and no `checkbox_note`; the first list is numbered 3 and 4. Each item has a `> ` in front, which `develop` does too
+- Step 2: the same nesting and states as step 2's content. The table is inside "b", "q" inside "e", and "q2" inside "g"
+- Step 3: `- [ ] a`, `- [x] b`, `- [ ] c`, with no `☑` in the Markdown
+- Step 4: `1. [ ] a` is not expected, since a native box's state doesn't survive a new preset: `1. a`, `2. [x] b`, `3. c`
+- Step 5: `> - q` (one quote level), not `> > - q`
+- 🔍 Steps 6 and 7: "a" to "e" are evenly spaced, with no gap around "b" and "c", and there's a gap before "para"
+
+**Cleanup:** `delete_file` `{DOC}` and `{HTML_DOC}`

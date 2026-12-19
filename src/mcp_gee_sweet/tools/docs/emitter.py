@@ -2169,11 +2169,13 @@ def _with_quote_separators(nodes: list[DocNode]) -> tuple[list[DocNode], set[int
 class _Spacing:
     """A node's spaceAbove and spaceBelow (0: none), and which of the two fields is a
     gap beside a table (#1427), which a Doc's own spacing replaces only when it sets
-    that same field (without_paragraph_gaps)."""
+    that same field (without_paragraph_gaps). `tight_fields` are set to 0 explicitly
+    (_tight_between)."""
 
     above: int = 0
     below: int = 0
     table_gap_fields: frozenset[str] = frozenset()
+    tight_fields: frozenset[str] = frozenset()
 
 
 def _block_spacing(nodes: list[DocNode], separators: set[int]) -> dict[int, _Spacing]:
@@ -2236,9 +2238,33 @@ def _block_spacing(nodes: list[DocNode], separators: set[int]) -> dict[int, _Spa
             table_gap_fields.add("spaceBelow")
         elif i + 1 < len(nodes) and _paragraph_gap_between(node, nodes[i + 1]):
             below = PARAGRAPH_GAP_PT
-        if above or below:
-            spacing[i] = _Spacing(above, below, frozenset(table_gap_fields))
+        tight_fields: set[str] = set()
+        if _is_list_item(node):
+            if not above and i > 0 and _tight_between(nodes[i - 1], node):
+                tight_fields.add("spaceAbove")
+            if not below and i + 1 < len(nodes) and _tight_between(node, nodes[i + 1]):
+                tight_fields.add("spaceBelow")
+        if above or below or tight_fields:
+            spacing[i] = _Spacing(
+                above, below, frozenset(table_gap_fields), frozenset(tight_fields)
+            )
     return spacing
+
+
+def _tight_between(first: DocNode, second: DocNode) -> bool:
+    """Whether two adjacent nodes are list items, at least one of them a stand-in
+    (#1118, #1280). Docs leaves out the space between two real list items
+    (COLLAPSE_LISTS), but a stand-in is a plain paragraph, so in a doc whose normal text
+    has spacing it sat apart from the items around it (PR #1945 QA round 1). Each side
+    facing the other is set to 0 instead; style.tight_list_fields finds them again."""
+
+    def is_stand_in(node: DocNode) -> bool:
+        return isinstance(node, (Paragraph, Heading)) and node.literal_item_level is not None
+
+    def is_item(node: DocNode) -> bool:
+        return isinstance(node, BulletItem) or is_stand_in(node)
+
+    return is_item(first) and is_item(second) and (is_stand_in(first) or is_stand_in(second))
 
 
 def _spacing_requests(
@@ -2254,7 +2280,7 @@ def _spacing_requests(
         ("spaceAbove", spacing.above, {"startIndex": start, "endIndex": start + 1}),
         ("spaceBelow", spacing.below, {"startIndex": end - 1, "endIndex": end}),
     ):
-        if magnitude:
+        if magnitude or style_field in spacing.tight_fields:
             request = {
                 "updateParagraphStyle": {
                     "range": sub_range,

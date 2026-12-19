@@ -33,10 +33,11 @@ serializes that to Markdown, instead of cleaning up Google's styled HTML export
 
 The Docs API doesn't say whether a checklist's box is checked (#1280), but Drive's own
 Markdown export does, so for a document with a native checklist in any tab
-`_read_document` reads that export too and records each state on its paragraph's `bullet`
-(`_record_checkbox_states`), in the resource it caches. The export lists every tab's
+`_read_document` reads that export too and records each state on its paragraph's `bullet`,
+in the resource it caches. The export lists every tab's
 checklist items in order, so states pair with items by position, and only when the two
-counts match: a guess would mark work done that isn't. When they can't be read, every
+counts match and the document wasn't edited between the two reads (`_edited_since`): a
+guess would mark work done that isn't. When they can't be read, every
 box reads as open, the result says so (`checkbox_note`), and the document isn't cached.
 
 The read side is three modules, doc_to_ast.py, ast_to_markdown.py and
@@ -364,36 +365,46 @@ def _exported_checkbox_states(markdown: str) -> list[bool]:
     return states
 
 
-async def _record_checkbox_states(drive_service, doc_id: str, document: dict) -> bool:
-    """Set `checked` on the `bullet` of every native checklist item in `document`, in
-    place, from Drive's Markdown export (#1280). False when the document has checklist
-    items whose states couldn't be read."""
-    tabs = [tab.get("documentTab") or {} for tab in iter_tabs(document)] or [document]
-    bullets = [bullet for tab in tabs for bullet in checklist_bullets(tab)]
-    if not bullets:
-        return True
+def _tab_contents(document: dict) -> list[dict]:
+    """Each tab's documentTab, or the document itself when it was read without tabs."""
+    return [tab.get("documentTab") or {} for tab in iter_tabs(document)] or [document]
+
+
+async def _read_checkbox_states(drive_service, doc_id: str) -> list[bool] | None:
+    """Each checklist item's state from Drive's Markdown export (#1280), or None when
+    the export fails. Best-effort: one Drive refuses (over 10 MB, or downloads turned
+    off for viewers) mustn't fail a read the Docs API already answered."""
     try:
         exported = await execute_in_thread(
             drive_service.files().export(fileId=doc_id, mimeType="text/markdown").execute,
             drive_service,
         )
-        states = _exported_checkbox_states(exported.decode("utf-8"))
+        return _exported_checkbox_states(exported.decode("utf-8"))
     except Exception as e:
-        # Best-effort: an export Drive refuses (over 10 MB, or downloads turned off for
-        # viewers) mustn't fail a read the Docs API already answered.
         logger.warning("Couldn't read checkbox states of %s: %s", doc_id, e)
-        return False
-    if len(states) != len(bullets):
-        logger.warning(
-            "Checkbox states of %s not used: %d checklist items, %d in Drive's export",
-            doc_id,
-            len(bullets),
-            len(states),
+        return None
+
+
+async def _edited_since(docs_service, doc_id: str, document: dict) -> bool:
+    """Whether the Doc changed after `document` was read, so an export read since can
+    list other items than it does (PR #1945 QA round 1: swapped items took each other's
+    states, the counts being equal). The API gives a revisionId only to someone who can
+    edit the Doc; for anyone else the text itself is read again and compared."""
+    revision_id = document.get("revisionId")
+    fields = {"fields": "revisionId"} if revision_id else {"includeTabsContent": True}
+    try:
+        current = await execute_in_thread(
+            docs_service.documents().get(documentId=doc_id, **fields).execute,
+            docs_service,
         )
-        return False
-    for bullet, checked in zip(bullets, states, strict=True):
-        bullet["checked"] = checked
-    return True
+    except Exception as e:
+        logger.warning("Couldn't check %s for edits during the read: %s", doc_id, e)
+        return True
+    if revision_id:
+        return current.get("revisionId") != revision_id
+    return [t.get("body") for t in _tab_contents(current)] != [
+        t.get("body") for t in _tab_contents(document)
+    ]
 
 
 def _has_inline_objects(document: dict) -> bool:
@@ -407,9 +418,8 @@ def _has_inline_objects(document: dict) -> bool:
 async def _read_document(lc, doc_id: str) -> tuple[dict, bool]:
     """The Docs API document resource for get_doc_as_markdown, every tab's content
     included (#1203), from the doc cache when it holds a current one (#1527), else
-    fetched and stored. With it, whether its checkboxes' states are known
-    (_record_checkbox_states); one whose states aren't is never stored, so the next
-    read tries again.
+    fetched and stored. With it, whether its checkboxes' states are known (#1280); one
+    whose states aren't is never stored, so the next read tries again.
 
     When CACHE_VALIDATE_MODIFIED_TIME is on, a cached document is served only if
     the Docs API still reports the revisionId it was stored at. Not Drive's
@@ -445,11 +455,34 @@ async def _read_document(lc, doc_id: str) -> tuple[dict, bool]:
     epoch = doc_cache.snapshot_epoch()
     # Every tab's content (#1203): without includeTabsContent the API returns only the
     # first tab, with nothing saying others exist. The caller picks a tab (select_tab).
-    document = await execute_in_thread(
-        docs_service.documents().get(documentId=doc_id, includeTabsContent=True).execute,
-        docs_service,
-    )
-    if not await _record_checkbox_states(lc.drive_service, doc_id, document):
+    # Read again, once, when an edit lands between it and the export of its checkboxes.
+    document: dict = {}
+    for _ in range(2):
+        document = await execute_in_thread(
+            docs_service.documents().get(documentId=doc_id, includeTabsContent=True).execute,
+            docs_service,
+        )
+        bullets = [b for tab in _tab_contents(document) for b in checklist_bullets(tab)]
+        if not bullets:
+            break
+        states = await _read_checkbox_states(lc.drive_service, doc_id)
+        if states is None:
+            return document, False
+        if await _edited_since(docs_service, doc_id, document):
+            continue
+        if len(states) != len(bullets):
+            logger.warning(
+                "Checkbox states of %s not used: %d checklist items, %d in Drive's export",
+                doc_id,
+                len(bullets),
+                len(states),
+            )
+            return document, False
+        for bullet, checked in zip(bullets, states, strict=True):
+            bullet["checked"] = checked
+        break
+    else:
+        logger.warning("Checkbox states of %s not used: it was edited during the read", doc_id)
         return document, False
     doc_cache.store_document(
         doc_id,

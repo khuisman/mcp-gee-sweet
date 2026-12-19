@@ -1258,7 +1258,11 @@ class TestCreateParagraphBulletsTool:
     async def test_a_checklist_item_stays_a_checklist(self):
         # #1280: its glyphType is GLYPH_TYPE_UNSPECIFIED, which read as numbered.
         tools = self._setup()
-        entry = {"listProperties": {"nestingLevels": [{"glyphType": "GLYPH_TYPE_UNSPECIFIED"}] * 2}}
+        entry = {
+            "listProperties": {
+                "nestingLevels": [{"glyphType": "GLYPH_TYPE_UNSPECIFIED", "glyphFormat": "%0"}] * 2
+            }
+        }
         doc = self._doc([(1, 10, "Item\n", {"listId": "L1"})], lists={"L1": entry})
         mock_docs, ctx = self._mocks(doc)
         await tools["create_paragraph_bullets"](
@@ -1960,7 +1964,10 @@ class TestCreateParagraphBulletsTool:
             # A checklist (BULLET_CHECKBOX): no preset here remakes it.
             {
                 "listProperties": {
-                    "nestingLevels": [{"glyphType": "GLYPH_TYPE_UNSPECIFIED"} for _ in range(9)]
+                    "nestingLevels": [
+                        {"glyphType": "GLYPH_TYPE_UNSPECIFIED", "glyphFormat": "%0"}
+                        for _ in range(9)
+                    ]
                 }
             },
             # A bullet list with one level changed (a custom start number).

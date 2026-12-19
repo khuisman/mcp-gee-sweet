@@ -44,11 +44,13 @@ list goes on after them (an item of a list open at that depth, a sublist nested 
 the last item, or a plainly in-item block), else outside as read.
 
 A native checklist item (#1280) is one whose list level has `glyphType`
-`GLYPH_TYPE_UNSPECIFIED` (`is_checklist_level`): a bullet task item, never a numbered
+`GLYPH_TYPE_UNSPECIFIED` and a `glyphFormat` (`is_checklist_level`; a list from Drive's
+HTML import has the same type and no format): a bullet task item, never a numbered
 one. The Docs API reports an open and a checked box alike, so the state is the `checked`
 key markdown_export puts on the paragraph's `bullet`, and an item without one reads as
 open. The emitter's stand-in for a checked item is read by `_literal_marker`, like a
-numbered one.
+numbered one. So one source list can be up to three kinds of Docs list (plain,
+checklist, stand-in), and `one_task_list` says whether two items' kinds can be one.
 
 The read side is three modules, doc_to_ast.py, ast_to_markdown.py and
 markdown_export.py, and each one's docstring holds the rules for its own part.
@@ -60,6 +62,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from typing import Literal
 
 from .ast import (
     CHECKED_MARKER,
@@ -165,9 +168,11 @@ class _ListItemContext:
     nested under the last item (of either type, which #1072 gives its own listId),
     or a block that is plainly inside an item, comes before anything that ends the
     list. Otherwise it's outside: a table at the margin, a quote at its margin depth.
-    A checked item's stand-in (#1280) has no listId to say whether it goes on with the
-    checklist before it, so beside one only a quote counts as inside: a table between
-    two task lists is far more often outside both than in an item.
+    A task list's items don't share a listId (#1280): a plain item, an open one and a
+    checked one's stand-in are each in a list of their own kind, and a change of kind
+    goes on with the list (`one_task_list`). At the top level only a quote counts as
+    inside then: a table between two lists is far more often outside both than in an
+    item. A nested one counts too, since its parent item goes on.
     So such a block in a list's last item, with nothing in the item after it, reads
     as outside the list.
 
@@ -193,8 +198,11 @@ class _ListItemContext:
         )
         if continues:
             self._settle_pending(min(self._depth, depth))
-        elif self._lists and self._same_task_list(self._lists[depth], list_id, depth):
-            self._pending = [(node, match) for node, match in self._pending if match]
+        elif self._lists and one_task_list(
+            self._kind(self._lists[depth], depth), self._kind(list_id, depth)
+        ):
+            if depth == 0:
+                self._pending = [(node, match) for node, match in self._pending if match]
             self._settle_pending(depth)
         else:
             self.close()
@@ -203,17 +211,10 @@ class _ListItemContext:
         self._lists.append(list_id)
         self._depth = depth
 
-    def _same_task_list(self, before: str | None, after: str | None, depth: int) -> bool:
-        """Whether two items' lists at `depth` can be one source task list: a checked
-        item's stand-in beside another one or a native checklist (#1280)."""
-
-        def is_task(list_id: str | None) -> bool:
-            bullet = {"listId": list_id, "nestingLevel": depth}
-            return list_id == _CHECKED_LIST_ID or is_checklist_level(
-                _nesting_level(bullet, self._document)
-            )
-
-        return _CHECKED_LIST_ID in (before, after) and is_task(before) and is_task(after)
+    def _kind(self, list_id: str | None, depth: int) -> ListKind | None:
+        if list_id == _CHECKED_LIST_ID:
+            return "checked"
+        return list_kind({"listId": list_id, "nestingLevel": depth}, self._document)
 
     def block(self, node: Heading | Paragraph | NamedBlock | Table, para: dict) -> None:
         if not self._lists:
@@ -477,6 +478,18 @@ def _literal_marker(pstyle: dict, text: str) -> _LiteralMarker | None:
     return _LiteralMarker(depth, number, steps - depth, match.end())
 
 
+def checked_stand_in(para: dict) -> tuple[int, int] | None:
+    """(list level, quote depth) of a paragraph that is a checked task item's stand-in
+    (#1280), else None."""
+    if para.get("bullet"):
+        return None
+    text = "".join(e.get("textRun", {}).get("content", "") for e in para.get("elements", []))
+    marker = _literal_marker(para.get("paragraphStyle", {}), text)
+    if marker is None or marker.number is not None:
+        return None
+    return marker.depth, marker.quote_depth
+
+
 def literal_marker_length(para: dict, text: str) -> int:
     """How much of a paragraph's text is a stand-in's marker, for matching the rest
     (the anchor pass), or 0. A bulleted paragraph is never a stand-in, whatever it
@@ -635,9 +648,35 @@ def _is_ordered_level(level_props: dict | None) -> bool:
 
 def is_checklist_level(level_props: dict | None) -> bool:
     """Whether a list level draws checkboxes (#1280). The API has no glyph type for
-    one and reports GLYPH_TYPE_UNSPECIFIED, for BULLET_CHECKBOX's list and for one made
-    in Docs or by Drive's import alike (checked live)."""
-    return (level_props or {}).get("glyphType") == "GLYPH_TYPE_UNSPECIFIED"
+    one and reports GLYPH_TYPE_UNSPECIFIED, for BULLET_CHECKBOX's list and for one from
+    Drive's Markdown import alike. Every list from Drive's HTML import, plain or
+    numbered, has that type too, but no glyphFormat, which a checklist's level has
+    (checked live, PR #1945 QA round 1)."""
+    props = level_props or {}
+    return props.get("glyphType") == "GLYPH_TYPE_UNSPECIFIED" and "glyphFormat" in props
+
+
+ListKind = Literal["plain", "open", "checked"]
+
+
+def list_kind(bullet: dict, document: dict) -> ListKind | None:
+    """Which kind of unordered Docs list a listed paragraph is in: plain bullets or a
+    native checklist ("open", whatever its boxes show). None for a numbered one, or one
+    the doc doesn't define. A checked item's stand-in, which has no bullet, is
+    "checked"."""
+    props = _nesting_level(bullet, document)
+    if is_checklist_level(props):
+        return "open"
+    return None if props is None or _is_ordered_level(props) else "plain"
+
+
+def one_task_list(before: ListKind | None, after: ListKind | None) -> bool:
+    """Whether two items at the same level, of these kinds, can be neighbours in one
+    source list although they share no listId (#1280). Two plain or two native lists
+    with different ids really are two lists."""
+    if before is None or after is None:
+        return False
+    return before != after or before == "checked"
 
 
 def checklist_bullets(document: dict) -> list[dict]:
