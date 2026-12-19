@@ -128,6 +128,10 @@ _DOC_TOOL_CALLS = {
     "insert_table_row_or_column": {"dimension": "row", "table_start_index": 5, "index": 0},
     "delete_table_row_or_column": {"dimension": "column", "table_start_index": 5, "index": 0},
     "merge_table_cells": {"table_start_index": 5, "row_index": 0, "column_index": 0},
+    "set_doc_table_column_widths": {
+        "table_start_index": 5,
+        "columns": [{"column_index": 0, "width_pt": 100}],
+    },
     "create_header_or_footer": {"kind": "header", "content": "Header"},
     "create_named_range": {"name": "r", "start_index": 1, "end_index": 3},
 }

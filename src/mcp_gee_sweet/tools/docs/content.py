@@ -46,7 +46,8 @@ through `regex_search.search_regex`, a child process killed at `REGEX_TIMEOUT_SE
 (#1847): never on the loop or in a thread, since a match holds the GIL. A literal query past
 `_LITERAL_SEARCH_WORK_LIMIT` runs there too, reading the query as text (#1867),
 sharing `_MAX_REGEX_SEARCHES`. The wait for the
-child is in an anyio thread, at most `_MAX_REGEX_SEARCHES` at once, never in the default
+child is in an anyio thread, at most `_MAX_REGEX_SEARCHES` at once, that wait
+itself bounded by `_SEARCH_SLOT_WAIT_SECONDS` (#1907), never in the default
 executor Google API calls use. `regex_search.py` is run by path, isolated (`-I`), so it
 imports only the standard library. `get_doc_structure` and `find_in_doc` read with `includeTabsContent=True` and never
 drop a tab silently (#1203): `get_doc_structure` maps one tab (`tabs.select_tab`) and
@@ -180,7 +181,7 @@ from .images import (
 from .indices import _collect_doc_paragraphs, decode_code_run_text, element_spans, utf16_len
 from .markdown_export import _discard_temp_doc
 from .md_to_html import _md_to_html
-from .regex_search import RegexSearchError, find_spans, search_regex
+from .regex_search import REGEX_TIMEOUT_SECONDS, RegexSearchError, find_spans, search_regex
 from .style import _add_or_clear_field, _own_paragraph_spacing_fields, _walk_body_items
 from .tabs import (
     OptionalTabId,
@@ -337,6 +338,38 @@ _LITERAL_SEARCH_WORK_LIMIT = 10_000_000
 def _regex_limiter() -> anyio.CapacityLimiter:
     # Built at first use: one needs a running event loop.
     return anyio.CapacityLimiter(_MAX_REGEX_SEARCHES)
+
+
+# How long a search waits for one of the limiter's slots before giving up
+# (#1907): without a limit, two searches that keep hitting the child's time
+# limit can hold both slots for as long as they keep coming, and every other
+# search waits behind them — before #1886 a large literal search ran in
+# process, in milliseconds.
+_SEARCH_SLOT_WAIT_SECONDS = REGEX_TIMEOUT_SECONDS
+
+
+async def _search_regex_in_child(
+    query: str, flags: int, texts: list[str], max_results: int, literal: bool = False
+) -> list[tuple[int, int, int]]:
+    """search_regex in an anyio thread, holding one of `_regex_limiter()`'s
+    slots, waiting at most `_SEARCH_SLOT_WAIT_SECONDS` for one (#1907).
+    Raises RegexSearchError."""
+    kind = "text" if literal else "regex"
+    limiter = _regex_limiter()
+    with anyio.move_on_after(_SEARCH_SLOT_WAIT_SECONDS) as scope:
+        await limiter.acquire()
+    if scope.cancelled_caught:
+        raise RegexSearchError(
+            f"The {kind} search could not start: every search slot stayed busy "
+            f"for {_SEARCH_SLOT_WAIT_SECONDS:g} seconds. The server is busy "
+            "with other searches: try again."
+        )
+    try:
+        return await anyio.to_thread.run_sync(
+            search_regex, query, flags, texts, max_results, literal
+        )
+    finally:
+        limiter.release()
 
 
 _FAILED_INSERT_IMAGE_INDEX_RE = re.compile(r"requests\[(\d+)\]\.insertInlineImage")
@@ -1993,6 +2026,19 @@ def _structure_cells(table: dict, table_start: int) -> Iterator[tuple[int, int, 
             cell_offset = row["endIndex"]
 
 
+def _structure_column_widths(table: dict) -> list[dict[str, Any]]:
+    """Each column's width, as an entry set_doc_table_column_widths takes back."""
+    widths: list[dict[str, Any]] = []
+    properties = (table.get("tableStyle") or {}).get("tableColumnProperties") or []
+    for index, column in enumerate(properties):
+        if column.get("widthType") == "FIXED_WIDTH":
+            width = (column.get("width") or {}).get("magnitude")
+            widths.append({"column_index": index, "width_pt": width})
+        else:
+            widths.append({"column_index": index, "evenly_distributed": True})
+    return widths
+
+
 def _structure_cell_runs(cell: dict, cell_start: int) -> list[dict[str, Any]]:
     """The runs of every paragraph directly in a table cell, in order, the same
     shape as a body paragraph's (`_structure_runs`), so an image in a cell has an
@@ -2444,7 +2490,13 @@ def register(tool):
             sibling paragraphs that should differ in depth but share
             the same nestingLevel — then fix it with create_paragraph_bullets
             (if it isn't listed, through run_tool where available).
-            Tables include rows, columns, and a cells list (each cell has row, col,
+            Tables include rows, columns, columnWidths (one entry per column:
+            {column_index, width_pt} for a fixed width in points, or
+            {column_index, evenly_distributed: true} for an equal share of the
+            width the fixed columns leave; to give other tables the same widths,
+            pass the list as columns to set_doc_table_column_widths (if it isn't
+            listed, through run_tool where available)),
+            and a cells list (each cell has row, col,
             startIndex, endIndex, paragraphStartIndex, text, and runs: the runs
             of the cell's own paragraphs, shaped as above, so an image in a cell
             has an index too; a table nested in the cell isn't included).
@@ -2538,6 +2590,7 @@ def register(tool):
                         "endIndex": elem_end,
                         "rows": table.get("rows", 0),
                         "columns": table.get("columns", 0),
+                        "columnWidths": _structure_column_widths(table),
                         "cells": cells,
                     }
                 )
@@ -2628,8 +2681,9 @@ def register(tool):
             Returns {"error": ...} when tab_id names no tab of the document, when
             query is an invalid regex, when the Docs API call fails (e.g. doc_id
             doesn't exist), or when the search runs longer than 5 seconds. The
-            time limit covers every regex search, and a literal search with a
-            long query or a large document. Raises
+            time limit covers every regex search, a literal search with a
+            long query or a large document, and the wait for a free search
+            slot when the server is busy with other searches. Raises
             ValueError if the response exceeds a safety cap (set by the server's
             MAX_TOOL_RESPONSE_CHARS) and local_path is not set: lower
             max_results, or pass local_path.
@@ -2683,13 +2737,8 @@ def register(tool):
             # In a child process: a thread wouldn't do, since a match holds the GIL (#1847).
             # Waited for in an anyio thread, never the executor API calls run in.
             try:
-                spans = await anyio.to_thread.run_sync(
-                    search_regex,
-                    query,
-                    int(flags),
-                    list(paragraph_texts()),
-                    max_results,
-                    limiter=_regex_limiter(),
+                spans = await _search_regex_in_child(
+                    query, int(flags), list(paragraph_texts()), max_results
                 )
             except RegexSearchError as e:
                 return {"error": str(e)}
@@ -2712,14 +2761,12 @@ def register(tool):
                     try:
                         spans.extend(
                             (i + j, start, end)
-                            for j, start, end in await anyio.to_thread.run_sync(
-                                search_regex,
+                            for j, start, end in await _search_regex_in_child(
                                 query,
                                 int(flags),
                                 rest,
                                 max_results - len(spans),
                                 True,
-                                limiter=_regex_limiter(),
                             )
                         )
                     except RegexSearchError as e:

@@ -116,7 +116,31 @@ class TestUpdatePermission:
             role="reader",
             ctx=ctx,
         )
-        assert result == {"permissionId": "perm-1", "role": "reader"}
+        assert result == {"permissionId": "perm-1", "role": "reader", "expiration_time": None}
+        # No expirationTime key when omitted: Drive then keeps the one it has.
+        kwargs = drive.permissions.return_value.update.call_args.kwargs
+        assert kwargs["body"] == {"role": "reader"}
+
+    @pytest.mark.parametrize("value", ["2026-06-01T09:00:00Z", ""])
+    async def test_expiration_is_sent_as_given_and_read_back(self, value):
+        """An empty value goes to Drive, which refuses it, rather than being dropped."""
+        drive = MagicMock()
+        drive.permissions.return_value.update.return_value.execute.return_value = {
+            "id": "perm-1",
+            "role": "reader",
+            "expirationTime": "2026-06-01T09:00:00.000Z",
+        }
+        result = await _sharing_tools["update_permission"](
+            file_id="file-1",
+            permission_id="perm-1",
+            role="reader",
+            expiration_time=value,
+            ctx=_make_ctx(drive_service=drive),
+        )
+        kwargs = drive.permissions.return_value.update.call_args.kwargs
+        assert kwargs["body"] == {"role": "reader", "expirationTime": value}
+        assert "expirationTime" in kwargs["fields"]
+        assert result["expiration_time"] == "2026-06-01T09:00:00.000Z"
 
 
 class TestRemovePermission:
@@ -615,3 +639,105 @@ class TestShareFile:
         doc = " ".join(_sharing_tools["share_file"].__doc__.split())
         assert "'role' is optional and defaults to 'reader'" in doc
         assert "must have 'type' and 'role'" not in doc
+
+
+class TestShareFileExpiration:
+    """share_file's per-entry expiration_time (#1059)."""
+
+    async def _share(self, entry, response):
+        drive = MagicMock()
+        create = drive.permissions.return_value.create
+        create.return_value.execute.return_value = response
+        result = await _sharing_tools["share_file"](
+            file_id="file-1", permissions=[entry], ctx=_make_ctx(drive_service=drive)
+        )
+        return result, create
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "2026-06-01T09:00:00Z",
+            "2026-06-01t09:00:00z",
+            "2026-06-01T02:00:00-07:00",
+            "2026-06-01T09:00:00.123456789Z",
+        ],
+    )
+    async def test_sent_as_given_and_reported_from_the_response(self, value):
+        """The same instant written another way isn't a different expiration."""
+        result, create = await self._share(
+            {"type": "user", "email_address": "a@example.com", "expiration_time": value},
+            {"id": "p", "role": "reader", "expirationTime": "2026-06-01T09:00:00.000Z"},
+        )
+        assert create.call_args.kwargs["body"]["expirationTime"] == value
+        assert "expirationTime" in create.call_args.kwargs["fields"]
+        success = result["successes"][0]
+        assert success["expiration_time"] == "2026-06-01T09:00:00.000Z"
+        assert "warning" not in success
+
+    async def test_empty_value_is_sent_for_drive_to_refuse(self):
+        """Dropping it would share permanently."""
+        _, create = await self._share(
+            {"type": "user", "email_address": "a@example.com", "expiration_time": ""},
+            {"id": "p", "role": "reader"},
+        )
+        assert create.call_args.kwargs["body"]["expirationTime"] == ""
+
+    @pytest.mark.parametrize("requested", ["2026-06-01T09:00:00Z", "2026-06-06T09:00:00", "junk"])
+    async def test_a_different_expiration_drive_kept_is_reported(self, requested):
+        """An expiring writer shared as a sooner-expiring reader keeps their own role
+        and expiration (PR #1940 QA round 1). A time that doesn't compare still
+        reports the share as a success, with the warning."""
+        result, _ = await self._share(
+            {"type": "user", "email_address": "a@example.com", "expiration_time": requested},
+            {"id": "p", "role": "writer", "expirationTime": "2026-06-06T09:00:00.000Z"},
+        )
+        success = result["successes"][0]
+        assert success["expiration_time"] == "2026-06-06T09:00:00.000Z"
+        assert "expires at 2026-06-06T09:00:00.000Z" in success["warning"]
+        assert "does not expire" not in success["warning"]
+
+    async def test_omitted_is_not_sent(self):
+        result, create = await self._share(
+            {"type": "user", "email_address": "a@example.com"}, {"id": "p", "role": "reader"}
+        )
+        assert "expirationTime" not in create.call_args.kwargs["body"]
+        assert "expiration_time" not in result["successes"][0]
+        assert "warning" not in result["successes"][0]
+
+    async def test_expiration_drive_ignored_is_reported(self):
+        """Drive answers 200 and changes nothing when a permanent writer is shared as
+        an expiring reader (seen live)."""
+        result, _ = await self._share(
+            {
+                "type": "user",
+                "email_address": "a@example.com",
+                "role": "reader",
+                "expiration_time": "2026-06-01T09:00:00Z",
+            },
+            {"id": "p", "role": "writer"},
+        )
+        success = result["successes"][0]
+        assert success["role"] == "writer"
+        assert success["expiration_time"] is None
+        assert "not applied" in success["warning"]
+        assert "does not expire" in success["warning"]
+
+    async def test_kept_role_and_expiration_are_reported(self):
+        """Re-sharing without an expiration can keep the old role and expiration."""
+        result, _ = await self._share(
+            {"type": "user", "email_address": "a@example.com", "role": "reader"},
+            {"id": "p", "role": "commenter", "expirationTime": "2026-06-01T09:00:00.000Z"},
+        )
+        success = result["successes"][0]
+        assert success["role"] == "commenter"
+        assert success["expiration_time"] == "2026-06-01T09:00:00.000Z"
+
+    @pytest.mark.parametrize("key", ["expirationTime", "Expiration_Time", "valid_until", "ttl"])
+    async def test_unknown_key_is_refused_without_sharing(self, key):
+        result, create = await self._share(
+            {"type": "user", "email_address": "a@example.com", key: "2026-06-01T09:00:00Z"},
+            {"id": "p"},
+        )
+        assert key in result["failures"][0]["error"]
+        assert result["successes"] == []
+        create.assert_not_called()

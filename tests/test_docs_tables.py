@@ -251,6 +251,137 @@ class TestMergeTableCells:
         assert "error" in result
 
 
+class TestSetDocTableColumnWidths:
+    """set_doc_table_column_widths (#809)."""
+
+    def _call(self, error=None, **kwargs):
+        docs_svc = MagicMock()
+        batch = docs_svc.documents.return_value.batchUpdate
+        batch.return_value.execute.side_effect = error
+        ctx = _make_ctx(docs_service=docs_svc, doc_cache=MagicMock())
+        result = asyncio.run(
+            _docs_tools["set_doc_table_column_widths"](doc_id="doc1", ctx=ctx, **kwargs)
+        )
+        bodies = [c.kwargs["body"]["requests"] for c in batch.call_args_list]
+        return result, bodies
+
+    @staticmethod
+    def _request(start, column, properties):
+        return {
+            "updateTableColumnProperties": {
+                "tableStartLocation": {"index": start},
+                "columnIndices": [column],
+                "tableColumnProperties": properties,
+                "fields": "width,widthType",
+            }
+        }
+
+    def test_fixed_and_even_columns(self):
+        columns = [
+            {"column_index": 0, "width_pt": 165},
+            {"column_index": 1, "evenly_distributed": True},
+        ]
+        result, bodies = self._call(table_start_index=5, columns=columns)
+        assert result == {"docId": "doc1", "table_start_indices": [5], "columns": columns}
+        fixed = {"widthType": "FIXED_WIDTH", "width": {"magnitude": 165, "unit": "PT"}}
+        assert bodies == [
+            [self._request(5, 0, fixed), self._request(5, 1, {"widthType": "EVENLY_DISTRIBUTED"})]
+        ]
+
+    def test_many_tables_go_in_one_batch(self):
+        result, bodies = self._call(
+            table_start_index=[5, 40], columns=[{"column_index": 0, "width_pt": 72.5}]
+        )
+        fixed = {"widthType": "FIXED_WIDTH", "width": {"magnitude": 72.5, "unit": "PT"}}
+        assert bodies == [[self._request(5, 0, fixed), self._request(40, 0, fixed)]]
+        assert result["table_start_indices"] == [5, 40]
+
+    @pytest.mark.parametrize(
+        ("column", "message"),
+        [
+            ({"width_pt": 100}, "column_index must be"),
+            ({"column_index": -1, "width_pt": 100}, "column_index must be"),
+            ({"column_index": True, "width_pt": 100}, "column_index must be"),
+            ({"column_index": 1}, "either width_pt or evenly_distributed"),
+            ({"column_index": 1, "evenly_distributed": False}, "either width_pt or"),
+            ({"column_index": 1, "width_pt": 9, "evenly_distributed": True}, "not both"),
+            ({"column_index": 1, "width_pt": "100"}, "width_pt must be a number"),
+            ({"column_index": 1, "evenly_distributed": "yes"}, "must be true or false"),
+            ({"column_index": 0, "width_pt": 50}, "already set"),
+        ],
+    )
+    def test_bad_column_is_an_error_without_a_call(self, column, message):
+        result, bodies = self._call(
+            table_start_index=5, columns=[{"column_index": 0, "width_pt": 100}, column]
+        )
+        assert result["error"].startswith("columns[1]: ") and message in result["error"]
+        assert bodies == []
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"table_start_index": [], "columns": [{"column_index": 0, "width_pt": 100}]},
+            {"table_start_index": 5, "columns": []},
+        ],
+    )
+    def test_empty_list_is_an_error_without_a_call(self, kwargs):
+        result, bodies = self._call(**kwargs)
+        assert "is empty" in result["error"]
+        assert bodies == []
+
+    def test_null_for_the_unused_key_counts_as_left_out(self):
+        result, bodies = self._call(
+            table_start_index=5,
+            columns=[{"column_index": 0, "width_pt": 100, "evenly_distributed": None}],
+        )
+        assert "error" not in result
+        assert len(bodies) == 1
+
+    def test_api_error_returns_error(self):
+        result, _ = self._call(
+            error=Exception("Invalid column index 9."),
+            table_start_index=5,
+            columns=[{"column_index": 9, "width_pt": 100}],
+        )
+        assert result == {"error": "Invalid column index 9."}
+
+    def test_widths_read_from_a_table_are_accepted_back(self):
+        """get_doc_structure's columnWidths is this tool's `columns`."""
+        properties = [
+            {"widthType": "FIXED_WIDTH", "width": {"magnitude": 165, "unit": "PT"}},
+            {"widthType": "EVENLY_DISTRIBUTED"},
+        ]
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.get.return_value.execute.return_value = {
+            "documentId": "doc1",
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 2,
+                        "endIndex": 10,
+                        "table": {
+                            "rows": 0,
+                            "columns": 2,
+                            "tableStyle": {"tableColumnProperties": properties},
+                        },
+                    },
+                    {"startIndex": 10, "endIndex": 12, "table": {"rows": 0, "columns": 1}},
+                ]
+            },
+        }
+        structure = asyncio.run(
+            _docs_tools["get_doc_structure"](doc_id="doc1", ctx=_make_ctx(docs_service=docs_svc))
+        )
+        widths = structure["elements"][0]["columnWidths"]
+        assert widths == [
+            {"column_index": 0, "width_pt": 165},
+            {"column_index": 1, "evenly_distributed": True},
+        ]
+        assert structure["elements"][1]["columnWidths"] == []
+        _, bodies = self._call(table_start_index=5, columns=widths)
+        assert bodies == [[self._request(5, i, p) for i, p in enumerate(properties)]]
+
+
 # ---------------------------------------------------------------------------
 # Nested table — parser
 # ---------------------------------------------------------------------------

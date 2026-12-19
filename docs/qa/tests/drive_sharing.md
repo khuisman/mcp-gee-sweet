@@ -811,4 +811,99 @@ Both entries in successes; progress notifications aren't visible in this client.
 
 ---
 
+### TC-D337: Temporary share with `expiration_time` (#1059)
+
+**Approval:** a share to `TEST_PERMISSION_EMAIL` (see the note at the top of this file). Run on a throwaway spreadsheet in the Shared Drive, and again on one in My Drive if this server's identity has one. `{FUTURE}` is an RFC 3339 time a few days ahead, e.g. `2026-06-01T09:00:00Z`.
+
+**Prompt**
+> 1. `share_file({SPREADSHEET_ID}, [{"type": "user", "email_address": "{TEST_PERMISSION_EMAIL}", "role": "writer", "expiration_time": "{FUTURE}"}], send_notification=False)`
+> 2. `list_permissions({SPREADSHEET_ID})`
+
+**Checks**
+- Step 1: one entry in `successes`, with `expiration_time` equal to `{FUTURE}` and no `warning`
+- Step 2: the same permission ID shows the same `expiration_time`
+
+**Teardown:** `remove_permission`.
+
+**Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, `mcp-gee-sweet-sky` at 91a84916** — Shared Drive and My Drive spreadsheets: each share returned `writer` with the requested `expiration_time` and no `warning`; `list_permissions` showed the same permission ID and expiration on both.
+
+---
+
+### TC-D338: `update_permission` sets an expiration, and a role change keeps it (#1059)
+
+**Approval:** as TC-D337. **Setup:** share a throwaway spreadsheet with `{TEST_PERMISSION_EMAIL}` as reader, with no expiration and `send_notification=False`; note `{PERMISSION_ID}`.
+
+**Prompt**
+> 1. `update_permission({SPREADSHEET_ID}, {PERMISSION_ID}, "reader", expiration_time="{FUTURE}")`
+> 2. `update_permission({SPREADSHEET_ID}, {PERMISSION_ID}, "commenter")`
+
+**Checks**
+- Step 1 returns `role: "reader"` and `expiration_time` equal to `{FUTURE}`
+- Step 2 returns `role: "commenter"` and the same `expiration_time`
+
+**Teardown:** `remove_permission`.
+
+**Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, `mcp-gee-sweet-sky` at 91a84916** — Shared Drive spreadsheet: step 1 returned `reader` with the requested expiration, step 2 `commenter` with the same one. Values read from the tool's results.
+
+---
+
+### TC-D339: An expiration Drive doesn't apply is reported, not claimed (#1059)
+
+**Background:** sharing with someone who already has access never lowers it. Drive answers a reader share with an expiration to a permanent writer with a success, and changes nothing.
+
+**Approval:** as TC-D337. **Setup:** share a throwaway spreadsheet with `{TEST_PERMISSION_EMAIL}` as writer, with no expiration and `send_notification=False`.
+
+**Prompt**
+> `share_file({SPREADSHEET_ID}, [{"type": "user", "email_address": "{TEST_PERMISSION_EMAIL}", "role": "reader", "expiration_time": "{FUTURE}"}], send_notification=False)`
+
+**Checks**
+- The entry in `successes` has `role: "writer"`, `expiration_time: null` and a `warning` that the expiration was not applied
+- `list_permissions` shows `writer` with `expiration_time: null`
+
+**Teardown:** `remove_permission`.
+
+**Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, `mcp-gee-sweet-sky` at 91a84916** — My Drive spreadsheet: `role: writer`, `expiration_time: null` and the warning; `list_permissions` showed a permanent `writer`. Following the warning (`update_permission` to `reader` with the expiration) worked. An existing access that already expires is TC-D341.
+
+---
+
+### TC-D340: Refused expirations grant nothing (#1059)
+
+**Approval:** as TC-D337, plus the "anyone with the link" share, though a correct run grants nothing. **Setup:** a throwaway spreadsheet and a throwaway folder in the Shared Drive.
+
+**Prompt** (every call with `send_notification=False`)
+> 1. `share_file({SPREADSHEET_ID}, ...)` with four entries: `{TEST_PERMISSION_EMAIL}` with a past `expiration_time`; `{TEST_PERMISSION_EMAIL}` with the date only (`2026-06-01`); `{TEST_PERMISSION_EMAIL}` with the key spelled `expirationTime`; and `type: "anyone"` with `{FUTURE}`
+> 2. `share_file({FOLDER_ID}, ...)` with `{TEST_PERMISSION_EMAIL}` as `writer` and `{FUTURE}`
+> 3. The same on the folder as `reader`
+
+**Checks**
+- Step 1: all four in `failures` and none in `successes`; `list_permissions` shows no new entry
+- The errors say, in order: the expiration must be in the future; invalid format; unknown field `expirationTime`, use `expiration_time`; expirations can't be set on domain or anyone permissions
+- Step 2: a failure, "Expiration dates cannot be set on this item."
+- Step 3: a success with `expiration_time` equal to `{FUTURE}`
+
+**Teardown:** `remove_permission` on the folder; trash both items.
+
+**Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, `mcp-gee-sweet-sky` at 91a84916** — step 1: four failures with the expected errors, no new entry in `list_permissions`; step 2 refused; step 3 granted `reader` with the expiration.
+
+---
+
+### TC-D341: A temporary share never silently lasts longer than asked (#1059)
+
+**Approval:** as TC-D337. Use a throwaway spreadsheet, every call with `send_notification=False`. `{SOONER}` is an RFC 3339 time before `{FUTURE}`, both in the future.
+
+**Prompt**
+> 1. `share_file({SPREADSHEET_ID}, ...)` with `{TEST_PERMISSION_EMAIL}` as `writer`, `expiration_time: "{FUTURE}"`
+> 2. The same address as `reader`, `expiration_time: "{SOONER}"`
+> 3. `remove_permission`, then the same address as `reader` with a key the tool doesn't know, `"valid_until": "{FUTURE}"`
+
+**Checks**
+- Step 2: Drive keeps `writer` and `{FUTURE}`; the entry reports both, with a `warning` that the requested expiration was not applied
+- Step 3: in `failures`, naming the unknown field, and `list_permissions` shows no new entry
+
+**Teardown:** `remove_permission`; trash the spreadsheet.
+
+**Result (2026-12-19) ❌ FAIL — PR #1940 round 1, OAuth, `mcp-gee-sweet-sky` at 91a84916** — Shared Drive spreadsheet. Step 2: the success entry had `writer` and the later expiration, with no `warning`. Step 3: a success with no `warning` and no expiration, so the grant was permanent.
+
+**Result (2026-12-19) ✅ PASS — PR #1940 round 2, OAuth, `mcp-gee-sweet-sky` at 9a263a38** — Shared Drive spreadsheet. Step 1, with the expiration written at offset `-07:00`: granted, no `warning`. Step 2: `writer` and the later expiration, with a `warning` naming it; following the warning (`update_permission`) set `reader` and the sooner one. Step 3, run first on the unshared file: in `failures`, naming `valid_until` and the valid fields, and `list_permissions` showed no new entry.
+
 ---

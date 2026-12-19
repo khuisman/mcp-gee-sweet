@@ -80,7 +80,7 @@ The file is `.workspace/status.json` at the root of this session's own checkout:
 ```
 
 - `name`: this session's name from the Roles table.
-- `updated`: the output of `date -u +%Y-%m-%dT%H:%MZ`, run at the time of writing. Never estimate it.
+- `updated`: the output of `date -u +%Y-%m-%dT%H:%MZ`, run right before every write of the file. Never estimate it, and never work it out from an earlier time.
 - `state`: exactly one of four values, and at a turn end it must agree with the closing line above:
   - `Waiting on you:` → `waiting-user`
   - `Running:` → `working`
