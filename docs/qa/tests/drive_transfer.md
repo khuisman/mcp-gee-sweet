@@ -2968,7 +2968,7 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 - Returns a clear error: "No XLSX export available for this revision"
 - Does not crash
 
-**Superseded by #959:** a Google Doc revision now exports as Markdown (TC-D280), so this case
+**Superseded by #959:** a Google Doc revision now exports as Markdown (TC-D344), so this case
 checks a file that is neither a Sheet nor a Doc. Run it as:
 
 **Setup:** Create a scratch Google Slides file named `qa-959-slides` in `DRIVE_FOLDER_ID`, and
@@ -3001,7 +3001,9 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 ---
 
-### TC-D280: Export two Google Doc revisions as Markdown; the diff shows only the edit (issue #959) ⚠️ requires-oauth
+### TC-D344: Export two Google Doc revisions as Markdown; the diff shows only the edit (issue #959) ⚠️ requires-oauth
+
+_Was TC-D280 until #1674, when another case kept that ID._
 
 **Background:** The Docs API can't read an old revision, so `export_revision` exports it as DOCX,
 imports that into a temporary Doc, and converts it with `get_doc_as_markdown`'s own converter.
@@ -3038,8 +3040,11 @@ revision separate (#814), so the diff below uses one.
    ![logo](https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png)
    ````
    Then `list_revisions(file_id="<rev-id>")` and take the last `revisionId` as R.
-2. `upload_file(name="qa-959-diff.md", source_format="markdown", convert_to_doc=True,
-   content="# Notes\n\nIntro with **bold** text.\n\n## Next\n\nClosing paragraph.\n")`.
+2. Write a local `qa-959-diff.md` holding
+   `# Notes\n\nIntro with **bold** text.\n\n## Next\n\nClosing paragraph.\n`, then
+   `upload_local_file(local_path="<scratch>/qa-959-diff.md", parent_folder_id={FOLDER_ID}, convert=True)`.
+   It has to be a Drive import: since #1102 `upload_file` writes the content after creating an
+   empty Doc, so its first revision is empty.
    Then `find_in_doc(doc_id="<diff-id>", query="Intro with")` and
    `insert_doc_text(doc_id="<diff-id>", insertions=[{"index": <start_index + 6>, "text": "EDITED "}])`.
 3. Wait about a minute, then `list_revisions(file_id="<diff-id>")`: A is the first revision
@@ -3074,6 +3079,8 @@ revision separate (#814), so the diff below uses one.
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — `qa-959-rev` revisions 1,5 (R=5). Call 1 returned revisionId, modifiedTime, markdown, no `images` key; markdown has the heading, bold/italic, `` `inline code` ``, fenced code, `> ` quote, numbered list, both task items, the table and `![](image:sha256-9237fdb37f9592f6)` (same hash as earlier passes). Call 2 matches call 1 byte for byte except the image line. Calls 3/4 as written: `qa-959-diff.md` via `upload_file(markdown, convert_to_doc)` listed revisions 1 and 4 (the content write merged into the edit), and revision 1 exports as `"\n"` (the empty Doc before content), so the diff isn't one line — stale setup, since #1102 `upload_file` Markdown is written by create_doc's path, not a Drive import. Re-ran calls 3/4 on a real Drive-import Doc (`upload_local_file(convert=True)` of the same .md, same EDITED insert): revisions 1 and 2 differ in exactly one line, `Intro with` → `Intro EDITED with`. Call 5 `search_files("export_revision temp")` → `[]`.
+
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — `qa-959-rev` has revisions 1 and 5; R=5. Call 1 has every listed construct, the image as `![](image:sha256-9237fdb37f9592f6)`, and no `images` key; call 2 matches except the image line. Setup 2 as it was written (`upload_file`) still gives a first revision that exports as `"\n"`, as on 2026-12-05, so it now uses `upload_local_file(convert=True)`: revisions 1 and 2 then differ in exactly one line, `Intro with` → `Intro EDITED with`. Call 5: no files.
 
 ---
 
@@ -3159,7 +3166,7 @@ with a trailing `/`, was written as a file of that name; TC-D288 covers the miss
 
 **Result (2026-10-11, PR #988 round 1, `8b223c5`) ✅ PASS** — Ran via `mcp-gee-sweet-kit` (OAuth). The first attempt at call 1 ran without `/tmp/qa-959` existing and wrote a 15-byte *file* named `/tmp/qa-959` (`local_path: "/tmp/qa-959"`); that comes from the shared `write_capped_result_to_disk`, which this PR doesn't touch, so it's ticketed separately and the setup now creates the directory. Rerun with the directory present: call 1 returned `local_path` `/tmp/qa-959/<doc-id>-r3.md`, `bytes_written: 15`, `revisionId`, `modifiedTime`, `images: []`, no `markdown`; the file held `Saved to disk\n\n`, raw Markdown. Calls 2, 3, and 5 raised the expected messages. Call 4 returned `sheet: "Sales"`, `range: "A1:B2"`, `values: [["Product", null], ["Widget", 100]]`. **Extra probe (sent back as a review finding):** `file_id="<doc-id>_WRONG"` raised the same "Revision 3 of … not found. Drive merges a recent revision…" message, misdiagnosing a bad file ID as a merged revision.
 
-**Result (2026-10-11, PR #988 round 2, `15d778d`) ✅ PASS** — Ran via `mcp-gee-sweet-kit` (OAuth), `/tmp/qa-959` created first. Call 1 returned `local_path` `/tmp/qa-959/<doc-id>-r3.md`, `bytes_written: 15`, `revisionId`, `modifiedTime`, and no `markdown` or `images`; the file held `Saved to disk\n\n`. Calls 2, 3, and 5 raised the expected messages. Call 4 returned `sheet: "Sales"`, `range: "A1:B2"`, `values: [["Product", null], ["Widget", 100]]` (revision 342). Call 6 raised Drive's own `HttpError 404 … "File not found: <doc-id>_WRONG."`, not the merged-revision message. Call 7 raised `local_path '/etc/hosts/x.md' has a non-directory path component at '/etc/hosts'`, and `search_files` found no temporary Doc for `<doc-id>` (only the earlier trashed one noted in TC-D280). Doc trashed, `/tmp/qa-959` removed.
+**Result (2026-10-11, PR #988 round 2, `15d778d`) ✅ PASS** — Ran via `mcp-gee-sweet-kit` (OAuth), `/tmp/qa-959` created first. Call 1 returned `local_path` `/tmp/qa-959/<doc-id>-r3.md`, `bytes_written: 15`, `revisionId`, `modifiedTime`, and no `markdown` or `images`; the file held `Saved to disk\n\n`. Calls 2, 3, and 5 raised the expected messages. Call 4 returned `sheet: "Sales"`, `range: "A1:B2"`, `values: [["Product", null], ["Widget", 100]]` (revision 342). Call 6 raised Drive's own `HttpError 404 … "File not found: <doc-id>_WRONG."`, not the merged-revision message. Call 7 raised `local_path '/etc/hosts/x.md' has a non-directory path component at '/etc/hosts'`, and `search_files` found no temporary Doc for `<doc-id>` (only the earlier trashed one noted in TC-D344). Doc trashed, `/tmp/qa-959` removed.
 
 **Result (2026-10-17) ✅ PASS — v0.9.2 release pass**
 Run 2 (kai-sa, SA on the Shared Drive); every check matched.
@@ -4118,7 +4125,9 @@ Re-run at head `56895d03` (the round-1 fixes plus a `develop` merge bringing #11
 
 **Result (2026-12-18) ⚠️ PARTIAL — PR #1945 round 1 (`84705cce`), Sky.** Call 1 without the image line, then the raw read and the export: list levels 0/1/2, "open task" a list item with no glyph, "done task" unbulleted `☑` and a tab, the URL linked, the code fenced. The image, the two repeat runs, and calls 5 and 6 not run; this PR doesn't change them. Trashed.
 
-### TC-D304: Converted uploads in a batch all keep the local mtime: the restamp waits for the conversion's own write (#1415) ⚠️ local-filesystem
+### TC-D345: Converted uploads in a batch all keep the local mtime: the restamp waits for the conversion's own write (#1415) ⚠️ local-filesystem
+
+_Was TC-D304 until #1674, when another case kept that ID._
 
 **Background:** A converted upload's `modifiedTime` restamp used to go out as soon as `create()` returned. Drive's conversion finishes a second or two later, and its write at the file's next `version` moved `modifiedTime` to just after the import's revision, over a restamp that had already landed. It happened to a fraction of a batch: 3 of 16 Sheets in the ornithomimus release pass (TC-D267's Result), and 3 of 24 under OAuth and 6 of 24 under a service account when probed. The restamp now waits until the file's `version` passes the one `create()` returned (`_await_import_write`, `docs/design/converted-upload-restamp.md`). One file can't show it, so this case uploads 24 at once, which is where it showed.
 
@@ -4154,6 +4163,8 @@ Trash each `{FOLDER_ID}` with its contents, then `rm -rf /tmp/qa-304`.
 
 **Result (2026-12-06) ✅ PASS — ankylosaurus release pass, Kit's update for #1416 checked by Aziz @ bf953110, a throwaway stdio server from that source, service account on the Shared Drive; local files under the job's scratch dir instead of /tmp** — 24 CSVs (21 `rowNN.csv` + `報告書.csv`, `データ.csv`, `表格.csv`), mtime 2023-01-01 local. Three runs, each into a fresh folder: call 1 took 47 s, 49 s, 47 s (well under a minute, as the updated case expects), 24 in `uploaded` each time, `failed` and `skipped_unverified` empty. Call 2 (after 65 s, `refresh_cache` + `list_files`): 24 Google Sheets each run, none named `.csv`, every `modified_time` `2023-01-01T08:00:00.000Z`. Call 3 (bidirectional dry run): 24 actions, all `skip` "in sync". 72 Sheets, none drifted. Folders trashed. (A first attempt stopped after run 1's call 1, 24 uploaded in 56 s, on a harness parsing mistake; its folder was trashed and the case run again in full.)
 
+**Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Local files under the job's scratch folder instead of `/tmp`. Three runs, each into a fresh folder: 24 in `uploaded`, `failed` and `skipped_unverified` empty. All 72 Sheets have no `.csv` in their names and read `2023-01-01T08:00:00.000Z` (run 1 through `list_files`, runs 2 and 3 through a raw Drive listing). Each call 3 planned 24 `skip` "in sync". Call times weren't measured.
+
 ### TC-D331: A large `upload_local_folder` finishes through the client, and a failed file is logged (#1416) ⚠️ local-filesystem
 
 **Background:** TC-D300's call 1 failed in the ornithomimus release pass: under a service account on the Shared Drive, `upload_local_folder` uploaded 1,005 files one at a time at about 2 s each and sent no progress notifications, so Claude Code gave up after 1800 s, and the server finished at about 1990 s. One file wasn't uploaded, and the server log had no line for it, so its `failed` entry was lost with the response. Several uploads now run at once (`_UPLOAD_FOLDER_CONCURRENCY`), each sends a progress notification as it finishes, and each failed file is logged as a warning.
@@ -4179,7 +4190,7 @@ Trash each `{FOLDER_ID}` with its contents, then `rm -rf /tmp/qa-304`.
 
 **Result (2026-12-06) ✅ PASS — PR #1800 QA round 1, head `e3ce7d07`, via `mcp-gee-sweet-kit` (OAuth, not the service account; this slot has no SA server) on the Shared Drive.** Call 1 returned to the client in 224.5 s (access log) with 1,005 `uploaded` in sorted order (`f0001.txt` first, `f1005.txt` last) and `failed` = `[{"name": "zz-unreadable.txt", "error": "[Errno 13] Permission denied: …"}]`. No upload got a rate-limit refusal. Progress notifications weren't observable, because Claude Code moved the call to the background after 120 s. Step 2: one line, `WARNING … upload_local_folder: zz-unreadable.txt failed: [Errno 13] Permission denied: …`. Call 3 (the `sync_folder` dry run): 1,005 `f*.txt` planned `skip` "in sync", and `zz-unreadable.txt` planned `upload` "local only". Call 3 as first written (`search_files` with page tokens) couldn't be run, since `search_files` takes no page token; the case now uses only the `sync_folder` dry run. Not part of this case: calling upload_local_folder again skipped all 1,005 (TC-D300's call 2).
 
-**Result (2026-12-06) ✅ PASS — PR #1800 QA round 2, head `2e69dd6b` (4 at once, anyio task group), via `mcp-gee-sweet-kit` (OAuth, not the service account) on the Shared Drive.** Call 1 returned to the client in 454.6 s (access log), with TC-D304's three runs on the same server part of that time. It listed 1,005 `uploaded` in sorted order (`f0001.txt` … `f1005.txt`) and `failed` = `zz-unreadable.txt` (Errno 13). No upload got a rate-limit refusal. Step 2: one `WARNING … upload_local_folder: zz-unreadable.txt failed: [Errno 13] Permission denied: …` line from this run. Call 3: 1,005 `f*.txt` planned `skip` "in sync", and `zz-unreadable.txt` planned `upload` "local only". Progress notifications still weren't observable, since Claude Code moved the call to the background.
+**Result (2026-12-06) ✅ PASS — PR #1800 QA round 2, head `2e69dd6b` (4 at once, anyio task group), via `mcp-gee-sweet-kit` (OAuth, not the service account) on the Shared Drive.** Call 1 returned to the client in 454.6 s (access log), with TC-D345's three runs on the same server part of that time. It listed 1,005 `uploaded` in sorted order (`f0001.txt` … `f1005.txt`) and `failed` = `zz-unreadable.txt` (Errno 13). No upload got a rate-limit refusal. Step 2: one `WARNING … upload_local_folder: zz-unreadable.txt failed: [Errno 13] Permission denied: …` line from this run. Call 3: 1,005 `f*.txt` planned `skip` "in sync", and `zz-unreadable.txt` planned `upload` "local only". Progress notifications still weren't observable, since Claude Code moved the call to the background.
 
 **Result (2026-12-06) ✅ PASS — ankylosaurus release pass, #1416 re-check by Aziz @ bf953110 (contains 7730af80, merged PR #1800), a throwaway stdio server from that source, service account on the Shared Drive, `DEBUG_LEVEL=INFO` + `LOG_FILE` set; local files under the job's scratch dir instead of /tmp** — Call 1 returned to the client in **496 s** (no timeout; the ornithomimus run took ~1,990 s): `uploaded` 1,005 names in sorted order, `f0001.txt` first, `f1005.txt` last; `failed` exactly one entry, `zz-unreadable.txt`, `[Errno 13] Permission denied`. The client received **1,006 progress notifications**, the last `1006/1006`. Step 2: one `WARNING mcp_gee_sweet.tools.drive.transfer upload_local_folder: zz-unreadable.txt failed: [Errno 13] Permission denied: …` line. Call 3 (dry run, `result_local_path`): all 1,005 `f*.txt` planned `skip` "in sync", none `conflict`/`collision`; `zz-unreadable.txt` planned `upload` ("local only"). Folder trashed, local files removed with the scratch dir.
 
