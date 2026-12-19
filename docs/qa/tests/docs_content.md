@@ -9345,7 +9345,7 @@ At most two regex searches run at once. A search stopped at the 5-second limit h
 **Playwright: required**
 
 **Steps**
-1. Save `list.html` locally: `<ol start="3"><li>Three</li><li>Four</li></ol><p>x</p><ul><li>disc</li></ul>`. `upload_local_file(local_path=<list.html>, convert=True, folder_id={FOLDER_ID})` → `{HTML_DOC}`, then `get_doc_as_markdown(doc_id={HTML_DOC})`
+1. Save `list.html` locally: `<ol start="3"><li>Three</li><li>Four</li></ol><p>x</p><ul><li>disc</li></ul>`. `upload_local_file(local_path=<list.html>, convert=True, parent_folder_id={FOLDER_ID})` → `{HTML_DOC}`, then `get_doc_as_markdown(doc_id={HTML_DOC})`
 2. `create_doc(title="TC-DOC324", folder_id={FOLDER_ID}, content_format="markdown", content=...)` → `{DOC}`, then `get_doc_as_markdown(doc_id={DOC})`, with:
    ````
    - a
@@ -9384,3 +9384,5 @@ At most two regex searches run at once. A search stopped at the 5-second limit h
 - 🔍 Steps 6 and 7: "a" to "e" are evenly spaced, with no gap around "b" and "c", and there's a gap before "para"
 
 **Cleanup:** `delete_file` `{DOC}` and `{HTML_DOC}`
+
+**Result (2026-12-18) ✅ PASS — PR #1945 round 2 (`810db9fd`), Sky.** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, docs in the Shared Drive. Step 1: `> 3. Three`, `> 4. Four`, `> 1. disc`, no `checkbox_note`. Step 2: same nesting and states, with the table inside "b" and each quote inside its item. Step 3: `- [ ] a`, `- [x] b`, `- [ ] c`. Step 4: `1. a`, `2. [x] b`, `3. c`. Step 5: `> - q`. Steps 6 and 7 (Playwright, URL-verified): "a" to "e" evenly spaced, with a gap before "para". Also checked: a checklist made in the Docs UI (Cmd+Shift+9) reads as task items, and boxes ticked there show on the next read without `refresh_cache`. The round's send-backs are shapes this case doesn't cover: see the PR comment.
