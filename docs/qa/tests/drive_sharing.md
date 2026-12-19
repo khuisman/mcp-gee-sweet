@@ -904,4 +904,6 @@ Both entries in successes; progress notifications aren't visible in this client.
 
 **Result (2026-12-19) ❌ FAIL — PR #1940 round 1, OAuth, `mcp-gee-sweet-sky` at 91a84916** — Shared Drive spreadsheet. Step 2: the success entry had `writer` and the later expiration, with no `warning`. Step 3: a success with no `warning` and no expiration, so the grant was permanent.
 
+**Result (2026-12-19) ✅ PASS — PR #1940 round 2, OAuth, `mcp-gee-sweet-sky` at 9a263a38** — Shared Drive spreadsheet. Step 1, with the expiration written at offset `-07:00`: granted, no `warning`. Step 2: `writer` and the later expiration, with a `warning` naming it; following the warning (`update_permission`) set `reader` and the sooner one. Step 3, run first on the unshared file: in `failures`, naming `valid_until` and the valid fields, and `list_permissions` showed no new entry.
+
 ---
