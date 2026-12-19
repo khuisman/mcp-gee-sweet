@@ -353,6 +353,31 @@ class TestExpectedNamesForPr:
         names = kai_status.expected_names_for_pr(7, "gone", {}, reads.get)
         assert "Lint and test (Python 3.16)" in names
 
+    @pytest.mark.parametrize(
+        "oversized",
+        [
+            pytest.param("#" * kai_status.CI_YML_MAX_CHARS + "\njobs: {}\n", id="file"),
+            pytest.param(
+                "jobs:\n  test:\n    name: Lint and test ${{ matrix.python-version }}\n"
+                "    strategy:\n      matrix:\n        python-version: "
+                f"{list(range(kai_status.CI_NAMES_MAX + 1))}\n",
+                id="matrix",
+            ),
+            pytest.param(
+                "jobs:\n"
+                + "".join(
+                    f"  j{i}:\n    name: Lint and test {i}\n"
+                    for i in range(kai_status.CI_NAMES_MAX + 1)
+                ),
+                id="jobs",
+            ),
+        ],
+    )
+    def test_an_oversized_copy_falls_back(self, oversized):
+        reads = {"refs/pull/7/merge": oversized, "origin/develop": _CI_THREE}
+        names = kai_status.expected_names_for_pr(7, "gone", {}, reads.get)
+        assert names == kai_status.expected_lint_and_test_names(text=_CI_THREE)
+
     def test_a_copy_that_fails_to_read_falls_back(self):
         # A non-UTF-8 byte: run() decodes strictly, so the read itself raises.
         def read(ref: str) -> str | None:
@@ -542,6 +567,24 @@ class TestSummarizeChecks:
             summary = kai_status.summarize_checks([], expected=[name])
             assert "\n" not in summary and "\x1b" not in summary
             assert "Lint and test" in summary
+
+    @pytest.mark.parametrize("template", ["", "${{ a }}"])
+    def test_a_long_name_is_cut(self, template):
+        name = f"Lint and test {template}" + "x" * 100_000
+        summary = kai_status.summarize_checks([], expected=[name])
+        assert "Lint and test " + template + "xxx" in summary
+        assert len(summary) < 2 * kai_status.STATUS_TEXT_LIMIT
+
+    @pytest.mark.parametrize(
+        ("template", "label"), [("", "Lint and test ABSENT"), ("${{ a }}", "unchecked")]
+    )
+    def test_a_long_list_of_names_is_cut_and_counted(self, template, label):
+        shown = kai_status.CI_NAMES_SHOWN
+        names = [f"Lint and test {template}{i}" for i in range(shown + 1)]
+        summary = kai_status.summarize_checks([], expected=names)
+        assert names[shown - 1] in summary and names[shown] not in summary
+        assert summary.endswith(f"; {label}: 1 more")
+        assert "more" not in kai_status.summarize_checks([], expected=names[:shown])
 
     def test_no_expected_names_falls_back_to_the_prefix_verdict(self, tmp_path):
         # An unreadable ci.yml keeps the old verdict instead of guessing.

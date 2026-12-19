@@ -244,6 +244,16 @@ _PYTHON_VERSION_TEMPLATE = re.compile(
 )
 
 
+# A PR's ci.yml is untrusted, so its size, the names it expands to and the
+# names printed are all bounded (#1934): 44 KB of YAML (a long name times a
+# long version list) once expanded to 100 million characters. Past either of
+# the first two the copy counts as one that can't be parsed. GitHub itself
+# allows at most 256 jobs per matrix; this repo's ci.yml is about 2 KB.
+CI_YML_MAX_CHARS = 64 * 1024
+CI_NAMES_MAX = 256
+CI_NAMES_SHOWN = 10
+
+
 def _matrix_python_versions(matrix: dict) -> list[str]:
     """The python-version values a matrix defines: the top-level list,
     minus a single-key `exclude` that drops one, plus `include` entries
@@ -266,12 +276,14 @@ def _matrix_python_versions(matrix: dict) -> list[str]:
     if isinstance(raw, list):
         versions = [s for v in raw if (s := scalar(v)) is not None]
     include, exclude = matrix.get("include"), matrix.get("exclude")
-    for entry in exclude if isinstance(exclude, list) else []:
-        # A single-key exclude drops that version outright; one naming more
-        # keys pins a combination, not the version, so it stays.
-        if isinstance(entry, dict) and set(entry) == {"python-version"}:
-            dropped = scalar(entry["python-version"])
-            versions = [v for v in versions if v != dropped]
+    # A single-key exclude drops that version outright; one naming more keys
+    # pins a combination, not the version, so it stays.
+    dropped = {
+        scalar(entry["python-version"])
+        for entry in (exclude if isinstance(exclude, list) else [])
+        if isinstance(entry, dict) and set(entry) == {"python-version"}
+    }
+    versions = [v for v in versions if v not in dropped]
     for entry in include if isinstance(include, list) else []:
         if isinstance(entry, dict) and (s := scalar(entry.get("python-version"))) is not None:
             versions.append(s)
@@ -302,6 +314,8 @@ def expected_lint_and_test_names(
 def _parse_lint_and_test_names(text: str) -> list[str]:
     """The names in a ci.yml's content. Raises on one it can't parse, so a
     caller with another copy to try can tell that from "defines none"."""
+    if len(text) > CI_YML_MAX_CHARS:
+        raise ValueError(f"ci.yml is larger than {CI_YML_MAX_CHARS} characters")
     # Lazy: PyYAML rides in with mkdocs's dev sync, which the script's own
     # `uv run` docstring already assumes, and the import stays off the
     # module-import path (#1871's shown_path precedent).
@@ -325,6 +339,8 @@ def _lint_and_test_names(workflow: object) -> list[str]:
         strategy = job.get("strategy")
         matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
         versions = _matrix_python_versions(matrix) if isinstance(matrix, dict) else []
+        if len(names) + max(len(versions), 1) > CI_NAMES_MAX:
+            raise ValueError(f"ci.yml defines more than {CI_NAMES_MAX} Lint and test jobs")
         # A function replacement, so a backslash in a PR's version string is
         # text, not a group reference (#1903). A name that still holds a
         # template stays in the list: `summarize_checks` reports it as
@@ -423,16 +439,18 @@ def summarize_checks(rollup: list[dict], expected: list[str] | None = None) -> s
     if not checkable and not present:
         # No name to check against: keep the old prefix verdict.
         summary += "; Lint and test ABSENT"
-    summary += "".join(
-        f"; Lint and test ABSENT: {_one_line(n)}" for n in checkable if n not in present
-    )
-    return summary + "".join(f"; unchecked: {_one_line(n)}" for n in expected if "${{" in n)
+    absent = [n for n in checkable if n not in present]
+    unchecked = [n for n in expected if "${{" in n]
+    return summary + _name_list("Lint and test ABSENT", absent) + _name_list("unchecked", unchecked)
 
 
-def _one_line(name: str) -> str:
-    """A job name from a PR's ci.yml, safe to print: a newline or control
-    character in it must not forge a line of the report."""
-    return "".join(c if c.isprintable() else " " for c in name)
+def _name_list(label: str, names: list[str]) -> str:
+    """`; <label>: <name>` per name, for job names from a PR's ci.yml: each is
+    made safe for one line, and only the first few are listed, so the file
+    can't forge a line of the report or flood it."""
+    text = "".join(f"; {label}: {clean_text(n)}" for n in names[:CI_NAMES_SHOWN])
+    hidden = len(names) - CI_NAMES_SHOWN
+    return f"{text}; {label}: {hidden} more" if hidden > 0 else text
 
 
 def solo_only_conflict(rfd: list[dict]) -> bool:
