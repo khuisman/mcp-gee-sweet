@@ -73,8 +73,8 @@ reads `_read_body_styles`, `_read_named_styles`, or both (#1527).
   (`_marker_to_glyph_requests`). `_is_item` counts it as the item a block is inside.
 
 - The sides of a list item and a stand-in that face each other carry 0 spacing
-  (`emitter._tight_between`). `_tight_list_fields` finds them, so a theme read leaves
-  them out and `apply_theme`'s overwrite keeps them at 0.
+  (`emitter._tight_between`). `_tight_list_fields` finds them, by that 0, so a theme read
+  leaves them out and `apply_theme`'s overwrite keeps them at 0.
 
 - A run with no level-0 paragraph is wrapped with a throwaway 0-tab anchor paragraph
   (insert `"\n"`, create over the range +1, delete the anchor), the same fix as
@@ -159,7 +159,6 @@ from .doc_to_ast import (
     checked_stand_in,
     is_checklist_level,
     list_kind,
-    literal_marker_length,
     one_task_list,
 )
 from .emitter import (
@@ -331,7 +330,8 @@ def _read_body_styles(doc: dict) -> dict:
 
     What the emitter writes for a block or a paragraph break isn't a theme value (PR #1388
     QA rounds 1 and 2). So NORMAL_TEXT comes from body text, not a block
-    (_is_block_paragraph), and doesn't read that spacing (_body_style_entry). Only a doc
+    (_is_block_paragraph) or a list item whose spacing holds it to a checked one
+    (_tight_list_fields), and doesn't read that spacing (_body_style_entry). Only a doc
     with no body text at all takes NORMAL_TEXT from its first block with text.
 
     A paragraph of any other named style carrying the emitter's collapse (text added
@@ -352,24 +352,23 @@ def _read_body_styles(doc: dict) -> dict:
         if style_type not in _NAMED_STYLE_TYPES or style_type in seen:
             continue
         skipped = (
-            _is_block_paragraph(para)
+            _is_block_paragraph(para) or elem.get("startIndex", 0) in tight
             if style_type == "NORMAL_TEXT"
             else _has_collapse_signature({"paragraph": para})
         )
         if skipped:
             if style_type not in fallbacks and _text_runs(para):
-                fallbacks[style_type] = para
+                fallbacks[style_type] = elem
             continue
         seen.add(style_type)
         entry = _body_style_entry(style_type, para)
-        # Written to keep a list together, not the doc's spacing (PR #1945).
-        for side in tight.get(elem.get("startIndex", 0), ()):
-            entry.pop("space_above" if side == "spaceAbove" else "space_below", None)
         if entry:
             theme[style_type] = entry
-    for style_type, para in fallbacks.items():
+    for style_type, elem in fallbacks.items():
         if style_type not in seen:
-            entry = _body_style_entry(style_type, para)
+            entry = _body_style_entry(style_type, elem["paragraph"])
+            for side in tight.get(elem.get("startIndex", 0), ()):
+                entry.pop("space_above" if side == "spaceAbove" else "space_below", None)
             if entry:
                 theme[style_type] = entry
     return theme
@@ -418,25 +417,28 @@ def _read_named_styles(doc: dict) -> dict:
 
 
 def _tight_list_fields(content: list[dict]) -> dict[int, set[str]]:
-    """The sides of NORMAL_TEXT list items facing a stand-in (#1118, #1280) or the
-    reverse, startIndex -> "spaceAbove"/"spaceBelow": the ones emitter._tight_between
-    sets to 0, so the list doesn't come apart at a stand-in. They aren't the doc's own
-    spacing, and a theme's doesn't apply there."""
+    """The sides of NORMAL_TEXT list items that face a checked item's stand-in (#1280),
+    and of the stand-in, startIndex -> "spaceAbove"/"spaceBelow", that
+    emitter._tight_between set to 0 so the list doesn't come apart there. They aren't
+    the doc's own spacing, and a theme's doesn't apply there.
 
-    def is_stand_in(para: dict) -> bool:
-        text = "".join(e.get("textRun", {}).get("content", "") for e in para.get("elements", []))
-        return literal_marker_length(para, text) > 0
+    Only a side that is an explicit 0 now: Docs reports one as a value with no
+    magnitude, apart from an unset side (checked live). The emitter leaves a quote's
+    edge its gap, and a paragraph it didn't write has no 0 there (PR #1945 QA
+    round 2)."""
 
     tight: dict[int, set[str]] = {}
     for first, second in itertools.pairwise(content):
         paras = [e.get("paragraph") or {} for e in (first, second)]
-        if not all((p.get("bullet") or is_stand_in(p)) for p in paras):
-            continue
-        if all(p.get("bullet") for p in paras):
+        checked = [checked_stand_in(p) is not None for p in paras]
+        if not any(checked) or not all(
+            is_checked or p.get("bullet") for p, is_checked in zip(paras, checked, strict=True)
+        ):
             continue
         for elem, side in ((first, "spaceBelow"), (second, "spaceAbove")):
             style = elem["paragraph"].get("paragraphStyle", {})
-            if style.get("namedStyleType", "NORMAL_TEXT") == "NORMAL_TEXT":
+            is_zero = side in style and not _magnitude(style, side)
+            if is_zero and style.get("namedStyleType", "NORMAL_TEXT") == "NORMAL_TEXT":
                 tight.setdefault(elem.get("startIndex", 0), set()).add(side)
     return tight
 
@@ -1406,6 +1408,15 @@ def _body_paragraphs(doc: dict) -> list[dict]:
                 _magnitude(style, "indentFirstLine") or 0,
                 _magnitude(style, "indentStart") or 0,
             ),
+            # Where its first text is, past an image or chip it opens with.
+            "text_start": next(
+                (
+                    lo
+                    for lo, _, element in element_spans(para, elem.get("startIndex", 0))
+                    if (element.get("textRun") or {}).get("content")
+                ),
+                elem.get("startIndex", 0),
+            ),
             "leading_tab": bool(leading_tabs),
             "leading_tabs": leading_tabs,
             # The text style its named style gives it, over NORMAL_TEXT's, which every
@@ -1442,7 +1453,7 @@ def _inside_quote_depth(paragraphs: list[dict], i: int) -> int | None:
     only when the list goes on after it (PR #1662 QA round 2: `- A` / `> x` is a quote
     after the list, not a block in A): the next touching listed paragraph past the
     blocks inside the same item is in a list open at the item or goes on with one
-    (`one_task_list`), or is nested deeper."""
+    (`one_task_list`), or is nested in an item still open."""
     item = None
     open_lists: set = set()
     # The kind of the list open at each level, the nearest item of each.
@@ -1475,6 +1486,7 @@ def _inside_quote_depth(paragraphs: list[dict], i: int) -> int | None:
                 level > _nesting_level(item)
                 or (after["bullet"] or {}).get("listId") in open_lists
                 or one_task_list(open_kinds.get(level), after["kind"])
+                or any(open_level < level for open_level in open_kinds)
             )
             return depth if continues else None
         if _block_quote_depth(after, item) is None:
@@ -1685,7 +1697,7 @@ def _marker_to_glyph_requests(unit: dict) -> list[dict]:
     """Requests that turn a checked stand-in's "☑" and tab into CHECKED_PREFIX, the text
     a task item in a plain or numbered list opens with. The same length, so no position
     moves."""
-    tab = unit["start"] + utf16_len(CHECKED_MARKER)
+    tab = unit["text_start"] + utf16_len(CHECKED_MARKER)
     return [
         {"insertText": {"location": {"index": tab + 1}, "text": " "}},
         {"deleteContentRange": {"range": {"startIndex": tab, "endIndex": tab + 1}}},
@@ -2265,6 +2277,7 @@ def register(tool):
                     "list_preset": p["preset"],
                     "quote_depth": p["quote_depth"],
                     "checked_level": p["checked_level"],
+                    "text_start": p["text_start"],
                     "indents": p["indents"],
                     "leading_tabs": p["leading_tabs"],
                     "styled": p["styled"],

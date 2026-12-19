@@ -2252,19 +2252,34 @@ def _block_spacing(nodes: list[DocNode], separators: set[int]) -> dict[int, _Spa
 
 
 def _tight_between(first: DocNode, second: DocNode) -> bool:
-    """Whether two adjacent nodes are list items, at least one of them a stand-in
-    (#1118, #1280). Docs leaves out the space between two real list items
+    """Whether two adjacent nodes are list items, at least one of them a checked item's
+    stand-in (#1280). Docs leaves out the space between two real list items
     (COLLAPSE_LISTS), but a stand-in is a plain paragraph, so in a doc whose normal text
-    has spacing it sat apart from the items around it (PR #1945 QA round 1). Each side
-    facing the other is set to 0 instead; style.tight_list_fields finds them again."""
+    has spacing it sat apart from the items around it (PR #1945 QA round 1). Not across
+    a quote's edge, which has a gap of its own. Each side
+    facing the other is set to 0 instead; style._tight_list_fields finds them again."""
 
-    def is_stand_in(node: DocNode) -> bool:
-        return isinstance(node, (Paragraph, Heading)) and node.literal_item_level is not None
+    def is_checked(node: DocNode) -> bool:
+        return (
+            isinstance(node, (Paragraph, Heading))
+            and node.literal_item_level is not None
+            and isinstance(node.runs[0], Run)
+            and node.runs[0].text.startswith(CHECKED_MARKER)
+        )
 
     def is_item(node: DocNode) -> bool:
-        return isinstance(node, BulletItem) or is_stand_in(node)
+        return isinstance(node, BulletItem) or is_checked(node)
 
-    return is_item(first) and is_item(second) and (is_stand_in(first) or is_stand_in(second))
+    same_quote = (first.blockquote_depth, first.blockquote_path) == (
+        second.blockquote_depth,
+        second.blockquote_path,
+    )
+    return (
+        same_quote
+        and is_item(first)
+        and is_item(second)
+        and (is_checked(first) or is_checked(second))
+    )
 
 
 def _spacing_requests(

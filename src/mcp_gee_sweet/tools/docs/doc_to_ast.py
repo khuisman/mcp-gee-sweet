@@ -85,6 +85,7 @@ from .emitter import (
     _LIST_INDENT_FIRST_LINE_PT,
     _LIST_INDENT_START_PT,
     _MAX_LIST_NESTING_LEVEL,
+    _border_width,
     is_rule_style,
     list_level_indents,
     literal_list_marker,
@@ -170,9 +171,9 @@ class _ListItemContext:
     list. Otherwise it's outside: a table at the margin, a quote at its margin depth.
     A task list's items don't share a listId (#1280): a plain item, an open one and a
     checked one's stand-in are each in a list of their own kind, and a change of kind
-    goes on with the list (`one_task_list`). At the top level only a quote counts as
-    inside then: a table between two lists is far more often outside both than in an
-    item. A nested one counts too, since its parent item goes on.
+    goes on with the list (`one_task_list`). Only a quote counts as inside then: a table
+    between two lists is far more often outside both than in an item. That's for the
+    top level: a nested item, in whatever list, goes on with its parent item's.
     So such a block in a list's last item, with nothing in the item after it, reads
     as outside the list.
 
@@ -196,13 +197,15 @@ class _ListItemContext:
             depth >= len(self._lists)
             or (self._lists[depth] == list_id and list_id != _CHECKED_LIST_ID)
         )
-        if continues:
+        # A nested item of another list, its parent's item still open: the parent's list
+        # goes on, whatever Docs list this one is in (PR #1945 QA round 2).
+        in_open_item = any(open_id is not None for open_id in self._lists[:depth])
+        if continues or in_open_item:
             self._settle_pending(min(self._depth, depth))
         elif self._lists and one_task_list(
             self._kind(self._lists[depth], depth), self._kind(list_id, depth)
         ):
-            if depth == 0:
-                self._pending = [(node, match) for node, match in self._pending if match]
+            self._pending = [(node, match) for node, match in self._pending if match]
             self._settle_pending(depth)
         else:
             self.close()
@@ -362,14 +365,22 @@ def _paragraph_to_node(
         pstyle, _list_level_indent_start(bullet, level_props) if bullet else 0
     )
     literal = None
-    if not bullet and read_literal and runs and isinstance(runs[0], Run):
-        literal = _literal_marker(pstyle, runs[0].text)
+    # The first text: an image put at the start of a checked item doesn't make it
+    # anything else (PR #1945 QA round 2). A number after an image is only text.
+    marker_run = next((i for i, run in enumerate(runs) if isinstance(run, Run)), None)
+    if not bullet and read_literal and marker_run is not None:
+        literal = _literal_marker(pstyle, runs[marker_run].text)  # pyright: ignore[reportAttributeAccessIssue]
+        if literal and marker_run and literal.number is not None:
+            literal = None
 
     if bullet or literal:
         if literal:
-            # A literal marker is read only from a first run that is a Run (above).
-            rest = runs[0].text[literal.length :]  # pyright: ignore[reportAttributeAccessIssue]
-            runs = [replace(runs[0], text=rest), *runs[1:]] if rest else runs[1:]
+            assert marker_run is not None
+            run = runs[marker_run]
+            assert isinstance(run, Run)
+            rest = run.text[literal.length :]
+            kept = [replace(run, text=rest)] if rest else []
+            runs = [*runs[:marker_run], *kept, *runs[marker_run + 1 :]]
         if literal and literal.number is None:
             checked = True
         else:
@@ -462,7 +473,8 @@ def _literal_marker(pstyle: dict, text: str) -> _LiteralMarker | None:
         steps = _whole_quote_steps(first_line)
     if steps is None or steps < 0:
         return None
-    if pstyle.get("borderLeft"):
+    # Docs keeps the key, at width 0, when a border is removed.
+    if _border_width(pstyle, "borderLeft") > 0:
         if steps < 1:
             return None
         depth = 0
@@ -478,12 +490,16 @@ def _literal_marker(pstyle: dict, text: str) -> _LiteralMarker | None:
     return _LiteralMarker(depth, number, steps - depth, match.end())
 
 
+def _element_text(element: dict) -> str:
+    return element.get("textRun", {}).get("content", "")
+
+
 def checked_stand_in(para: dict) -> tuple[int, int] | None:
     """(list level, quote depth) of a paragraph that is a checked task item's stand-in
     (#1280), else None."""
     if para.get("bullet"):
         return None
-    text = "".join(e.get("textRun", {}).get("content", "") for e in para.get("elements", []))
+    text = next((t for e in para.get("elements", []) if (t := _element_text(e))), "")
     marker = _literal_marker(para.get("paragraphStyle", {}), text)
     if marker is None or marker.number is not None:
         return None
@@ -529,12 +545,13 @@ def _literal_item_bullet(item: BulletItem) -> dict:
 
 def _read_task_prefix(runs: list[Run | Image]) -> bool | None:
     """A list item's checkbox state, taking the glyph off its first run (fresh from
-    _paragraph_runs). None when it isn't a task item."""
-    if not runs or not isinstance(runs[0], Run):
+    _paragraph_runs), past any image before it. None when it isn't a task item."""
+    first = next((run for run in runs if isinstance(run, Run)), None)
+    if first is None:
         return None
     for prefix, checked in ((CHECKED_PREFIX, True), (UNCHECKED_PREFIX, False)):
-        if runs[0].text.startswith(prefix):
-            runs[0].text = runs[0].text[len(prefix) :]
+        if first.text.startswith(prefix):
+            first.text = first.text[len(prefix) :]
             return checked
     return None
 

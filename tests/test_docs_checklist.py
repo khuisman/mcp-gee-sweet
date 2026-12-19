@@ -11,7 +11,7 @@ import pytest
 
 from mcp_gee_sweet.cache import DocContentCache
 from mcp_gee_sweet.tools.docs import markdown_export, style
-from mcp_gee_sweet.tools.docs.ast import BulletItem, Paragraph, Run, Table
+from mcp_gee_sweet.tools.docs.ast import BulletItem, Image, Paragraph, Run, Table
 from mcp_gee_sweet.tools.docs.ast_to_markdown import ast_to_markdown
 from mcp_gee_sweet.tools.docs.content import _md_to_html
 from mcp_gee_sweet.tools.docs.doc_to_ast import document_to_ast
@@ -120,6 +120,7 @@ class TestWrite:
             2: {"spaceAbove"},
         }
         assert spacing("- [ ] a\n- [ ] b\n") == {}
+        assert spacing("> - [x] a\n\n- b\n") == {}
 
     def test_the_callers_nodes_are_left_alone(self):
         nodes = [BulletItem(runs=[Run("a")], checked=True)]
@@ -170,6 +171,20 @@ def _table() -> dict:
 
 def _doc(*content: dict) -> dict:
     return {"body": {"content": list(content)}, "lists": _TASK_LISTS}
+
+
+def _with_image(document: dict) -> dict:
+    """`document` with an inline image opening its first paragraph."""
+    document["inlineObjects"] = {
+        "img": {
+            "inlineObjectProperties": {
+                "embeddedObject": {"imageProperties": {"contentUri": "https://x.test/i.png"}}
+            }
+        }
+    }
+    elements = document["body"]["content"][0]["paragraph"]["elements"]
+    elements.insert(0, {"inlineObjectElement": {"inlineObjectId": "img"}})
+    return document
 
 
 class TestRead:
@@ -239,6 +254,39 @@ class TestRead:
     def test_a_quote_in_a_plain_item_before_a_task_stays_in_it(self, after):
         nodes = document_to_ast(_doc(_item("b", "disc"), _block("q", 72, 72, border=True), after))
         assert (nodes[1].list_depth, nodes[1].blockquote_depth) == (0, 1)
+
+    # PR #1945 QA round 2, findings 4 to 6.
+    @pytest.mark.parametrize("ids", [("disc", "disc2"), ("disc", None), ("task", "disc")])
+    def test_a_table_in_the_parent_between_two_nested_lists_stays_in_it(self, ids):
+        before, after = (
+            _block("☑\tx", 54, 72) if list_id is None else _item("x", list_id, 1) for list_id in ids
+        )
+        document = _doc(
+            _item("a", "disc"), before, _block("p", 36, 36), _table(), after, _item("d", "disc")
+        )
+        document["lists"] = {**_TASK_LISTS, "disc2": _TASK_LISTS["disc"]}
+        nodes = document_to_ast(document)
+        assert [n.list_depth for n in nodes if isinstance(n, Table)] == [0]
+        assert [n.depth for n in nodes if isinstance(n, BulletItem)] == [0, 1, 1, 0]
+
+    def test_a_removed_quote_border_isnt_a_quote(self):
+        # Docs keeps the key, at width 0.
+        paragraph = _block("☑\ta", 54, 72)
+        paragraph["paragraph"]["paragraphStyle"]["borderLeft"] = {"width": {"unit": "PT"}}
+        (node,) = document_to_ast(_doc(paragraph))
+        assert node == BulletItem(runs=[Run("a")], depth=1, checked=True)
+
+    @pytest.mark.parametrize(("text", "is_item"), [("☑\ta", True), ("1.\ta", False)])
+    def test_an_image_before_a_checked_items_marker(self, text, is_item):
+        (node,) = document_to_ast(_with_image(_doc(_block(text, 18, 36))))
+        assert isinstance(node, BulletItem) is is_item
+        assert isinstance(node.runs[0], Image)
+        assert node.runs[1].text == ("a" if is_item else text)
+
+    def test_an_image_before_a_numbered_items_glyph(self):
+        (node,) = document_to_ast(_with_image(_doc(_item("☑ a", "disc"))))
+        assert isinstance(node, BulletItem)
+        assert (node.checked, node.runs[1]) == (True, Run("a"))
 
     def test_a_quote_between_two_plain_lists_stays_at_the_margin(self):
         document = _doc(_item("b", "disc"), _block("q", 72, 72, border=True), _item("c", "disc2"))
@@ -422,6 +470,17 @@ class TestRebulletCheckedItems:
             {"deleteContentRange": {"range": {"startIndex": 4, "endIndex": 5}}},
         ]
 
+    async def test_an_image_before_the_marker_moves_no_request_off_it(self):
+        # PR #1945 QA round 2: the "☑" itself was deleted.
+        document = _with_image(_laid_out(_block("☑\tb", 18, 36)))
+        (elem,) = document["body"]["content"]
+        elem["endIndex"] += 1
+        _, requests = await self._call(document, (1, 6), bullet_preset=_NUMBERED)
+        assert requests[:2] == [
+            {"insertText": {"location": {"index": 4}, "text": " "}},
+            {"deleteContentRange": {"range": {"startIndex": 3, "endIndex": 4}}},
+        ]
+
     async def test_a_checked_item_moves_to_the_level_asked_for(self):
         _, requests = await self._call(self._mixed(), (3, 7), nesting_level=1)
         assert _indents(requests) == [(54, 72)]
@@ -467,3 +526,25 @@ class TestThemeSpacing:
     def test_only_the_facing_sides_are_held(self):
         content = self._document()["body"]["content"]
         assert style._tight_list_fields(content) == {1: {"spaceBelow"}, 3: {"spaceAbove"}}
+
+    def test_only_the_zeros_this_server_wrote_are_held(self):
+        # PR #1945 QA round 2: hand-numbered paragraphs lost their spacing, and a quote's
+        # edge, which the writer leaves at 8pt, closed up.
+        numbered = [_block(f"{n}.\tclause", 18, 36) for n in (1, 2, 3)]
+        for paragraph in numbered:
+            paragraph["paragraph"]["paragraphStyle"]["spaceBelow"] = {"unit": "PT"}
+        assert style._tight_list_fields(_laid_out(*numbered)["body"]["content"]) == {}
+        quoted = _block("☑\ta", 54, 72, border=True)
+        quoted["paragraph"]["paragraphStyle"]["spaceBelow"] = {"magnitude": 8}
+        document = _laid_out(quoted, _item("b", "disc"))
+        assert style._tight_list_fields(document["body"]["content"]) == {}
+
+    def test_a_theme_read_takes_the_spacing_of_the_text_after_the_list(self):
+        document = self._document()
+        for elem in document["body"]["content"]:
+            elem["paragraph"]["paragraphStyle"].setdefault("spaceBelow", {"magnitude": 12})
+            elem["paragraph"]["paragraphStyle"].setdefault("spaceAbove", {"magnitude": 3})
+        assert style._read_body_styles(document)["NORMAL_TEXT"] == {
+            "space_above": 3,
+            "space_below": 12,
+        }

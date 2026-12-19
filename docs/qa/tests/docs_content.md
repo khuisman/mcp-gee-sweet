@@ -9386,3 +9386,35 @@ At most two regex searches run at once. A search stopped at the 5-second limit h
 **Cleanup:** `delete_file` `{DOC}` and `{HTML_DOC}`
 
 **Result (2026-12-18) ✅ PASS — PR #1945 round 2 (`810db9fd`), Sky.** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, docs in the Shared Drive. Step 1: `> 3. Three`, `> 4. Four`, `> 1. disc`, no `checkbox_note`. Step 2: same nesting and states, with the table inside "b" and each quote inside its item. Step 3: `- [ ] a`, `- [x] b`, `- [ ] c`. Step 4: `1. a`, `2. [x] b`, `3. c`. Step 5: `> - q`. Steps 6 and 7 (Playwright, URL-verified): "a" to "e" evenly spaced, with a gap before "para". Also checked: a checklist made in the Docs UI (Cmd+Shift+9) reads as task items, and boxes ticked there show on the next read without `refresh_cache`. The round's send-backs are shapes this case doesn't cover: see the PR comment.
+
+### TC-DOC325: Checked items with themes, images, removed quote borders, and tables in a parent item ⚠️ requires-oauth ⚠️ destructive
+
+**Purpose:** The shapes PR #1945's second QA round sent back.
+
+**Steps**
+1. `create_doc(title="TC-DOC325", folder_id={FOLDER_ID}, content_format="markdown", content="- [ ] a\n- [x] b\n\nbody\n\n> - [x] quoted\n\n- after\n")` → `{DOC}`. `insert_doc_text` three paragraphs at the end, `1.<tab>first`, `2.<tab>second`, `3.<tab>third`, then `style_doc_range` over them with `indent_start` 36 and `indent_first_line` 18
+2. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"space_above": 3, "space_below": 12}}, overwrite=True)`, then `get_doc_structure(doc_id={DOC})` and `get_doc_theme(doc_id={DOC})`
+3. `write_doc_content(doc_id={DOC}, content_format="markdown", content="- [x] done\n")`, then `insert_inline_image` at index 1 with any public image. `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": <the item's end>, "bullet_preset": "NUMBERED_DECIMAL_ALPHA_ROMAN"}])`, then `get_doc_as_markdown(doc_id={DOC})`
+4. `write_doc_content(doc_id={DOC}, content_format="markdown", content="- a\n  - [x] b\n")`. Give "b" a left border, then remove it in the browser (Format > Paragraph styles > Borders and shading) or set its width to 0. `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": <b's start>, "end_index": <b's end>, "nesting_level": 1}])`
+5. `write_doc_content(doc_id={DOC}, content_format="markdown", content=...)`, then `get_doc_as_markdown(doc_id={DOC})`, with the content below. Repeat with `- [x] c` changed to `- c`:
+   ````
+   - a
+     - b
+
+     para
+
+     | t | u |
+     | --- | --- |
+     | 1 | 2 |
+
+     - [x] c
+   - d
+   ````
+
+**Checks**
+- Step 2: "first" to "third" each have 3pt above and 12pt below. So do the facing sides of "quoted" and "after". Only "a" below and "b" above are 0. The theme is `space_above` 3 and `space_below` 12
+- Step 3: one numbered item with the image and `[x] done`
+- Step 4: no error, and "b" still reads `- [x] b`, nested and not quoted
+- Step 5: both times, "para" and the table are inside "a", and "c" is nested in "a"
+
+**Cleanup:** `delete_file` `{DOC}`
