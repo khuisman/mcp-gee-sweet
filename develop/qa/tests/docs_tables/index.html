@@ -1642,6 +1642,41 @@ Run 2 (sa) on a throwaway doc.</p>
 <p>Layout copies: "L layout copy" ({DOC_A}: DOC68/70/74) and "L layout content copy" ({DOC_B}: DOC69/71/72/73), both fresh copies of the fixture doc with no header/footer.</p>
 <p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — Steps 2–5 returned <code>{docId, table_start_index, dimension, index}</code> each: an empty row 0, then an empty column first, then both deleted back to a|b over 1|2. Step 6 <code>dimension="cell"</code> refused by validation ("Input should be 'row' or 'column'"), table unchanged. Doc trashed.</p>
 <hr />
+<h2 id="set_doc_table_column_widths-809"><code>set_doc_table_column_widths</code> (#809)<a class="headerlink" href="#set_doc_table_column_widths-809" title="Permanent link">&para;</a></h2>
+<h3 id="tc-doc320-set-column-widths-on-two-tables-and-copy-them-to-a-third-destructive">TC-DOC320: Set column widths on two tables and copy them to a third ⚠️ destructive<a class="headerlink" href="#tc-doc320-set-column-widths-on-two-tables-and-copy-them-to-a-third-destructive" title="Permanent link">&para;</a></h3>
+<p><strong>Playwright: required</strong></p>
+<p><strong>Purpose:</strong> Column widths can be set on existing tables, several per call, and <code>get_doc_structure</code>'s <code>columnWidths</code> reads them back in the form the tool takes.</p>
+<p><strong>Steps</strong>
+1. <code>create_doc(title="TC-DOC320", folder_id={FOLDER_ID}, content_format="markdown", content="| Label | Value |\n|---|---|\n| one | first |\n\nMiddle\n\n| Label | Value |\n|---|---|\n| two | second |\n\nEnd\n\n| Label | Value |\n|---|---|\n| three | third |\n")</code> → <code>{DOC}</code>; <code>get_doc_structure(doc_id={DOC})</code> → the tables' <code>startIndex</code> values <code>{T1}</code>, <code>{T2}</code>, <code>{T3}</code>
+2. <code>set_doc_table_column_widths(doc_id={DOC}, table_start_index=[{T1}, {T2}], columns=[{"column_index": 0, "width_pt": 100}, {"column_index": 1, "evenly_distributed": true}])</code>, then <code>get_doc_structure</code>
+3. <code>set_doc_table_column_widths(doc_id={DOC}, table_start_index={T3}, columns=&lt;{T1}'s columnWidths from step 2&gt;)</code>, then <code>get_doc_structure</code>
+4. Open <code>{DOC}</code> in the browser and look at the three tables
+5. <code>set_doc_table_column_widths(doc_id={DOC}, table_start_index={T1}, columns=[{"column_index": 0, "evenly_distributed": true}])</code>, then <code>get_doc_structure</code></p>
+<p><strong>Checks</strong>
+- Step 1: every table's <code>columnWidths</code> is <code>[{"column_index": 0, "evenly_distributed": true}, {"column_index": 1, "evenly_distributed": true}]</code>
+- Step 2: <code>{docId, table_start_indices: [{T1}, {T2}], columns}</code> with the columns passed; <code>{T1}</code> and <code>{T2}</code> report <code>[{"column_index": 0, "width_pt": 100}, {"column_index": 1, "evenly_distributed": true}]</code>, <code>{T3}</code> is unchanged, and no table's <code>startIndex</code> moved
+- Step 3: <code>{T3}</code> reports the same <code>columnWidths</code> as <code>{T1}</code>
+- Step 4: each table has a narrow first column and a wide second one, and still spans the full text width
+- Step 5: <code>{T1}</code> is back to both columns evenly distributed; <code>{T2}</code> and <code>{T3}</code> keep their widths</p>
+<p><strong>Cleanup:</strong> <code>delete_file</code> the doc</p>
+<p><strong>Result (2026-12-18, PR #1939 round 1, Kit) ✅ PASS</strong> — Tables at 2, 40, 76, all evenly distributed at first. Step 2 returned <code>{docId, table_start_indices: [2, 40], columns}</code>; tables 1 and 2 read back 100 pt + evenly distributed, table 3 unchanged, no <code>startIndex</code> moved. Step 3: table 3 reads the same as table 1. Step 4 (screenshot, URL-verified): all three have a narrow label column and span the full text width. Step 5: table 1 back to even, the other two unchanged. Doc trashed.</p>
+<h3 id="tc-doc321-a-bad-column-or-table-changes-nothing">TC-DOC321: A bad column or table changes nothing<a class="headerlink" href="#tc-doc321-a-bad-column-or-table-changes-nothing" title="Permanent link">&para;</a></h3>
+<p><strong>Setup:</strong> <code>create_doc(title="TC-DOC321", folder_id={FOLDER_ID}, content_format="markdown", content="| a | b |\n|---|---|\n| 1 | 2 |\n")</code> → <code>{DOC}</code>; <code>get_doc_structure</code> → the table's <code>startIndex</code> <code>{T}</code></p>
+<p><strong>Steps</strong>
+1. <code>set_doc_table_column_widths(doc_id={DOC}, table_start_index={T}, columns=[{"column_index": 0, "width_pt": 100}, {"column_index": 9, "width_pt": 100}])</code>
+2. <code>set_doc_table_column_widths(doc_id={DOC}, table_start_index=[{T}, 9999], columns=[{"column_index": 0, "width_pt": 100}])</code>
+3. <code>set_doc_table_column_widths(doc_id={DOC}, table_start_index={T}, columns=[{"column_index": 0, "width_pt": 4}])</code>
+4. <code>set_doc_table_column_widths(doc_id={DOC}, table_start_index={T}, columns=[{"column_index": 0}])</code>
+5. <code>get_doc_structure(doc_id={DOC})</code></p>
+<p><strong>Checks</strong>
+- Step 1: <code>{"error"}</code> holding Docs' <code>Invalid column index 9</code>
+- Step 2: <code>{"error"}</code> holding a Docs error about the second table's start location or index
+- Step 3: <code>{"error"}</code> naming the minimum column width, 5
+- Step 4: <code>{"error": "columns[0]: give either width_pt or evenly_distributed: true, and not both"}</code>
+- Step 5: both columns are still evenly distributed</p>
+<p><strong>Cleanup:</strong> <code>delete_file</code> the doc</p>
+<p><strong>Result (2026-12-18, PR #1939 round 1, Kit) ✅ PASS</strong> — Step 1 <code>Invalid column index 9</code>; step 2 <code>Index 9999 must be less than the end index of the referenced segment, 19</code>; step 3 <code>Column width must not be less than minimum column width: 5</code>; step 4 the exact message. Step 5: both columns still evenly distributed. Also, on a second tab with <code>tab_id</code>: 72.5 pt on column 2 of a 3-column table at index 2 read back there, and the first tab's table, also at index 2, was unchanged. Doc trashed.</p>
+<hr />
 
 
 
