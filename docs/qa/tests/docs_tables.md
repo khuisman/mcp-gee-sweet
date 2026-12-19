@@ -380,6 +380,8 @@ Layout copies: "L layout copy" ({DOC_A}: DOC68/70/74) and "L layout content copy
 
 **Cleanup:** `delete_file` the doc
 
+**Result (2026-12-18, PR #1939 round 1, Kit) ✅ PASS** — Tables at 2, 40, 76, all evenly distributed at first. Step 2 returned `{docId, table_start_indices: [2, 40], columns}`; tables 1 and 2 read back 100 pt + evenly distributed, table 3 unchanged, no `startIndex` moved. Step 3: table 3 reads the same as table 1. Step 4 (screenshot, URL-verified): all three have a narrow label column and span the full text width. Step 5: table 1 back to even, the other two unchanged. Doc trashed.
+
 ### TC-DOC321: A bad column or table changes nothing
 **Setup:** `create_doc(title="TC-DOC321", folder_id={FOLDER_ID}, content_format="markdown", content="| a | b |\n|---|---|\n| 1 | 2 |\n")` → `{DOC}`; `get_doc_structure` → the table's `startIndex` `{T}`
 
@@ -398,5 +400,7 @@ Layout copies: "L layout copy" ({DOC_A}: DOC68/70/74) and "L layout content copy
 - Step 5: both columns are still evenly distributed
 
 **Cleanup:** `delete_file` the doc
+
+**Result (2026-12-18, PR #1939 round 1, Kit) ✅ PASS** — Step 1 `Invalid column index 9`; step 2 `Index 9999 must be less than the end index of the referenced segment, 19`; step 3 `Column width must not be less than minimum column width: 5`; step 4 the exact message. Step 5: both columns still evenly distributed. Also, on a second tab with `tab_id`: 72.5 pt on column 2 of a 3-column table at index 2 read back there, and the first tab's table, also at index 2, was unchanged. Doc trashed.
 
 ---
