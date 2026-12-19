@@ -2473,7 +2473,7 @@ This is worse than a simple drop in two cases, both verified directly against `h
 **Checks**
 - `docId` and `web_link` returned with no `error`
 - `get_doc_structure` shows all 8 headings and surrounding paragraph text intact
-- Each of Cases 1–7 produces an inline image element (`get_doc_structure` doesn't currently surface inline images explicitly — cross-check via element/paragraph text length matching an image occupying one index slot, as in TC-DOC57)
+- Each of Cases 1–7 produces an inline image element (`get_doc_structure` lists an `inlineObject` run for each image in Cases 1–6; it doesn't report nested tables, so check Case 7's image with a raw `documents().get()` read)
 - 🔍 Visual check in Google Docs: an image renders in each of Cases 1–7, including inside the plain table cell and the nested table cell
 - Case 8's unreachable image is written as its alt text, "unreachable image" (#1099)
 - Final paragraph after Case 8 is present (confirms the document isn't truncated)

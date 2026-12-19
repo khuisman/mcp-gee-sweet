@@ -83,13 +83,14 @@ Run 1 (kai-oauth); D166 ran live and returned an error dict, not a raise.
 
 ---
 
-### TC-D166: Invalid file ID returns an error, not an exception
+### TC-D166: Invalid file ID doesn't raise an exception
 
 **Prompt**
 > "List the activity on file `invalidid123xyz`"
 
 **Checks**
-- Returns `{"error": "..."}` rather than raising an exception. The Drive Activity API answers a bad ID with HTTP 500 "Internal error encountered", not 403 or 404
+- Returns a dict, never a raised exception: either `{"error": "..."}` or an empty `activities` list. Google's answer to a bad ID changes: the Drive Activity API gave HTTP 500 on 2026-12-05 and an empty result on 2026-12-19. Record which one came back
+- Unit test for the error path: `test_http_error_returns_error_dict` passes
 
 **Result (2026-06-24) ✅** Unit test `test_http_error_returns_error_dict` confirms HTTP errors are caught and returned as `{"error": str(e)}`.
 

@@ -2085,17 +2085,24 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 ### TC-D196: `recursive=True` dry-run trips the response-size cap on a large action list (PR #328 review) ⚠️ local-filesystem
 
-**Background:** `recursive=True` removes the previous implicit bound (one folder's direct children) on the `actions` list; nothing called `enforce_response_size_cap` the way other large-payload tools (e.g. `export_file`) do. The #315 decision doc's own reproduction case (22 subfolders / ~225 files) was a realistic scale to hit `MAX_TOOL_RESPONSE_CHARS`. This needs a large real Drive tree to trip live — if no existing fixture of that scale is available, this may need to be run against a temporarily-constructed large folder rather than the standard QA fixtures. **Update (#512):** the flat lists (`uploaded`/`downloaded`/`skipped`/`conflicts`/`failed`) no longer duplicate `actions` during `dry_run` (see TC-D244), and a `result_local_path` offramp now exists (see TC-D245) — this case still stands for the "narrow scope" no-offramp path, but the error message's bypass guidance changed.
+**Background:** `recursive=True` removes the previous implicit bound (one folder's direct children) on the `actions` list; nothing called `enforce_response_size_cap` the way other large-payload tools (e.g. `export_file`) do. The #315 decision doc's own reproduction case (22 subfolders / ~225 files) was a realistic scale to hit `MAX_TOOL_RESPONSE_CHARS`. It can be tripped live without a large Drive folder: dry-run a generated local tree against an empty one. **Update (#512):** the flat lists (`uploaded`/`downloaded`/`skipped`/`conflicts`/`failed`) no longer duplicate `actions` during `dry_run` (see TC-D244), and a `result_local_path` offramp now exists (see TC-D245) — this case still stands for the "narrow scope" no-offramp path, but the error message's bypass guidance changed.
+
+**Setup**
+- A server of its own with `MAX_TOOL_RESPONSE_CHARS=40000`, since the default is 1,000,000.
+- An empty scratch Drive folder, `{EMPTY_FOLDER_ID}`.
+- A local tree `<scratch>/tree` of 22 subfolders with 40 small files each. These 880 files came to 79,366 characters on 2026-12-19; 440 files came to 39,766, just under the cap.
 
 **Prompt**
-> "Do a dry run sync of {LARGE_FOLDER_ID} with a matching local directory in bidirectional mode with recursive=True" *(requires a Drive folder with enough nested files/subfolders — roughly 20+ subfolders / 200+ files — to serialize past the response cap: set `MAX_TOOL_RESPONSE_CHARS=40000`, since the default is 1,000,000)*
+> "Do a dry run sync of {EMPTY_FOLDER_ID} with `<scratch>/tree` in bidirectional mode with recursive=True"
 
 **Checks**
 - Call raises `ValueError` mentioning the actual response size and the configured cap
 - Error message offers `result_local_path` as a bypass (not bare `local_path` — `sync_folder`'s own `local_path` param already means the sync destination, not a dump target for the oversized response)
 - Error message suggests narrowing scope (folder, direction, or non-recursive) instead
 
-*(A 20+ subfolder / 200+ file live fixture is impractical to construct/tear down for a scoped QA pass — this case is deterministically unit-tested instead: `TestSyncFolderResponseSizeCap::test_oversized_result_raises`, `test_error_points_to_result_local_path_not_local_path`.)*
+- Unit tests for the same checks: `TestSyncFolderResponseSizeCap::test_oversized_result_raises` and `test_error_points_to_result_local_path_not_local_path` pass
+
+**Cleanup:** trash the scratch Drive folder; delete `<scratch>/tree`.
 
 **Result (2026-09-04) ✅ PASS**
 `TestSyncFolderResponseSizeCap::test_oversized_result_raises` + `test_error_points_to_result_local_path_not_local_path` pass. (Large-fixture live repro impractical — unit-tested per TC text.)
@@ -3331,7 +3338,8 @@ error paths are unit-tested only.
   enough, since `build()` makes no network call) it returns `_SA_QUOTA_ERROR`.
 - Live service-account quota error, from a fresh interpreter: a Drive service built from
   `auth._service_account_creds()` calls `files().create()` with a small media body and no `parents`. A service account
-  has no My Drive storage, so Drive returns a real 403 `storageQuotaExceeded`. (A metadata-only create succeeds and leaves an empty file behind.)
+  has no My Drive storage, so Drive returns a real 403 `storageQuotaExceeded`. (Without a media body, a create of a non-Google
+  type succeeds and leaves an empty file behind; a create of a Google Doc still gets the 403.)
   `tools/http_errors.py`'s `is_storage_quota_error` is `True` for it, and `_quota_error_detail(e, service)` returns
   `_SA_QUOTA_ERROR`. Only the user-identity error can't be forced live.
 
