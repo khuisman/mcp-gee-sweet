@@ -3066,6 +3066,8 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Cleanup:** trash the sent message, delete both drafts, then delete `<scratch>`.
 
+**Result (2026-12-19) ✅ PASS — PR #1947 QA round 1 (Kit) @ 80e22bea, built 0.9.7 bundle, OAuth.** 1: the manifest validated and `smoke: bundle installs and imports as mcp-gee-sweet 0.9.7`. 2: `GMAIL_SEND` `confirm`; `sent: false`, `reason: no_elicitation`, a `draft_id`. 3: `GMAIL_SEND` `direct`; `sent: true`, labels `UNREAD`, `SENT`, `INBOX`, no `draft_id`. 4: `sent: false` with a `draft_id`, and stderr had the `Ignoring GMAIL_SEND='yes'` line. 5: one sent message (`direct`) and two drafts (`default`, `unknown`). Steps 2–4 ran at the same time, each with its own `--home`, since the script replaces `<home>/ext` on every launch.
+
 ---
 
 ### TC-I89: Docker Compose passes `ENABLED_TOOLS` to the container, and a value only in `src/mcp_gee_sweet/.env` still works (issue #1369) ⚠️ local-filesystem
@@ -3092,5 +3094,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - 5: the container is recreated, and its startup line names `calendar`
 
 **Cleanup:** `docker compose down`, restore both `.env` files, and delete `service_account.json` if you made it.
+
+**Result (2026-12-19) ✅ PASS — PR #1947 QA round 1 (Kit) @ 80e22bea, Docker 28.3.3, Compose 2.39.2, in a scratch copy of the head with dummy credentials rather than the worktree.** 1: both `null`. 2: `sheets`. 3: `""`. `develop`'s file, for comparison: `ENABLED_TOOLS` absent with it set in `.env`, and `DRIVE_FOLDER_ID` `""` when unset. 4: `Registered 31 of 132 tools from ENABLED_TOOLS=sheets`. 5: the container was recreated and logged `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. Also checked: after changing `src/mcp_gee_sweet/.env` to `docs`, `docker compose restart` logged `ENABLED_TOOLS=docs`, as the client setup page says.
 
 ---
