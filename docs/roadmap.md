@@ -715,7 +715,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 - [x] Calendar: conference data, auto-create a Google Meet link on events. Moved from Tier 3 (`v1.0`) 2026-10-24 ([#161](https://github.com/khuisman/mcp-gee-sweet/issues/161)) (PR #1929)
 - [x] Remove the tools, aliases and parameters deprecated in ankylosaurus, under #1209's one-release policy. Added 2026-11-25 on the maintainer's go-ahead ([#1621](https://github.com/khuisman/mcp-gee-sweet/issues/1621)) (PR #1881)
 - [ ] Add a tool to set (and read back) Google Docs table column widths — `tableColumnProperties` isn't reachable through any tool today ([#809](https://github.com/khuisman/mcp-gee-sweet/issues/809))
-- [ ] Optional expiration on sharing tools ([#1059](https://github.com/khuisman/mcp-gee-sweet/issues/1059))
+- [ ] Optional expiration on sharing tools. Lane A, after #1616 ([#1059](https://github.com/khuisman/mcp-gee-sweet/issues/1059))
 - [ ] Markdown task lists as native Docs checkboxes (`BULLET_CHECKBOX`) instead of a disc bullet plus a glyph. First check live whether the API can set the checked state. #1719 closed into it as a duplicate (2026-12-07) ([#1280](https://github.com/khuisman/mcp-gee-sweet/issues/1280))
 
 **Fill (locked 2026-12-07)**
@@ -757,7 +757,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 - [x] Log files: refuse a symlinked `LOG_FILE`/`ACCESS_LOG_FILE`. `severe/narrow` (a symlink planted at the log path is followed, so another local user can redirect or clobber what the server appends); community PR #1871 is the fix and #1874 builds on it; joined the locked fill on the maintainer's OK, 2026-12-14 ([#1850](https://github.com/khuisman/mcp-gee-sweet/issues/1850)) (PR #1871)
 - [x] Log files: create `LOG_FILE`/`ACCESS_LOG_FILE` owner-only, and refuse one another user owns or that has a second hard link. `severe/narrow` (another local user can read the log in a shared directory such as `/tmp`); from community PR #1871's review, builds on it; joined the locked fill on the maintainer's OK, 2026-12-13 ([#1874](https://github.com/khuisman/mcp-gee-sweet/issues/1874)) (PR #1900)
 - [x] Log stream: `LOG_FILE=/dev/stderr` exits at startup when stderr is a pipe or file, and `O_NONBLOCK` is never cleared. `loud/narrow`, regression since v0.9.7 (from community PR #1871's review); joined the locked fill on the maintainer's OK, 2026-12-14. Lane B, one PR with #1874 ([#1892](https://github.com/khuisman/mcp-gee-sweet/issues/1892)) (PR #1900)
-- [ ] `cache._open` after community PR #1927: an `OSError` from the new delete gate fails the tool call, and a log line claims a recreate when the delete failed — `loud/rare`, regression since v0.9.7 (#1927); plus the sidecar inode-reuse race #1927 narrowed (`wrong/rare`) and a predating log line. From its review; joined the locked fill on the maintainer's OK, 2026-12-18. Lane A, after #1616 ([#1933](https://github.com/khuisman/mcp-gee-sweet/issues/1933))
+- [ ] `cache._open` after community PR #1927: an `OSError` from the new delete gate fails the tool call, and a log line claims a recreate when the delete failed — `loud/rare`, regression since v0.9.7 (#1927); plus the sidecar inode-reuse race #1927 narrowed (`wrong/rare`) and a predating log line. From its review; joined the locked fill on the maintainer's OK, 2026-12-18. Claimed by community PR #1935; kept out of the lanes ([#1933](https://github.com/khuisman/mcp-gee-sweet/issues/1933))
 
 **Non-lane work (design, docs, live QA, contributors)**
 
