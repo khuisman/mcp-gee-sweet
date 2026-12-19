@@ -856,7 +856,7 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 
 ---
 
-### TC-DOC326: `create_paragraph_bullets` — an all-`nesting_level>=1` run renders the correct nested glyph, not the disc (#713) ⚠️ destructive
+### TC-DOC331: `create_paragraph_bullets` — an all-`nesting_level>=1` run renders the correct nested glyph, not the disc (#713) ⚠️ destructive
 
 _Was TC-DOC191 until #1674, when another case kept that ID._
 

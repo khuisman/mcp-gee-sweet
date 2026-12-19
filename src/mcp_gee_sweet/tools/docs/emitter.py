@@ -58,6 +58,14 @@ AST→Docs API requests, plus the multi-phase table fill (nested tables, cell st
   and a quote separator carries the shallower item of the two nodes around it
   (`_separator_list_fields`).
 
+- A list's preset is its items' (`_item_preset`), so an open bullet task item is in a
+  native checklist (`BULLET_CHECKBOX`, #1280), apart from the plain items beside it. A
+  checked one can't be: no Docs API field sets or reports a box's checked state. After
+  `_resolve_list_starts`, `_checked_stand_ins` makes it a `_literal_item` whose marker is
+  `CHECKED_MARKER`, so it splits a top-level checklist in two, which shows nowhere, and
+  inside another list it's a block in its parent item. A quoted nested one stays a disc
+  item with the glyph in its text, and a numbered task item keeps its number and glyph.
+
 - A run with no depth-0 item is wrapped with a throwaway 0-tab anchor paragraph (insert,
   create over range +1, delete), so every item's `nestingLevel` equals its depth,
   unclamped. A fragment whose parents were dropped rendering deeper than expected is
@@ -289,6 +297,7 @@ from urllib.parse import unquote, urlsplit
 
 from ...auth import execute_in_thread
 from .ast import (
+    CHECKED_MARKER,
     CHECKED_PREFIX,
     IMAGE_SOURCE_LOCAL,
     IMAGE_SOURCE_URL,
@@ -556,7 +565,7 @@ class _BulletList:
     they don't end the list, and the ones inside its range are taken back out of it
     after its bullet requests."""
 
-    ordered: bool
+    preset: str
     first: int
     last: int
     min_depth: int
@@ -597,7 +606,7 @@ def _rejoins_root(root: _BulletList, node: BulletItem) -> bool:
     a run whose parents were dropped (#714) followed by more of an enclosing list. With
     ids known, only a list enclosing the root's first item qualifies, so a separate
     list after a deeper one starts its own (#1241)."""
-    if root.ordered != node.ordered:
+    if root.preset != _item_preset(node):
         return False
     if not root.source_path or not node.list_path:
         return True
@@ -673,11 +682,11 @@ def _bullet_lists(
                     continue
             stack, root = [], None
             continue
-        depth, ordered = node.depth, node.ordered
+        depth, preset = node.depth, _item_preset(node)
         while stack and (stack[-1].depth > depth or not _encloses(stack[-1], node)):
             stack.pop()
         if stack and stack[-1].depth == depth:
-            if stack[-1].bullet_list.ordered == ordered:
+            if stack[-1].bullet_list.preset == preset:
                 bullet_list = stack[-1].bullet_list
                 bullet_list.last = i
                 (bullet_list.top or bullet_list).last = i
@@ -686,11 +695,11 @@ def _bullet_lists(
             stack.pop()
         if stack:
             enclosing = stack[-1]
-            if enclosing.bullet_list.ordered == ordered and not enclosing.had_child:
+            if enclosing.bullet_list.preset == preset and not enclosing.had_child:
                 bullet_list = enclosing.bullet_list
             else:
                 top = enclosing.bullet_list.top or enclosing.bullet_list
-                bullet_list = _BulletList(ordered, i, i, depth, node.list_path, top=top, nested=[])
+                bullet_list = _BulletList(preset, i, i, depth, node.list_path, top=top, nested=[])
                 top.nested.append(bullet_list)
             enclosing.had_child = True
         elif root is not None and _rejoins_root(root, node):
@@ -701,7 +710,7 @@ def _bullet_lists(
             bullet_list.continuations.extend(range(seen + 1, i))
         else:
             bullet_list = root = _BulletList(
-                ordered, i, i, depth, node.list_path, top=None, nested=[]
+                preset, i, i, depth, node.list_path, top=None, nested=[]
             )
             tops.append(bullet_list)
         bullet_list.last = i
@@ -717,8 +726,17 @@ def _bullet_lists(
 _ORDERED_PRESET = "NUMBERED_DECIMAL_ALPHA_ROMAN"
 
 
-def _bullet_preset(ordered: bool) -> str:
-    return _ORDERED_PRESET if ordered else "BULLET_DISC_CIRCLE_SQUARE"
+_CHECKLIST_PRESET = "BULLET_CHECKBOX"
+
+
+def _item_preset(item: BulletItem) -> str:
+    """The preset of the Docs list `item` goes in. An open bullet task item is a native
+    checkbox (#1280). A numbered task item keeps its number and its glyph, since a
+    checklist has no numbers. A checked bullet item is a stand-in by now
+    (_checked_stand_ins), except the quoted nested one that stays a disc item."""
+    if item.ordered:
+        return _ORDERED_PRESET
+    return _CHECKLIST_PRESET if item.checked is False else "BULLET_DISC_CIRCLE_SQUARE"
 
 
 _ROMAN_NUMERALS = (
@@ -759,7 +777,7 @@ def literal_list_marker(number: int, depth: int) -> str:
 
 # Each character's width in Arial, in ems, near enough to tell whether a marker clears
 # the tab stop. A doc's own font can differ, so this errs a little wide.
-_MARKER_CHAR_EM = {".": 0.28, "-": 0.34, "m": 0.84, "i": 0.24, "l": 0.24}
+_MARKER_CHAR_EM = {".": 0.28, "-": 0.34, "m": 0.84, "i": 0.24, "l": 0.24, CHECKED_MARKER: 1.0}
 _DIGIT_EM = 0.56
 _LETTER_EM = 0.56
 _BODY_SIZE_PT = 11
@@ -785,21 +803,44 @@ def _literal_item_gap(marker: str, heading_level: int | None) -> int:
     return math.ceil(width + _WIDE_MARKER_CLEARANCE_PT)
 
 
-def task_prefix(checked: bool) -> str:
-    return CHECKED_PREFIX if checked else UNCHECKED_PREFIX
+def task_prefix(item: BulletItem) -> str:
+    """The glyph a task item's text opens with, or "" when its own marker shows its
+    state or it isn't one. Only a numbered item, and the checked one _item_preset leaves
+    a disc, need it."""
+    if item.checked is None or _item_preset(item) == _CHECKLIST_PRESET:
+        return ""
+    return CHECKED_PREFIX if item.checked else UNCHECKED_PREFIX
 
 
-def _literal_item(item: BulletItem) -> Paragraph | Heading:
-    """The node standing in for `item` when its list can't be a Docs list showing its
-    number (#1118): its number as text, a tab, and its own text, at its list level's
-    hanging indent. Inside a list, it's a block in its parent item, so that list keeps
-    counting past it. The caller's item is left alone."""
+def _checked_stand_ins(nodes: list[DocNode]) -> list[DocNode]:
+    """`nodes` with each checked bullet task item replaced by a stand-in whose marker is
+    a "☑" (#1280). No Docs API field sets or reports a checkbox's checked state (checked
+    live), so a native one would show a finished item as open.
+
+    A quoted nested item stays a disc item with the glyph in its text: a quoted
+    stand-in's indent doesn't say how much of it is list level
+    (doc_to_ast._literal_marker), so its level and its quote depth couldn't be read
+    back."""
+    return [
+        _literal_item(node, CHECKED_MARKER)
+        if isinstance(node, BulletItem)
+        and node.checked
+        and not node.ordered
+        and not (node.depth and node.blockquote_depth)
+        else node
+        for node in nodes
+    ]
+
+
+def _literal_item(item: BulletItem, marker: str) -> Paragraph | Heading:
+    """The node standing in for `item` when no Docs list can show its marker (a number,
+    #1118, or a checked box, #1280): `marker` as text, a tab, and its own text, at its
+    list level's hanging indent. Inside a list, it's a block in its parent item, so that
+    list keeps counting past it. The caller's item is left alone."""
     depth = item.depth
-    # Only an item with a number is made literal (_resolve_list_starts).
-    marker = literal_list_marker(item.number, depth)  # pyright: ignore[reportArgumentType]
     text = marker + "\t"
-    if item.checked is not None:
-        text += task_prefix(item.checked)
+    if marker != CHECKED_MARKER:
+        text += task_prefix(item)
     fields = {
         "blockquote_depth": item.blockquote_depth,
         "blockquote_path": item.blockquote_path,
@@ -914,7 +955,11 @@ def _resolve_list_starts(nodes: list[DocNode]) -> tuple[list[DocNode], dict[int,
             last.next_number += 1  # pyright: ignore[reportOptionalMemberAccess]
             last.interrupted = False
         literal = node.number is not None and list_id not in continuing
-        resolved.append(_literal_item(node) if literal else node)
+        if literal:
+            marker = literal_list_marker(node.number, node.depth)  # pyright: ignore[reportArgumentType]
+            resolved.append(_literal_item(node, marker))
+        else:
+            resolved.append(node)
     return resolved, continuing
 
 
@@ -943,7 +988,7 @@ def _top_list_requests(top: _BulletList, segment_meta: list[_SegmentMeta]) -> li
     nothing before `top` has shifted yet (the lists are applied latest-first)."""
     start = segment_meta[top.first].doc_start
     end = segment_meta[top.last].doc_end
-    preset = _bullet_preset(top.ordered)
+    preset = top.preset
     if top.min_depth == 0:
         requests: list[dict] = [
             {
@@ -1037,7 +1082,7 @@ def _top_list_requests(top: _BulletList, segment_meta: list[_SegmentMeta]) -> li
             tabs += own_tabs
         requests.extend(
             isolated_bullet_run_wrap_requests(
-                list_start, list_end + tabs, _bullet_preset(bullet_list.ordered), barrier=True
+                list_start, list_end + tabs, bullet_list.preset, barrier=True
             )
         )
     # A block inside an item that sits in the range was bulleted with it; it comes out
@@ -1263,6 +1308,8 @@ def ast_to_requests(
     if image_uris is None:
         image_uris = {}
     nodes, continuing = _resolve_list_starts(nodes)
+    # After it, so a list of checked items still ends the numbered list before it.
+    nodes = _checked_stand_ins(nodes)
     nodes, separators = _with_quote_separators(_wrap_quoted_tables(nodes))
     text_parts: list[str] = []
     utf16_offset = 0
@@ -1313,10 +1360,8 @@ def ast_to_requests(
             # finding 3). Clamping there once, instead of at every consumer here,
             # closes finding 4 (the clamp used to be repeated 3x in this file alone).
             tabs = "\t" * node.depth if isinstance(node, BulletItem) else ""
-            # Checkbox glyph prefix for task list items
-            prefix = ""
-            if isinstance(node, BulletItem) and node.checked is not None:
-                prefix = task_prefix(node.checked)
+            # A task item's glyph, when its marker doesn't show its state (#1280).
+            prefix = task_prefix(node) if isinstance(node, BulletItem) else ""
             # Images (#333) contribute zero characters here — they're not part of the
             # text at all, just a positional marker resolved into its own
             # insertInlineImage request below, exactly like a Table.
@@ -2124,11 +2169,13 @@ def _with_quote_separators(nodes: list[DocNode]) -> tuple[list[DocNode], set[int
 class _Spacing:
     """A node's spaceAbove and spaceBelow (0: none), and which of the two fields is a
     gap beside a table (#1427), which a Doc's own spacing replaces only when it sets
-    that same field (without_paragraph_gaps)."""
+    that same field (without_paragraph_gaps). `tight_fields` are set to 0 explicitly
+    (_tight_between)."""
 
     above: int = 0
     below: int = 0
     table_gap_fields: frozenset[str] = frozenset()
+    tight_fields: frozenset[str] = frozenset()
 
 
 def _block_spacing(nodes: list[DocNode], separators: set[int]) -> dict[int, _Spacing]:
@@ -2191,9 +2238,48 @@ def _block_spacing(nodes: list[DocNode], separators: set[int]) -> dict[int, _Spa
             table_gap_fields.add("spaceBelow")
         elif i + 1 < len(nodes) and _paragraph_gap_between(node, nodes[i + 1]):
             below = PARAGRAPH_GAP_PT
-        if above or below:
-            spacing[i] = _Spacing(above, below, frozenset(table_gap_fields))
+        tight_fields: set[str] = set()
+        if _is_list_item(node):
+            if not above and i > 0 and _tight_between(nodes[i - 1], node):
+                tight_fields.add("spaceAbove")
+            if not below and i + 1 < len(nodes) and _tight_between(node, nodes[i + 1]):
+                tight_fields.add("spaceBelow")
+        if above or below or tight_fields:
+            spacing[i] = _Spacing(
+                above, below, frozenset(table_gap_fields), frozenset(tight_fields)
+            )
     return spacing
+
+
+def _tight_between(first: DocNode, second: DocNode) -> bool:
+    """Whether two adjacent nodes are list items, at least one of them a checked item's
+    stand-in (#1280). Docs leaves out the space between two real list items
+    (COLLAPSE_LISTS), but a stand-in is a plain paragraph, so in a doc whose normal text
+    has spacing it sat apart from the items around it (PR #1945 QA round 1). Not across
+    a quote's edge, which has a gap of its own. Each side
+    facing the other is set to 0 instead; style._tight_list_fields finds them again."""
+
+    def is_checked(node: DocNode) -> bool:
+        return (
+            isinstance(node, (Paragraph, Heading))
+            and node.literal_item_level is not None
+            and isinstance(node.runs[0], Run)
+            and node.runs[0].text.startswith(CHECKED_MARKER)
+        )
+
+    def is_item(node: DocNode) -> bool:
+        return isinstance(node, BulletItem) or is_checked(node)
+
+    same_quote = (first.blockquote_depth, first.blockquote_path) == (
+        second.blockquote_depth,
+        second.blockquote_path,
+    )
+    return (
+        same_quote
+        and is_item(first)
+        and is_item(second)
+        and (is_checked(first) or is_checked(second))
+    )
 
 
 def _spacing_requests(
@@ -2209,7 +2295,7 @@ def _spacing_requests(
         ("spaceAbove", spacing.above, {"startIndex": start, "endIndex": start + 1}),
         ("spaceBelow", spacing.below, {"startIndex": end - 1, "endIndex": end}),
     ):
-        if magnitude:
+        if magnitude or style_field in spacing.tight_fields:
             request = {
                 "updateParagraphStyle": {
                     "range": sub_range,

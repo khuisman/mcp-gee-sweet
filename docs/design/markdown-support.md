@@ -49,8 +49,8 @@ edge cases, two things to maintain.
   markdown layer itself.
 
 **Resolved by #104**: task-list markers are stripped from the item's text and captured on
-`BulletItem.checked`, and the emitter prepends a `☑`/`☐` glyph — not a `BULLET_CHECKBOX` preset
-list. **Resolved by #103**: `<pre>`/`<code>` now set `font_family="Courier New"` on their runs
+`BulletItem.checked`, and the emitter prepended a `☑`/`☐` glyph — not a `BULLET_CHECKBOX` preset
+list. Since #1280 it writes native checkboxes instead: see "Task lists" under the mapping table. **Resolved by #103**: `<pre>`/`<code>` now set `font_family="Courier New"` on their runs
 (tracked via `html_parser.py`'s `_in_pre`/`_code_depth`), emitted through `weightedFontFamily` in
 `emitter.py` — no separate `CodeBlock` AST node was needed. The HTML intermediary handled both
 constructs without needing to become a direct MD → AST parser.
@@ -187,13 +187,28 @@ another registered tool), passing `content_format` through to `_to_doc_requests`
 | `- item` | `<ul><li>` | `BulletItem(ordered=False)` | disc bullet list |
 | `1. item` | `<ol><li>` | `BulletItem(ordered=True)` | numbered list |
 | `3. item` | `<ol start="3"><li>` | `BulletItem(ordered=True, number=3)` | joins the last list if it stopped at 2, else literal numbers (`list-start-numbers.md`) |
-| `- [x] item` | `<input type="checkbox" checked>` | `BulletItem(checked=True)` | bullet with a `☑`/`☐` glyph prefix |
+| `- [x] item` | `<input type="checkbox" checked>` | `BulletItem(checked=True)` | native checkbox if open, `☑` text marker if checked (see "Task lists") |
 | a block indented under an item (a second paragraph, code, a quote, a heading, a table, a rule, an image) | the block inside the `<li>` | that block's own node with `list_depth` = the item's depth (#1094) | no bullet, indented to the item's text (a quote one step further, with its border); the list continues past it, so the next item keeps its number |
 | `- # Heading` (a heading as the item's own text) | `<li><h1>` | `BulletItem(heading_level=1)` | a bulleted HEADING_1 paragraph (#1094) |
 | `\| a \| b \|` | `<table>` | `Table` | table via two-phase fill |
 | `` `code` `` | `<code>` | `Run(font_family="Courier New")` | monospace text run |
 | ` ```code block``` ` | `<pre><code>` | `Paragraph` (all runs `font_family="Courier New"`) | monospace paragraph, 8pt above and below (#1098) |
 | `> quoted text` | `<blockquote><p>` | `Paragraph(blockquote_depth=1)` (or `Heading`/`BulletItem`/`NamedBlock`, whichever the quoted content is) | left border + indent, scaled by nesting depth (#476), 8pt above and below the quote; adjacent quotes kept apart (#1098) — see [blockquote-representation.md](blockquote-representation.md) |
+
+**Task lists (#1280).** The Docs API can create a checkbox (`BULLET_CHECKBOX`) but has no field
+that sets or reports its checked state (checked live 2026-12-18: the JSON of an open and a
+checked box is the same, and the discovery document has no such field). So an open bullet item is a
+native checkbox, and a checked one is a stand-in paragraph whose marker is `☑`, at the list
+level's hanging indent, built like a literal numbered item (#1118). The maintainer chose it over
+two others: a native box with strikethrough shows a finished item as open and reads back like an
+open item with struck-out text, and a bullet with a `☑` in the text is the double marker #1280
+reported. A numbered task item keeps its number and a `☐`/`☑` in its text, since a checklist has
+no numbers.
+
+Docs leaves out paragraph spacing between real list items, not beside a stand-in. So the sides of
+a stand-in and of the list item next to it that face each other are set to 0, or a Doc whose
+normal text has spacing would show a gap around each checked item (`_tight_between`). A theme read
+skips those zeros, and `apply_theme(overwrite=True)` keeps them.
 
 A blank line between two paragraphs is 10pt of `spaceBelow` on the first (#1382), what Docs'
 own "Add space after paragraph" adds, close to the 8pt around code blocks and quotes. Drive's
