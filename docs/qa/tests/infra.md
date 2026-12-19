@@ -3122,4 +3122,6 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Cleanup:** `docker compose -p tc-i90 down --rmi local`, then delete `<scratch>`.
 
+**Result (2026-12-19) ✅ PASS — PR #1952 QA round 1 (Kit) @ 17af8019, Docker 29.10.2, Compose 5.8.1, in a scratch clone with dummy credentials.** 1: built. 2: printed nothing; `develop` (fa8e600b), built the same way, printed the 10 files Setup lists besides the root `.env`. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401` without a token, `200` with the dummy one.
+
 ---
