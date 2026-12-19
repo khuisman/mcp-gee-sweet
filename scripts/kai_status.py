@@ -244,14 +244,24 @@ _PYTHON_VERSION_TEMPLATE = re.compile(
 )
 
 
-# A PR's ci.yml is untrusted, so its size, the names it expands to and the
-# names printed are all bounded (#1934): 44 KB of YAML (a long name times a
-# long version list) once expanded to 100 million characters. Past either of
-# the first two the copy counts as one that can't be parsed. GitHub itself
+# A PR's ci.yml is untrusted, and YAML aliases and a template repeated in a name
+# let a small file expand to gigabytes, so each step from the text to the
+# printed line has its own bound (#1934): the text, every matrix list, the
+# number of names, each name or version before it's expanded, and the names
+# printed. `_parse_lint_and_test_names` refuses merge keys too. Past any bound
+# but the last, the copy counts as one that can't be parsed. GitHub itself
 # allows at most 256 jobs per matrix; this repo's ci.yml is about 2 KB.
 CI_YML_MAX_CHARS = 64 * 1024
 CI_NAMES_MAX = 256
+CI_NAME_MAX_CHARS = 200
 CI_NAMES_SHOWN = 10
+
+
+def _bounded(value, limit: int):
+    """`value` (a string or a list), or ValueError when it's longer than `limit`."""
+    if len(value) > limit:
+        raise ValueError(f"ci.yml holds a {type(value).__name__} longer than {limit}")
+    return value
 
 
 def _matrix_python_versions(matrix: dict) -> list[str]:
@@ -263,28 +273,29 @@ def _matrix_python_versions(matrix: dict) -> list[str]:
     YAML loads an unquoted `3.10` as the float 3.1, and the name has to
     match what GitHub renders, so numbers pass through `str()` — best
     available — while anything else (bools, nulls, nested structures) is
-    skipped rather than crashing the section.
+    skipped rather than crashing the section. Raises ValueError on a list or
+    a version past its bound.
     """
 
     def scalar(value) -> str | None:
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
             return None
-        return str(value)
+        return _bounded(str(value), CI_NAME_MAX_CHARS)
 
-    versions: list[str] = []
-    raw = matrix.get("python-version")
-    if isinstance(raw, list):
-        versions = [s for v in raw if (s := scalar(v)) is not None]
-    include, exclude = matrix.get("include"), matrix.get("exclude")
+    def entries(key: str) -> list:
+        value = matrix.get(key)
+        return _bounded(value, CI_NAMES_MAX) if isinstance(value, list) else []
+
+    versions = [s for v in entries("python-version") if (s := scalar(v)) is not None]
     # A single-key exclude drops that version outright; one naming more keys
     # pins a combination, not the version, so it stays.
     dropped = {
         scalar(entry["python-version"])
-        for entry in (exclude if isinstance(exclude, list) else [])
+        for entry in entries("exclude")
         if isinstance(entry, dict) and set(entry) == {"python-version"}
     }
     versions = [v for v in versions if v not in dropped]
-    for entry in include if isinstance(include, list) else []:
+    for entry in entries("include"):
         if isinstance(entry, dict) and (s := scalar(entry.get("python-version"))) is not None:
             versions.append(s)
     return versions
@@ -314,14 +325,22 @@ def expected_lint_and_test_names(
 def _parse_lint_and_test_names(text: str) -> list[str]:
     """The names in a ci.yml's content. Raises on one it can't parse, so a
     caller with another copy to try can tell that from "defines none"."""
-    if len(text) > CI_YML_MAX_CHARS:
-        raise ValueError(f"ci.yml is larger than {CI_YML_MAX_CHARS} characters")
+    _bounded(text, CI_YML_MAX_CHARS)
     # Lazy: PyYAML rides in with mkdocs's dev sync, which the script's own
     # `uv run` docstring already assumes, and the import stays off the
     # module-import path (#1871's shown_path precedent).
     import yaml
 
-    return _lint_and_test_names(yaml.safe_load(text))
+    class Loader(yaml.SafeLoader):
+        """SafeLoader without `<<` merge keys, which GitHub doesn't accept in a
+        workflow: nested, each line doubles the work, so 500 bytes can hang
+        the parse. With no flattening step, a `<<` key is an unknown tag and
+        raises."""
+
+        def flatten_mapping(self, node):
+            pass
+
+    return _lint_and_test_names(yaml.load(text, Loader=Loader))
 
 
 def _lint_and_test_names(workflow: object) -> list[str]:
@@ -336,6 +355,7 @@ def _lint_and_test_names(workflow: object) -> list[str]:
         name = job.get("name")
         if not isinstance(name, str) or not name.startswith("Lint and test"):
             continue
+        _bounded(name, CI_NAME_MAX_CHARS)
         strategy = job.get("strategy")
         matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
         versions = _matrix_python_versions(matrix) if isinstance(matrix, dict) else []

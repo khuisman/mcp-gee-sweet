@@ -371,6 +371,41 @@ class TestExpectedNamesForPr:
                 ),
                 id="jobs",
             ),
+            pytest.param(
+                f"jobs:\n  test:\n    name: Lint and test {'x' * kai_status.CI_NAME_MAX_CHARS}\n",
+                id="name",
+            ),
+            pytest.param(
+                "jobs:\n  test:\n    name: Lint and test ${{ matrix.python-version }}\n"
+                "    strategy:\n      matrix:\n        python-version: "
+                f"['{'9' * (kai_status.CI_NAME_MAX_CHARS + 1)}']\n",
+                id="version",
+            ),
+            pytest.param(
+                # Both within reach of the size and job caps, and gigabytes
+                # once expanded: the template repeats, and so does the version.
+                "jobs:\n  test:\n    name: Lint and test "
+                + "${{matrix.python-version}}" * 700
+                + "\n    strategy:\n      matrix:\n        python-version: [&v "
+                + "9" * 20_000
+                + "a"
+                + ", *v" * 254
+                + "]\n",
+                id="repeated-template-and-alias",
+            ),
+            pytest.param(
+                "jobs:\n  test:\n    name: Lint and test ${{ matrix.python-version }}\n"
+                "    strategy:\n      matrix:\n        python-version: ['3.11']\n"
+                f"        exclude: [&e {{python-version: '3.12'}}{', *e' * kai_status.CI_NAMES_MAX}]\n",
+                id="exclude",
+            ),
+            pytest.param(
+                # Each line doubles the work of flattening the one before.
+                "a0: &a0 {k: 1}\n"
+                + "".join(f"a{i}: &a{i} {{<<: [*a{i - 1}, *a{i - 1}]}}\n" for i in range(1, 60))
+                + "jobs: {}\n",
+                id="merge-keys",
+            ),
         ],
     )
     def test_an_oversized_copy_falls_back(self, oversized):
