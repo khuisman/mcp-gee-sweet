@@ -236,10 +236,19 @@ def user_reach(invert_tree: str) -> str:
     return f"dev-only (group: {', '.join(groups)})"
 
 
+# `${{ matrix.python-version }}`, with any inner spacing (#1904), in either of
+# GitHub's spellings (`matrix['python-version']`) and in any case, since its
+# contexts are case-insensitive (#1934).
+_PYTHON_VERSION_TEMPLATE = re.compile(
+    r"\$\{\{\s*matrix(?:\.python-version|\[\s*'python-version'\s*\])\s*\}\}", re.IGNORECASE
+)
+
+
 def _matrix_python_versions(matrix: dict) -> list[str]:
     """The python-version values a matrix defines: the top-level list,
-    plus `include` entries that add one, minus a single-key `exclude`
-    that drops one (#1904).
+    minus a single-key `exclude` that drops one, plus `include` entries
+    that add one (#1904). In that order, as GitHub does it: an `include`
+    survives an `exclude` of the same version (#1934).
 
     YAML loads an unquoted `3.10` as the float 3.1, and the name has to
     match what GitHub renders, so numbers pass through `str()` — best
@@ -257,19 +266,15 @@ def _matrix_python_versions(matrix: dict) -> list[str]:
     if isinstance(raw, list):
         versions = [s for v in raw if (s := scalar(v)) is not None]
     include, exclude = matrix.get("include"), matrix.get("exclude")
-    for entry in include if isinstance(include, list) else []:
-        if isinstance(entry, dict) and (s := scalar(entry.get("python-version"))) is not None:
-            versions.append(s)
     for entry in exclude if isinstance(exclude, list) else []:
         # A single-key exclude drops that version outright; one naming more
         # keys pins a combination, not the version, so it stays.
-        if (
-            isinstance(entry, dict)
-            and set(entry) == {"python-version"}
-            and (s := scalar(entry["python-version"])) is not None
-            and s in versions
-        ):
-            versions.remove(s)
+        if isinstance(entry, dict) and set(entry) == {"python-version"}:
+            dropped = scalar(entry["python-version"])
+            versions = [v for v in versions if v != dropped]
+    for entry in include if isinstance(include, list) else []:
+        if isinstance(entry, dict) and (s := scalar(entry.get("python-version"))) is not None:
+            versions.append(s)
     return versions
 
 
@@ -279,7 +284,8 @@ def expected_lint_and_test_names(
     """Every `Lint and test` check name ci.yml defines: the matrix job's
     `name:` expanded once per python-version, plus each other job's that
     starts the same way — the same set merge-pr.md step 2 counts, each name
-    checked (#1879, #1880). `text` is a ci.yml's content, read instead of
+    checked (#1879, #1880). A name whose template can't be expanded is kept
+    as written, `${{` included (#1934). `text` is a ci.yml's content, read instead of
     `ci_path` (a PR head's copy, #1903). An unreadable workflow yields []:
     the caller falls back to the old any-prefix verdict rather than
     guessing."""
@@ -319,20 +325,13 @@ def _lint_and_test_names(workflow: object) -> list[str]:
         strategy = job.get("strategy")
         matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
         versions = _matrix_python_versions(matrix) if isinstance(matrix, dict) else []
-        # ${{ ... }} tolerates any inner spacing (#1904); a name that still
-        # holds an unresolved template can never match a rollup, so it's
-        # skipped rather than expected literally.
-        candidates = (
-            (
-                # A function replacement, so a backslash in a PR's version
-                # string is text, not a group reference (#1903).
-                re.sub(r"\$\{\{\s*matrix\.python-version\s*\}\}", lambda _, v=v: v, name)
-                for v in versions
-            )
-            if versions
-            else [name]
+        # A function replacement, so a backslash in a PR's version string is
+        # text, not a group reference (#1903). A name that still holds a
+        # template stays in the list: `summarize_checks` reports it as
+        # unchecked rather than dropping it silently (#1934).
+        names.extend(
+            [_PYTHON_VERSION_TEMPLATE.sub(lambda _, v=v: v, name) for v in versions] or [name]
         )
-        names.extend(c for c in candidates if "${{" not in c)
     return list(dict.fromkeys(names))
 
 
@@ -405,7 +404,8 @@ def summarize_checks(rollup: list[dict], expected: list[str] | None = None) -> s
     which merge-pr.md step 2 treats as not-run, not as passing. The expected
     names come from ci.yml and each is checked by name (#1880): with six
     `Lint and test` jobs, one GitHub left out of the rollup once read as all
-    green."""
+    green. A name still holding a `${{` template can't be matched, so it's
+    listed as unchecked (#1934)."""
     if expected is None:
         expected = expected_lint_and_test_names()
     counts: dict[str, int] = {}
@@ -419,12 +419,20 @@ def summarize_checks(rollup: list[dict], expected: list[str] | None = None) -> s
         counts[state] = counts.get(state, 0) + 1
     parts = [f"{n} {s.lower()}" for s, n in sorted(counts.items())]
     summary = ", ".join(parts) or "no checks"
-    if not expected:
-        # Nothing to check against: keep the old prefix verdict.
-        return summary if present else f"{summary}; Lint and test ABSENT"
-    return summary + "".join(
-        f"; Lint and test ABSENT: {name}" for name in expected if name not in present
+    checkable = [n for n in expected if "${{" not in n]
+    if not checkable and not present:
+        # No name to check against: keep the old prefix verdict.
+        summary += "; Lint and test ABSENT"
+    summary += "".join(
+        f"; Lint and test ABSENT: {_one_line(n)}" for n in checkable if n not in present
     )
+    return summary + "".join(f"; unchecked: {_one_line(n)}" for n in expected if "${{" in n)
+
+
+def _one_line(name: str) -> str:
+    """A job name from a PR's ci.yml, safe to print: a newline or control
+    character in it must not forge a line of the report."""
+    return "".join(c if c.isprintable() else " " for c in name)
 
 
 def solo_only_conflict(rfd: list[dict]) -> bool:

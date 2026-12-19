@@ -211,6 +211,46 @@ class TestExpectedLintAndTestNames:
             "Lint and test (Python 3.13)",
         ]
 
+    def test_an_include_survives_an_exclude_of_the_same_version(self):
+        """#1934: GitHub applies `exclude` to the base matrix, then adds
+        `include`, so a missing 3.12 job must not read as green."""
+        text = (
+            "jobs:\n"
+            "  test:\n"
+            "    name: Lint and test (Python ${{ matrix.python-version }})\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            '        python-version: ["3.11"]\n'
+            "        include:\n"
+            '          - python-version: "3.12"\n'
+            "        exclude:\n"
+            '          - python-version: "3.12"\n'
+        )
+        assert kai_status.expected_lint_and_test_names(text=text) == [
+            "Lint and test (Python 3.11)",
+            "Lint and test (Python 3.12)",
+        ]
+
+    def test_every_spelling_of_the_version_template_expands(self):
+        """#1934: GitHub's contexts are case-insensitive and take brackets."""
+        for template in (
+            "${{ matrix.Python-Version }}",
+            "${{ MATRIX.python-version }}",
+            "${{ matrix['python-version'] }}",
+            "${{matrix[ 'python-version' ]}}",
+        ):
+            text = (
+                "jobs:\n"
+                "  test:\n"
+                f'    name: "Lint and test (Python {template})"\n'
+                "    strategy:\n"
+                "      matrix:\n"
+                '        python-version: ["3.11"]\n'
+            )
+            assert kai_status.expected_lint_and_test_names(text=text) == [
+                "Lint and test (Python 3.11)"
+            ], template
+
     def test_a_multi_key_exclude_keeps_the_version(self, tmp_path):
         """#1904: an exclude naming more keys pins a combination, not the
         version, so the expected name stays."""
@@ -231,9 +271,9 @@ class TestExpectedLintAndTestNames:
             "Lint and test (Python 3.12)",
         ]
 
-    def test_a_name_still_holding_an_unresolved_template_is_skipped(self, tmp_path):
-        """#1904: a name using another matrix key used to become an expected
-        name that never matched, flagging every PR as ABSENT."""
+    def test_a_name_still_holding_an_unresolved_template_is_kept_as_written(self, tmp_path):
+        """#1934: dropping it hid a job that never ran. `summarize_checks`
+        reports it as unchecked, not ABSENT (#1904)."""
         ci = tmp_path / "ci.yml"
         ci.write_text(
             "jobs:\n"
@@ -246,7 +286,8 @@ class TestExpectedLintAndTestNames:
             "    name: Lint and test (Windows, Python 3.13)\n"
         )
         assert kai_status.expected_lint_and_test_names(ci) == [
-            "Lint and test (Windows, Python 3.13)"
+            "Lint and test (${{ matrix.os }} Python)",
+            "Lint and test (Windows, Python 3.13)",
         ]
 
     def test_non_scalar_versions_are_skipped_without_crashing(self, tmp_path):
@@ -375,7 +416,7 @@ class TestUntrustedCiYmlShapes:
     """#1903: a PR's ci.yml is untrusted, so an unexpected YAML shape is
     skipped, never raised (that blanked the whole Open PRs section)."""
 
-    def test_a_fromjson_matrix_is_skipped(self):
+    def test_a_fromjson_matrix_leaves_the_name_unexpanded(self):
         text = (
             "jobs:\n"
             "  test:\n"
@@ -386,7 +427,8 @@ class TestUntrustedCiYmlShapes:
             "    name: Lint and test (Windows, Python 3.13)\n"
         )
         assert kai_status.expected_lint_and_test_names(text=text) == [
-            "Lint and test (Windows, Python 3.13)"
+            "Lint and test (Python ${{ matrix.python-version }})",
+            "Lint and test (Windows, Python 3.13)",
         ]
 
     def test_an_empty_jobs_key_yields_nothing(self):
@@ -478,6 +520,28 @@ class TestSummarizeChecks:
         assert summary.startswith("1 pending, 1 success")
         assert "Lint and test ABSENT: Lint and test (Python 3.11)" not in summary
         assert "Lint and test ABSENT: Lint and test (Python 3.12)" not in summary
+
+    def test_an_unexpanded_name_is_unchecked_not_absent(self):
+        name = "Lint and test (${{ matrix.os }})"
+        rollup = [{"name": "Lint and test (Linux)", "conclusion": "SUCCESS"}]
+        expected = ["Lint and test (Linux)", name]
+        summary = kai_status.summarize_checks(rollup, expected=expected)
+        assert summary == f"1 success; unchecked: {name}"
+
+    def test_only_unexpanded_names_keep_the_prefix_verdict(self):
+        name = "Lint and test (${{ matrix.os }})"
+        lone = [{"name": "CodeQL", "conclusion": "SUCCESS"}]
+        assert (
+            kai_status.summarize_checks(lone, expected=[name])
+            == f"1 success; Lint and test ABSENT; unchecked: {name}"
+        )
+
+    def test_a_name_cannot_forge_a_line_of_the_report(self):
+        # The name comes from a PR's ci.yml, a fork's included.
+        for name in ("Lint and test\nFLAG: x\x1b[2K", "Lint and test ${{ a }}\nFLAG: x"):
+            summary = kai_status.summarize_checks([], expected=[name])
+            assert "\n" not in summary and "\x1b" not in summary
+            assert "Lint and test" in summary
 
     def test_no_expected_names_falls_back_to_the_prefix_verdict(self, tmp_path):
         # An unreadable ci.yml keeps the old verdict instead of guessing.
