@@ -1327,6 +1327,112 @@ class TestOpenDeletesOnlyAnUnusableFile:
         assert os.path.exists(elsewhere)
         assert not any("deleted and retrying" in r.message for r in caplog.records)
 
+    def test_an_unlstatable_sidecar_path_answers_not_corrupt(self, tmp_path):
+        # #1933 item 2: a sidecar path that can't be lstat'd at gate time — a
+        # parent that turned into a regular file, a permission change — raised
+        # ENOTDIR/EACCES out of _check_own_file, and only _CacheFileRefused was
+        # caught, so the error escaped _open and failed the tool call.
+        regular = tmp_path / "regular.txt"
+        regular.write_bytes(b"a regular file where a directory should be")
+        under = str(regular / "shared.db")
+
+        assert cache_module._file_reads_corrupt(under) is False
+
+    def test_a_file_deleted_by_another_process_before_the_remove_is_fine(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        # #1933: if another process deleted the corrupt file between the read
+        # and our os.remove, FileNotFoundError is the remove having succeeded,
+        # not a delete that failed — carry on to the reconnect.
+        db = str(tmp_path / "shared.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        real_remove = os.remove
+
+        def removing_twice(path):
+            if path == db:
+                real_remove(path)
+                raise FileNotFoundError(2, "No such file or directory")
+            return real_remove(path)
+
+        monkeypatch.setattr(cache_module.os, "remove", removing_twice)
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            conn = _open(db)
+        try:
+            assert conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+        assert "could not be deleted" not in caplog.text
+
+    def test_a_remove_that_fails_does_not_claim_the_file_was_recreated(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        # #1933 item 3a: the "recreated while the corrupt one was deleted"
+        # line was logged even when the delete itself failed — e.g. on Windows,
+        # a file another process holds open. What's still at the path then is
+        # the corrupt file, not a fresh recreation of it.
+        db = str(tmp_path / "shared.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        with open(db + "-shm", "wb") as f:
+            f.write(b"stale shm" * 512)
+        real_remove = os.remove
+
+        def failing_remove(path):
+            if path == db:
+                raise PermissionError(13, "another process holds the file open")
+            return real_remove(path)
+
+        monkeypatch.setattr(cache_module.os, "remove", failing_remove)
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            conn = _open(db)
+        try:
+            assert conn.execute("PRAGMA database_list").fetchone()[2] == ""
+        finally:
+            conn.close()
+        assert "could not be deleted" in caplog.text
+        assert not any("recreated" in r.message for r in caplog.records)
+        assert os.path.exists(db), "the corrupt file was deleted despite the failed remove"
+        assert os.path.exists(db + "-shm"), "a sidecar was unlinked despite the failed remove"
+
+    def test_a_refused_sidecar_is_not_logged_as_passing_quick_check(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        # #1933 item 3b: when a refused sidecar — a symlink, another user's —
+        # makes the gate answer "not corrupt", the fallback log claimed the
+        # file "passes quick_check", which isn't what happened. The sidecar
+        # turns into a symlink between the two _connect attempts, the same
+        # window test_a_symlinked_sidecar_blocks_the_delete_gate stages — before
+        # the corruption read holds any fd on it.
+        db = str(tmp_path / "shared.db")
+        elsewhere = str(tmp_path / "elsewhere.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        with open(elsewhere, "wb") as f:
+            f.write(b"someone else's data" * 10)
+        shm = db + "-shm"
+        real_connect = cache_module._connect
+        attempts = {"n": 0}
+
+        def swap_sidecar_then_fail(path):
+            if path == ":memory:":
+                return real_connect(path)
+            attempts["n"] += 1
+            if attempts["n"] == 2:
+                os.symlink(elsewhere, shm)
+            raise sqlite3.DatabaseError("file is not a database")
+
+        monkeypatch.setattr(cache_module, "_connect", swap_sidecar_then_fail)
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            conn = _open(db)
+        try:
+            assert conn.execute("PRAGMA database_list").fetchone()[2] == ""
+        finally:
+            conn.close()
+        assert os.path.islink(shm), "the refused sidecar was deleted"
+        assert not any("passes quick_check" in r.message for r in caplog.records)
+        assert any("doesn't read the file as corrupt" in r.message for r in caplog.records)
+
 
 class TestSizedCacheRaces:
     """#698: the rows_fetched sufficiency pattern shared by DriveFolderCache and
