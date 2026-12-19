@@ -245,7 +245,7 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Checks**
 - Google Doc created
 - Open in browser: a 2×2 table is visible under the heading
-- Confirms `markdown[extra]` extension handles GFM tables
+- Confirms our converter (markdown-it) handles GFM tables
 
 **Result (2026-09-04) ✅ PASS**
 heading + real 2×2 table render correctly
@@ -2086,10 +2086,10 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Background:** `recursive=True` removes the previous implicit bound (one folder's direct children) on the `actions` list; nothing called `enforce_response_size_cap` the way other large-payload tools (e.g. `export_file`) do. The #315 decision doc's own reproduction case (22 subfolders / ~225 files) was a realistic scale to hit `MAX_TOOL_RESPONSE_CHARS`. This needs a large real Drive tree to trip live — if no existing fixture of that scale is available, this may need to be run against a temporarily-constructed large folder rather than the standard QA fixtures. **Update (#512):** the flat lists (`uploaded`/`downloaded`/`skipped`/`conflicts`/`failed`) no longer duplicate `actions` during `dry_run` (see TC-D244), and a `result_local_path` offramp now exists (see TC-D245) — this case still stands for the "narrow scope" no-offramp path, but the error message's bypass guidance changed.
 
 **Prompt**
-> "Do a dry run sync of {LARGE_FOLDER_ID} with a matching local directory in bidirectional mode with recursive=True" *(requires a Drive folder with enough nested files/subfolders — roughly 20+ subfolders / 200+ files — to serialize past 40,000 characters)*
+> "Do a dry run sync of {LARGE_FOLDER_ID} with a matching local directory in bidirectional mode with recursive=True" *(requires a Drive folder with enough nested files/subfolders — roughly 20+ subfolders / 200+ files — to serialize past the response cap: set `MAX_TOOL_RESPONSE_CHARS=40000`, since the default is 1,000,000)*
 
 **Checks**
-- Call raises `ValueError` mentioning the actual response size and the 40,000-character cap
+- Call raises `ValueError` mentioning the actual response size and the configured cap
 - Error message offers `result_local_path` as a bypass (not bare `local_path` — `sync_folder`'s own `local_path` param already means the sync destination, not a dump target for the oversized response)
 - Error message suggests narrowing scope (folder, direction, or non-recursive) instead
 
@@ -3326,8 +3326,8 @@ error paths are unit-tested only.
   `_USER_QUOTA_ERROR`. On one built from a `service_account.Credentials` (a throwaway local key is
   enough, since `build()` makes no network call) it returns `_SA_QUOTA_ERROR`.
 - Live service-account quota error, from a fresh interpreter: a Drive service built from
-  `auth._service_account_creds()` calls `files().create()` with no `parents`. A service account
-  has no My Drive storage, so Drive returns a real 403 `storageQuotaExceeded`.
+  `auth._service_account_creds()` calls `files().create()` with a small media body and no `parents`. A service account
+  has no My Drive storage, so Drive returns a real 403 `storageQuotaExceeded`. (A metadata-only create succeeds and leaves an empty file behind.)
   `tools/http_errors.py`'s `is_storage_quota_error` is `True` for it, and `_quota_error_detail(e, service)` returns
   `_SA_QUOTA_ERROR`. Only the user-identity error can't be forced live.
 

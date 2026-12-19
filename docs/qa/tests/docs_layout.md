@@ -18,7 +18,7 @@ Moved to `create_header_or_footer` by #1621: `create_header` was removed.
 **Checks**
 - Call succeeds with no API error
 - Response contains `docId`, `kind: "header"` and `headerId` (non-empty string)
-- 🔍 Visual check in Google Docs: document shows a header section
+- 🔍 Visual check in Google Docs: an empty header draws nothing, so first insert text into it with `insert_doc_text`, passing the returned `headerId` as its `segment_id`; the text shows in the page header
 
 **Cleanup:** none needed (headers persist; restore fixture doc if desired)
 
@@ -67,7 +67,7 @@ Moved to `create_header_or_footer` by #1621: `create_footer` was removed.
 
 **Checks**
 - Response contains `docId`, `kind: "footer"` and `footerId` (non-empty string)
-- 🔍 Visual check: document shows a footer section
+- 🔍 Visual check in Google Docs: an empty footer draws nothing, so first insert text into it with `insert_doc_text`, passing the returned `footerId` as its `segment_id`; the text shows in the page footer
 
 **Cleanup:** none needed
 

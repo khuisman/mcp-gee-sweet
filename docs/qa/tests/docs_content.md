@@ -1810,7 +1810,8 @@ Run 2 (ash).
 
 **Checks**
 - Tool completes without error (no `HttpError 400`)
-- `get_doc_structure` returns a body with a heading and a table; a blank paragraph element may still be listed (it is structurally present), but its `paragraph.paragraphStyle` should show `lineSpacing: 1`, `spaceAbove: 0`, `spaceBelow: 0`
+- `get_doc_structure` returns a body with a heading and a table; a blank paragraph element may still be listed (it is structurally present)
+- Raw `documents().get()` read (`get_doc_structure` doesn't report paragraph spacing): the blank paragraph's `paragraphStyle` has `lineSpacing` 1, and `spaceAbove` and `spaceBelow` of 0 (no `magnitude`)
 - 🔍 Visual check: open the doc — no visible blank line between the "HIGH" heading and the table
 
 **Cleanup:** delete the created doc
@@ -1949,8 +1950,7 @@ Run 2 (ash).
 **Checks**
 - Call succeeds with no API error
 - `get_doc_structure` shows the outer table (1 row × 1 col)
-- The outer cell contains a nested table element with cell text "Inner"
-- 🔍 Visual check: nested table visible inside the outer table cell in Google Docs
+- 🔍 Visual check: a nested table holding "Inner" is visible inside the outer table cell in Google Docs (`get_doc_structure` doesn't report nested tables)
 
 **Cleanup:** write fixture content back
 
@@ -2008,9 +2008,7 @@ Run 2 (ash).
 
 **Checks**
 - Outer table: 1 row, 1 col
-- Nested table: 2 rows × 2 cols
-- All four nested cells filled correctly: R0C0, R0C1, R1C0, R1C1
-- 🔍 Visual check: 2×2 grid inside the outer cell
+- 🔍 Visual check: a 2×2 grid inside the outer cell, its cells reading R0C0, R0C1, R1C0, R1C1 (`get_doc_structure` doesn't report nested tables)
 
 **Cleanup:** write fixture content back
 
@@ -2114,7 +2112,7 @@ Run 2 (ash).
 
 **Checks**
 - Call succeeds with no API error
-- `get_doc_structure` shows outer cell [0,0] text as `"Before \n After"` (the `\n` confirms two distinct paragraphs — before and after the table — not one merged block)
+- `get_doc_structure` shows outer cell [0,0] text as `"Before \nAfter"` (the space after the nested table is dropped, #1418; the `\n` confirms two distinct paragraphs — before and after the table — not one merged block)
 - 🔍 Visual check: "Before" above the nested table, "Inner" inside it, "After" below it
 
 **Cleanup:** write fixture content back
@@ -2467,8 +2465,9 @@ This is worse than a simple drop in two cases, both verified directly against `h
 **Checks**
 - `docId` and `web_link` returned with no `error`
 - `get_doc_structure` shows all 8 headings and surrounding paragraph text intact
-- Each of the 8 cases produces an inline image element (`get_doc_structure` doesn't currently surface inline images explicitly — cross-check via element/paragraph text length matching an image occupying one index slot, as in TC-DOC57)
-- 🔍 Visual check in Google Docs: an image renders in each of the 8 cases, including inside the plain table cell and the nested table cell
+- Each of Cases 1–7 produces an inline image element (`get_doc_structure` doesn't currently surface inline images explicitly — cross-check via element/paragraph text length matching an image occupying one index slot, as in TC-DOC57)
+- 🔍 Visual check in Google Docs: an image renders in each of Cases 1–7, including inside the plain table cell and the nested table cell
+- Case 8's unreachable image is written as its alt text, "unreachable image" (#1099)
 - Final paragraph after Case 8 is present (confirms the document isn't truncated)
 
 **Cleanup:** delete the created doc
@@ -3347,7 +3346,7 @@ Run 2 (ash).
 
 **Checks**
 - Call succeeds with no API error
-- `get_doc_structure` shows three bulleted paragraphs in order: "Parent" (depth 0), "Child" (nested), "trailing text" (depth 0) — previously "trailing text" was silently dropped since the parent `<li>`'s block context was never reopened after its nested list closed
+- `get_doc_structure` shows three paragraphs in order: bulleted "Parent" (depth 0), bulleted "Child" (nested), then "trailing text", an unbulleted paragraph indented inside the "Parent" item (#1094) — previously "trailing text" was silently dropped since the parent `<li>`'s block context was never reopened after its nested list closed
 
 **Cleanup:** write fixture content back
 
@@ -3622,8 +3621,8 @@ Since #1075 that last rule is reversed: a fresh `<li>` always emits its bullet, 
 
 **Checks**
 - Tool completes without error
-- `get_doc_structure` lists, in order: HEADING_1 "Bug case", an empty (non-heading) bullet item — the dropped image's boundary, surviving the interruption instead of the whole outer bullet vanishing — a nested bullet item "nested one", HEADING_1 "Control case", a bullet item "text", and two nested bullet items "control child a" / "control child b"
-- Exactly one bullet item appears for the "Bug case" list before "nested one" (the preserved empty outer bullet) — not zero (the pre-fix vanish) and not two (a duplicate)
+- `get_doc_structure` lists, in order: HEADING_1 "Bug case", a (non-heading) bullet item "dropped image" — the missing image's alt text (#1099), surviving the interruption instead of the whole outer bullet vanishing — a nested bullet item "nested one", HEADING_1 "Control case", a bullet item "text", and two nested bullet items "control child a" / "control child b"
+- Exactly one bullet item appears for the "Bug case" list before "nested one" (the preserved outer bullet) — not zero (the pre-fix vanish) and not two (a duplicate)
 - No spurious empty bullet item appears anywhere under "Control case" — the outer "text" bullet's own real content is the only node before its two children
 
 **Cleanup:** delete the created doc
@@ -5517,7 +5516,7 @@ Run 2 (ash).
 - Step 2: image `A` links to `https://docs.google.com/document/d/<docId>/edit?tab=t.0#heading=<headingId>`, the `Overview` heading. Image `B` is unlinked, its `#missing` link stripped
 - Step 2: the image after the table is `[![](<contentUri>)](https://example.com/after-table)`
 - Step 3: `images` reports an `error` for both `example.invalid` sources and none for the Google logo
-- Step 4: the only image is `[![](<contentUri>)](https://example.com/good)`, between `x` and `y`. No text character carries `b1`'s or `b2`'s link
+- Step 4: the only image is `[![](<contentUri>)](https://example.com/good)`, between `x` and `y`. Each unreachable image is written as its file name with its link kept: `[nope.png](https://example.com/b1)` and `[nope.png](https://example.com/b2)` (#1099)
 - Step 6: the first paragraph is the top-level image alone, as `[![](<contentUri>)](https://example.com/top)`
 - Step 6: the second paragraph is `x `, `[![](<contentUri>)](https://example.com/first)`, `[![](<contentUri>)](https://example.com/second)`, an unlinked `![](<contentUri>)`, then ` y`, in that order. Playwright: in the step 5 doc's editor the three inline images get wider left to right (40, 80, 120px source widths), which confirms the order independently of the links
 - Step 8: the first paragraph is `[![](<contentUri>)](https://example.com/bare)`. The second is `[tail](https://example.com/block)`, then `[![](<contentUri>)](https://example.com/block)`, then an unlinked ` after`: the nested `<a name>` doesn't end the outer link
@@ -5846,7 +5845,7 @@ Run 2 (ash).
 
 **Checks**
 - Call succeeds with no API error
-- `get_doc_structure` shows, in order: bulleted "Item" (depth 0), bulleted "Child" (nested, depth 1), a **third** bulleted paragraph whose text is just the nbsp character at depth 0 — previously this trailing content after the nested list vanished with no trace
+- `get_doc_structure` shows, in order: bulleted "Item" (depth 0), bulleted "Child" (nested, depth 1), a **third** paragraph whose text is just the nbsp character, unbulleted and indented inside the "Item" item (#1094) — previously this trailing content after the nested list vanished with no trace
 - "Before" paragraph, then the table, then a final paragraph whose text is just the nbsp character — the resumed `<p>`'s own trailing `&nbsp;` after the nested table also survives, matching the fresh-`<p>&nbsp;</p>` behavior TC-DOC138 already covers
 
 **Cleanup:** write fixture content back
@@ -5900,9 +5899,9 @@ Both nbsp segments survive. The first is no longer a "third bulleted paragraph":
 **Checks**
 - `create_doc` returns `docId`/`web_link` with no top-level `error`
 - `images` has 3 entries in document order: `bad1.png` with an `error` starting `doc edit failed:`, the Google-logo URL with no `error`, and `bad2.png` with an `error` starting `doc edit failed:`
-- `get_doc_structure` shows, in order: the `Title` heading, "Before text with bold." (bold run intact), bulleted "item one"/"item two", the table (cells `a`, `b`, `1`, `2`), and "After text." — nothing truncated
+- `get_doc_structure` shows, in order: the `Title` heading, "Before text with bold." (bold run intact), "Bad1", bulleted "item one"/"item two", the table (cells `a`, `b`, `1`, `2`), "Bad2", and "After text." — nothing truncated
 - The paragraph between the bullets and the table has one extra index slot beyond its text, meaning the good image was embedded (same index-math cross-check as TC-DOC57)
-- Playwright: the Google logo renders between the bullets and the table, and nothing renders where the two bad images were
+- Playwright: the Google logo renders between the bullets and the table, and the alt text "Bad1" and "Bad2" stands where the two bad images were (#1099)
 
 **Cleanup:** delete the created doc
 
@@ -6858,7 +6857,7 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 **Checks**
 - Step 1 returns no `error` key
 - Step 2 (and a raw `documents().get()` read, `paragraphStyle`): an empty paragraph with no `borderLeft` sits between "Quote one" and "Quote two", between "Quote two" and "Same quote, first", between "Same quote, second" and "Inner one", between "Inner one" and "Inner two", between "Inner two" and "List one A", and between "List one B" and "List two A". None sits between "Same quote, first" and "Same quote, second", or between "List one A" and "List one B"
-- Raw read: of the quoted paragraphs, only "Quote one" has `spaceAbove` 8pt (each other quote follows a separator, which is spaced on one side only). "Quote one", "Quote two", "Same quote, second", "Inner one", "Inner two", "List one B", "List two A", and "Quoted para" each have `spaceBelow` 8pt. "Same quote, first" has no `spaceBelow` and "Same quote, second" no `spaceAbove`
+- Raw read: of the quoted paragraphs, only "Quote one" has `spaceAbove` 8pt (each other quote follows a separator, which is spaced on one side only). "Quote one", "Quote two", "Same quote, second", "Inner one", "Inner two", "List one B", "List two A", and "Quoted para" each have `spaceBelow` 8pt. "Same quote, first" has a 10pt `spaceBelow`, the gap between paragraphs (#1382), and "Same quote, second" no `spaceAbove`
 - Raw read: "Quoted H1" has `namedStyleType` `HEADING_1`, a `borderLeft`, and no `spaceAbove`/`spaceBelow` of its own (it uses HEADING_1's)
 - "List one A"/"List one B" share a `listId`; "List two A" has a different one
 - 🔍 Playwright: "Quote one" and "Quote two" each have their own gray bar with a visible gap between the bars; "Same quote, first" and "Same quote, second" share one unbroken bar; "Inner one" and "Inner two" have separate bars; the two quoted lists have separate bars. "Before." and "After." have visible space between them and the quotes next to them. No empty line shows where a separator paragraph is: the gap between two separate quotes is about the same as between "Before." and "Quote one" (baseline to baseline, within a few px). The gap above "Quoted H1" is HEADING_1's own and visibly larger than the gap above "Quote one" (round 1 found it shrunk to the 8pt quote gap)
@@ -6887,10 +6886,10 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 
 **Checks**
 - Step 1 returns no `error` key
-- Raw `documents().get()` read: the "code one…second line" paragraph (one paragraph, lines joined by a soft break) and the "code two" paragraph each have `spaceAbove` and `spaceBelow` 8pt; "Before." and "Between." have neither
+- Raw `documents().get()` read: the "code one…second line" paragraph (one paragraph, lines joined by a soft break) and the "code two" paragraph each have `spaceAbove` and `spaceBelow` 8pt; "Before." has neither, and "Between." has only a 10pt `spaceBelow`, the gap before a table (#1427)
 - Step 2 shows two tables with exactly one empty paragraph between them. Raw read: that paragraph's `namedStyleType` is `NORMAL_TEXT`, and it has no `lineSpacing` 1 and no 1pt `fontSize`. The empty paragraph before the first table is still collapsed (`lineSpacing` 1, 1pt `fontSize`)
 - Raw read: neither empty paragraph has a `bullet`, an `indentStart`/`indentFirstLine`, or a `borderLeft`
-- 🔍 Playwright: the two code blocks show a visible gap between them, and between each and the paragraph next to it. The two tables show a blank line between them (the first table's bottom border doesn't touch the second's top border), with no list glyph on it. No visible blank line shows above the first table. The list after the tables is numbered "1." and "2." Not a check here: both tables sit indented to the list's indent, which comes from the tables' own cells and is #1097
+- 🔍 Playwright: the two code blocks show a visible gap between them, and between each and the paragraph next to it. The two tables show a blank line between them (the first table's bottom border doesn't touch the second's top border), with no list glyph on it. No visible blank line shows above the first table. The list after the tables is numbered "1." and "2." Both tables sit at the left margin
 
 **Cleanup:** write fixture content back
 
@@ -6951,12 +6950,12 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 **Checks**
 - Steps 1, 3, and 4 return no `error` key
 - Raw `documents().get()` read after step 4: no paragraph is `HEADING_2`. "Intro para" and "After bold" are `NORMAL_TEXT` with no `indentStart`
-- Raw read: "step one" and "step two" share one `listId`; the empty paragraph before the `A | B` table has no `bullet`
+- Raw read: "step one" has a `bullet`. "step two" has none: the table ends the list, so it is the literal text `2.\tstep two` at the list's indents (#1118). The empty paragraph before the `A | B` table has no `bullet`
 - Raw read: both tables' header runs have `bold` true and nothing else in `textStyle`; body runs have an empty `textStyle` (no `fontSize` either)
 - Raw read: "quote a" and "quote b" each have a `borderLeft` and a 36pt `indentStart`
-- Drive HTML export (`export_file` to `text/html`, or `files().export`): the `A | B` table's `<table>` style has no `margin-left`; the `Q | R` table's has `margin-left:36pt`. The list's two `<ol>` elements share one `lst-kix_…` class, with `start="1"` and `start="2"`
+- Drive HTML export (`export_file` to `text/html`, or `files().export`): the `A | B` table's `<table>` style has no `margin-left`; the `Q | R` table sits inside a wrapper table that draws the quote bar (#1122), and the wrapper's has `margin-left:26.5pt`. The list has one `<ol>`, holding "step one"
 - Step 5: "step one" and "step two" read as items 1 and 2
-- 🔍 Playwright: the `A | B` table sits at the left margin, aligned with "Intro para", not with the list text. The list numbers "1." and "2." The `Q | R` table is indented to the quote text's left edge, with no gray bar beside it. Nothing reads as a heading
+- 🔍 Playwright: the `A | B` table sits at the left margin, aligned with "Intro para", not with the list text. The list numbers "1." and "2." The `Q | R` table is indented to the quote text's left edge, with the quote's gray bar beside it. Nothing reads as a heading
 
 **Cleanup:** write fixture content back
 
@@ -6995,7 +6994,7 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 **Checks**
 - Steps 1 and 2 return no `error` key
 - Step 1's `images` has 8 entries. The `example.invalid` one has an `error` starting `doc edit failed:` and naming the image fetch; the other 7 have no `error`
-- Raw `documents().get()` read of step 1's doc, writing each `inlineObjectElement` as `[IMG]`: row 0 cells read `Text then [IMG] then text`, `[IMG][IMG]`, `After`. Row 1 cells read `[IMG]`, `bad:  end` (two spaces, no image), `plain`. Row 1 cell 0's `inlineObjectElement` has `textStyle.link.url` `https://example.com/linked`
+- Raw `documents().get()` read of step 1's doc, writing each `inlineObjectElement` as `[IMG]`: row 0 cells read `Text then [IMG] then text`, `[IMG][IMG]`, `After`. Row 1 cells read `[IMG]`, `bad: nope.png end` (the file name in place of the image, #1099), `plain`. Row 1 cell 0's `inlineObjectElement` has `textStyle.link.url` `https://example.com/linked`
 - Raw read, second table's one cell: a paragraph `Lead [IMG]`, then the nested table, then a paragraph `tail [IMG]`. The nested table's one cell reads `[IMG] inner`
 - "Final paragraph" is present after the second table
 - Step 3: the `Two` row's cell holds two images with ` and ` between them
@@ -8137,11 +8136,11 @@ Step 2 matches G1. Playwright (URL-verified, tc-doc267a/b): each caption sits di
 4. K7 and K8 "as before": run `html_parser.html_to_ast` on their inputs from clean exports of the merge commit and of its first parent, and compare
 
 **Checks** (raw `documents().get()`, and on screen)
-- K1: one paragraph, `x\vy\vz` (superseded by #1551: since PR #1587 a `<p>` with text before the container closes at it, so K1 is three paragraphs, see TC-DOC296)
+- K1: three paragraphs, `x`, `y` and `z`: a `<p>` with text before the container closes at it (#1551, see TC-DOC296)
 - K2: one bullet, `a\vb\vc`
 - K3: one bullet `x` and one `HEADING_1` `x`, with no empty paragraph
 - K4: one bullet, `a\vc`. K5: one bullet with no empty line (record its text)
-- K6: one paragraph, `a\vb`
+- K6: two paragraphs, `a` and `b`, by the same rule as K1
 - K7 and K8: step 4's two parses are identical
 - Step 2: the same as K1
 - Step 3: one native checklist item `details` (#1280), the same shape as the control, with no empty first line

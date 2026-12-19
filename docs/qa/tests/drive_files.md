@@ -2319,7 +2319,7 @@ import_csv_to_sheet; 12k-row import verified at every chunk boundary.
 **Steps**
 1. `import_csv_to_sheet(local_path="<scratch>/qa-import-bom.csv", title="QA TC-D322 BOM", folder_id={FOLDER_ID})`
 2. `get_sheet_data(spreadsheet_id=<step 1's spreadsheetId>, sheet="Sheet1", range="A1:B2")`
-3. `update_cells(spreadsheet_id=<step 1's spreadsheetId>, sheet="Sheet1", range="C1:D1", data=[["=LEN(A1)", "=A1=\"case\""]])`
+3. The new grid is exactly 2x2 (#1573), so add columns C and D: `add_rows_or_columns(spreadsheet_id=<step 1's spreadsheetId>, sheet="Sheet1", dimension="columns", count=2, start=2)`. Then `update_cells(spreadsheet_id=<step 1's spreadsheetId>, sheet="Sheet1", range="C1:D1", data=[["=LEN(A1)", "=A1=\"case\""]])`
 4. `get_sheet_data(spreadsheet_id=<step 1's spreadsheetId>, sheet="Sheet1", range="C1:D1")`
 
 **Checks**

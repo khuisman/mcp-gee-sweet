@@ -474,6 +474,7 @@ Start server with: `uv run mcp-gee-sweet --include-tools get_sheet_data,list_she
 **Checks**
 - Returns "tool not found" or similar — `list_files` is not registered
 - `get_sheet_data` and `list_sheets` still work normally
+- The tool list is those two plus `search_tools`, `run_read_tool` and `run_tool`, which register whenever the selection hides tools (#1750)
 
 **Result (2026-09-04) ⏭️ SKIP**
 requires `--include-tools` CLI restart — pre-approved, unit-tested (_parse_enabled_tools)
@@ -1998,7 +1999,7 @@ Run each with `uv run mcp-gee-sweet --transport sse` and `HOST=127.0.0.1`, `PORT
 - 2: exits non-zero with `mcp-gee-sweet: LOCAL_FILE_ACCESS=roots needs LOCAL_FILE_ROOTS, a ':'-separated list of directories, or LOCAL_FILE_ROOT, one directory`
 - 3: exits non-zero with `mcp-gee-sweet: LOCAL_FILE_ROOTS entry "/no/such/dir" isn't an existing directory`
 - 4: starts; stderr has `LOCAL_FILE_ROOTS is set but ignored: it applies only when LOCAL_FILE_ACCESS=roots`
-- 5: starts; stderr has `LOCAL_FILE_ACCESS=off: not registering local-only tools named in ENABLED_TOOLS: sync_folder`, and an SDK `list_tools` returns only `get_sheet_data`
+- 5: starts; stderr has `LOCAL_FILE_ACCESS=off: not registering local-only tools named in ENABLED_TOOLS: sync_folder`, and an SDK `list_tools` returns only `get_sheet_data` plus `search_tools`, `run_read_tool` and `run_tool` (#1750)
 - 6: exits 0 and prints `usage: mcp-gee-sweet auth`, so a root that isn't mounted yet doesn't block re-authorization
 - 7: exits 0 with `gen_tool_docs: docs already up to date` (on a clean checkout), and `git status` shows no change to `docs/tools.md`: the generated docs list every tool whatever the policy
 
@@ -2404,8 +2405,8 @@ Step 1 only; steps 2–7 didn't run here, and the release pass settles this case
 
 **Checks**
 - 1: the full tool count. stderr has `An upcoming release loads a smaller default tool set when ENABLED_TOOLS is unset. To keep every tool, set ENABLED_TOOLS=all.` exactly once
-- 2 and 3: the same tool count as step 1, and no such line
-- 4: 2 tools, and no such line
+- 2 and 3: every tool (the `all` count in `docs/configuration.md`'s group table), and no such line
+- 4: 5 tools (the two named plus `search_tools`, `run_read_tool` and `run_tool`, #1750), and no such line
 - 5: the line appears exactly once across both connections
 - 6: the `Scopes :` line includes `gmail.modify`, and no such line
 - 7: the add succeeds, and `claude mcp get` shows a stdio server with `ENABLED_TOOLS=all`
@@ -2437,10 +2438,10 @@ All seven steps met their checks. Probes outside the steps found defects (below)
 6. `TOKEN_PATH=<scratch>/t.json uv run mcp-gee-sweet auth --no-browser --include get_sheet_data`
 
 **Checks**
-- 1: 1 tool, and no `smaller default tool set` line
+- 1: 4 tools (`get_sheet_data` plus `search_tools`, `run_read_tool` and `run_tool`, #1750), and no `smaller default tool set` line
 - 2: the full tool count, and no `smaller default tool set` line
-- 3: 134 tools, and stderr has `not registering local-only tools named in ENABLED_TOOLS: sync_folder` naming only that tool
-- 4: 134 tools, and no `not registering local-only tools` line
+- 3: `<all>` − `<local-files>` tools, the two groups' counts in `docs/configuration.md`'s group table, and stderr has `not registering local-only tools named in ENABLED_TOOLS: sync_folder` naming only that tool
+- 4: the same count as step 3, and no `not registering local-only tools` line
 - 5: the `Scopes :` line has no `gmail.modify`
 - 6: exits 2 with an `unrecognized arguments` error, and prints no URL
 
@@ -2523,6 +2524,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 4. Same server start with `ENABLED_TOOLS=sheets` and `LOCAL_FILE_ACCESS=off`. List the tools.
 
 **Checks**
+- Every count below leaves out `search_tools`, `run_read_tool` and `run_tool`, which each of these servers also lists (#1750)
 - 1: `<sheets>` tools, where `<sheets>`, `<drive>` and `<total>` are the `sheets`, `drive` and `all` counts in `docs/configuration.md`'s group table, including `create_spreadsheet`, `import_csv_to_sheet`, `search_files` and `share_file` (since #1621 removed `list_spreadsheets`, `search_spreadsheets` and `share_spreadsheet`, `search_files` and `share_file` are how `sheets` finds and shares a spreadsheet), plus `get_sheet_data` and `update_cells`. No Docs, Gmail or Calendar tool, and no other Drive tool (`list_files`, `upload_local_file` not listed). `instructions` starts `Tools: this server loads <sheets> of <total> tools (the sheets tool group).` No `ENABLED_TOOLS: ignoring` line
 - 2: each call returns its normal result, not an unknown-tool error: the create returns a spreadsheet ID, both `search_files` calls' `files` include `zz-1511-sheets-group`, the import returns a spreadsheet ID, the share with no permissions returns `{"successes": [], "failures": []}`, and `get_sheet_data` returns the rows `a,b` and `1,2`
 - 3: `<drive>` tools, still including the four tools above, and `list_files`

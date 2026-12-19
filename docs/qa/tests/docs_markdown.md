@@ -855,17 +855,17 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 | IM-02 | One paragraph: "Text before", the image inline, "text after" |
 | IM-03 | The image |
 | IM-04 | The 1×1 fixture pixel embedded; the call's `images` result reports success |
-| IM-05 | The fixture pixel, with the path resolved relative to the `.md` file's own directory (EP-3/EP-4 read a file; a README's relative image is relative to the README). For EP-1/EP-2 (content string, no file) N/A |
+| IM-05 | The fixture pixel, with the path resolved relative to the `.md` file's own directory (EP-3/EP-4 read a file; a README's relative image is relative to the README). For EP-1/EP-2 (content string, no file) and EP-8 (content only) N/A |
 | IM-06 | The fixture pixel embedded from Drive |
 | IM-07 | The image, linked to `/linked-image` |
 | IM-08 | The image, no visible alt text |
 | IM-09 | A bullet with the image inline at the end of its text; a 2×2 table with the image inside the body cell |
-| IM-10 | The fixture pixel embedded from `qa fixture pixel é.png`, resolved relative to the `.md` file as in IM-05; the call's `images` result reports success. CommonMark leaves a destination with a space as text, and markdown-it percent-encodes `é`; the converter accepts both as written (#1116). For EP-1/EP-2 N/A |
-| IM-11 | C16: the text "Build status", link-styled, linking to `https://example.com/ci`; no empty line and no broken-image icon in its place. The call's `images` entry has an `error` and `fallback_text: "Build status"` (#1099). EP-5 to EP-7: C16 applies (D4); Drive's import showed nothing for TC-MD004's badge in the 2026-10-18 baseline, which is a FAIL until #1113 |
+| IM-10 | The fixture pixel embedded from `qa fixture pixel é.png`, resolved relative to the `.md` file as in IM-05; the call's `images` result reports success. CommonMark leaves a destination with a space as text, and markdown-it percent-encodes `é`; the converter accepts both as written (#1116). For EP-1/EP-2 and EP-8 N/A |
+| IM-11 | C16: the text "Build status", link-styled, linking to `https://example.com/ci`; no empty line and no broken-image icon in its place. The call's `images` entry has an `error` and `fallback_text: "Build status"` (#1099). EP-5 to EP-7: D4; Drive's import leaves an empty line, with no image and no alt text |
 | IM-12 | C16: one paragraph "Before coverage-90%-green after." (the image's name, since its alt is empty), not link-styled. `images` entry: `error` and `fallback_text: "coverage-90%-green"`. EP-5 to EP-7: as IM-11 |
 | IM-13 | C16's heading exception: a Heading 4 "Badge heading" with no "build" text, no image and no empty gap after it; "Go to Badge heading" link-styled and opening that heading (a `#heading=` link, not stripped: the call returns no `dropped_links`). The `images` entry has an `error` and no `fallback_text` (PR #1310 QA round 1). EP-5 to EP-7: D4 |
 | IM-14 | The Docs icon embedded from `//www.gstatic.com/...`, fetched over https as a protocol-relative link is (#1180); the call's `images` entry reports success with no `error` (PR #1310 QA round 2). EP-5 to EP-7: D4 |
-| IM-15 | The fixture pixel embedded from `qa%20fixture%20pixel%20%C3%A9.png`, decoded to `qa fixture pixel é.png` and resolved relative to the `.md` file as in IM-05; the call's `images` entry reports success (PR #1310 QA round 2). For EP-1/EP-2 N/A; EP-5 to EP-7: D4 |
+| IM-15 | The fixture pixel embedded from `qa%20fixture%20pixel%20%C3%A9.png`, decoded to `qa fixture pixel é.png` and resolved relative to the `.md` file as in IM-05; the call's `images` entry reports success (PR #1310 QA round 2). For EP-1/EP-2 and EP-8 N/A; EP-5 to EP-7: D4 |
 
 **Result (2026-10-18) ❌ FAIL — 48/70 case×EP cells pass, in both runs; failures: #1121, #1073, #1101, #1102. IM-05 on EP-1/EP-2 is N/A. Grid: [`results/2026-10-18-markdown-phase2.md`](../results/2026-10-18-markdown-phase2.md).**
 
@@ -927,7 +927,7 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 | BR-06 | Same as BR-04 | — |
 | BR-07 | A Heading 2 "This line becomes a level-two heading"; no line | `HEADING_2` |
 | BR-08 | Same as BR-04 | — |
-| BR-09 | Two paragraphs with a visible gap between them (#1382), no extra empty paragraphs. EP-1 to EP-4 and EP-8: 10pt `spaceBelow` on the first. EP-5 to EP-7: Drive's import writes the gap as an empty paragraph (D4), so they show 3 paragraphs | 2 paragraphs |
+| BR-09 | Two paragraphs with a visible gap between them (#1382), no extra empty paragraphs. EP-1 to EP-4 and EP-8: 10pt `spaceBelow` on the first. EP-5 to EP-7: Drive's import writes the gap as an empty paragraph (D4), so they show 3 paragraphs; 2 paragraphs with a visible gap also pass (seen 2026-12-05) | 2 paragraphs |
 
 **Result (2026-10-18) ❌ FAIL — 40/72 case×EP cells pass, in both runs; failures: #1093, #1117, #1116, #1096, #1101, #1102. Grid: [`results/2026-10-18-markdown-phase2.md`](../results/2026-10-18-markdown-phase2.md).**
 

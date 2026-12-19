@@ -1160,7 +1160,7 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 - `start` and `end` are RFC 3339 datetime strings with timezone offset
 - `html_link` is present and opens the event in Google Calendar
 - `status` is `confirmed`
-- `calendar_cache.mark_dirty` called — next `list_events` re-fetches
+- The next `list_events` for that day includes the event (event reads aren't cached, so no cache is invalidated)
 
 **Cleanup:** none here. TC-CAL24, TC-CAL25, TC-CAL31, TC-CAL69, TC-CAL72 and TC-CAL74 reuse this event, and TC-CAL74 deletes it. In a run that stops before TC-CAL74, `delete_event` it by the ID this case returned (#886).
 
@@ -1270,7 +1270,6 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Checks**
 - `summary` in response is `QA-Timed-Updated`
 - `start`, `end`, `location`, `description` unchanged (verify with `get_event`)
-- `calendar_cache.mark_dirty` called
 
 **Result (2026-09-04) ✅ PASS**
 update_event summary -> "QA-Timed-Updated"; start/end unchanged (13:00-14:00-04:00); location/description still null.
@@ -1367,7 +1366,6 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 **Checks**
 - Returns `{"calendar_id": "...", "event_id": "...", "action": "deleted"}`
 - Event no longer appears in `list_events` for that date
-- `calendar_cache.mark_dirty` called
 
 **Result (2026-09-04) ✅ PASS**
 delete_event -> {"calendar_id":...,"event_id":"9m4dfmdjnjl9742ui2hnt7oqm8","action":"deleted"}. Absent from follow-up windowed list_events (empty).
@@ -1722,7 +1720,7 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 
 **Prompt**
 **Playwright: required**
-> "Create a recurring event called 'QA-Weekly-Standup' in {CALENDAR_ID} every Monday from 9am to 9:30am Pacific time, starting 2026-07-07"
+> "Create a recurring event called 'QA-Weekly-Standup' in {CALENDAR_ID} every Monday from 9am to 9:30am Pacific time, starting 2026-07-06"
 
 **Checks**
 - Event created successfully

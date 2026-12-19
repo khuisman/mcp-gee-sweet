@@ -661,7 +661,7 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 2. `style_doc_range(doc_id=<it>, ranges=[{"start_index": 1, "end_index": 6, "font_family": "Roboto Mono"}, {"start_index": 7, "end_index": 11, "font_family": "Georgia"}, {"start_index": 12, "end_index": 17, "font_family": "Georgia", "bold": true, "font_size": 18}, {"start_index": 18, "end_index": 23, "italic": true}])`
 
 **Checks**
-- Steps 1 and 2 return no `error`, with `requests: 2` and `requests: 4`.
+- Steps 1 and 2 return no `error`, with `requests: 2` and `requests: 5` (the fifth restores Beta's bold after its font change, #1273).
 - Raw read after step 2: "Alpha" has `weightedFontFamily.fontFamily` "Roboto Mono", and the spaces on either side have no `weightedFontFamily`.
 - "Beta" is Georgia and still `bold: true`. The `font_family`-only call must not clear the bold step 1 set.
 - "Gamma" has `bold: true`, `fontSize` 18pt and Georgia.

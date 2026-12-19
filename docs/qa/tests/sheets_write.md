@@ -88,7 +88,7 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 ### TC-W04: Cache invalidated after write
 
 **Prompt** (run TC-R16 or TC-R17 first to warm the cache, then run this)
-> "Update cell A7 in the Sales sheet of {SPREADSHEET_ID} to 'CacheTest', then immediately summarize that spreadsheet"
+> "Update cell A7 in the Sales sheet of {SPREADSHEET_ID} to 'CacheTest', then immediately summarize that spreadsheet with `rows_to_fetch=10`" *(the default, 5, doesn't reach row 7; use the same value when warming the cache)*
 
 **Checks**
 - Summary reflects the new value in A7 — not stale cached data
