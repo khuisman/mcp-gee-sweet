@@ -9274,6 +9274,9 @@ At most two regex searches run at once. A search stopped at the 5-second limit h
 **Checks**
 - The first two calls each return `{"error": "The regex search took longer than 5 seconds and was stopped. ..."}`
 - The third returns exactly 1 match, `matched_text` `test@example.com`, and no "could not start" error
-- The third was really queued: it took about 5 seconds, by the server's access log where it writes one. If it returned at once, it got a slot before the other two, so repeat step 1
+- The third was really queued: it returned only once one of the first two was stopped (by the server's access log, or the client's own call timestamps). If it returned at once, it got a slot before the other two, so repeat step 1
+- The margin itself only shows when the third starts waiting within a few hundredths of a second of the other two. A client that sends the calls a second apart makes the third wait about 4 seconds, which passed before the fix too. Then also start the three calls together from a script, the third as soon as both slots are taken, and say so in the Result
 
 **Cleanup:** `delete_file` the doc
+
+**Result (2026-12-19) ✅ PASS — Kit, PR #1944 round 1 (`4aeae1e6`).** Live on `mcp-gee-sweet-kit` after `/mcp reconnect`, Shared Drive default folder. The first two calls returned the "took longer than 5 seconds" error; the third returned one match, `test@example.com`. The client sent the calls about a second apart, so the third waited only about 3.8 s (returned 0.07 s after the first was stopped), which doesn't test the margin. So a script on this branch's code (in-process MCP client, same doc, OAuth) started a queued search as soon as both slots were taken: at the new 6 s wait it succeeded in 3 of 3 trials, after 5.01–5.08 s; with the wait set back to 5 s it failed in 1 of 2 with "could not start" at 5.001 s. `pgrep` listed no `regex_search.py` process afterward. Doc trashed.
