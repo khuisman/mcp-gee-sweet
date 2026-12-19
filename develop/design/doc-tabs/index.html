@@ -1476,7 +1476,7 @@ by what its result is used for:</p>
 <p>A one-tab document read without <code>tab_id</code> returns exactly the result it did before tabs, with no
 <code>tabs</code> key, so the existing single-tab results don't change.</p>
 <p><code>get_doc_as_markdown</code>'s doc cache stores the whole tabbed resource, under a new key
-(<code>&lt;doc_id&gt;:document-tabs</code>), so an entry a pre-tabs server stored (the first tab alone) is never
+(<code>&lt;doc_id&gt;:document-tabs</code>, since #1280 <code>&lt;doc_id&gt;:document-checkboxes</code>), so an entry a pre-tabs server stored (the first tab alone) is never
 served as the whole document.</p>
 <h2 id="writes-a-tab-scoped-docs-service">Writes: a tab-scoped Docs service<a class="headerlink" href="#writes-a-tab-scoped-docs-service" title="Permanent link">&para;</a></h2>
 <p>Every Docs edit goes through helpers that call <code>documents().get</code> and <code>documents().batchUpdate</code>

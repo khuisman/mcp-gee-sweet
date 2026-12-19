@@ -1445,8 +1445,8 @@ edge cases, two things to maintain.</p>
   markdown layer itself.</li>
 </ul>
 <p><strong>Resolved by #104</strong>: task-list markers are stripped from the item's text and captured on
-<code>BulletItem.checked</code>, and the emitter prepends a <code>☑</code>/<code>☐</code> glyph — not a <code>BULLET_CHECKBOX</code> preset
-list. <strong>Resolved by #103</strong>: <code>&lt;pre&gt;</code>/<code>&lt;code&gt;</code> now set <code>font_family="Courier New"</code> on their runs
+<code>BulletItem.checked</code>, and the emitter prepended a <code>☑</code>/<code>☐</code> glyph — not a <code>BULLET_CHECKBOX</code> preset
+list. Since #1280 it writes native checkboxes instead: see "Task lists" under the mapping table. <strong>Resolved by #103</strong>: <code>&lt;pre&gt;</code>/<code>&lt;code&gt;</code> now set <code>font_family="Courier New"</code> on their runs
 (tracked via <code>html_parser.py</code>'s <code>_in_pre</code>/<code>_code_depth</code>), emitted through <code>weightedFontFamily</code> in
 <code>emitter.py</code> — no separate <code>CodeBlock</code> AST node was needed. The HTML intermediary handled both
 constructs without needing to become a direct MD → AST parser.</p>
@@ -1638,7 +1638,7 @@ another registered tool), passing <code>content_format</code> through to <code>_
 <td><code>- [x] item</code></td>
 <td><code>&lt;input type="checkbox" checked&gt;</code></td>
 <td><code>BulletItem(checked=True)</code></td>
-<td>bullet with a <code>☑</code>/<code>☐</code> glyph prefix</td>
+<td>native checkbox if open, <code>☑</code> text marker if checked (see "Task lists")</td>
 </tr>
 <tr>
 <td>a block indented under an item (a second paragraph, code, a quote, a heading, a table, a rule, an image)</td>
@@ -1678,6 +1678,19 @@ another registered tool), passing <code>content_format</code> through to <code>_
 </tr>
 </tbody>
 </table>
+<p><strong>Task lists (#1280).</strong> The Docs API can create a checkbox (<code>BULLET_CHECKBOX</code>) but has no field
+that sets or reports its checked state (checked live 2026-12-18: the JSON of an open and a
+checked box is the same, and the discovery document has no such field). So an open bullet item is a
+native checkbox, and a checked one is a stand-in paragraph whose marker is <code>☑</code>, at the list
+level's hanging indent, built like a literal numbered item (#1118). The maintainer chose it over
+two others: a native box with strikethrough shows a finished item as open and reads back like an
+open item with struck-out text, and a bullet with a <code>☑</code> in the text is the double marker #1280
+reported. A numbered task item keeps its number and a <code>☐</code>/<code>☑</code> in its text, since a checklist has
+no numbers.</p>
+<p>Docs leaves out paragraph spacing between real list items, not beside a stand-in. So the sides of
+a stand-in and of the list item next to it that face each other are set to 0, or a Doc whose
+normal text has spacing would show a gap around each checked item (<code>_tight_between</code>). A theme read
+skips those zeros, and <code>apply_theme(overwrite=True)</code> keeps them.</p>
 <p>A blank line between two paragraphs is 10pt of <code>spaceBelow</code> on the first (#1382), what Docs'
 own "Add space after paragraph" adds, close to the 8pt around code blocks and quotes. Drive's
 import makes the same gap with an empty paragraph instead, which would read back as content.

@@ -1513,10 +1513,20 @@ best-effort — see below), and an opt-in comments section.</p>
 <p>An AST built by the write side has no number and renders <code>1.</code>. Writing a resumed list back
   still restarts it at 1 when a paragraph interrupts it, because the write side ignores a list's
   start number (#1118).
-- <strong>Checkbox state</strong>: the write side has no <code>BULLET_CHECKBOX</code> preset — it prepends a literal
-  <code>"☑ "</code>/<code>"☐ "</code> glyph to the item's own text (see emitter.py's comment on this). Read-back
-  detects that exact prefix on the item's first run and strips it back off, setting
-  <code>BulletItem.checked</code> — a direct inverse, not a new convention.
+- <strong>Checkbox state</strong>: an item can be a task item in three ways.
+  - A native checklist item (#1280), whose list level has <code>glyphType: GLYPH_TYPE_UNSPECIFIED</code>.
+    The Docs API returns the same JSON for an open and a checked box (checked live), but Drive's
+    <code>text/markdown</code> export writes <code>- [ ]</code> or <code>- [x]</code>. So for a document with a checklist,
+    <code>get_doc_as_markdown</code> also reads that export and takes only the states from it, pairing them
+    with the items in document order, across every tab. A list from Drive's HTML import has the same
+    glyph type, but no <code>glyphFormat</code>, so it isn't taken for a checklist. The <code>revisionId</code> is read
+    again after the export (the whole text, for someone who can't edit the Doc and so gets no
+    <code>revisionId</code>): after an edit in between, both are read once more. If the counts differ, the
+    export fails or the Doc changes again, every box reads as open and the result carries a <code>checkbox_note</code>.
+  - The write side's stand-in for a checked item: an unbulleted paragraph at a list level's
+    hanging indent that opens with <code>☑</code> and a tab.
+  - A literal <code>"☑ "</code>/<code>"☐ "</code> at the start of a list item's text: a numbered task item, or any
+    task item written before #1280. Read-back strips it.
 - <strong>Blockquote depth</strong>: emitter.py's <code>_blockquote_style_request</code> writes a specific
   <code>indentStart</code> (36pt × depth) + <code>borderLeft</code>. Read-back requires <em>both</em> to be present
   (<code>borderLeft</code> alone signals "this was our blockquote styling"; <code>indentStart</code> alone is
