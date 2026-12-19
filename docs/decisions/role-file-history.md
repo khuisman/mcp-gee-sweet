@@ -586,6 +586,14 @@ Moved from `kai.md`'s "Coordinating sessions" and Release scoping rule 2 when PR
 - **The registry login moved to publish time.** For v0.9.6 an up-front `mcp-publisher login` had expired by step 7, and the user asked for the login to start at the publish step instead ("don't ask ahead of time"). For v0.9.7 Kai started the device login in the background right after creating the release, and the publish went through as soon as PyPI confirmed. `release.md`'s precondition said the opposite until this retro.
 - **The `next-release` move ran about 150 sequential `gh issue edit` calls,** outlasted the foreground timeout, and left three velociraptor tickets unlabeled, caught by step 10's count check. The user asked why everything was taking three minutes. `release.md` step 10 now runs the loops in the background and reconciles a mismatch.
 
+### Kai fixes its own status script (2026-12-18)
+
+#1903 was a bug in `scripts/kai_status.py`, which only Kai runs. `kai.md` barred Kai from all ticket implementation, so Kai asked the user where to place it, then offered a worker session. The user's answer was "it's your script", then "I'm fine with you not doing any dev lane work, but fixing your own tooling is allowed". The exception names the two files so that it can't stretch to other scripts.
+
+The fix, PR #1931, took four QA rounds. Round 1 found that it read `ci.yml` at the PR's head, as `merge-pr.md` step 2 then said to, while a `pull_request` run uses the merge commit; `merge-pr.md` now says so too. Rounds 1 to 3 each found another `ci.yml` that blanked the whole Open PRs section: a `fromJSON` matrix, then a non-list `include` and a backslash in a version, then deep nesting and a non-UTF-8 byte. Kai patched the listed shapes each time. `dev.md` already said to take the generalized fix, but Kai doesn't load that file, so the rule now points there. Community PR #1926 also changed the same function while #1931 was open, which cost a conflict merge: hence taking the ticket off `ready-for-development` first.
+
+In the same session Kai filled in most of its status file's `updated` times by guessing, hours ahead of the clock. `team-member.md` already banned estimates; it now says to run the command before every write.
+
 ## `bob.md`
 
 ### Why this role exists
