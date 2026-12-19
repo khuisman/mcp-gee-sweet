@@ -9392,8 +9392,8 @@ At most two regex searches run at once. A search stopped at the 5-second limit h
 **Purpose:** The shapes PR #1945's second QA round sent back.
 
 **Steps**
-1. `create_doc(title="TC-DOC325", folder_id={FOLDER_ID}, content_format="markdown", content="- [ ] a\n- [x] b\n\nbody\n\n> - [x] quoted\n\n- after\n")` → `{DOC}`. `insert_doc_text` three paragraphs at the end, `1.<tab>first`, `2.<tab>second`, `3.<tab>third`, then `style_doc_range` over them with `indent_start` 36 and `indent_first_line` 18
-2. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"space_above": 3, "space_below": 12}}, overwrite=True)`, then `get_doc_structure(doc_id={DOC})` and `get_doc_theme(doc_id={DOC})`
+1. `create_doc(title="TC-DOC325", folder_id={FOLDER_ID}, content_format="markdown", content="- [ ] a\n- [x] b\n\nbody\n\n> - [x] quoted\n\n- after\n")` → `{DOC}`. `insert_doc_text` three paragraphs at the end, `1.<tab>first`, `2.<tab>second`, `3.<tab>third`, then give them `indentStart` 36 and `indentFirstLine` 18 with a raw `updateParagraphStyle` request from a script (no tool sets indents)
+2. `apply_theme(doc_id={DOC}, theme={"NORMAL_TEXT": {"space_above": 3, "space_below": 12}}, overwrite=True)`, then read each paragraph's `spaceAbove` and `spaceBelow` from a raw `documents().get()` (`get_doc_structure` doesn't report spacing), and `get_doc_theme(doc_id={DOC})`
 3. `write_doc_content(doc_id={DOC}, content_format="markdown", content="- [x] done\n")`, then `insert_inline_image` at index 1 with any public image. `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": 1, "end_index": <the item's end>, "bullet_preset": "NUMBERED_DECIMAL_ALPHA_ROMAN"}])`, then `get_doc_as_markdown(doc_id={DOC})`
 4. `write_doc_content(doc_id={DOC}, content_format="markdown", content="- a\n  - [x] b\n")`. Give "b" a left border, then remove it in the browser (Format > Paragraph styles > Borders and shading) or set its width to 0. `create_paragraph_bullets(doc_id={DOC}, ranges=[{"start_index": <b's start>, "end_index": <b's end>, "nesting_level": 1}])`
 5. `write_doc_content(doc_id={DOC}, content_format="markdown", content=...)`, then `get_doc_as_markdown(doc_id={DOC})`, with the content below. Repeat with `- [x] c` changed to `- c`:
@@ -9418,3 +9418,5 @@ At most two regex searches run at once. A search stopped at the 5-second limit h
 - Step 5: both times, "para" and the table are inside "a", and "c" is nested in "a"
 
 **Cleanup:** `delete_file` `{DOC}`
+
+**Result (2026-12-19) ✅ PASS — PR #1945 round 3 (`dd4d9f0c`), Sky.** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, one doc per step in the Shared Drive. Step 2: "first" to "third", "quoted" and "after" all 3pt above and 12pt below; only "a" below and "b" above are 0; theme `{"space_above": 3, "space_below": 12}`. Step 3 (image through `insert_local_images`, other items after it): `1. [x]` with the image. Step 4 (border set and removed by script): 0 requests, `- [x] b` nested. Step 5: both versions kept "para" and the table in "a" and "c" nested. Corrected steps 1 and 2, which named tools that can't set indents or report spacing. The round's findings are shapes this case doesn't cover: see the PR comment.
