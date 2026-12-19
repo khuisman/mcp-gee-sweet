@@ -382,6 +382,39 @@ If resuming: read the partial results file I specify, identify the last complete
 
 ---
 
+## Compiling results
+
+How a release pass's shard reports get into `docs/qa/tests/*.md`. `scripts/qa_compile_results.py` does it; its docstring has the full rules. Only Aziz runs it (`aziz.md` step 10).
+
+**What a shard writes** (copy this into the shared shard rules, with `<tag>` filled in, e.g. `velociraptor release pass`):
+
+```
+## <TC-ID>: <the case's title, copied from its heading>
+**Result (<YYYY-MM-DD>) ✅ PASS|❌ FAIL|⚠️ PARTIAL|⏭️ SKIP|⏳ pending — <tag>, shard <X> on `<prefix>`** — <what was observed>
+```
+
+- The tag goes on the first line of every result, a SKIP included.
+- Copy the title, don't paraphrase it: some IDs are used by two cases, and the title decides which one gets the result.
+- Write every ID in full when one result covers several cases: `## TC-S27 / TC-S28: ...`.
+- Put notes that aren't a case's result (stale wording, cleanup, side findings) under their own heading. They stay out of the test files.
+- No Drive or calendar IDs and no home-directory paths in a result. Use a placeholder such as `<doc>`.
+
+**Compiling**, once every shard has reported, on test files that don't have this pass's results yet:
+
+1. Dry run, with every report in one command: `uv run python scripts/qa_compile_results.py <report.md> [<report.md> ...] --date <YYYY-MM-DD> --tag "<tag>" --dry-run`. Add `--full` when every file the reports touch was run in full: a case no shard reported then gets a `pending` entry. Without it, such cases are only printed.
+2. If it lists problems, nothing was written. Fix the reports and repeat. Don't change what a report says was observed.
+3. Read what it prints: cases not reported, cases with more than one result, and headings left out. A finding left out this way still needs a home (an issue or the run file). After step 4, read the diff for shard notes that weren't under their own heading.
+4. Run it without `--dry-run`, then run the same command again. The second run must add 0 entries.
+5. `git diff --numstat -- docs/qa/tests` must show 0 in its second column (deleted lines).
+
+To compile again after a report changes or a case is re-checked, put the test files back to how they were before this pass's first compile, then compile from every report at once, the new one included. While the results are uncommitted and are the only change there, that's `git restore docs/qa/tests`. Once they're committed, it's `git restore --source=<the commit before the first compile commit> docs/qa/tests`. If anything else has changed those files since that commit (`git log <that commit>..HEAD -- docs/qa/tests`), stop and ask the user: the restore would drop it.
+
+The summary table it prints goes into `docs/qa/results/<YYYY-MM-DD>.md`. It counts entries, so a case with two kept results counts twice; say so there if any do.
+
+A one-line note per case is enough for a small run: write a spec file instead of reports (format in the script's docstring; `docs/qa/results/2026-10-17-spec.txt` is one).
+
+---
+
 ## Results location
 
 Reports are saved to `docs/qa/results/`. Files named `YYYY-MM-DD.md` are completed runs; files named `YYYY-MM-DD-partial.md` are interrupted runs.

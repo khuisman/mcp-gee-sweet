@@ -59,7 +59,7 @@ One happy-path case per tool group — fast, no destructive operations where avo
    - For a smoke run: add "Only run the smoke suite cases listed in `docs/qa/runs/README.md`."
    - For a domain run: add "Only run `tests/<domain>.md`."
    - For full regression: paste the prompt as-is.
-4. Save results to `docs/qa/results/<YYYY-MM-DD>.md`.
+4. Save results to `docs/qa/results/<YYYY-MM-DD>.md`. A release pass run in shards compiles them with `scripts/qa_compile_results.py` (`docs/qa/run.md` §"Compiling results").
 5. Fill in the run file for this release and check off each suite when it passes.
 
 ---
@@ -102,6 +102,47 @@ Disposition of every SKIP from the v0.8.0 Full Regression run (44 total, `docs/q
 | TC-CAL32 | `find_free_slots` multi-calendar merge | Genuine gap | `TestFindFreeSlots`'s mock only ever configures one `cal_id`; no test merges busy periods across calendars — #491 |
 
 **Follow-up issues filed for genuine gaps:** #485 (`upload_local_folder`), #486 (`download_file`), #487 (`download_folder` params), #488 (`sync_folder` invalid direction — also a possible validation gap, `decision-needed`), #489 (`list_drives` pagination), #490 (`search_spreadsheets` error path), #491 (`find_free_slots` multi-calendar), #494 (`list_shared_with_me` mime_type escaping), #495 (`upload_local_file` no-skip duplicate path).
+
+---
+
+## Release-QA spend
+
+What each release pass used, so the next one can be sized before it starts (#1068). `scripts/qa_spend.py` reads the numbers from the shards' transcripts. They cover the shards only, not Aziz's own session.
+
+| Release | Tier | Cases | Shards | New tokens | Cache reads | Largest shard (new tokens) | Budget events |
+|---|---|---|---|---|---|---|---|
+| v0.9.2 | Full Regression | 954 | 10 | 3.1M | 379M | 660k | Split into two runs; all five run-2 shards hit the session limit at once |
+| v0.9.3 | Smoke + domains | 239, then 36 re-checks | 6 | 1.7M | 165M | 432k | None |
+| v0.9.6 | Full Regression with Markdown | 1,056, then 28 re-run | 47 | 18.0M | 1,055M | 2.2M | Waited for a reset before starting; stopped overnight by a full disk |
+| v0.9.7 | Full Regression with Markdown | 1,194 | 27 | 17.6M | 968M | 1.7M | Five shards hit the 5-hour limit and waited about 3.5 hours |
+
+- **New tokens** are input, cache writes and output: what the shards added. **Cache reads** are the context read again on every turn. They're billed at a lower rate, and how each counts toward a session limit isn't known, so both are recorded.
+- The v0.9.2 and v0.9.3 transcripts logged almost no output tokens, so their new-token figures are somewhat low.
+- **Wall time isn't in the table**: it's mostly waiting for resets, sign-ins and the browser. A shard that wasn't interrupted took 10 to 85 minutes; Markdown shards took 70 to 180.
+
+**Token figures in older run and results files aren't spend.** Up to v0.9.7 they were copied from `subagent_tokens` in each shard's completion message. Checked against the v0.9.7 transcripts, that's the size of the shard's context at its last stop, so "about 3.5M" (v0.9.2) and "about 15M" (v0.9.6) are sums of context sizes. For a resumed shard it still covers the earlier work that's in its context, but it drops when the context is compacted (one v0.9.7 shard went from 348k to 186k between two stops). `tool_uses` and the duration beside it restart at each `SendMessage` resume. The table above replaces those totals.
+
+### Sizing a pass
+
+New tokens per case, from the two passes with complete figures. They include each shard's startup, re-runs and interruptions.
+
+| Domain | v0.9.6 | v0.9.7 |
+|---|---|---|
+| Sheets (read, write, charts, mgmt) | 3.6k | 4.3k |
+| Calendar | 3.6k | 4.4k |
+| Drive files, sharing, activity, comments | 4.7k | 5.8k |
+| Drive transfer | 7.7k | 7.8k |
+| Gmail | 9.0k | 9.5k |
+| Docs content | 8.9k | 10.9k |
+| Docs style | 9.8k | 14k |
+| Docs tables and layout | 13k | 12k |
+| Infra | 7.1k | 20k (with other shards' deferred cases) |
+| `docs_markdown.md` (every entry point, two runs) | 138k | 122k |
+
+- **The Markdown suite is about 40% of a full pass**, for 5% of its cases. Budget it separately.
+- **A Full Regression with Markdown is about 18M new tokens and has never fitted in one 5-hour session.** Plan at least two runs, with the Markdown suite in its own.
+- **Cases per shard:** a v0.9.7 shard started at about 125k tokens of context, before its first case, and was compacted at about 367k, as 15 of 27 were. Compaction can cost a shard the detail of its earlier cases. These ran without one: 112 Sheets cases, 87 Calendar cases, 21 Docs table and layout cases. These didn't: 84 or 85 Docs content cases, 48 Docs style, 135 Drive transfer, 147 Sheets mgmt, 160 Drive files and sharing. So aim for about 100 Sheets or Calendar cases per shard, 70 Drive, 40 Docs content, and 20 Docs style or tables.
+- **Don't leave a shard idle mid-run.** v0.9.6's most expensive shard waited overnight on a lapsed sign-in and wrote 2.1M tokens to cache for a context of about 510k.
 
 ---
 

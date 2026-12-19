@@ -961,8 +961,9 @@ draft; nothing is sent.
 Desktop connects on hasn't been checked since 2026-07-28 connections gained the confirmation
 (#1235).
 
-**Workaround:** Send the draft from Gmail's Drafts folder. The bundle install has no setting for
-`GMAIL_SEND`; on a stdio or SSE setup, `GMAIL_SEND=direct` sends at once.
+**Workaround:** Send the draft from Gmail's Drafts folder. To send at once instead, with no
+draft and no confirmation from this server, set `GMAIL_SEND=direct` (in the bundle, its
+**Gmail sending** setting).
 
 ### A 2026-07-28 send confirmation expires after 10 minutes and with the server process
 
