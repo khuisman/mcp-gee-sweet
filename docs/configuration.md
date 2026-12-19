@@ -204,7 +204,7 @@ docker run --rm -p 127.0.0.1:8000:8000 \
   mcp-gee-sweet
 ```
 
-`docker-compose.yml` reads `MCP_SERVER_TOKEN` from a `.env` file next to it, falling back to `src/mcp_gee_sweet/.env` when that one doesn't set it, and publishes port 47000 on `127.0.0.1` only. See [Client Setup](client-setup.md#sse-docker) for the matching client config.
+`docker-compose.yml` reads `MCP_SERVER_TOKEN` from a `.env` file next to it, falling back to `src/mcp_gee_sweet/.env` when that one doesn't set it, and publishes port 47000 on `127.0.0.1` only. `ENABLED_TOOLS` and `DRIVE_FOLDER_ID` work the same way, except that an empty value in the first file isn't replaced by the second's. See [Client Setup](client-setup.md#sse-docker) for the matching client config and where other settings go.
 
 A token doesn't change [local file access](#local-file-access): an HTTP transport still defaults to `off`.
 
@@ -299,7 +299,7 @@ On a 2026-07-28 connection, the answer has to come back within 10 minutes and to
 
 **Claude Desktop holds sends.** On the Chat tab, Claude Desktop 4.23118.0 with the bundle installed (checked 2026-11-07) never showed this server's confirmation form: `send_message` returned `reason: no_elicitation` and left the email as a draft. Claude Desktop's own permission prompt may appear first, showing To, Subject and Body. Allowing it only saves the draft; nothing is sent. Which protocol version Claude Desktop connects on, and whether it declares form elicitation, hasn't been checked since #1235.
 
-Send the draft from Gmail's Drafts folder. On a stdio or SSE setup, you can instead set `GMAIL_SEND=direct` to send at once. The [bundle](client-setup.md#install-as-a-bundle) has no setting for it.
+Send the draft from Gmail's Drafts folder. To send at once instead, set `GMAIL_SEND=direct`; in the [bundle](client-setup.md#install-as-a-bundle), that's its **Gmail sending** setting.
 
 **A client hook that auto-accepts elicitations with a yes makes `confirm` behave like `direct`.** The server can't tell a hook's answer from the user's.
 
