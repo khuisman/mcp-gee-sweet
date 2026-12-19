@@ -334,6 +334,10 @@ PR #1681 (#1338) round 3: Jay's wake named a fix commit plus a `develop` merge. 
 
 PR #1681 (#1338) modelled `updateParagraphStyle` with a `namedStyleType` as always dropping every run's own bold and weight (`_RunLooks.reset_paragraphs`), described as checked live. The unit tests mocked the API with that model, and round 1's code review took it as given. In round 2 a raw probe showed otherwise. Docs drops the runs' own text style only when the style written is the one the paragraph already has, and a change to another style keeps it. So `style_doc_range` with `named_style_type` and `font_family` in one dict lost a run's bold and weight, which took a third round to fix. Probing the claim raw on its two variants in round 1 would have caught it a round earlier.
 
+### Probe the whole input class before the send-back (2026-12-18)
+
+PR #1946 made `scripts/qa_compile_results.py` read shards' free-form reports. In round 1, the code review found that joined case IDs (`TC-D07 and TC-D08`) kept only the first case, and that a shortened report was ignored on a re-run. Rio reproduced both as given and sent them back with the spellings tried. The fix covered those and a few more. Round 2's probes then found that `TC-D07 and D08, D09`, `or` and `;` still got through, and that a result moved to another case left its old entry behind. Both gaps were already there at round 1's head, so wider probing then would have saved a round. Round 2's finding named the general rule (refuse any ID before the title's colon), and that fix passed in round 3.
+
 ## `rio.md`
 
 ### Why a non-lane QA role exists
