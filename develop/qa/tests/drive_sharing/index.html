@@ -1954,6 +1954,83 @@ Both entries in successes; progress notifications aren't visible in this client.
 <p><strong>Result (2026-12-05) ⏭️ SKIP — ankylosaurus release pass, shard G on <code>mcp-gee-sweet-kai-oauth</code></strong> — domain share not approved, deferred to Aziz.</p>
 <p><strong>Result (2026-12-06) ✅ PASS — ankylosaurus release pass, Aziz on <code>mcp-gee-sweet-kai-oauth</code></strong> — (first attempt refused by the session safety check until the user approved the anyone share by name; then run) throwaway spreadsheet in the run folder; <code>share_file([{type: anyone, role: reader}, {type: domain, domain: {GWS_DOMAIN}, role: reader}])</code> → both in <code>successes</code> (<code>anyoneWithLink</code>, the domain permission), <code>failures</code> empty, no top-level error. Progress notifications: not visible in this client (no progressToken surfaced), as TC-D199's caveat allows. Both removed (list_permissions shows only owner/SA), sheet trashed.</p>
 <hr />
+<h3 id="tc-d337-temporary-share-with-expiration_time-1059">TC-D337: Temporary share with <code>expiration_time</code> (#1059)<a class="headerlink" href="#tc-d337-temporary-share-with-expiration_time-1059" title="Permanent link">&para;</a></h3>
+<p><strong>Approval:</strong> a share to <code>TEST_PERMISSION_EMAIL</code> (see the note at the top of this file). Run on a throwaway spreadsheet in the Shared Drive, and again on one in My Drive if this server's identity has one. <code>{FUTURE}</code> is an RFC 3339 time a few days ahead, e.g. <code>2026-06-01T09:00:00Z</code>.</p>
+<p><strong>Prompt</strong></p>
+<blockquote>
+<ol>
+<li><code>share_file({SPREADSHEET_ID}, [{"type": "user", "email_address": "{TEST_PERMISSION_EMAIL}", "role": "writer", "expiration_time": "{FUTURE}"}], send_notification=False)</code></li>
+<li><code>list_permissions({SPREADSHEET_ID})</code></li>
+</ol>
+</blockquote>
+<p><strong>Checks</strong>
+- Step 1: one entry in <code>successes</code>, with <code>expiration_time</code> equal to <code>{FUTURE}</code> and no <code>warning</code>
+- Step 2: the same permission ID shows the same <code>expiration_time</code></p>
+<p><strong>Teardown:</strong> <code>remove_permission</code>.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, <code>mcp-gee-sweet-sky</code> at 91a84916</strong> — Shared Drive and My Drive spreadsheets: each share returned <code>writer</code> with the requested <code>expiration_time</code> and no <code>warning</code>; <code>list_permissions</code> showed the same permission ID and expiration on both.</p>
+<hr />
+<h3 id="tc-d338-update_permission-sets-an-expiration-and-a-role-change-keeps-it-1059">TC-D338: <code>update_permission</code> sets an expiration, and a role change keeps it (#1059)<a class="headerlink" href="#tc-d338-update_permission-sets-an-expiration-and-a-role-change-keeps-it-1059" title="Permanent link">&para;</a></h3>
+<p><strong>Approval:</strong> as TC-D337. <strong>Setup:</strong> share a throwaway spreadsheet with <code>{TEST_PERMISSION_EMAIL}</code> as reader, with no expiration and <code>send_notification=False</code>; note <code>{PERMISSION_ID}</code>.</p>
+<p><strong>Prompt</strong></p>
+<blockquote>
+<ol>
+<li><code>update_permission({SPREADSHEET_ID}, {PERMISSION_ID}, "reader", expiration_time="{FUTURE}")</code></li>
+<li><code>update_permission({SPREADSHEET_ID}, {PERMISSION_ID}, "commenter")</code></li>
+</ol>
+</blockquote>
+<p><strong>Checks</strong>
+- Step 1 returns <code>role: "reader"</code> and <code>expiration_time</code> equal to <code>{FUTURE}</code>
+- Step 2 returns <code>role: "commenter"</code> and the same <code>expiration_time</code></p>
+<p><strong>Teardown:</strong> <code>remove_permission</code>.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, <code>mcp-gee-sweet-sky</code> at 91a84916</strong> — Shared Drive spreadsheet: step 1 returned <code>reader</code> with the requested expiration, step 2 <code>commenter</code> with the same one. Values read from the tool's results.</p>
+<hr />
+<h3 id="tc-d339-an-expiration-drive-doesnt-apply-is-reported-not-claimed-1059">TC-D339: An expiration Drive doesn't apply is reported, not claimed (#1059)<a class="headerlink" href="#tc-d339-an-expiration-drive-doesnt-apply-is-reported-not-claimed-1059" title="Permanent link">&para;</a></h3>
+<p><strong>Background:</strong> sharing with someone who already has access never lowers it. Drive answers a reader share with an expiration to a permanent writer with a success, and changes nothing.</p>
+<p><strong>Approval:</strong> as TC-D337. <strong>Setup:</strong> share a throwaway spreadsheet with <code>{TEST_PERMISSION_EMAIL}</code> as writer, with no expiration and <code>send_notification=False</code>.</p>
+<p><strong>Prompt</strong></p>
+<blockquote>
+<p><code>share_file({SPREADSHEET_ID}, [{"type": "user", "email_address": "{TEST_PERMISSION_EMAIL}", "role": "reader", "expiration_time": "{FUTURE}"}], send_notification=False)</code></p>
+</blockquote>
+<p><strong>Checks</strong>
+- The entry in <code>successes</code> has <code>role: "writer"</code>, <code>expiration_time: null</code> and a <code>warning</code> that the expiration was not applied
+- <code>list_permissions</code> shows <code>writer</code> with <code>expiration_time: null</code></p>
+<p><strong>Teardown:</strong> <code>remove_permission</code>.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, <code>mcp-gee-sweet-sky</code> at 91a84916</strong> — My Drive spreadsheet: <code>role: writer</code>, <code>expiration_time: null</code> and the warning; <code>list_permissions</code> showed a permanent <code>writer</code>. Following the warning (<code>update_permission</code> to <code>reader</code> with the expiration) worked. An existing access that already expires is TC-D341.</p>
+<hr />
+<h3 id="tc-d340-refused-expirations-grant-nothing-1059">TC-D340: Refused expirations grant nothing (#1059)<a class="headerlink" href="#tc-d340-refused-expirations-grant-nothing-1059" title="Permanent link">&para;</a></h3>
+<p><strong>Approval:</strong> as TC-D337, plus the "anyone with the link" share, though a correct run grants nothing. <strong>Setup:</strong> a throwaway spreadsheet and a throwaway folder in the Shared Drive.</p>
+<p><strong>Prompt</strong> (every call with <code>send_notification=False</code>)</p>
+<blockquote>
+<ol>
+<li><code>share_file({SPREADSHEET_ID}, ...)</code> with four entries: <code>{TEST_PERMISSION_EMAIL}</code> with a past <code>expiration_time</code>; <code>{TEST_PERMISSION_EMAIL}</code> with the date only (<code>2026-06-01</code>); <code>{TEST_PERMISSION_EMAIL}</code> with the key spelled <code>expirationTime</code>; and <code>type: "anyone"</code> with <code>{FUTURE}</code></li>
+<li><code>share_file({FOLDER_ID}, ...)</code> with <code>{TEST_PERMISSION_EMAIL}</code> as <code>writer</code> and <code>{FUTURE}</code></li>
+<li>The same on the folder as <code>reader</code></li>
+</ol>
+</blockquote>
+<p><strong>Checks</strong>
+- Step 1: all four in <code>failures</code> and none in <code>successes</code>; <code>list_permissions</code> shows no new entry
+- The errors say, in order: the expiration must be in the future; invalid format; unknown field <code>expirationTime</code>, use <code>expiration_time</code>; expirations can't be set on domain or anyone permissions
+- Step 2: a failure, "Expiration dates cannot be set on this item."
+- Step 3: a success with <code>expiration_time</code> equal to <code>{FUTURE}</code></p>
+<p><strong>Teardown:</strong> <code>remove_permission</code> on the folder; trash both items.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, <code>mcp-gee-sweet-sky</code> at 91a84916</strong> — step 1: four failures with the expected errors, no new entry in <code>list_permissions</code>; step 2 refused; step 3 granted <code>reader</code> with the expiration.</p>
+<hr />
+<h3 id="tc-d341-a-temporary-share-never-silently-lasts-longer-than-asked-1059">TC-D341: A temporary share never silently lasts longer than asked (#1059)<a class="headerlink" href="#tc-d341-a-temporary-share-never-silently-lasts-longer-than-asked-1059" title="Permanent link">&para;</a></h3>
+<p><strong>Approval:</strong> as TC-D337. Use a throwaway spreadsheet, every call with <code>send_notification=False</code>. <code>{SOONER}</code> is an RFC 3339 time before <code>{FUTURE}</code>, both in the future.</p>
+<p><strong>Prompt</strong></p>
+<blockquote>
+<ol>
+<li><code>share_file({SPREADSHEET_ID}, ...)</code> with <code>{TEST_PERMISSION_EMAIL}</code> as <code>writer</code>, <code>expiration_time: "{FUTURE}"</code></li>
+<li>The same address as <code>reader</code>, <code>expiration_time: "{SOONER}"</code></li>
+<li><code>remove_permission</code>, then the same address as <code>reader</code> with a key the tool doesn't know, <code>"valid_until": "{FUTURE}"</code></li>
+</ol>
+</blockquote>
+<p><strong>Checks</strong>
+- Step 2: Drive keeps <code>writer</code> and <code>{FUTURE}</code>; the entry reports both, with a <code>warning</code> that the requested expiration was not applied
+- Step 3: in <code>failures</code>, naming the unknown field, and <code>list_permissions</code> shows no new entry</p>
+<p><strong>Teardown:</strong> <code>remove_permission</code>; trash the spreadsheet.</p>
+<p><strong>Result (2026-12-19) ❌ FAIL — PR #1940 round 1, OAuth, <code>mcp-gee-sweet-sky</code> at 91a84916</strong> — Shared Drive spreadsheet. Step 2: the success entry had <code>writer</code> and the later expiration, with no <code>warning</code>. Step 3: a success with no <code>warning</code> and no expiration, so the grant was permanent.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1940 round 2, OAuth, <code>mcp-gee-sweet-sky</code> at 9a263a38</strong> — Shared Drive spreadsheet. Step 1, with the expiration written at offset <code>-07:00</code>: granted, no <code>warning</code>. Step 2: <code>writer</code> and the later expiration, with a <code>warning</code> naming it; following the warning (<code>update_permission</code>) set <code>reader</code> and the sooner one. Step 3, run first on the unshared file: in <code>failures</code>, naming <code>valid_until</code> and the valid fields, and <code>list_permissions</code> showed no new entry.</p>
 <hr />
 
 
