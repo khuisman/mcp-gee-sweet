@@ -24,7 +24,7 @@ TC-S123..S128 PASS Error text now repr-quotes the range; TC wording stale.
 @drive_files.md
 TC-D01 FAIL create_spreadsheet response has no web link ({spreadsheetId,title,folder}); deterministic over 7 calls. Known: #693 (enhancement, v0.9.3).
 TC-D02,TC-D03,TC-D05,TC-D06,TC-D13..D17,TC-D26..D34,TC-D36..D43 PASS Run 1 (kai-oauth), throwaway folder under the Shared Drive.
-TC-D249,TC-D250,TC-D261,TC-D263,TC-D236,TC-D248,TC-D237,TC-D247,TC-D257 PASS Run 1 (kai-oauth).
+TC-D342,TC-D343,TC-D261,TC-D263,TC-D236,TC-D248,TC-D237,TC-D247,TC-D257 PASS Run 1 (kai-oauth).
 TC-D58..D82 PASS Run 1 (kai-oauth); folder/move/rename/copy/delete checks matched.
 TC-D202,TC-D203,TC-D260 PASS Run on a throwaway spreadsheet; starred state visible in metadata, list_files and search_files.
 TC-D269,TC-D270 PASS restore_file restored; bad ID gives 404.

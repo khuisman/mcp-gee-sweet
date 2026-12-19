@@ -1571,10 +1571,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#tc-w10-trailing-empty-array-rows-are-normalized" class="md-nav__link">
+  <a href="#tc-w47-trailing-empty-array-rows-are-normalized" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TC-W10: Trailing empty-array rows are normalized
+        TC-W47: Trailing empty-array rows are normalized
       
     </span>
   </a>
@@ -2448,7 +2448,8 @@ batch A8="dirty" then summary reflects "dirty" — mark_dirty fired</p>
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — Warmed summary showed A8 "Batch1"; <code>batch_update_cells(A8=dirty)</code>; next summary showed "dirty". mark_dirty inferred from the fresh read.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — Warm summary (rows_to_fetch=10) showed A8 "Batch1"; <code>batch_update_cells(A8=dirty)</code>; next summary showed "dirty".</p>
-<h3 id="tc-w10-trailing-empty-array-rows-are-normalized">TC-W10: Trailing empty-array rows are normalized<a class="headerlink" href="#tc-w10-trailing-empty-array-rows-are-normalized" title="Permanent link">&para;</a></h3>
+<h3 id="tc-w47-trailing-empty-array-rows-are-normalized">TC-W47: Trailing empty-array rows are normalized<a class="headerlink" href="#tc-w47-trailing-empty-array-rows-are-normalized" title="Permanent link">&para;</a></h3>
+<p><em>Was TC-W10 until #1674, when another case kept that ID.</em></p>
 <p><strong>Prompt</strong></p>
 <blockquote>
 <p>"In {SPREADSHEET_ID}, batch update Sales!A8:B10 with these values: row 1 is ['hello', 'world'], rows 2 and 3 are empty (no data). Check that updatedRange in the response covers all three rows (A8:B10), not just the first."</p>
@@ -2459,8 +2460,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 - No duplicate row appended after the write</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
-<p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>add_rows(Sales, 1)</code> → row 1 blank, "Product" header now row 2. inheritFromBefore=False per code (structure.py:896, <code>start_row is not None and start_row &gt; 0</code>); not separately observable live.</p>
-<p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>{"A8:B10": [["hello","world"],[],[]]}</code> → updatedRange <code>Sales!A8:B10</code>, updatedCells 6. Re-read A7:D12: row 8 hello/world, A9 (was "Batch2") and A10 blank, no appended duplicate row. (Stale: the ID TC-W10 is used twice in this file — also for add_rows' first case below.)</p>
+<p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>{"A8:B10": [["hello","world"],[],[]]}</code> → updatedRange <code>Sales!A8:B10</code>, updatedCells 6. Re-read A7:D12: row 8 hello/world, A9 (was "Batch2") and A10 blank, no appended duplicate row.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, <code>mcp-gee-sweet-rio</code> (OAuth), run folder on the Shared Drive, trashed afterward</strong> — On a copy of the fixture spreadsheet, with A9:B10 filled first: <code>updatedRange</code> <code>Sales!A8:B10</code>, 6 cells. Re-read: row 8 is <code>hello</code>/<code>world</code>, rows 9 and 10 are blank, and nothing was appended.</p>
 <hr />
 <h3 id="tc-w42-malformed-range-key-returns-a-clean-error-not-a-raw-exception-issue-757">TC-W42: Malformed range key returns a clean error, not a raw exception (issue #757)<a class="headerlink" href="#tc-w42-malformed-range-key-returns-a-clean-error-not-a-raw-exception-issue-757" title="Permanent link">&para;</a></h3>
 <p><strong>Background:</strong> QA round 1 on PR #764 found <code>batch_update_cells</code> had the identical unvalidated-raw-range-string gap as the rest of <code>data.py</code> — the ranges dict's own keys are handed straight to <code>values().batchUpdate()</code> with no local validation, left unwrapped by the PR's first pass since the issue's own list didn't name this tool explicitly.</p>
@@ -2492,6 +2493,7 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
 - <code>inheritFromBefore=False</code> (inserting at index 0 — no row above to inherit from; <code>TestRowsOrColumnsTools::test_add_defaults_to_the_beginning_without_inheriting</code>)</p>
 <p><strong>Result (2026-10-17) ✅ PASS — v0.9.2 release pass</strong>
 Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.</p>
+<p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on <code>jay</code></strong> — <code>add_rows(Sales, 1)</code> → row 1 blank, "Product" header now row 2. inheritFromBefore=False per code (structure.py:896, <code>start_row is not None and start_row &gt; 0</code>); not separately observable live.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — <code>add_rows(Sales, 1)</code> (deprecated alias, still listed) → row 1 blank, "Product" header in row 2. inheritFromBefore=False is code-level (index 0 has no row above), not separately observable.</p>
 <p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — On a copy of Sales (<code>KitW</code>), <code>add_rows_or_columns(dimension="rows", count=1)</code> → row 1 blank, Product header in row 2, data below it unchanged. <code>inheritFromBefore=False</code>: the new row's cells took the header's LEFT alignment (the row after it), and <code>test_add_defaults_to_the_beginning_without_inheriting</code> passes. Row removed after.</p>
 <hr />
