@@ -24,17 +24,19 @@ back under more than one reason. The live results and the consumer `pendingOwner
 Expirations (#1059, checked live on My Drive and Shared Drive items, which behave the
 same). Drive validates them itself and its refusals go to the caller as they are. An
 expiration must never be dropped without the caller hearing of it, since that leaves a
-permanent grant where a temporary one was asked for: `share_file` refuses an entry that
-spells the key another way, and passes every given value on, "" included, for Drive to
-refuse. `permissions().create` for someone who already has access is an upsert that
-never lowers: sharing a permanent writer as a reader with an expiration answers 200 and
-changes nothing. So `share_file` reports the role and expiration from Drive's response,
-never the request's, and warns when a requested expiration isn't there.
+permanent grant where a temporary one was asked for: `share_file` refuses an entry with
+any key it doesn't know (`valid_until`), and passes every given value on, "" included,
+for Drive to refuse. `permissions().create` for someone who already has access is an
+upsert that never lowers: sharing a permanent writer as a reader with an expiration
+answers 200 and changes nothing, and an expiring writer keeps their own expiration. So
+`share_file` reports the role and expiration from Drive's response, never the request's,
+and warns when the expiration isn't the requested instant.
 """
 
 import asyncio
 import json
 import logging
+from datetime import datetime
 from typing import Any, Literal
 
 from googleapiclient.errors import HttpError
@@ -59,6 +61,18 @@ def _entry_principal(perm: Any, perm_type: str | None) -> str:
             if value:
                 return str(value)
     return str(perm_type)
+
+
+def _same_instant(requested: str, granted: str) -> bool:
+    """Whether two RFC 3339 times name the same second: Drive answers in UTC with
+    milliseconds, whatever offset and precision it was sent. Never raises, since the
+    share has already landed: a time that doesn't parse counts as different, which
+    only adds a warning."""
+    try:
+        a, b = (datetime.fromisoformat(t.upper()) for t in (requested, granted))
+        return abs((a - b).total_seconds()) < 1
+    except (ValueError, TypeError, OverflowError):
+        return False
 
 
 def register(tool):
@@ -339,12 +353,14 @@ def register(tool):
             role, and the expiration_time if any, that Drive now holds. These can
             differ from the request for someone who already had access: sharing
             never lowers an existing role, and can keep an existing expiration. A
-            'warning' says when a requested expiration_time wasn't applied.
+            'warning' says when a requested expiration_time wasn't applied. An entry
+            with a field not listed above fails, and grants nothing.
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
 
         _VALID_TYPES = ("user", "group", "domain", "anyone")
         _VALID_ROLES = ("reader", "commenter", "writer")
+        _VALID_KEYS = ("type", "role", "email_address", "domain", "expiration_time")
 
         total = len(permissions)
         completed = [0]
@@ -360,9 +376,9 @@ def register(tool):
                 role = perm.get("role", "reader")
                 email_address = perm.get("email_address")
                 domain = perm.get("domain")
-                # Read as a misspelled expiration_time: ignoring it would grant
-                # permanent access where the caller asked for temporary.
-                misspelled = [k for k in perm if "expir" in k.lower() and k != "expiration_time"]
+                # Refused, not ignored: it may be a limit on the access the caller
+                # asked for (`valid_until`), and the share would be permanent.
+                unknown = [k for k in perm if k not in _VALID_KEYS]
 
                 if perm_type not in _VALID_TYPES:
                     item_result = {
@@ -390,12 +406,13 @@ def register(tool):
                         "entry": perm,
                         "error": "'domain' required for type='domain'",
                     }
-                elif misspelled:
+                elif unknown:
                     item_result = {
                         "_kind": "failure",
                         "entry": perm,
-                        "error": f"Unknown field '{misspelled[0]}'. Use 'expiration_time' "
-                        "to make a share temporary.",
+                        "error": f"Unknown field(s) {', '.join(map(repr, unknown))}. Valid "
+                        f"fields: {', '.join(_VALID_KEYS)}. Use 'expiration_time' to make "
+                        "a share temporary.",
                     }
                 else:
                     body: dict[str, str] = {"type": perm_type, "role": role}
@@ -428,15 +445,21 @@ def register(tool):
                         "permissionId": api_result.get("id"),
                     }
                     granted_expiration = api_result.get("expirationTime")
-                    if granted_expiration:
+                    if granted_expiration or expiration_time is not None:
                         entry["expiration_time"] = granted_expiration
-                    elif expiration_time is not None:
-                        entry["expiration_time"] = None
+                    if expiration_time is not None and not (
+                        granted_expiration and _same_instant(expiration_time, granted_expiration)
+                    ):
+                        actual = (
+                            f"expires at {granted_expiration}"
+                            if granted_expiration
+                            else "does not expire"
+                        )
                         entry["warning"] = (
-                            "expiration_time was not applied: this access does not "
-                            f"expire. {email_address} already had access, and sharing "
-                            "never lowers it. Use update_permission with this "
-                            "permissionId to set the role and expiration."
+                            f"expiration_time was not applied: this access {actual}. "
+                            f"{email_address} already had access, and sharing never "
+                            "lowers it. Use update_permission with this permissionId "
+                            "to set the role and expiration."
                         )
                     if email_address:
                         entry["email_address"] = email_address
