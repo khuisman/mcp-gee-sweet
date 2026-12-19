@@ -825,6 +825,8 @@ Both entries in successes; progress notifications aren't visible in this client.
 
 **Teardown:** `remove_permission`.
 
+**Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, `mcp-gee-sweet-sky` at 91a84916** — Shared Drive and My Drive spreadsheets: each share returned `writer` with the requested `expiration_time` and no `warning`; `list_permissions` showed the same permission ID and expiration on both.
+
 ---
 
 ### TC-D338: `update_permission` sets an expiration, and a role change keeps it (#1059)
@@ -840,6 +842,8 @@ Both entries in successes; progress notifications aren't visible in this client.
 - Step 2 returns `role: "commenter"` and the same `expiration_time`
 
 **Teardown:** `remove_permission`.
+
+**Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, `mcp-gee-sweet-sky` at 91a84916** — Shared Drive spreadsheet: step 1 returned `reader` with the requested expiration, step 2 `commenter` with the same one. Values read from the tool's results.
 
 ---
 
@@ -857,6 +861,8 @@ Both entries in successes; progress notifications aren't visible in this client.
 - `list_permissions` shows `writer` with `expiration_time: null`
 
 **Teardown:** `remove_permission`.
+
+**Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, `mcp-gee-sweet-sky` at 91a84916** — My Drive spreadsheet: `role: writer`, `expiration_time: null` and the warning; `list_permissions` showed a permanent `writer`. Following the warning (`update_permission` to `reader` with the expiration) worked. An existing access that already expires is TC-D341.
 
 ---
 
@@ -876,5 +882,26 @@ Both entries in successes; progress notifications aren't visible in this client.
 - Step 3: a success with `expiration_time` equal to `{FUTURE}`
 
 **Teardown:** `remove_permission` on the folder; trash both items.
+
+**Result (2026-12-19) ✅ PASS — PR #1940 round 1, OAuth, `mcp-gee-sweet-sky` at 91a84916** — step 1: four failures with the expected errors, no new entry in `list_permissions`; step 2 refused; step 3 granted `reader` with the expiration.
+
+---
+
+### TC-D341: A temporary share never silently lasts longer than asked (#1059)
+
+**Approval:** as TC-D337. Use a throwaway spreadsheet, every call with `send_notification=False`. `{SOONER}` is an RFC 3339 time before `{FUTURE}`, both in the future.
+
+**Prompt**
+> 1. `share_file({SPREADSHEET_ID}, ...)` with `{TEST_PERMISSION_EMAIL}` as `writer`, `expiration_time: "{FUTURE}"`
+> 2. The same address as `reader`, `expiration_time: "{SOONER}"`
+> 3. `remove_permission`, then the same address as `reader` with a key the tool doesn't know, `"valid_until": "{FUTURE}"`
+
+**Checks**
+- Step 2: Drive keeps `writer` and `{FUTURE}`; the entry reports both, with a `warning` that the requested expiration was not applied
+- Step 3: in `failures`, naming the unknown field, and `list_permissions` shows no new entry
+
+**Teardown:** `remove_permission`; trash the spreadsheet.
+
+**Result (2026-12-19) ❌ FAIL — PR #1940 round 1, OAuth, `mcp-gee-sweet-sky` at 91a84916** — Shared Drive spreadsheet. Step 2: the success entry had `writer` and the later expiration, with no `warning`. Step 3: a success with no `warning` and no expiration, so the grant was permanent.
 
 ---
