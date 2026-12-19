@@ -9260,3 +9260,23 @@ Docs reads `tabId: ""` as no tab and edits the first tab, so a blank `tab_id` mu
 **Cleanup:** `delete_file` `{DOC}`
 
 **Result (2026-12-16) ✅ PASS — Sky, PR #1916 round 2 (`fea129fa`).** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, doc in the Shared Drive. Steps 1–5 each raised a validation error naming `tab_id` (`parent_tab_id` in step 4) and pattern `\S`. Step 6: Markdown `Alpha needle\n\n`, two tabs. Then `insert_doc_text(tab_id={SECOND})` still wrote to `Second` only.
+
+### TC-DOC322: `find_in_doc` queued behind two searches that hit the time limit still runs (#1941)
+
+At most two regex searches run at once. A search stopped at the 5-second limit holds its slot slightly longer, while its process is killed. Before the fix, the queued search gave up after exactly 5 seconds and returned the "could not start" error just before a slot freed.
+
+**Setup**
+1. `create_doc(title="TC-DOC322", folder_id={FOLDER_ID}, content="<p>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</p><p>Contact: test@example.com</p>")` (60 `a`s) → `{DOC_ID}`
+
+**Steps**
+1. In one message, in this order, so they run concurrently: `find_in_doc(doc_id={DOC_ID}, query="(a+)+b", regex=True)`, `find_in_doc(doc_id={DOC_ID}, query="(a+)+c", regex=True)`, and `find_in_doc(doc_id={DOC_ID}, query="[\w.]+@[\w.]+", regex=True)`
+
+**Checks**
+- The first two calls each return `{"error": "The regex search took longer than 5 seconds and was stopped. ..."}`
+- The third returns exactly 1 match, `matched_text` `test@example.com`, and no "could not start" error
+- The third was really queued: it returned only once one of the first two was stopped (by the server's access log, or the client's own call timestamps). If it returned at once, it got a slot before the other two, so repeat step 1
+- The margin itself only shows when the third starts waiting within a few hundredths of a second of the other two. A client that sends the calls a second apart makes the third wait about 4 seconds, which passed before the fix too. Then also start the three calls together from a script, the third as soon as both slots are taken, and say so in the Result
+
+**Cleanup:** `delete_file` the doc
+
+**Result (2026-12-19) ✅ PASS — Kit, PR #1944 round 1 (`4aeae1e6`).** Live on `mcp-gee-sweet-kit` after `/mcp reconnect`, Shared Drive default folder. The first two calls returned the "took longer than 5 seconds" error; the third returned one match, `test@example.com`. The client sent the calls about a second apart, so the third waited only about 3.8 s (returned 0.07 s after the first was stopped), which doesn't test the margin. So a script on this branch's code (in-process MCP client, same doc, OAuth) started a queued search as soon as both slots were taken: at the new 6 s wait it succeeded in 3 of 3 trials, after 5.01–5.08 s; with the wait set back to 5 s it failed in 1 of 2 with "could not start" at 5.001 s. `pgrep` listed no `regex_search.py` process afterward. Doc trashed.
