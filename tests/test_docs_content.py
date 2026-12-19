@@ -7162,6 +7162,39 @@ class TestFindInDoc:
         await asyncio.gather(*holders)
         assert [r["matched_text"] for r in results] == ["needle"]
 
+    async def test_a_search_queued_behind_two_that_hit_the_time_limit_still_runs(self, monkeypatch):
+        # #1941: a search stopped at its limit holds its slot a little longer, while
+        # the child is killed, so a wait equal to the limit gave up just too soon.
+        # The limit is shortened here; the wait keeps its real margin over it.
+        margin = content_module._SEARCH_SLOT_WAIT_SECONDS - regex_search.REGEX_TIMEOUT_SECONDS
+        monkeypatch.setattr(regex_search, "REGEX_TIMEOUT_SECONDS", 1.0)
+        monkeypatch.setattr(content_module, "_SEARCH_SLOT_WAIT_SECONDS", 1.0 + margin)
+        real_search = regex_search.search_regex
+
+        def search(query, *args):
+            # The queued search isn't run for real: a slow child start on a loaded
+            # machine could pass the shortened limit.
+            return [(0, 0, 1)] if query == "queued" else real_search(query, *args)
+
+        monkeypatch.setattr(content_module, "search_regex", search)
+        doc, _ = _build_doc_body([["a" * 60 + "\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+        find = _docs_tools["find_in_doc"]
+        limiter = content_module._regex_limiter()
+
+        holders = [
+            asyncio.create_task(find(doc_id="doc1", query="(a+)+b", regex=True, ctx=ctx))
+            for _ in range(content_module._MAX_REGEX_SEARCHES)
+        ]
+        while limiter.available_tokens:
+            await asyncio.sleep(0)
+        results = await find(doc_id="doc1", query="queued", regex=True, ctx=ctx)
+        stopped = await asyncio.gather(*holders)
+
+        assert all("took longer than 1 seconds" in r["error"] for r in stopped)
+        assert isinstance(results, list), results
+        assert [r["matched_text"] for r in results] == ["a"]
+
     async def test_literal_search_stops_reading_at_max_results(self, monkeypatch):
         read = []
 
