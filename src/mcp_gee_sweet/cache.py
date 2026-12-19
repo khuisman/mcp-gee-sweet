@@ -375,7 +375,10 @@ def _file_reads_corrupt(db_path: str) -> bool:
     for suffix in _SIDECARS:
         try:
             _check_own_file(db_path + suffix)
-        except _CacheFileRefused:
+        except OSError:
+            # _CacheFileRefused, and a path that can't even be lstat'd now —
+            # a parent turned into a regular file, a permission change: either
+            # way it isn't this process's to delete (#1933).
             return False
     try:
         conn = sqlite3.connect(_read_only_uri(db_path), uri=True)
@@ -461,8 +464,25 @@ def _open(db_path: str) -> sqlite3.Connection:
                         db_path,
                     )
                 else:
-                    with contextlib.suppress(OSError):
+                    try:
                         os.remove(db_path)
+                    except FileNotFoundError:
+                        # Another process deleted the corrupt file first;
+                        # carry on as if the remove had succeeded.
+                        pass
+                    except OSError as remove_exc:
+                        # e.g. Windows, where a file another process holds
+                        # open can't be deleted: what's still at the path is
+                        # the corrupt file, not a fresh recreation of it, and
+                        # its sidecars belong with it (#1933).
+                        logger.warning(
+                            "Cache file corrupt (%s) but could not be deleted "
+                            "(%s), leaving it and its sidecars alone: %s",
+                            exc,
+                            remove_exc,
+                            db_path,
+                        )
+                        return _connect(":memory:")
                     if _file_identity(db_path) is not None:
                         # Another process already put a fresh DB where the
                         # corrupt one was; its sidecars belong to that file,
@@ -500,8 +520,8 @@ def _open(db_path: str) -> sqlite3.Connection:
                         )
             else:
                 logger.warning(
-                    "Cache open failed (%s), the file passes quick_check, not deleting it, "
-                    "falling back to :memory:",
+                    "Cache open failed (%s), the corruption check doesn't read the file "
+                    "as corrupt, not deleting it, falling back to :memory:",
                     exc,
                 )
     return _connect(":memory:")
