@@ -9446,3 +9446,5 @@ At most two regex searches run at once. A search stopped at the 5-second limit h
 - Step 5: no `font_family` "Courier New" under `NORMAL_TEXT`
 
 **Cleanup:** `delete_file` `{DOC}`
+
+**Result (2026-12-19) ✅ PASS — PR #1945 round 4 (`65b61614`), Sky.** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, docs in the Shared Drive, step 5 in a doc of its own. Steps 2 and 3: `- [ ] a`, `- [x] done`, `- [ ] c`. Step 4: `1. a`, `2. [x] done`, `3. c`. Step 5: theme `{}`. Also checked: the mark restyled on bold, struck-through, code, nested, quoted, heading and numbered items reads back the same.
