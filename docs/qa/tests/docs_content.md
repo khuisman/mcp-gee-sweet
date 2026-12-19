@@ -1503,6 +1503,8 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — "☑ Done item", "☐ Pending item", "Plain item" (no glyph), all bullets on one listId. (Runs report bold:null here, so the case's note that Docs bolds list runs is stale.)
 
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** Same content through `create_doc` into a throwaway doc, not `{DOC_ID}`. "Done item" is unbulleted `☑`, tab, text; "Pending item" and "Plain item" are list items with no glyph, in different `listId`s. The export returns the three items with their states.
+
 ---
 
 ### TC-DOC42: Markdown fenced code block ⚠️ destructive
@@ -1598,6 +1600,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — create_doc_from_file(tc-d195-create-doc.md, run folder): docId + web_link, no error. Structure: HEADING_1 "QA Test Document"; "bold" bold:true and "italic" italic:true runs; "☑ Task complete"/"☐ Task pending"/"Plain item" bullets on one list; 2×2 table Col A/Col B, one/two. Screenshot (shardA/2026-11-08-tc-doc44.png) shows all of it rendered correctly. Trashed.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — create_doc_from_file(tc-d195-create-doc.md, run folder): docId + web_link, no error. Markdown read-back: H1 "QA Test Document", **bold**/*italic*, task items [x]/[ ] + Plain item, Col A/Col B | one/two table. Browser (shots/tc-doc44-crop.png, URL-verified): heading, bold/italic, ☑/☐ glyphs on bullets, table all render.
+
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** Raw read: HEADING_1, the bold/italic paragraph, unbulleted `☑`, tab, `Task complete`, native checklist item `Task pending`, disc item `Plain item`, the table. Playwright (URL-verified): all of it renders, with the `☑` in the checkbox's column. Trashed.
 
 ---
 
@@ -4557,6 +4561,8 @@ Run 2 (ash).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — (fixture-doc copy) docId matched, web_link, no error. Structure: H1 "QA Test Document", bold "bold"/italic "italic", "☑ Task complete"/"☐ Task pending"/"Plain item" bullets, Col A/Col B table (one/two). get_file_metadata name/parents/web_link identical before and after.
 
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** Run on a throwaway doc, not `{DOC_ID}`. Same `docId`, `web_link`, no `error`. The raw paragraphs match TC-DOC44's doc from the same file. `name`, `parents` and `web_link` are the same before and after.
+
 ### TC-DOC169: `update_doc_from_file` with a local .html file ⚠️ destructive
 **Prompt**
 > "Update Google Doc {DOC_ID} from the file <repo-root>/docs/qa/fixtures/tc-d196-create-doc.html"
@@ -7257,6 +7263,8 @@ Run in an isolated service-account sandbox on a Shared Drive, HTML fixture only 
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Markdown doc: `a`/`b` one bullet list; `1. a`/`2. b` one DECIMAL list; quoted list one list with borderLeft on both; `a`/`a1`/`b` one list at levels 0,1,0; `☑ done`/`☐ todo`; tight `t1`/`t2` one list. The only empty paragraphs are the five `---` rules and the final one; item text `a\n`, `b\n` clean. HTML doc: `a`/`b` one list, no stray whitespace; `styled` is SUBTITLE with no bullet (indented 36pt under the list, the #1414 behaviour); only the final empty paragraph.
 
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** Every check matched in the raw read: one `listId` per group, the quoted list with its left border, `a`/`a1`/`b` at levels 0/1/0, unbulleted `☑`, tab, `done`, and `todo` at a `GLYPH_TYPE_UNSPECIFIED` level with no glyph. The only empty paragraphs are the five separators and the final one. In the HTML doc, `styled` is an unbulleted `SUBTITLE`. Trashed.
+
 ---
 
 ## Conversion before the replace (#1240)
@@ -8153,6 +8161,8 @@ One doc with K1–K4 and K6. `get_doc_structure`: K1 `x\vy\vz\n`. K2 one bullet,
 
 Step 2 matches K1 (`x`/`y`/`z`). Step 3: `☐ details`, one bulleted paragraph, the same as the control. Step 4: `html_to_ast` on K7 and K8 from `git archive` exports of f1feeea7 (the #1470 merge) and its first parent gives identical output. Playwright (URL-verified, tc-doc268.png): K1 and K2 each read on three lines.
 
+**Result (2026-12-18) ⚠️ PARTIAL — PR #1945 round 1 (`84705cce`), Sky.** Step 3 only, the one step this PR changes, with `create_doc` in place of `write_doc_content`: one native checklist item `details`, the same shape as the control, with no empty first line. Steps 1, 2 and 4 not run. Trashed.
+
 ### TC-DOC269: An NBSP or tab in a heading is dropped from its GitHub anchor, not turned into a hyphen (#1460) ⚠️ destructive
 
 **Purpose:** the GitHub anchor scheme keeps literal spaces and hyphens and strips github-slugger's character set (punctuation, symbols and every separator or control character, since #1545). Non-space whitespace (a tab, an NBSP, a `<br>` break's `"\v"`) is in that set, so it's now stripped with no separator instead of becoming a hyphen, and each literal space turns into a hyphen. The in-doc link resolver and `export_revision`'s heading-link slugs both use the rule.
@@ -8719,6 +8729,8 @@ Raw read: C1 bullets `c\n`, `d\n`. C2 bullets `c\n`, `d\n`. C3 one bullet `text\
 - C5: a whitespace-only paragraph (`'  '`) stays between `before` and `after`.
 
 Playwright (URL-verified, tc-doc297.png): no empty bullet in any group.
+
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** Step 1's content passed straight to `create_doc`. C1 and C2 `c`, `d`; C3 `text`; C4 an empty native checklist item, then unbulleted `☑` and a tab; R1 and R2 `a`, `b`. C5: a whitespace-only paragraph stays between `before` and `after`. Playwright (URL-verified): no empty bullet in any group of step 1's doc. Trashed.
 
 ### TC-DOC298: Text after a hidden element keeps its own edges, and a second comment doesn't bring back the padding (#1710) ⚠️ destructive
 
@@ -9303,3 +9315,5 @@ Docs reads `tabId: ""` as no tab and edits the first tab, so a blank `tab_id` mu
 - Step 7: "open one" is still a checkbox item, not a numbered one, and reads `- [ ]`, since remaking a checklist unchecks it (`docs/known-limitations.md`)
 
 **Cleanup:** `delete_file` `{DOC}`
+
+**Result (2026-12-18) ✅ PASS — PR #1945 round 1 (`84705cce`), Sky.** `mcp-gee-sweet-sky` (OAuth) after `/mcp reconnect`, doc in the Shared Drive. Step 2 returned every item with its state, numbered 1 to 3, and no `checkbox_note`. Step 3 (Playwright, URL-verified): one empty box per open bullet task, `☑` in the same column with its text lined up, a bullet on "plain", numbers 2 and 3. After the clicks, step 4 changed only "open one" and "sub open" to `- [x]`. Steps 6 and 7 as expected. The PR's send-backs this round are shapes this case doesn't cover: see the PR comment.
