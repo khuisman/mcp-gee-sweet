@@ -716,7 +716,7 @@ Queued after _ankylosaurus_ (maintainer, 2026-10-24): everyday things you reach 
 - [x] Remove the tools, aliases and parameters deprecated in ankylosaurus, under #1209's one-release policy. Added 2026-11-25 on the maintainer's go-ahead ([#1621](https://github.com/khuisman/mcp-gee-sweet/issues/1621)) (PR #1881)
 - [x] Add a tool to set (and read back) Google Docs table column widths — `tableColumnProperties` isn't reachable through any tool today ([#809](https://github.com/khuisman/mcp-gee-sweet/issues/809)) (PR #1939)
 - [x] Optional expiration on sharing tools. Lane A, after #1616 ([#1059](https://github.com/khuisman/mcp-gee-sweet/issues/1059)) (PR #1940)
-- [ ] Markdown task lists as native Docs checkboxes (`BULLET_CHECKBOX`) instead of a disc bullet plus a glyph. First check live whether the API can set the checked state. #1719 closed into it as a duplicate (2026-12-07) ([#1280](https://github.com/khuisman/mcp-gee-sweet/issues/1280))
+- [x] Markdown task lists as native Docs checkboxes (`BULLET_CHECKBOX`) instead of a disc bullet plus a glyph. First check live whether the API can set the checked state. #1719 closed into it as a duplicate (2026-12-07) ([#1280](https://github.com/khuisman/mcp-gee-sweet/issues/1280)) (PR #1945)
 
 **Fill (locked 2026-12-07)**
 
