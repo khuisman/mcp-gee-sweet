@@ -1573,7 +1573,7 @@
 <li>For a smoke run: add "Only run the smoke suite cases listed in <code>docs/qa/runs/README.md</code>."</li>
 <li>For a domain run: add "Only run <code>tests/&lt;domain&gt;.md</code>."</li>
 <li>For full regression: paste the prompt as-is.</li>
-<li>Save results to <code>docs/qa/results/&lt;YYYY-MM-DD&gt;.md</code>.</li>
+<li>Save results to <code>docs/qa/results/&lt;YYYY-MM-DD&gt;.md</code>. A release pass run in shards compiles them with <code>scripts/qa_compile_results.py</code> (<code>docs/qa/run.md</code> §"Compiling results").</li>
 <li>Fill in the run file for this release and check off each suite when it passes.</li>
 </ol>
 <hr />
@@ -1736,6 +1736,140 @@
 </tbody>
 </table>
 <p><strong>Follow-up issues filed for genuine gaps:</strong> #485 (<code>upload_local_folder</code>), #486 (<code>download_file</code>), #487 (<code>download_folder</code> params), #488 (<code>sync_folder</code> invalid direction — also a possible validation gap, <code>decision-needed</code>), #489 (<code>list_drives</code> pagination), #490 (<code>search_spreadsheets</code> error path), #491 (<code>find_free_slots</code> multi-calendar), #494 (<code>list_shared_with_me</code> mime_type escaping), #495 (<code>upload_local_file</code> no-skip duplicate path).</p>
+<hr />
+<h2 id="release-qa-spend">Release-QA spend<a class="headerlink" href="#release-qa-spend" title="Permanent link">&para;</a></h2>
+<p>What each release pass used, so the next one can be sized before it starts (#1068). <code>scripts/qa_spend.py</code> reads the numbers from the shards' transcripts. They cover the shards only, not Aziz's own session.</p>
+<table>
+<thead>
+<tr>
+<th>Release</th>
+<th>Tier</th>
+<th>Cases</th>
+<th>Shards</th>
+<th>New tokens</th>
+<th>Cache reads</th>
+<th>Largest shard (new tokens)</th>
+<th>Budget events</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v0.9.2</td>
+<td>Full Regression</td>
+<td>954</td>
+<td>10</td>
+<td>3.1M</td>
+<td>379M</td>
+<td>660k</td>
+<td>Split into two runs; all five run-2 shards hit the session limit at once</td>
+</tr>
+<tr>
+<td>v0.9.3</td>
+<td>Smoke + domains</td>
+<td>239, then 36 re-checks</td>
+<td>6</td>
+<td>1.7M</td>
+<td>165M</td>
+<td>432k</td>
+<td>None</td>
+</tr>
+<tr>
+<td>v0.9.6</td>
+<td>Full Regression with Markdown</td>
+<td>1,056, then 28 re-run</td>
+<td>47</td>
+<td>18.0M</td>
+<td>1,055M</td>
+<td>2.2M</td>
+<td>Waited for a reset before starting; stopped overnight by a full disk</td>
+</tr>
+<tr>
+<td>v0.9.7</td>
+<td>Full Regression with Markdown</td>
+<td>1,194</td>
+<td>27</td>
+<td>17.6M</td>
+<td>968M</td>
+<td>1.7M</td>
+<td>Five shards hit the 5-hour limit and waited about 3.5 hours</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>New tokens</strong> are input, cache writes and output: what the shards added. <strong>Cache reads</strong> are the context read again on every turn. They're billed at a lower rate, and how each counts toward a session limit isn't known, so both are recorded.</li>
+<li>The v0.9.2 and v0.9.3 transcripts logged almost no output tokens, so their new-token figures are somewhat low.</li>
+<li><strong>Wall time isn't in the table</strong>: it's mostly waiting for resets, sign-ins and the browser. A shard that wasn't interrupted took 10 to 85 minutes; Markdown shards took 70 to 180.</li>
+</ul>
+<p><strong>Token figures in older run and results files aren't spend.</strong> Up to v0.9.7 they were copied from <code>subagent_tokens</code> in each shard's completion message. Checked against the v0.9.7 transcripts, that's the size of the shard's context at its last stop, so "about 3.5M" (v0.9.2) and "about 15M" (v0.9.6) are sums of context sizes. For a resumed shard it still covers the earlier work that's in its context, but it drops when the context is compacted (one v0.9.7 shard went from 348k to 186k between two stops). <code>tool_uses</code> and the duration beside it restart at each <code>SendMessage</code> resume. The table above replaces those totals.</p>
+<h3 id="sizing-a-pass">Sizing a pass<a class="headerlink" href="#sizing-a-pass" title="Permanent link">&para;</a></h3>
+<p>New tokens per case, from the two passes with complete figures. They include each shard's startup, re-runs and interruptions.</p>
+<table>
+<thead>
+<tr>
+<th>Domain</th>
+<th>v0.9.6</th>
+<th>v0.9.7</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sheets (read, write, charts, mgmt)</td>
+<td>3.6k</td>
+<td>4.3k</td>
+</tr>
+<tr>
+<td>Calendar</td>
+<td>3.6k</td>
+<td>4.4k</td>
+</tr>
+<tr>
+<td>Drive files, sharing, activity, comments</td>
+<td>4.7k</td>
+<td>5.8k</td>
+</tr>
+<tr>
+<td>Drive transfer</td>
+<td>7.7k</td>
+<td>7.8k</td>
+</tr>
+<tr>
+<td>Gmail</td>
+<td>9.0k</td>
+<td>9.5k</td>
+</tr>
+<tr>
+<td>Docs content</td>
+<td>8.9k</td>
+<td>10.9k</td>
+</tr>
+<tr>
+<td>Docs style</td>
+<td>9.8k</td>
+<td>14k</td>
+</tr>
+<tr>
+<td>Docs tables and layout</td>
+<td>13k</td>
+<td>12k</td>
+</tr>
+<tr>
+<td>Infra</td>
+<td>7.1k</td>
+<td>20k (with other shards' deferred cases)</td>
+</tr>
+<tr>
+<td><code>docs_markdown.md</code> (every entry point, two runs)</td>
+<td>138k</td>
+<td>122k</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The Markdown suite is about 40% of a full pass</strong>, for 5% of its cases. Budget it separately.</li>
+<li><strong>A Full Regression with Markdown is about 18M new tokens and has never fitted in one 5-hour session.</strong> Plan at least two runs, with the Markdown suite in its own.</li>
+<li><strong>Cases per shard:</strong> a v0.9.7 shard started at about 125k tokens of context, before its first case, and was compacted at about 367k, as 15 of 27 were. Compaction can cost a shard the detail of its earlier cases. These ran without one: 112 Sheets cases, 87 Calendar cases, 21 Docs table and layout cases. These didn't: 84 or 85 Docs content cases, 48 Docs style, 135 Drive transfer, 147 Sheets mgmt, 160 Drive files and sharing. So aim for about 100 Sheets or Calendar cases per shard, 70 Drive, 40 Docs content, and 20 Docs style or tables.</li>
+<li><strong>Don't leave a shard idle mid-run.</strong> v0.9.6's most expensive shard waited overnight on a lapsed sign-in and wrote 2.1M tokens to cache for a context of about 510k.</li>
+</ul>
 <hr />
 <h2 id="release-gate">Release gate<a class="headerlink" href="#release-gate" title="Permanent link">&para;</a></h2>
 <p>A completed <code>docs/qa/runs/vX.Y.Z.md</code> — with all required suites checked off and a results file linked — is required before tagging a stable release.</p>

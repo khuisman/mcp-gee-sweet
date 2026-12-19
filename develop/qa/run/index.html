@@ -1307,6 +1307,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#compiling-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compiling results
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#results-location" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2075,6 +2086,31 @@
 <a id="__codelineno-2-121" name="__codelineno-2-121" href="#__codelineno-2-121"></a>
 <a id="__codelineno-2-122" name="__codelineno-2-122" href="#__codelineno-2-122"></a>If resuming: read the partial results file I specify, identify the last completed TC, and continue from the next one. Re-confirm fixture IDs from `.env` and re-verify fixture state before continuing.
 </code></pre></div>
+<hr />
+<h2 id="compiling-results">Compiling results<a class="headerlink" href="#compiling-results" title="Permanent link">&para;</a></h2>
+<p>How a release pass's shard reports get into <code>docs/qa/tests/*.md</code>. <code>scripts/qa_compile_results.py</code> does it; its docstring has the full rules. Only Aziz runs it (<code>aziz.md</code> step 10).</p>
+<p><strong>What a shard writes</strong> (copy this into the shared shard rules, with <code>&lt;tag&gt;</code> filled in, e.g. <code>velociraptor release pass</code>):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>## &lt;TC-ID&gt;: &lt;the case&#39;s title, copied from its heading&gt;
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>**Result (&lt;YYYY-MM-DD&gt;) ✅ PASS|❌ FAIL|⚠️ PARTIAL|⏭️ SKIP|⏳ pending — &lt;tag&gt;, shard &lt;X&gt; on `&lt;prefix&gt;`** — &lt;what was observed&gt;
+</code></pre></div>
+<ul>
+<li>The tag goes on the first line of every result, a SKIP included.</li>
+<li>Copy the title, don't paraphrase it: some IDs are used by two cases, and the title decides which one gets the result.</li>
+<li>Write every ID in full when one result covers several cases: <code>## TC-S27 / TC-S28: ...</code>.</li>
+<li>Put notes that aren't a case's result (stale wording, cleanup, side findings) under their own heading. They stay out of the test files.</li>
+<li>No Drive or calendar IDs and no home-directory paths in a result. Use a placeholder such as <code>&lt;doc&gt;</code>.</li>
+</ul>
+<p><strong>Compiling</strong>, once every shard has reported, on test files that don't have this pass's results yet:</p>
+<ol>
+<li>Dry run, with every report in one command: <code>uv run python scripts/qa_compile_results.py &lt;report.md&gt; [&lt;report.md&gt; ...] --date &lt;YYYY-MM-DD&gt; --tag "&lt;tag&gt;" --dry-run</code>. Add <code>--full</code> when every file the reports touch was run in full: a case no shard reported then gets a <code>pending</code> entry. Without it, such cases are only printed.</li>
+<li>If it lists problems, nothing was written. Fix the reports and repeat. Don't change what a report says was observed.</li>
+<li>Read what it prints: cases not reported, cases with more than one result, and headings left out. A finding left out this way still needs a home (an issue or the run file). After step 4, read the diff for shard notes that weren't under their own heading.</li>
+<li>Run it without <code>--dry-run</code>, then run the same command again. The second run must add 0 entries.</li>
+<li><code>git diff --numstat -- docs/qa/tests</code> must show 0 in its second column (deleted lines).</li>
+</ol>
+<p>To compile again after a report changes or a case is re-checked, put the test files back to how they were before this pass's first compile, then compile from every report at once, the new one included. While the results are uncommitted and are the only change there, that's <code>git restore docs/qa/tests</code>. Once they're committed, it's <code>git restore --source=&lt;the commit before the first compile commit&gt; docs/qa/tests</code>. If anything else has changed those files since that commit (<code>git log &lt;that commit&gt;..HEAD -- docs/qa/tests</code>), stop and ask the user: the restore would drop it.</p>
+<p>The summary table it prints goes into <code>docs/qa/results/&lt;YYYY-MM-DD&gt;.md</code>. It counts entries, so a case with two kept results counts twice; say so there if any do.</p>
+<p>A one-line note per case is enough for a small run: write a spec file instead of reports (format in the script's docstring; <code>docs/qa/results/2026-10-17-spec.txt</code> is one).</p>
 <hr />
 <h2 id="results-location">Results location<a class="headerlink" href="#results-location" title="Permanent link">&para;</a></h2>
 <p>Reports are saved to <code>docs/qa/results/</code>. Files named <code>YYYY-MM-DD.md</code> are completed runs; files named <code>YYYY-MM-DD-partial.md</code> are interrupted runs.</p>

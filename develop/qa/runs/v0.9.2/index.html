@@ -1596,7 +1596,8 @@
 <p><strong>Write authorization (run 1 → run 2).</strong> In run 1 the auto-mode classifier denied writes to the shared fixtures ("Modify Shared Resources") and Gmail actions ("External System Writes"). Writes inside a shard's own new folder went through. Allow rules don't override the classifier. At ~13:58 PT the user gave an explicit scoped approval in the Aziz session for writes to the fixture spreadsheet, doc and calendar, throwaway Shared Drive files, and Gmail sends, drafts and label changes to QA plus-addresses. Each run-2 shard prompt quotes that approval and does one write first. Aziz then restored <code>Sales!B1:D1</code> to Q1/Q2/Q3 via <code>mcp-gee-sweet-oauth</code> <code>update_cells</code>; the read-back showed all 6 rows at seed state.</p>
 <hr />
 <h2 id="resource-usage">Resource usage<a class="headerlink" href="#resource-usage" title="Permanent link">&para;</a></h2>
-<p>The first release pass to record spend, at the user's request, so later passes can be sized ahead of time. Token figures are the harness's per-agent <code>subagent_tokens</code> at each shard's final stop. For a shard resumed after the rate limit, the figure may cover only the resumed segment (an interpretation, not confirmed); <code>tool uses</code> is reported alongside to show which.</p>
+<p><em>These token figures are context sizes, not spend. See <a href="../#release-qa-spend"><code>README.md</code></a> for this pass's spend (corrected 2026-12-18).</em></p>
+<p>The first release pass to record spend, at the user's request, so later passes can be sized ahead of time. Token figures are the harness's per-agent <code>subagent_tokens</code> at each shard's final stop. For a shard resumed after the rate limit, <code>tool uses</code> and the wall time cover only the resumed segment.</p>
 <table>
 <thead>
 <tr>
@@ -1653,7 +1654,7 @@
 <td>350,268</td>
 <td>11</td>
 <td>~2 min (after resume)</td>
-<td>resumed; the figure likely covers only the resumed segment</td>
+<td>resumed</td>
 </tr>
 <tr>
 <td>2</td>
@@ -1662,7 +1663,7 @@
 <td>235,923</td>
 <td>27</td>
 <td>~2 min (after resume)</td>
-<td>resumed; the figure likely covers only the resumed segment</td>
+<td>resumed</td>
 </tr>
 <tr>
 <td>2</td>
