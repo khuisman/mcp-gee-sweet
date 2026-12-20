@@ -2235,6 +2235,8 @@ Rerun after merging `develop` and the GHSA-mpw3 branch in. Same driver, all 8 st
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M (scratch HOME, `umask 022`, stdio server via the worktree venv's python, SA in place instead of OAuth)** — 1: `import mcp_gee_sweet.server` with the scratch HOME created nothing under it. 2: `D` (`<home>/Library/Caches/mcp-gee-sweet`) `drwx------`, `cache.db` `-rw-------` (no -wal/-shm left). 3: after `chmod 755 D` and one call, `D` is `drwx------` again. 4: no `/tmp/mcp_gee_sweet.db` existed; created at `0644`, after one call it is `-rw-------` and still exists (then deleted). 5: `D` a symlink to an empty dir → log `Cache file not usable (<D> isn't a directory), falling back to :memory:`; both calls succeeded; target dir still empty. 6: explicit `CACHE_DB_PATH` in a `0755` dir with a `0644` file → file `-rw-------`, dir `drwxr-xr-x`. 7: `CACHE_DB_PATH=:memory:` call succeeded; `find -newer` against a reference file touched just before the run printed nothing (the first attempt used step 6's `cache.db` as reference and listed the `explicit` dir, whose mtime step 6's WAL files had bumped after the reference — a script artifact, rerun clean). 8: `upload_local_file` of `D/cache.db` with `LOCAL_FILE_ACCESS=full` → `... is one of this server's own credential, config, cache, or log files and can't be read by a tool`. The other-user case is unit-tested only, per the case.
 
+**Result (2026-12-20) ✅ PASS (step 4 skipped) — PR #1958 QA round 1 (Sky) @ 1ed5f50c, macOS, `umask 022`, scratch `HOME`, stdio servers run with the worktree venv's python.** Rerun because the file check before each open was rewritten. 1: import created nothing. 2: `D` `drwx------`, `cache.db` `-rw-------`. 3: after `chmod 755 D` and one call, `drwx------` again. 4: skipped, so as not to touch `/tmp/mcp_gee_sweet.db`. 5: `Cache file not usable (<D> isn't a directory), falling back to :memory:`; both calls succeeded, the target directory stayed empty. 6: file `0644` → `-rw-------`, directory still `drwxr-xr-x`, and the empty file was used (1 row cached). 7: call succeeded, nothing added under the scratch home (compared by directory listing, not `find -newer`). 8: refused by the deny list, nothing uploaded.
+
 ---
 
 ### TC-I65: the first calls after a long idle don't fail on a stale connection (issue #1052)
@@ -3051,6 +3053,8 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Result (2026-12-16) ✅ PASS — PR #1923 QA round 1 (Sky) @ 319e4ff0, fresh stdio server from the worktree, OAuth.** 2: `list_sheets` returned the fixture's three tabs (`Sales`, `Notes & Misc`, `Empty`), not `is_error`; the call took 9.5 s end to end, of which the lock wait was about 5.2 s (`_connect` timed alone against the held file in a fresh interpreter: 5.15 s), the rest server start and auth. 3: `cache.db` still present, `0600`, and `sqlite_master` still lists `t`. 4: `server.log` holds exactly one `Cache open failed (database is locked), another connection holds the file, not retrying or deleting it, falling back to :memory:` line (one cache opened during the call), then `"TOOL list_sheets" 200`; no `deleted and retrying` or `passes quick_check` line.
 
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 1 (Sky) @ 1ed5f50c, macOS, fresh stdio server from the worktree.** The lock was held by the driver process instead of `hold.py`. 2: `list_sheets` returned normally; the call took 10.9 s, with three other test servers starting at the same time, so the lock wait wasn't timed on its own. 3: `cache.db` still holds only table `t`. 4: exactly one `Cache open failed (database is locked), another connection holds the file, not retrying or deleting it, falling back to :memory:` line; no `deleted and retrying` or `passes quick_check`.
+
 ---
 
 ### TC-I88: the bundle's Gmail sending setting reaches the server, and only `direct` sends at once (issue #1397) ⚠️ requires-oauth
@@ -3169,5 +3173,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - 5: no line contains `falling back to :memory:`, `Cache write failed` or `Cache read failed`.
 
 **Cleanup:** delete `<scratch>`.
+
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 1 (Sky) @ 1ed5f50c, macOS, SQLite 3.50.4, with `develop` @ baeb989b as a control.** 1 and 3: normal listings. 2: count 2, with `cache.db-wal` and `cache.db-shm` present. 4: count 3, both sidecars still there. 5: none of the three lines. Control, same script on `develop`'s source: in step 2 both sidecars were gone, and step 4's count stayed at 2, so the write was lost. The send-backs on this PR (a file that is readable but not writable on Windows, and a leftover `.pin-*` file after a kill) are outside this case's steps.
 
 ---
