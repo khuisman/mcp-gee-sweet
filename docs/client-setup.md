@@ -68,6 +68,19 @@ For Claude Code: `claude mcp add --transport sse mcp-gee-sweet http://localhost:
 
 To choose the tools, put `ENABLED_TOOLS=<list>` in that same `.env` file (see [Choosing tools for your client](#choosing-tools-for-your-client)). Compose passes on only the variables `docker-compose.yml` names: `MCP_SERVER_TOKEN`, `ENABLED_TOOLS`, `DRIVE_FOLDER_ID` and `DEBUG_LEVEL`. Any other setting goes in `src/mcp_gee_sweet/.env`, which the container reads through its `./src` mount. `ENABLED_TOOLS` and `DRIVE_FOLDER_ID` work there too, when neither your shell nor the `.env` next to `docker-compose.yml` sets them; an empty `ENABLED_TOOLS=` line counts as setting it. After changing either file, run `make start` (for the `.env` next to `docker-compose.yml`) or `make restart` (for `src/mcp_gee_sweet/.env`), then reconnect your client.
 
+**Credentials.** Compose mounts `service_account.json` from the repo root, so a service account needs nothing more. The image holds no credential files, so a `token.json` or `credentials.json` at the repo root doesn't reach the container. To use OAuth, put both files in `src/mcp_gee_sweet/` and add these lines to `src/mcp_gee_sweet/.env`:
+
+```
+TOKEN_PATH=/app/src/mcp_gee_sweet/token.json
+CREDENTIALS_PATH=/app/src/mcp_gee_sweet/credentials.json
+```
+
+Without them, the server falls back to the service account, which is a different identity with its own Drive access. A server you run from the same clone without Docker reads that `.env` too, so give it its own `TOKEN_PATH` and `CREDENTIALS_PATH` as environment variables.
+
+**Updating.** After pulling a new version, run `make build` before `make start`: `make start` alone reuses the image you already have.
+
+**Don't share or push an image you built this way.** It contains your clone's git history and git config, including unpushed branches and any token in a remote URL.
+
 ## Claude Code — stdio
 
 ```bash

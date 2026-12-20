@@ -1,11 +1,33 @@
-"""Checks on docker-compose.yml's environment block (#1369)."""
+"""Checks on docker-compose.yml's environment block (#1369) and on what .dockerignore keeps
+out of the image it builds (#1948)."""
 
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
 import yaml
 
-_COMPOSE = Path(__file__).resolve().parent.parent / "docker-compose.yml"
+_ROOT = Path(__file__).resolve().parent.parent
+_COMPOSE = _ROOT / "docker-compose.yml"
+
+
+def _patterns(name: str) -> list[str]:
+    lines = (line.strip() for line in (_ROOT / name).read_text().splitlines())
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def _as_dockerignore(pattern: str) -> str:
+    """The .dockerignore spelling of a .gitignore pattern: git matches a pattern with no
+    slash before its end at any depth, Docker only at the root."""
+    pattern = pattern.rstrip("/")
+    return pattern.lstrip("/") if "/" in pattern else f"**/{pattern}"
+
+
+def _covered(wanted: str, excluded: list[str]) -> bool:
+    if wanted in excluded:
+        return True
+    is_name = "/" not in wanted.removeprefix("**/")
+    return is_name and any(fnmatchcase(wanted, p) for p in excluded)
 
 
 @pytest.mark.parametrize("name", ["DRIVE_FOLDER_ID", "ENABLED_TOOLS"])
@@ -16,3 +38,59 @@ def test_passed_through_by_name_only(name):
     service = yaml.safe_load(_COMPOSE.read_text())["services"]["mcp-gee-sweet"]
     entries = [e for e in service["environment"] if e.split("=")[0] == name]
     assert entries == [name]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".env",
+        ".env.bak",
+        ".env.local",
+        ".envrc",
+        "prod.env",
+        "..env.swp",  # Vim's swap file
+        ".token.json.swp",
+        ".mcp.json",
+        ".mcp.json.bak",
+        "..env.sync.123",  # scripts/sync_slot_config.sh's temporary copy
+        ".token.json.sync.123",
+        "client_secret_123.apps.googleusercontent.com.json",  # as Google names the download
+        "credentials.json",
+        "credentials-prod.json",
+        "credentials.json.bak",
+        "prod-credentials.json",
+        "client-secret.json",
+        "service_account.json",
+        "service_account-prod.json",
+        "service_account.json.bak",
+        "service-account.json",
+        "prod-service-account.json",
+        "token.json",
+        "token-work.json",
+        "token.json.bak",
+        "work_token.json",
+    ],
+)
+def test_credentials_stay_out_of_the_image_at_any_depth(name):
+    # Only a pattern starting **/ matches both at the root and below it.
+    any_depth = [p.removeprefix("**/") for p in _patterns(".dockerignore") if p.startswith("**/")]
+    assert any(fnmatchcase(name, p) for p in any_depth)
+
+
+def test_everything_git_ignores_stays_out_of_the_image():
+    # Listed as is or, for a bare name, covered by a wider pattern: **/*token*.json* covers
+    # **/token.json. Not for a path: fnmatch's * also matches a slash, and Docker's doesn't.
+    excluded = _patterns(".dockerignore")
+    assert [
+        w for w in map(_as_dockerignore, _patterns(".gitignore")) if not _covered(w, excluded)
+    ] == []
+
+
+@pytest.mark.parametrize("path", ["secrets/credentials/prod.json", "qa/tokens/a.json"])
+def test_a_wider_name_pattern_does_not_cover_a_path(path):
+    assert not _covered(path, _patterns(".dockerignore"))
+
+
+def test_dockerignore_re_includes_nothing():
+    # A later "!pattern" would put a file back that the checks above see as excluded.
+    assert [p for p in _patterns(".dockerignore") if p.startswith("!")] == []

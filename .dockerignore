@@ -1,5 +1,44 @@
-.venv/
-__pycache__/
-dist/
-.env
-**/.env.template
+# The builder stage, which docker-compose.yml runs, does COPY . ., so any file not listed here
+# ends up in the image (#1948). Everything .gitignore lists has to be listed here too:
+# tests/test_docker_compose.py checks it. Unlike .gitignore, a name with no leading **/
+# matches only at the repo root.
+#
+# .git is not listed, because the build reads the version from it. So an image built from a
+# checkout carries that checkout's whole history and its git config (remote URLs, unpushed
+# branches, stashes): don't share or push one.
+
+# Credentials, with their backup, per-environment and as-downloaded copies. docker-compose.yml
+# mounts service_account.json and ./src, so the container sees only those: OAuth files have to
+# be under src/ (docs/client-setup.md, "SSE - Docker").
+**/*credentials*.json*
+**/*client*secret*.json*
+**/*token*.json*
+**/*service*account*.json*
+**/*.env*
+# Temporary copies: scripts/sync_slot_config.sh's, and Vim's swap files
+**/.*.sync.*
+**/.*.sw?
+
+# Python-generated files
+**/__pycache__
+**/*.py[oc]
+**/build
+**/dist
+**/wheels
+**/*.egg-info
+**/.venv
+
+# Local state and tool artifacts, which can hold secrets or live resource IDs
+**/.mcp.json*
+**/.workspace
+**/.playwright-mcp
+**/logs
+**/timings.log
+**/site
+.claude/mcp-configs/*.json
+.claude/worktrees
+**/.claude/settings.local.json
+docs/qa/fixtures.local.md
+docs/qa/fixtures/**/*.local.md
+docs/qa/screenshots
+docs/qa/results/*-partial.md
