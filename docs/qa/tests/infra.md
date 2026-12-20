@@ -2237,6 +2237,8 @@ Rerun after merging `develop` and the GHSA-mpw3 branch in. Same driver, all 8 st
 
 **Result (2026-12-20) ✅ PASS (step 4 skipped) — PR #1958 QA round 1 (Sky) @ 1ed5f50c, macOS, `umask 022`, scratch `HOME`, stdio servers run with the worktree venv's python.** Rerun because the file check before each open was rewritten. 1: import created nothing. 2: `D` `drwx------`, `cache.db` `-rw-------`. 3: after `chmod 755 D` and one call, `drwx------` again. 4: skipped, so as not to touch `/tmp/mcp_gee_sweet.db`. 5: `Cache file not usable (<D> isn't a directory), falling back to :memory:`; both calls succeeded, the target directory stayed empty. 6: file `0644` → `-rw-------`, directory still `drwxr-xr-x`, and the empty file was used (1 row cached). 7: call succeeded, nothing added under the scratch home (compared by directory listing, not `find -newer`). 8: refused by the deny list, nothing uploaded.
 
+**Result (2026-12-20) ✅ PASS (step 4 skipped) — PR #1958 QA round 2 (Sky) @ 3aa50fa8, same driver as round 1.** Steps 1–3 and 5–8 gave the same results as round 1, including the deny-list refusal in step 8. Step 4 skipped for the same reason.
+
 ---
 
 ### TC-I65: the first calls after a long idle don't fail on a stale connection (issue #1052)
@@ -3055,6 +3057,8 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Result (2026-12-20) ✅ PASS — PR #1958 QA round 1 (Sky) @ 1ed5f50c, macOS, fresh stdio server from the worktree.** The lock was held by the driver process instead of `hold.py`. 2: `list_sheets` returned normally; the call took 10.9 s, with three other test servers starting at the same time, so the lock wait wasn't timed on its own. 3: `cache.db` still holds only table `t`. 4: exactly one `Cache open failed (database is locked), another connection holds the file, not retrying or deleting it, falling back to :memory:` line; no `deleted and retrying` or `passes quick_check`.
 
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 2 (Sky) @ 3aa50fa8, same driver as round 1.** `list_sheets` returned normally, `cache.db` still holds only table `t`, and the log has exactly one `Cache open failed (database is locked) ... falling back to :memory:` line and no delete line.
+
 ---
 
 ### TC-I88: the bundle's Gmail sending setting reaches the server, and only `direct` sends at once (issue #1397) ⚠️ requires-oauth
@@ -3175,5 +3179,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Cleanup:** delete `<scratch>`.
 
 **Result (2026-12-20) ✅ PASS — PR #1958 QA round 1 (Sky) @ 1ed5f50c, macOS, SQLite 3.50.4, with `develop` @ baeb989b as a control.** 1 and 3: normal listings. 2: count 2, with `cache.db-wal` and `cache.db-shm` present. 4: count 3, both sidecars still there. 5: none of the three lines. Control, same script on `develop`'s source: in step 2 both sidecars were gone, and step 4's count stayed at 2, so the write was lost. The send-backs on this PR (a file that is readable but not writable on Windows, and a leftover `.pin-*` file after a kill) are outside this case's steps.
+
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 2 (Sky) @ 3aa50fa8, macOS, SQLite 3.50.4.** 2: count 2, both sidecars present. 4: count 3, both sidecars still there. 5: none of the three lines. The `develop` control lost both sidecars and the later write again. The round's send-back (a leftover `.pin-*` file reached by a hard link or another spelling of its path) is outside this case's steps.
 
 ---
