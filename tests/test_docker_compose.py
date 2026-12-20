@@ -23,6 +23,13 @@ def _as_dockerignore(pattern: str) -> str:
     return pattern.lstrip("/") if "/" in pattern else f"**/{pattern}"
 
 
+def _covered(wanted: str, excluded: list[str]) -> bool:
+    if wanted in excluded:
+        return True
+    is_name = "/" not in wanted.removeprefix("**/")
+    return is_name and any(fnmatchcase(wanted, p) for p in excluded)
+
+
 @pytest.mark.parametrize("name", ["DRIVE_FOLDER_ID", "ENABLED_TOOLS"])
 def test_passed_through_by_name_only(name):
     # By name alone, Compose sets it only when the shell or the .env next to the file
@@ -40,18 +47,28 @@ def test_passed_through_by_name_only(name):
         ".env.bak",
         ".env.local",
         ".envrc",
+        "prod.env",
+        "..env.swp",  # Vim's swap file
+        ".token.json.swp",
+        ".mcp.json",
+        ".mcp.json.bak",
         "..env.sync.123",  # scripts/sync_slot_config.sh's temporary copy
         ".token.json.sync.123",
         "client_secret_123.apps.googleusercontent.com.json",  # as Google names the download
         "credentials.json",
         "credentials-prod.json",
         "credentials.json.bak",
+        "prod-credentials.json",
+        "client-secret.json",
         "service_account.json",
         "service_account-prod.json",
         "service_account.json.bak",
+        "service-account.json",
+        "prod-service-account.json",
         "token.json",
         "token-work.json",
         "token.json.bak",
+        "work_token.json",
     ],
 )
 def test_credentials_stay_out_of_the_image_at_any_depth(name):
@@ -61,10 +78,17 @@ def test_credentials_stay_out_of_the_image_at_any_depth(name):
 
 
 def test_everything_git_ignores_stays_out_of_the_image():
-    # Covered by the same pattern or a wider one: **/token*.json* covers **/token.json.
+    # Listed as is or, for a bare name, covered by a wider pattern: **/*token*.json* covers
+    # **/token.json. Not for a path: fnmatch's * also matches a slash, and Docker's doesn't.
     excluded = _patterns(".dockerignore")
-    wanted = [_as_dockerignore(p) for p in _patterns(".gitignore")]
-    assert [w for w in wanted if not any(w == p or fnmatchcase(w, p) for p in excluded)] == []
+    assert [
+        w for w in map(_as_dockerignore, _patterns(".gitignore")) if not _covered(w, excluded)
+    ] == []
+
+
+@pytest.mark.parametrize("path", ["secrets/credentials/prod.json", "qa/tokens/a.json"])
+def test_a_wider_name_pattern_does_not_cover_a_path(path):
+    assert not _covered(path, _patterns(".dockerignore"))
 
 
 def test_dockerignore_re_includes_nothing():

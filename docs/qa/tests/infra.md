@@ -3107,11 +3107,11 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - `<scratch>`: a new clone of the head under test, outside the worktree. Clone it (`git clone`), don't copy the worktree: the build reads `.git` for the version, and a worktree's `.git` is only a pointer file.
 - Port 47000 free: don't stop a container you didn't start.
 - In `<scratch>`, create these files with dummy contents, never real credentials: `service_account.json` (`{}`), `credentials.json`, `token.json`, `.mcp.json`, `src/mcp_gee_sweet/.env` (`ENABLED_TOOLS=calendar`), `.claude/settings.local.json`, `.claude/worktrees/x/service_account.json`, `.claude/worktrees/x/src/mcp_gee_sweet/.env`, `.workspace/x.json`, `logs/x.log`, and `.env` (`MCP_SERVER_TOKEN=dummy-token`).
-- Also create these copies, as dummies too: `.env.bak`, `src/mcp_gee_sweet/.env.local`, `src/mcp_gee_sweet/..env.sync.123`, `credentials-prod.json`, `client_secret_123.json`, `token.json.bak`, `service_account-prod.json`.
+- Also create these copies, as dummies too: `.env.bak`, `src/mcp_gee_sweet/.env.local`, `src/mcp_gee_sweet/..env.sync.123`, `credentials-prod.json`, `client_secret_123.json`, `token.json.bak`, `service_account-prod.json`, `.mcp.json.bak`, `prod.env`, `service-account.json`, `.token.json.swp`, `prod-credentials.json`.
 
 **Action** (all in `<scratch>`)
 1. `docker compose -p tc-i90 build`
-2. `docker run --rm --entrypoint find tc-i90-mcp-gee-sweet /app -path /app/.venv -prune -o -type f "(" -name "*.env*" -o -name "service_account*" -o -name "credentials*.json*" -o -name "client_secret*" -o -name "token*.json*" -o -name ".mcp.json" -o -name "settings.local.json" -o -path "*/worktrees/*" -o -path "*/.workspace/*" -o -path "/app/logs/*" ")" -print`
+2. `docker run --rm --entrypoint find tc-i90-mcp-gee-sweet /app -path /app/.venv -prune -o -type f "(" -name "*.env*" -o -name "*service*account*.json*" -o -name "*credentials*.json*" -o -name "*client*secret*.json*" -o -name "*token*.json*" -o -name ".mcp.json*" -o -name "settings.local.json" -o -path "*/worktrees/*" -o -path "*/.workspace/*" -o -path "/app/logs/*" ")" -print`
 3. `docker compose -p tc-i90 up -d`, then `docker compose -p tc-i90 logs mcp-gee-sweet`
 4. `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:47000/sse`
 5. Move `token.json` and `credentials.json` to `src/mcp_gee_sweet/`, and add the two lines from "SSE — Docker" in `docs/client-setup.md` to `src/mcp_gee_sweet/.env`. Then `docker compose -p tc-i90 exec mcp-gee-sweet uv run python -c "from mcp_gee_sweet import auth; import os; print([(p, os.path.exists(p)) for p in (auth.TOKEN_PATH, auth.CREDENTIALS_PATH)])"`

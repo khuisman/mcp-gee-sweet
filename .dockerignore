@@ -10,13 +10,14 @@
 # Credentials, with their backup, per-environment and as-downloaded copies. docker-compose.yml
 # mounts service_account.json and ./src, so the container sees only those: OAuth files have to
 # be under src/ (docs/client-setup.md, "SSE - Docker").
-**/credentials*.json*
-**/client_secret*.json*
-**/token*.json*
-**/service_account*.json*
-**/.env*
-# scripts/sync_slot_config.sh's temporary copies
+**/*credentials*.json*
+**/*client*secret*.json*
+**/*token*.json*
+**/*service*account*.json*
+**/*.env*
+# Temporary copies: scripts/sync_slot_config.sh's, and Vim's swap files
 **/.*.sync.*
+**/.*.sw?
 
 # Python-generated files
 **/__pycache__
@@ -28,7 +29,7 @@
 **/.venv
 
 # Local state and tool artifacts, which can hold secrets or live resource IDs
-**/.mcp.json
+**/.mcp.json*
 **/.workspace
 **/.playwright-mcp
 **/logs
