@@ -30,7 +30,10 @@ from `_csv_grid_limit_error` before the spreadsheet is created. A failure before
 can have landed (the sheet read, the rename-and-resize, or every chunk refused with a
 4xx, `is_rejection`) removes the spreadsheet through `_discard_new_spreadsheet` and
 returns `{"error"}` alone (#1574): deleted, or trashed when the create's
-`capabilities.canDelete` is false (a Content manager on a Shared Drive). The removal is
+`capabilities.canDelete` is false (a Content manager on a Shared Drive). A cancellation
+that arrives before any row write has been sent removes it the same way and still
+raises, and the create is shielded so a cancel landing mid-create can't lose the ID that
+cleanup needs (#1602). The removal is
 retried on a 5xx or 429 (`_CLEANUP_RETRIES`, as `markdown_export._discard_temp_doc`),
 and a 404 on the delete counts as deleted only when `canDelete` is true, since Drive
 answers an unpermitted delete with a 404 too (#876). That 404 is caught inside the
@@ -541,7 +544,10 @@ def register(tool):
             Sheets refuses every row write), the new spreadsheet is removed (deleted,
             or moved to the trash where the caller can't delete it) and only 'error'
             is returned; if removing it fails too, the error says so and
-            spreadsheetId, title, and web_link name it. Rows are written in
+            spreadsheetId, title, and web_link name it. A call cancelled before any
+            row write is sent removes the spreadsheet the same way, and the
+            cancellation still propagates; after a row write has been sent, a
+            cancelled call keeps the spreadsheet, since rows may have landed. Rows are written in
             row-range chunks that run concurrently; otherwise, if one or more chunks
             fail, the spreadsheet may have some rows missing — not necessarily
             a clean prefix. In that case returns an 'error' summary plus
@@ -648,7 +654,10 @@ def register(tool):
         # Right after the create, not after the chunk writes: the spreadsheet is in
         # the folder from here on, however the rest of the import ends.
         invalidate = _FolderInvalidation(lc, target_folder_id)
-        with invalidating(invalidate):
+        # Shielded, so a cancellation landing mid-create can't strand the spreadsheet
+        # unrecorded: the create finishes, its ID is kept for the cleanup below, and the
+        # cancellation is re-delivered at the next await (#1602).
+        with anyio.CancelScope(shield=True), invalidating(invalidate):
             spreadsheet = await execute_in_thread(
                 drive_service.files()
                 .create(
@@ -690,6 +699,33 @@ def register(tool):
             return {
                 "error": f"{error} No rows were written, and the new spreadsheet was {removed}."
             }
+
+        # Set once the first row write is dispatched: after that, a cancellation
+        # keeps the spreadsheet, since rows may have landed (#1602).
+        rows_write_started = [False]
+
+        async def _discard_after_cancel() -> None:
+            """The cleanup for a cancellation that arrived before any row write was
+            sent: the empty spreadsheet doesn't stay behind (#1602). Shielded, since
+            mcp re-delivers the cancellation at every await, the cleanup's included;
+            `_discard_new_spreadsheet` shields its own request too. The cancellation
+            itself is re-raised by the caller."""
+            with anyio.CancelScope(shield=True):
+                try:
+                    action = await _discard_new_spreadsheet(drive_service, spreadsheet, invalidate)
+                    logger.info(
+                        "import_csv_to_sheet: cancelled before any row write; the new "
+                        "spreadsheet %s was %s",
+                        spreadsheet_id,
+                        action,
+                    )
+                except Exception:
+                    logger.warning(
+                        "import_csv_to_sheet: couldn't remove spreadsheet %s after a "
+                        "cancelled import",
+                        spreadsheet_id,
+                        exc_info=True,
+                    )
 
         # The rename and resize have no rows to lose, so any failure here, a raw
         # HttpError included, removes the spreadsheet rather than leaving it empty.
@@ -754,6 +790,13 @@ def register(tool):
                     )
         except Exception as e:
             return await _failed_before_rows(f"Setting up the sheet failed ({e}).")
+        except anyio.get_cancelled_exc_class():
+            # A cancellation before any row write was sent: remove the empty
+            # spreadsheet rather than leave it behind, then raise as before. mcp
+            # cancels through an anyio scope, which raises this class, not
+            # asyncio's own (#1602).
+            await _discard_after_cancel()
+            raise
 
         # Safe to parallelize: each chunk writes a disjoint row range of the same
         # sheet (A{start+1} onward, non-overlapping), so there's no read-modify-write
@@ -768,6 +811,9 @@ def register(tool):
         def _send_rows(start: int, rows_part: list[list]) -> Awaitable[Any]:
             """One values.update of rows_part at row `start`: a fixed overwrite of a
             fixed range, so sending the same rows_part twice leaves the same cells."""
+            # The dispatch point for the cancellation rule: once a row write has gone
+            # out, rows may have landed, so a cancellation keeps the spreadsheet (#1602).
+            rows_write_started[0] = True
             return execute_in_thread(
                 sheets_service.spreadsheets()
                 .values()
@@ -919,12 +965,23 @@ def register(tool):
             for r in timed_out:
                 r.pop("resend", None)
 
-        with invalidating(lambda: lc.sheet_data_cache.mark_dirty(spreadsheet_id)):
-            per_chunk: list[list[dict[str, Any]]] = (
-                await gather_with_fallback(chunks, _write_chunk, _chunk_fallback) if chunks else []
-            )
-            chunk_results = [r for results in per_chunk for r in results]
-            await _resend_timed_out(chunk_results)
+        try:
+            with invalidating(lambda: lc.sheet_data_cache.mark_dirty(spreadsheet_id)):
+                per_chunk: list[list[dict[str, Any]]] = (
+                    await gather_with_fallback(chunks, _write_chunk, _chunk_fallback)
+                    if chunks
+                    else []
+                )
+                chunk_results = [r for results in per_chunk for r in results]
+                await _resend_timed_out(chunk_results)
+        except anyio.get_cancelled_exc_class():
+            # A cancellation can also arrive before the first row write is dispatched —
+            # ahead of the gather, or during a quota pause in front of it — while the
+            # spreadsheet is still empty; then it is removed as above. Once a row write
+            # was sent, rows may have landed, so it is kept (#1602).
+            if not rows_write_started[0]:
+                await _discard_after_cancel()
+            raise
 
         # Every chunk refused outright: no row landed, so nothing is worth keeping.
         # A chunk that failed any other way (a 5xx, a timeout) may have been written,
