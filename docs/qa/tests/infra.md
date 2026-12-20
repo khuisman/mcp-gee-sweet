@@ -3145,6 +3145,8 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Result (2026-12-20) ✅ PASS — PR #1957 QA round 3 (Kit) @ 5c0cf72a, in a scratch clone with dummy credentials.** 1: built. 2: printed nothing. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`. A probe outside these checks found that a key a browser renamed on a second download (`my-project-1a2b3c4d5e6f (1).json`) still reaches the image, sent back on PR #1957 in round 3.
 
+**Result (2026-12-20) ✅ PASS — PR #1957 QA round 4 (Kit) @ 872318bd, in a scratch clone with dummy credentials.** 1: built. 2: printed nothing, with `my-project-1a2b3c4d5e6f (1).json` and `docs/my-project-1a2b3c4d5e6f copy.json` added to Setup. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`.
+
 ---
 
 ### TC-I91: a wheel built from a checkout holds no copies of `.env` or credential files (issue #1954) ⚠️ local-filesystem
@@ -3181,5 +3183,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-20) ✅ PASS — PR #1957 QA round 2 (Kit) @ 0d96b11b, macOS.** 1: only `notes.txt`. 2: built both. 3 to 5: as listed, with the two wheels the same; the wheel's files also match `develop`'s, and no tracked package file is missing. 6: printed the usage. Probes outside these checks: an editable install, the MCP bundle and the Docker image still build and run. `.gitignore` and `.dockerignore` still miss some credential names (a downloaded service account key outside `src/mcp_gee_sweet/` or with `.bak`, and most names with capitals), sent back on PR #1957 in round 2.
 
 **Result (2026-12-20) ✅ PASS — PR #1957 QA round 3 (Kit) @ 5c0cf72a, macOS.** 1: only `notes.txt`. 2: built both. 3 to 5: as listed, with the two wheels the same and no tracked package file missing. 6: printed the usage. 7: printed all five paths. A probe outside these checks found that git doesn't ignore a key a browser renamed on a second download (`my-project-1a2b3c4d5e6f (1).json`) outside `src/mcp_gee_sweet/`, sent back on PR #1957 in round 3.
+
+**Result (2026-12-20) ✅ PASS — PR #1957 QA round 4 (Kit) @ 872318bd, macOS.** 1: only `notes.txt`. 2: built both. 3 to 5: as listed, with the two wheels the same and no tracked package file missing. 6: printed the usage. 7: printed all six paths.
 
 ---
