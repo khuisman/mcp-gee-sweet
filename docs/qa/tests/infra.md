@@ -3143,6 +3143,8 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Result (2026-12-20) ✅ PASS — PR #1952 QA round 3 (Kit) @ 466e87e7, Docker 29.10.2, Compose 5.8.1, in a scratch clone with dummy credentials.** 1: built. 2: printed nothing; the only tracked files missing from the image were `.env.template`, `docs/qa/results/2026-06-28-partial.md` and `docs/qa/screenshots/.gitkeep`. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`, and a well-formed dummy token loaded from there.
 
+**Result (2026-12-20) ✅ PASS — PR #1957 QA round 3 (Kit) @ 5c0cf72a, in a scratch clone with dummy credentials.** 1: built. 2: printed nothing. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`. A probe outside these checks found that a key a browser renamed on a second download (`my-project-1a2b3c4d5e6f (1).json`) still reaches the image, sent back on PR #1957 in round 3.
+
 ---
 
 ### TC-I91: a wheel built from a checkout holds no copies of `.env` or credential files (issue #1954) ⚠️ local-filesystem
@@ -3177,5 +3179,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-20) ✅ PASS — PR #1957 QA round 1 (Kit) @ 6d133e0a, macOS.** 1: printed nothing; `develop`'s rules listed the 10 expected files. 2: built both. 3 and 4: only `.env.template` matched, in both. Probes outside these checks found five defects, all sent back on PR #1957 in round 1: a checkout under a folder such as `.envs/` packs every Setup file, names in other letter case are packed, a service account key under its downloaded name is packed, the sdist holds `.claude/settings.local.json`, and the changelog leaves out files at the repo root.
 
 **Result (2026-12-20) ✅ PASS — PR #1957 QA round 2 (Kit) @ 0d96b11b, macOS.** 1: only `notes.txt`. 2: built both. 3 to 5: as listed, with the two wheels the same; the wheel's files also match `develop`'s, and no tracked package file is missing. 6: printed the usage. Probes outside these checks: an editable install, the MCP bundle and the Docker image still build and run. `.gitignore` and `.dockerignore` still miss some credential names (a downloaded service account key outside `src/mcp_gee_sweet/` or with `.bak`, and most names with capitals), sent back on PR #1957 in round 2.
+
+**Result (2026-12-20) ✅ PASS — PR #1957 QA round 3 (Kit) @ 5c0cf72a, macOS.** 1: only `notes.txt`. 2: built both. 3 to 5: as listed, with the two wheels the same and no tracked package file missing. 6: printed the usage. 7: printed all five paths. A probe outside these checks found that git doesn't ignore a key a browser renamed on a second download (`my-project-1a2b3c4d5e6f (1).json`) outside `src/mcp_gee_sweet/`, sent back on PR #1957 in round 3.
 
 ---
