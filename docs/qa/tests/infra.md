@@ -2239,6 +2239,8 @@ Rerun after merging `develop` and the GHSA-mpw3 branch in. Same driver, all 8 st
 
 **Result (2026-12-20) ✅ PASS (step 4 skipped) — PR #1958 QA round 2 (Sky) @ 3aa50fa8, same driver as round 1.** Steps 1–3 and 5–8 gave the same results as round 1, including the deny-list refusal in step 8. Step 4 skipped for the same reason.
 
+**Result (2026-12-20) ✅ PASS (step 4 skipped) — PR #1958 QA round 3 (Sky) @ 4b0a5ba1, same driver as round 1.** Steps 1–3 and 5–8 gave the same results as round 1. Step 4 skipped for the same reason.
+
 ---
 
 ### TC-I65: the first calls after a long idle don't fail on a stale connection (issue #1052)
@@ -3059,6 +3061,8 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Result (2026-12-20) ✅ PASS — PR #1958 QA round 2 (Sky) @ 3aa50fa8, same driver as round 1.** `list_sheets` returned normally, `cache.db` still holds only table `t`, and the log has exactly one `Cache open failed (database is locked) ... falling back to :memory:` line and no delete line.
 
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 3 (Sky) @ 4b0a5ba1, same driver as round 1.** Same results as round 2.
+
 ---
 
 ### TC-I88: the bundle's Gmail sending setting reaches the server, and only `direct` sends at once (issue #1397) ⚠️ requires-oauth
@@ -3153,7 +3157,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 ---
 
-### TC-I91: a cache write made after another process closes the shared DB isn't lost (issue #1942) ⚠️ local-filesystem ⚠️ requires-fresh-interpreter
+### TC-I92: a cache write made after another process closes the shared DB isn't lost (issue #1942) ⚠️ local-filesystem ⚠️ requires-fresh-interpreter
 
 **Background:** each cache has its own connection to one SQLite file. Opening a second cache used to open and close that file directly, which on macOS and Linux drops the locks the first connection holds. The next process to close the DB then deleted the `-wal` the server was still writing to, and the server's later writes reported success but reached no other process. The outcome depends on the SQLite version (seen on 3.50.4), so note the version in the Result. The delete-path races in the same ticket can't be staged by hand and are covered by `tests/test_cache.py::TestOpenDeletesOnlyAnUnusableFile`.
 
@@ -3181,5 +3185,35 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-20) ✅ PASS — PR #1958 QA round 1 (Sky) @ 1ed5f50c, macOS, SQLite 3.50.4, with `develop` @ baeb989b as a control.** 1 and 3: normal listings. 2: count 2, with `cache.db-wal` and `cache.db-shm` present. 4: count 3, both sidecars still there. 5: none of the three lines. Control, same script on `develop`'s source: in step 2 both sidecars were gone, and step 4's count stayed at 2, so the write was lost. The send-backs on this PR (a file that is readable but not writable on Windows, and a leftover `.pin-*` file after a kill) are outside this case's steps.
 
 **Result (2026-12-20) ✅ PASS — PR #1958 QA round 2 (Sky) @ 3aa50fa8, macOS, SQLite 3.50.4.** 2: count 2, both sidecars present. 4: count 3, both sidecars still there. 5: none of the three lines. The `develop` control lost both sidecars and the later write again. The round's send-back (a leftover `.pin-*` file reached by a hard link or another spelling of its path) is outside this case's steps.
+
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 3 (Sky) @ 4b0a5ba1, macOS, SQLite 3.50.4.** Run as TC-I91, the number this case had until this round. 2: count 2, both sidecars present. 4: count 3, both sidecars still there. 5: none of the three lines. The `develop` control lost both sidecars and the later write.
+
+---
+
+### TC-I93: a cache pin left by a killed process can't be read by a file tool, and a later open removes it (issue #1942) ⚠️ local-filesystem ⚠️ requires-fresh-interpreter
+
+**Background:** while the server checks whether a cache file is corrupt, it holds a temporary hard link to each sidecar, `<db>-wal.pin-<unix time>-<hex>` and `<db>-shm.pin-<unix time>-<hex>`. A process killed during the check leaves them behind, and the `-wal` one holds cached Google data. The file tools refuse them by name and by file identity, and any open more than 10 minutes after they were made deletes them. macOS and Linux only: Windows makes no pins. The sidecars exist during the check only while another process has the DB open, so the setup needs one.
+
+**Setup**
+- `<scratch>/Café`, an empty directory under `$CLAUDE_JOB_DIR/tmp`, with `<db>` = `<scratch>/Café/cache.db`. Run every script below with this worktree's `.venv/bin/python`.
+- A writer process: `cache._open("<db>")`, insert a row and commit, `PRAGMA wal_checkpoint(TRUNCATE)`, update the row's value to a marker string and commit, then stay open.
+- While it's open, overwrite the first 16 bytes of `<db>` with garbage.
+- A second process that replaces `cache._file_reads_corrupt` with a wrapper that calls the real one, prints its answer, then sleeps, and calls `cache._open("<db>")`. Once it prints `True`, `kill -9` it.
+- `kill -9` the writer. Run `cache._open("<db>").close()` once in a new process, so the corrupt DB and its own sidecars are replaced.
+- `<pin>` is the remaining `-wal.pin-*` file. Make a hard link `<scratch>/hard.bin` and a symlink `<scratch>/sym.bin` to it.
+
+**Action**
+1. List `<scratch>/Café`, and search `<pin>` for the marker string.
+2. Start a stdio server (an `mcp` SDK `stdio_client` script) with `CACHE_DB_PATH=<db>` and `LOCAL_FILE_ACCESS=full`. Call `upload_local_file` with `parent_folder_id="nonexistent-folder-id"`, so nothing can be uploaded, and each of these as `local_path`: `<pin>`; `<pin>` with its file name in upper case; `<scratch>/sym.bin`; `<scratch>/hard.bin`; `<pin>` with the `é` in the other Unicode form (NFC or NFD); and, on macOS, `/System/Volumes/Data` + the real path of `<pin>`. Skip a spelling that doesn't reach the file on this filesystem.
+3. Rename both pins so the time in their names is 11 minutes earlier, then run `cache._open("<db>").close()` in a new process and list `<scratch>/Café`.
+
+**Checks**
+- 1: one `-wal.pin-*` and one `-shm.pin-*` file are there, since they're too recent to remove, and `<pin>` contains the marker.
+- 2: every call fails with `... is one of this server's own credential, config, cache, or log files and can't be read by a tool`. A Drive 404 instead means the path got past the check.
+- 3: no `.pin-*` file is left.
+
+**Cleanup:** delete `<scratch>`.
+
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 3 (Sky) @ 4b0a5ba1, macOS (APFS), SQLite 3.50.4.** 1: both pins present, marker found in the `-wal` one. 2: all six paths refused with that message. 3: no pin left. On round 2's head, 3aa50fa8, the hard link, the other Unicode form and the `/System/Volumes/Data` path got past the check and failed only at Drive.
 
 ---
