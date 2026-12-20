@@ -3119,11 +3119,11 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - `<scratch>`: a new clone of the head under test, outside the worktree. Clone it (`git clone`), don't copy the worktree: the build reads `.git` for the version, and a worktree's `.git` is only a pointer file.
 - Port 47000 free: don't stop a container you didn't start.
 - In `<scratch>`, create these files with dummy contents, never real credentials: `service_account.json` (`{}`), `credentials.json`, `token.json`, `.mcp.json`, `src/mcp_gee_sweet/.env` (`ENABLED_TOOLS=calendar`), `.claude/settings.local.json`, `.claude/worktrees/x/service_account.json`, `.claude/worktrees/x/src/mcp_gee_sweet/.env`, `.workspace/x.json`, `logs/x.log`, and `.env` (`MCP_SERVER_TOKEN=dummy-token`).
-- Also create these copies, as dummies too: `.env.bak`, `src/mcp_gee_sweet/.env.local`, `src/mcp_gee_sweet/..env.sync.123`, `credentials-prod.json`, `client_secret_123.json`, `token.json.bak`, `service_account-prod.json`, `.mcp.json.bak`, `prod.env`, `service-account.json`, `.token.json.swp`, `prod-credentials.json`.
+- Also create these copies, as dummies too: `.env.bak`, `src/mcp_gee_sweet/.env.local`, `src/mcp_gee_sweet/..env.sync.123`, `credentials-prod.json`, `client_secret_123.json`, `token.json.bak`, `service_account-prod.json`, `.mcp.json.bak`, `prod.env`, `service-account.json`, `.token.json.swp`, `prod-credentials.json`, `Client_Secret.json`, `my-project-1a2b3c4d5e6f.json`, `my-project-1a2b3c4d5e6f.json.bak`.
 
 **Action** (all in `<scratch>`)
 1. `docker compose -p tc-i90 build`
-2. `docker run --rm --entrypoint find tc-i90-mcp-gee-sweet /app -path /app/.venv -prune -o -type f "(" -name "*.env*" -o -name "*service*account*.json*" -o -name "*credentials*.json*" -o -name "*client*secret*.json*" -o -name "*token*.json*" -o -name ".mcp.json*" -o -name "settings.local.json" -o -path "*/worktrees/*" -o -path "*/.workspace/*" -o -path "/app/logs/*" ")" -print`
+2. `docker run --rm --entrypoint find tc-i90-mcp-gee-sweet /app -path /app/.venv -prune -o -type f "(" -name "*.env*" -o -name "*service*account*.json*" -o -name "*credentials*.json*" -o -iname "*client*secret*.json*" -o -name "my-project-*" -o -name "*token*.json*" -o -name ".mcp.json*" -o -name "settings.local.json" -o -path "*/worktrees/*" -o -path "*/.workspace/*" -o -path "/app/logs/*" ")" -print`
 3. `docker compose -p tc-i90 up -d`, then `docker compose -p tc-i90 logs mcp-gee-sweet`
 4. `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:47000/sse`
 5. Move `token.json` and `credentials.json` to `src/mcp_gee_sweet/`, and add the two lines from "SSE — Docker" in `docs/client-setup.md` to `src/mcp_gee_sweet/.env`. Then `docker compose -p tc-i90 exec mcp-gee-sweet uv run python -c "from mcp_gee_sweet import auth; import os; print([(p, os.path.exists(p)) for p in (auth.TOKEN_PATH, auth.CREDENTIALS_PATH)])"`
@@ -3161,6 +3161,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 4. `tar tzf dist/*.tar.gz`
 5. `uv build --wheel -o direct`, then `unzip -Z1 direct/*.whl`
 6. From another folder: `uv run --no-project --isolated --with <scratch>/dist/<the wheel> mcp-gee-sweet auth --help`
+7. `git -c core.ignorecase=false check-ignore --no-index Token.json TOKEN.JSON src/mcp_gee_sweet/Token.json.bak my-project-1a2b3c4d5e6f.json src/mcp_gee_sweet/tools/my-project-1a2b3c4d5e6f.json.bak` (the files needn't exist)
 
 **Checks**
 - 1: lists only `src/mcp_gee_sweet/notes.txt`
@@ -3169,6 +3170,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - 4: only `.py` files under `src/mcp_gee_sweet/`, its `.env.template`, and at the top `.gitignore`, `LICENSE`, `PKG-INFO`, `README.md` and `pyproject.toml`
 - 5: the same files as 3
 - 6: prints the `auth` command's usage, so the packaged server imports and runs
+- 7: prints all five paths, with git matching case as it does on Linux
 
 **Cleanup:** delete `<scratch>`.
 

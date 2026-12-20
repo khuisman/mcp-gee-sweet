@@ -39,7 +39,10 @@ _SECRET_NAMES = [
     "token-work.json",
     "token.json.bak",
     "work_token.json",
+    "my-project-1a2b3c4d5e6f.json",  # a service account key, as Google names the download
+    "my-project-1a2b3c4d5e6f.json.bak",
 ]
+_SECRET_NAMES += [name.upper() for name in _SECRET_NAMES]
 
 
 def _patterns(name: str) -> list[str]:
@@ -82,21 +85,35 @@ def _git(*args: str) -> str:
     return subprocess.run(["git", *args], cwd=_ROOT, capture_output=True, text=True).stdout
 
 
-@pytest.mark.parametrize("folder", ["", "src/mcp_gee_sweet/"])
-@pytest.mark.parametrize("name", _SECRET_NAMES)
-def test_git_ignores_credentials(name, folder):
+def _unignored(*paths: str) -> list[str]:
+    """The paths .gitignore doesn't ignore where matching is case-sensitive, as on Linux."""
     # -v names the file whose pattern matched, so a developer's own global excludes don't count.
     # It also prints a "!pattern" that re-includes the path.
-    source, _, rule = _git("check-ignore", "-v", "--no-index", folder + name).partition(":")
-    assert source == ".gitignore"
-    assert not rule.partition(":")[2].startswith("!")
+    out = _git("-c", "core.ignorecase=false", "check-ignore", "-v", "--no-index", *paths)
+    ignored = set()
+    for line in out.splitlines():
+        rule, path = line.split("\t")
+        source, _, pattern = rule.split(":", 2)
+        if source == ".gitignore" and not pattern.startswith("!"):
+            ignored.add(path)
+    return [p for p in paths if p not in ignored]
 
 
-@pytest.mark.parametrize(
-    "path", ["src/mcp_gee_sweet/my-project-1a2b3c4d5e6f.json", ".claude/settings.local.json"]
-)
-def test_git_ignores_secrets_with_no_telltale_name(path):
-    assert _git("check-ignore", "-v", "--no-index", path).startswith(".gitignore:")
+@pytest.mark.parametrize("name", _SECRET_NAMES)
+def test_git_ignores_credentials_at_any_depth(name):
+    folders = ["", "src/mcp_gee_sweet/", "src/mcp_gee_sweet/tools/"]
+    assert _unignored(*(folder + name for folder in folders)) == []
+
+
+def test_git_ignores_secrets_with_no_telltale_name():
+    assert (
+        _unignored(
+            "src/mcp_gee_sweet/key.json",
+            "src/mcp_gee_sweet/tools/key.json.bak",
+            ".claude/settings.local.json",
+        )
+        == []
+    )
 
 
 def test_git_ignores_no_tracked_source_file():
@@ -106,8 +123,8 @@ def test_git_ignores_no_tracked_source_file():
 
 
 def test_everything_git_ignores_stays_out_of_the_image():
-    # Listed as is or, for a bare name, covered by a wider pattern: **/*token*.json* covers
-    # **/token.json. Not for a path: fnmatch's * also matches a slash, and Docker's doesn't.
+    # Listed as is or, for a bare name, covered by a wider pattern: **/*.json* would
+    # cover **/token.json. Not for a path: fnmatch's * also matches a slash, and Docker's doesn't.
     # A "!pattern" un-ignores a file for git. The image may still leave that file out.
     excluded = _patterns(".dockerignore")
     ignored = [p for p in _patterns(".gitignore") if not p.startswith("!")]

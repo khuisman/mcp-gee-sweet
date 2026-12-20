@@ -10,13 +10,16 @@
 # Credentials, with their backup, per-environment and as-downloaded copies. docker-compose.yml
 # mounts service_account.json and ./src, so the container sees only those: OAuth files have to
 # be under src/ (docs/client-setup.md, "SSE - Docker").
-**/*credentials*.json*
-**/*client*secret*.json*
-**/*token*.json*
-**/*service*account*.json*
-**/*.env*
-# A service account key downloads as <project>-<id>.json. The package has no JSON file.
-src/mcp_gee_sweet/*.json
+# Letter by letter, because matching is case-sensitive on Linux and in Docker.
+**/*[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]*.[Jj][Ss][Oo][Nn]*
+**/*[Cc][Ll][Ii][Ee][Nn][Tt]*[Ss][Ee][Cc][Rr][Ee][Tt]*.[Jj][Ss][Oo][Nn]*
+**/*[Tt][Oo][Kk][Ee][Nn]*.[Jj][Ss][Oo][Nn]*
+**/*[Ss][Ee][Rr][Vv][Ii][Cc][Ee]*[Aa][Cc][Cc][Oo][Uu][Nn][Tt]*.[Jj][Ss][Oo][Nn]*
+**/*.[Ee][Nn][Vv]*
+# A service account key downloads as <project>-<12 hex digits>.json.
+**/*-[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f].[Jj][Ss][Oo][Nn]*
+# The package has no JSON file, so one there is a key under some other name.
+src/mcp_gee_sweet/**/*.[Jj][Ss][Oo][Nn]*
 # Temporary copies: scripts/sync_slot_config.sh's, and Vim's swap files
 **/.*.sync.*
 **/.*.sw?
@@ -31,7 +34,7 @@ src/mcp_gee_sweet/*.json
 **/.venv
 
 # Local state and tool artifacts, which can hold secrets or live resource IDs
-**/.mcp.json*
+**/.[Mm][Cc][Pp].[Jj][Ss][Oo][Nn]*
 **/.workspace
 **/.playwright-mcp
 **/logs
