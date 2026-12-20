@@ -3144,3 +3144,30 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-20) ✅ PASS — PR #1952 QA round 3 (Kit) @ 466e87e7, Docker 29.10.2, Compose 5.8.1, in a scratch clone with dummy credentials.** 1: built. 2: printed nothing; the only tracked files missing from the image were `.env.template`, `docs/qa/results/2026-06-28-partial.md` and `docs/qa/screenshots/.gitkeep`. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`, and a well-formed dummy token loaded from there.
 
 ---
+
+### TC-I91: a cache write made after another process closes the shared DB isn't lost (issue #1942) ⚠️ local-filesystem ⚠️ requires-fresh-interpreter
+
+**Background:** each cache has its own connection to one SQLite file. Opening a second cache used to open and close that file directly, which on macOS and Linux drops the locks the first connection holds. The next process to close the DB then deleted the `-wal` the server was still writing to, and the server's later writes reported success but reached no other process. The outcome depends on the SQLite version (seen on 3.50.4), so note the version in the Result. The delete-path races in the same ticket can't be staged by hand and are covered by `tests/test_cache.py::TestOpenDeletesOnlyAnUnusableFile`.
+
+**Setup**
+- A scratch directory `<scratch>` under `$CLAUDE_JOB_DIR/tmp`, empty.
+- `<scratch>/count.py`, a separate process that opens the DB, counts the cached rows, and closes it:
+  `import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); print(sqlite3.sqlite_version, c.execute("SELECT count(*) FROM cache").fetchone()[0]); c.close()`
+- An `mcp` SDK `stdio_client` script that spawns `uv run mcp-gee-sweet` from this worktree with `CACHE_DB_PATH=<scratch>/cache.db`, `DEBUG_LEVEL=INFO` and `LOG_FILE=<scratch>/server.log`, and keeps that one server running through every step below. It runs `count.py` as a subprocess with the worktree's `.venv/bin/python`, so both use the same SQLite.
+
+**Action**
+1. Call `list_sheets` with `spreadsheet_id=<spreadsheet_id>`, then `list_files` with `folder_id=<folder_id>` (a QA fixture spreadsheet and folder). This opens two caches.
+2. Run `count.py <scratch>/cache.db`, then list `<scratch>`.
+3. Call `list_files` with `folder_id=<other_folder_id>` (a different QA folder, not listed yet).
+4. Run `count.py <scratch>/cache.db` again, with the server still running.
+5. Stop the server and read `<scratch>/server.log`.
+
+**Checks**
+- 1 and 3: each call returns its normal listing.
+- 2: the count is at least 2, and `cache.db-wal` and `cache.db-shm` are still there. Before this fix, on SQLite 3.50.4, both were gone.
+- 4: the count is higher than in step 2. Before this fix, on SQLite 3.50.4, it hadn't changed.
+- 5: no line contains `falling back to :memory:`, `Cache write failed` or `Cache read failed`.
+
+**Cleanup:** delete `<scratch>`.
+
+---
