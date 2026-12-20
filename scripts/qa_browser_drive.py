@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.11"
 # dependencies = ["playwright==1.65.3"]
 # ///
 """Drive one tab of the shared QA browser from the command line.
@@ -54,6 +54,10 @@ PREFIX-p1.png, PREFIX-p2.png, ... It exits 1 and names the missing screens if an
 screen failed, and checks before and after every screen that the tab stayed on
 the same page (and that its URL holds --expect, such as a Doc ID).
 
+`type` and `press` check every key in a Google Doc and send a lost one again. If
+`type` still fails, it says how many characters went in. Docs saves a few seconds
+later, so leave the tab open until then.
+
 Selectors are Playwright selectors: css, text=..., role=button[name="..."].
 Options for every command: --port (default $QA_BROWSER_PORT, else 9333, as
 qa_browser.sh) and --timeout-ms (default $QA_BROWSER_TIMEOUT_MS, else 30000).
@@ -66,6 +70,7 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import html
 import json
 import os
 import re
@@ -91,9 +96,34 @@ LINE_LIMIT = 256 * 1024 * 1024
 RESENDABLE = ("goto", "title", "url", "snapshot", "text", "wait", "scroll", "shot", "capture")
 
 DOCS_SCROLLER = ".kix-appview-editor"
+# Docs takes typing in a text box inside a hidden frame. A few seconds after it
+# loads, and after a click, it focuses the frame but not the box, and every key
+# from then on is lost (#1793). This puts the focus back in the box and starts
+# watching for the next key. False if the focus is on something else, such as
+# the find bar, which keeps it.
+DOCS_FOCUS = """() => {
+  const frame = document.querySelector('.docs-texteventtarget-iframe');
+  const active = document.activeElement;
+  const box = frame && frame.contentDocument.querySelector('[contenteditable=true]');
+  if (!box || (active && active !== frame && active !== document.body)) return false;
+  const inside = frame.contentDocument;
+  if (active !== frame || !inside.hasFocus() || inside.activeElement !== box) {
+    frame.contentWindow.focus();
+    box.focus();
+  }
+  if (inside.qaKeyLanded === undefined)
+    for (const type of ['keydown', 'beforeinput', 'input'])
+      inside.addEventListener(type, event => {
+        if (event.target === box) inside.qaKeyLanded = true;
+      }, true);
+  inside.qaKeyLanded = false;
+  return true;
+}"""
+DOCS_KEY_LANDED = """() =>
+  document.querySelector('.docs-texteventtarget-iframe').contentDocument.qaKeyLanded"""
 # What keeps changing on a Docs screen that has finished painting: the "2 of 16"
 # badge, which takes about 1.1 s to fade after a scroll, and the blinking caret.
-CAPTURE_CSS = ".kix-scrollbarwidget, .kix-cursor { visibility: hidden !important; }"
+DOCS_CAPTURE_CSS = ".kix-scrollbarwidget, .kix-cursor { visibility: hidden !important; }"
 # A screen is final once it has looked the same for this long. Docs paints the
 # text in the first frame after a scroll, and moves the outline's highlight
 # within about 270 ms (both measured live, #1793).
@@ -174,7 +204,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("press", parents=[tab])
     p.add_argument("key")
     p.add_argument("selector", nargs="?")
-    p = sub.add_parser("type", parents=[tab], help="type text key by key, where the focus is")
+    p = sub.add_parser(
+        "type", parents=[tab], help="type text key by key where the focus is, in a Doc too"
+    )
     p.add_argument("text")
     p.add_argument("selector", nargs="?", help="the element to focus first")
     p = sub.add_parser("wait", parents=[tab])
@@ -198,7 +230,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "selector", nargs="?", help="the scrolling element (default: a Doc's, or the page)"
     )
-    p.add_argument("--step", type=int, default=600, help="pixels to scroll between screens")
+    p.add_argument("--step", type=int, default=600, help="most pixels to scroll between screens")
     p.add_argument("--expect", help="text the tab's URL must hold, such as the Doc ID")
     # `js`: a worktree-isolated session refuses a Bash command with the word "eval".
     p = sub.add_parser("eval", aliases=["js"], parents=[tab])
@@ -280,9 +312,18 @@ async def find_page(pages, target: str, known: dict, target_id=page_target_id):
     raise DriveError(message)
 
 
+def seconds(timeout_ms: int, extra: float = 0) -> float | None:
+    """A timeout for asyncio; 0 means no limit, as it does to Playwright."""
+    return timeout_ms / 1000 + extra if timeout_ms else None
+
+
+def deadline_after(timeout_ms: int) -> float:
+    return time.monotonic() + (timeout_ms / 1000 if timeout_ms else float("inf"))
+
+
 async def await_page(browser, target: str, known: dict, timeout_ms: int):
     """find_page, waiting for a tab Chrome has but Playwright hasn't attached to yet."""
-    deadline = time.monotonic() + timeout_ms / 1000
+    deadline = deadline_after(timeout_ms)
     while True:
         try:
             return await find_page(all_pages(browser), target, known)
@@ -346,12 +387,12 @@ async def settled_screenshot(page, timeout_ms: int, shoot=screenshot) -> bytes:
     """A screenshot of a screen that has stopped changing, so no fixed wait is needed.
 
     Not requestAnimationFrame: a background tab may get no frames."""
-    deadline = time.monotonic() + timeout_ms / 1000
+    deadline = deadline_after(timeout_ms)
     last, since = None, 0.0
     while True:
         # Timed from before the shot: the picture can't be older than this.
         started = time.monotonic()
-        image = await asyncio.wait_for(shoot(page), timeout_ms / 1000)
+        image = await asyncio.wait_for(shoot(page), seconds(timeout_ms))
         if image != last:
             last, since = image, started
         elif started - since >= SETTLE_SECONDS:
@@ -381,22 +422,44 @@ def clear_screens(prefix: str) -> None:
                 old.unlink()
 
 
+def is_doc(page) -> bool:
+    return page.url.startswith("https://docs.google.com/document/")
+
+
+# How much of the scrolling element is in the window, and how much there is.
+IN_VIEW = """el => {
+  if (el === document.scrollingElement) return [el.clientHeight, el.clientHeight];
+  el.scrollIntoView({block: 'nearest'});
+  const box = el.getBoundingClientRect();
+  const top = box.top + el.clientTop;
+  return [Math.min(top + el.clientHeight, innerHeight) - Math.max(top, 0), el.clientHeight];
+}"""
 SCROLL_TO = (
     "(el, px) => { el.scrollTop = px; return [el.scrollTop, el.scrollHeight - el.clientHeight]; }"
 )
+# Not a <style> tag, which a page's content security policy can refuse.
+HIDE = """css => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  return sheet;
+}"""
+UNHIDE = """sheet => {
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter(other => other !== sheet);
+}"""
 
 
 async def capture(page, args: argparse.Namespace, emit, shoot=settled_screenshot) -> None:
-    clear_screens(args.prefix)
-    selector = args.selector
-    if selector is None and page_address(page.url).startswith("https://docs.google.com/document/"):
-        selector = DOCS_SCROLLER
-    if selector:
-        element = page.locator(selector).first
-        await element.wait_for(state="visible")
-    else:  # <html>, or <body> in a page with no doctype
-        element = await page.evaluate_handle("document.scrollingElement")
+    number, wanted, hidden = 1, 0, None
     start = page_address(page.url)
+
+    async def limited(work):
+        # A page whose script is stuck never answers, and Playwright's own
+        # timeout doesn't cover that. The shot itself may use all of timeout_ms.
+        try:
+            return await asyncio.wait_for(work, seconds(args.timeout_ms, extra=1))
+        except TimeoutError as error:
+            raise DriveError(f"the page didn't answer in {args.timeout_ms} ms") from error
 
     def check_url() -> None:
         if args.expect and args.expect not in page.url:
@@ -404,38 +467,85 @@ async def capture(page, args: argparse.Namespace, emit, shoot=settled_screenshot
         if page_address(page.url) != start:
             raise DriveError(f"the tab moved from {start} to {page.url}")
 
-    style = await page.add_style_tag(content=CAPTURE_CSS)
-    number, wanted = 1, 0
+    clear_screens(args.prefix)
     try:
+        check_url()
+        selector = args.selector or (DOCS_SCROLLER if is_doc(page) else None)
+        if selector:
+            element = page.locator(selector).first
+            await limited(element.wait_for(state="visible"))
+        else:  # <html>, or <body> in a page with no doctype
+            element = await limited(page.evaluate_handle("document.scrollingElement"))
+        if is_doc(page):
+            hidden = await limited(page.evaluate_handle(HIDE, DOCS_CAPTURE_CSS))
         while True:
             check_url()
-            landed, furthest = await element.evaluate(SCROLL_TO, wanted)
+            visible, height = await limited(element.evaluate(IN_VIEW))
+            if visible < height - 2 or height <= 0:
+                raise DriveError(
+                    f"only {round(visible)} of the scrolling element's {height} px fit in the window"
+                )
+            landed, furthest = await limited(element.evaluate(SCROLL_TO, wanted))
             if abs(landed - min(wanted, furthest)) > 2:
                 raise DriveError(f"scrolled to {wanted} but landed at {landed}")
-            image = await shoot(page, args.timeout_ms)
+            image = await limited(shoot(page, args.timeout_ms))
             # Read back after the shot: the screen must still be the one asked for.
-            stayed = await element.evaluate("el => el.scrollTop")
+            stayed = await limited(element.evaluate("el => el.scrollTop"))
             if abs(stayed - landed) > 2:
                 raise DriveError(f"the page scrolled from {landed} to {stayed} during the shot")
             check_url()
-            path = f"{args.prefix}-p{number}.png"
-            write_file(path, image)
+            write_file(f"{args.prefix}-p{number}.png", image)
             # The Doc can grow as it lays out, so the end is measured every time.
-            furthest = await element.evaluate("el => el.scrollHeight - el.clientHeight")
+            furthest = await limited(element.evaluate("el => el.scrollHeight - el.clientHeight"))
             emit(f"{args.shown}-p{number}.png\t{round(landed)}/{round(furthest)}\t{page.url}")
             if landed >= furthest - 1:
                 return
             if number >= MAX_SCREENS:
                 raise DriveError(f"stopped at {MAX_SCREENS} screens, with more below")
-            number, wanted = number + 1, min(wanted + args.step, furthest)
+            # Never further than the window shows, or what's between two screens
+            # would be in neither.
+            step = min(args.step, max(1, int(height * 0.9)))
+            number, wanted = number + 1, min(landed + step, furthest)
     except Exception as error:
         raise DriveError(
             f"INCOMPLETE capture: {args.prefix}-p{number}.png and every screen after it "
             f"are missing: {first_line(error)}"
         ) from error
     finally:
-        with contextlib.suppress(Exception):
-            await style.evaluate("el => el.remove()")
+        if hidden:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(page.evaluate(UNHIDE, hidden), 2)
+
+
+async def send_key(page, send) -> None:
+    """Run `send`, which presses one key, again if a Doc lost the key."""
+    if not is_doc(page):
+        await send()
+        return
+    for _ in range(5):
+        if not await page.evaluate(DOCS_FOCUS):
+            await send()
+            return
+        await send()
+        if await page.evaluate(DOCS_KEY_LANDED):
+            return
+    raise DriveError("the Doc keeps losing the focus, and with it the keys")
+
+
+async def type_text(page, text: str, timeout_ms: int) -> None:
+    """Type key by key, with a time limit on each key, not on the whole text."""
+    text = text.replace("\r\n", "\n")  # one Enter, not two
+    for count, character in enumerate(text):
+        try:
+            await asyncio.wait_for(
+                send_key(page, lambda key=character: page.keyboard.type(key)),
+                seconds(timeout_ms),
+            )
+        except Exception as error:
+            raise DriveError(
+                f"typed only the first {count} of {len(text)} characters, and perhaps the next: "
+                f"{first_line(error)}"
+            ) from error
 
 
 async def run_tab_command(page, args: argparse.Namespace, emit) -> None:
@@ -461,11 +571,11 @@ async def run_tab_command(page, args: argparse.Namespace, emit) -> None:
         if args.selector:
             await page.locator(args.selector).first.press(args.key)
         else:
-            await page.keyboard.press(args.key)
+            await send_key(page, lambda: page.keyboard.press(args.key))
     elif command == "type":
         if args.selector:
             await page.locator(args.selector).first.focus()
-        await page.keyboard.type(args.text)
+        await type_text(page, args.text, args.timeout_ms)
     elif command == "scroll":
         # Setting scrollTop is the one way that scrolled a Docs editor every
         # time; PageDown and scrollBy were unreliable there (PR #1738 rounds).
@@ -493,8 +603,10 @@ async def run_tab_command(page, args: argparse.Namespace, emit) -> None:
             "(() => { const e = document.documentElement;"
             " return e.scrollHeight <= innerHeight && e.scrollWidth <= innerWidth; })()"
         )
-        image = await (screenshot(page) if on_screen else page.screenshot(full_page=True))
-        write_file(args.file, image)
+        if on_screen and args.file.lower().endswith(".png"):
+            write_file(args.file, await screenshot(page))
+        else:  # Playwright picks the format by the name, and refuses one it can't write
+            await page.screenshot(path=args.file, full_page=not on_screen)
         emit(args.shown)
     elif command == "capture":
         await capture(page, args, emit)
@@ -530,9 +642,10 @@ async def run_tab_command(page, args: argparse.Namespace, emit) -> None:
 
 def time_limit(args: argparse.Namespace) -> float | None:
     """Seconds before the keeper gives up on a command, past its own waits; None
-    for `capture`, which limits each screen instead. Playwright's timeouts don't
-    cover everything: an `eval` whose promise never resolves has none."""
-    if args.command == "capture":
+    for no limit, and for `capture` and `type`, which limit each screen and key
+    instead. Playwright's timeouts don't cover everything: an `eval` whose promise
+    never resolves has none."""
+    if args.command in ("capture", "type") or not args.timeout_ms:
         return None
     own = args.timeout_ms
     if args.command == "wait" and re.fullmatch(r"\d+", args.until):
@@ -558,7 +671,9 @@ async def execute(browser, args: argparse.Namespace, known: dict, emit) -> None:
             raise
         emit(target)
         return
-    page = await await_page(browser, args.target, known, args.timeout_ms)
+    page = await asyncio.wait_for(
+        await_page(browser, args.target, known, args.timeout_ms), seconds(args.timeout_ms, extra=5)
+    )
     page.set_default_timeout(args.timeout_ms)
     await run_tab_command(page, args, emit)
 
@@ -571,7 +686,7 @@ async def close_target(browser, target: str) -> None:
         await session.detach()
 
 
-async def answer(reader, writer, perform) -> None:
+async def answer(reader, writer, perform, ready) -> None:
     """Run one command for one client, and drop it if the client goes away."""
 
     def send(**message) -> None:
@@ -582,6 +697,8 @@ async def answer(reader, writer, perform) -> None:
         if not line:
             return
         args = argparse.Namespace(**json.loads(line))
+        if not await ready():
+            return  # unanswered, so the client sends it to a new keeper
         # Tells the client that the command has started, so it may have acted.
         send(started=True)
         await writer.drain()
@@ -603,7 +720,7 @@ async def answer(reader, writer, perform) -> None:
             return
         elif isinstance(error, DriveError):
             send(exit=1, error=str(error))
-        elif isinstance(error, asyncio.TimeoutError) and not str(error):
+        elif isinstance(error, TimeoutError) and not str(error):
             send(exit=1, error=f"{args.command} didn't finish in {args.timeout_ms} ms")
         else:  # Playwright errors, as one line
             send(exit=1, error=f"{type(error).__name__}: {first_line(error)}")
@@ -634,6 +751,23 @@ async def serve(port: int) -> None:
         running = 0
         used = time.monotonic()
 
+        def give_up() -> None:
+            """Stop, so that the next command starts a keeper that works."""
+            server.close()
+            stop.set()
+
+        async def ready() -> bool:
+            """Whether the connection works. Playwright doesn't say when its own
+            Node process has died: it only fails every call from then on."""
+            try:
+                await asyncio.wait_for(open_targets(browser), 10)
+            except TimeoutError:
+                return True  # slow, not gone: the command has its own limit
+            except Exception:
+                give_up()
+                return False
+            return True
+
         async def perform(args, emit):
             nonlocal running, used
             if args.command == "stop-keeper":
@@ -643,12 +777,10 @@ async def serve(port: int) -> None:
             try:
                 await execute(browser, args, known, emit)
             except Exception:
-                if browser.is_connected():
+                if await ready():
                     raise
                 # The connection dropped, not the command's own failure: leave it
-                # unanswered, so the driver sends a safe one again to a new keeper.
-                server.close()
-                stop.set()
+                # unanswered, so the driver sends a safe one again.
                 raise ConnectionError("the browser connection dropped") from None
             finally:
                 running -= 1
@@ -657,15 +789,18 @@ async def serve(port: int) -> None:
         path = socket_path(port)
         path.unlink(missing_ok=True)  # only a dead keeper's: the starter holds the lock
         server = await asyncio.start_unix_server(
-            lambda r, w: answer(r, w, perform), path, limit=LINE_LIMIT
+            lambda r, w: answer(r, w, perform, ready), path, limit=LINE_LIMIT
         )
         path.chmod(0o600)
         while not stop.is_set() and (running or time.monotonic() - used < KEEPER_IDLE_SECONDS):
-            with contextlib.suppress(asyncio.TimeoutError):
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), 30)
         server.close()
         # Let an answer already being written, stop-keeper's own included, go out.
         await asyncio.sleep(0.1)
+        # Not by leaving `async with`, which can wait forever on a dead Node
+        # process. Either way the connection just closes; no tab does.
+        os._exit(0)
 
 
 # --- The command's side. ---
@@ -757,21 +892,24 @@ def ask(connection: socket.socket, message: dict) -> tuple[bool, dict | None]:
     """Send one command and print what it prints. Returns whether it started, and
     its last message, or None if the keeper went away first."""
     started = False
-    with connection, connection.makefile("rw", encoding="utf-8") as stream:
+    with connection:
         try:
-            stream.write(json.dumps(message) + "\n")
-            stream.flush()
-            for line in stream:
-                reply = json.loads(line)
-                if "out" in reply:
-                    print(reply["out"], flush=True)
-                elif "exit" in reply:
-                    return True, reply
-                else:
-                    started = True
-        except (ConnectionError, ValueError):
-            pass  # the keeper died, perhaps mid-line
-    return started, None
+            connection.sendall(json.dumps(message).encode() + b"\n")
+        except OSError:
+            return False, None  # it was closing
+        replies = connection.makefile("r", encoding="utf-8")
+        while True:
+            try:
+                reply = json.loads(replies.readline())
+            except (OSError, ValueError):
+                return started, None  # the keeper died, perhaps mid-line
+            if "out" in reply:
+                # Outside the `try`: a failure to print isn't a dead keeper.
+                print(reply["out"], flush=True)
+            elif "exit" in reply:
+                return True, reply
+            else:
+                started = True
 
 
 def list_tabs(port: int) -> None:
@@ -783,7 +921,7 @@ def list_tabs(port: int) -> None:
         raise DriveError(attach_message(port, first_line(error))) from None
     for target in targets:
         if target["type"] == "page":
-            print(f"{target['id']}\t{target['url']}\t{target['title']}")
+            print(f"{target['id']}\t{target['url']}\t{html.unescape(target['title'])}")
 
 
 def to_message(args: argparse.Namespace) -> dict:
@@ -835,6 +973,11 @@ def main(argv: list[str] | None = None) -> int:
         return 130
     except DriveError as error:
         sys.stderr.write(f"{error}\n")
+        return 1
+    except BrokenPipeError:
+        # `capture ... | head -1`: say so here, not again in Python's exit flush.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.stderr.write(f"{args.command} stopped: nothing is reading its output\n")
         return 1
     except Exception as error:
         sys.stderr.write(f"{type(error).__name__}: {first_line(error)}\n")

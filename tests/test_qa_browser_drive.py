@@ -9,6 +9,8 @@ import argparse
 import asyncio
 import contextlib
 import importlib.util
+import io
+import itertools
 import json
 import socket
 import threading
@@ -227,24 +229,125 @@ async def test_a_departed_client_cancels_its_command(tmp_path):
         finally:
             cancelled.set()
 
+    async def ready():
+        return True
+
     near, far = socket.socketpair()
     with near:
         reader, writer = await asyncio.open_connection(sock=far)
-        job = asyncio.ensure_future(drive.answer(reader, writer, perform))
+        job = asyncio.ensure_future(drive.answer(reader, writer, perform, ready))
         near.sendall(b'{"command": "click", "timeout_ms": 30000}\n')
         await asyncio.wait_for(started.wait(), 5)
     await asyncio.wait_for(cancelled.wait(), 5)
     await asyncio.wait_for(job, 5)
 
 
+async def test_a_command_isnt_started_on_a_dead_connection():
+    # Unanswered, the client sends it to a new keeper, whatever the command.
+    async def ready():
+        return False
+
+    async def perform(args, emit):
+        raise AssertionError("ran")
+
+    near, far = socket.socketpair()
+    with near:
+        reader, writer = await asyncio.open_connection(sock=far)
+        near.sendall(b'{"command": "click", "timeout_ms": 30000}\n')
+        await asyncio.wait_for(drive.answer(reader, writer, perform, ready), 5)
+        assert await asyncio.to_thread(near.recv, 100) == b""
+
+
+def test_a_closing_keeper_is_a_command_that_never_started():
+    near, far = socket.socketpair()
+    far.close()
+    assert drive.ask(near, {"command": "click"}) == (False, None)
+
+
+def test_a_failure_to_print_isnt_a_dropped_connection(monkeypatch, capsys):
+    def cant(*args, **kwargs):
+        raise UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed")
+
+    monkeypatch.setattr(drive, "print", cant, raising=False)
+    assert _run_against(monkeypatch, ["text"], _keeper(*DONE), _keeper(*DONE)) == (1, 1)
+    assert capsys.readouterr().err.startswith("UnicodeEncodeError")
+
+
+def test_tabs_prints_the_real_title(monkeypatch, capsys):
+    listing = [{"type": "page", "id": "A", "url": "u", "title": "Rio&#39;s Q&amp;A"}]
+    monkeypatch.setattr(
+        drive.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(listing).encode())
+    )
+    drive.list_tabs(1)
+    assert capsys.readouterr().out == "A\tu\tRio's Q&A\n"
+
+
+@pytest.mark.parametrize(
+    "command", [["title"], ["wait", "50"], ["console", "50"], ["capture", "p"]]
+)
+def test_a_zero_timeout_means_no_limit(command):
+    args = drive.parse([*command, "--target", "A", "--timeout-ms", "0"])
+    assert drive.time_limit(args) is None
+    assert drive.seconds(0, extra=5) is None
+    assert drive.deadline_after(0) == float("inf")
+
+
+# --- type ---
+
+
+class _Keyboard:
+    """A page that takes keys, losing the ones numbered in `lost`."""
+
+    def __init__(self, lost=(), url="https://docs.google.com/document/d/DOC/edit"):
+        self.url, self.lost, self.sent, self.typed = url, lost, 0, ""
+        self.keyboard = self
+
+    async def type(self, key):
+        self.landed = self.sent not in self.lost
+        self.sent += 1
+        if self.landed:
+            self.typed += key
+
+    async def evaluate(self, js):
+        return True if js == drive.DOCS_FOCUS else self.landed
+
+
+async def test_a_key_the_doc_lost_is_sent_again():
+    page = _Keyboard(lost=(0, 2, 3))
+    await drive.type_text(page, "hello", 1000)
+    assert page.typed == "hello"
+
+
+async def test_type_says_how_much_went_in():
+    page = _Keyboard(lost=range(3, 100))
+    with pytest.raises(
+        drive.DriveError, match=r"only the first 3 of 5 characters.*losing the focus"
+    ):
+        await drive.type_text(page, "hello", 1000)
+
+
+async def test_type_limits_each_key_not_the_whole_text():
+    page = _Keyboard(url="http://localhost/")
+    plain = page.type
+
+    async def slow(key):
+        await asyncio.sleep(0.02)
+        await plain(key)
+
+    page.type = slow
+    await drive.type_text(page, "x" * 20, 200)
+    assert page.typed == "x" * 20
+
+
 # --- capture ---
 
 
 class _Scroller:
-    """A page whose scrolling element is `height` past one screen."""
+    """A page whose scrolling element shows `window` px and goes on for `height` more."""
 
-    def __init__(self, height, url="https://docs.google.com/document/d/DOC/edit"):
-        self.url, self.height, self.top = url, height, 0
+    def __init__(self, height, window=700, visible=None):
+        self.url, self.height, self.top = "https://docs.google.com/document/d/DOC/edit", height, 0
+        self.window, self.visible = window, window if visible is None else visible
         self.first = self
 
     def locator(self, selector):
@@ -253,11 +356,13 @@ class _Scroller:
     async def wait_for(self, state):
         pass
 
-    async def add_style_tag(self, content):
+    async def evaluate_handle(self, js, arg=None):
         return self
 
     async def evaluate(self, js, px=None):
-        if px is not None:
+        if js == drive.IN_VIEW:
+            return [self.visible, self.window]
+        if js == drive.SCROLL_TO:
             self.top = min(px, self.height)
             return [self.top, self.height]
         return self.top if js == "el => el.scrollTop" else self.height
@@ -285,6 +390,35 @@ async def test_capture_shoots_every_screen_to_the_end(tmp_path):
         "doc-p4.png": "at 1300",
     }
     assert [line.split("\t")[:2] for line in lines][-1] == ["doc-p4.png", "1300/1300"]
+
+
+async def test_capture_never_scrolls_past_what_the_window_shows(tmp_path):
+    # A 513 px window with the default 600 px step left 87 px in no file (#1959).
+    tops = []
+
+    async def note(page, timeout_ms):
+        tops.append(page.top)
+        return b"x"
+
+    await _capture(_Scroller(1300, window=513), tmp_path / "doc", note)
+    assert tops[-1] == 1300
+    assert all(later - earlier < 513 for earlier, later in itertools.pairwise(tops))
+
+
+async def test_capture_fails_when_the_window_cuts_the_scroller_off(tmp_path):
+    with pytest.raises(drive.DriveError, match=r"INCOMPLETE.*only 400 of.* 700 px fit"):
+        await _capture(_Scroller(1300, visible=400), tmp_path / "doc")
+
+
+async def test_capture_gives_up_on_a_page_that_doesnt_answer(tmp_path):
+    page = _Scroller(1300)
+
+    async def stuck(js, px=None):
+        await asyncio.sleep(60)
+
+    page.evaluate = stuck
+    with pytest.raises(drive.DriveError, match=r"INCOMPLETE.*didn't answer in 1000 ms"):
+        await asyncio.wait_for(_capture(page, tmp_path / "doc"), 10)
 
 
 async def test_capture_names_the_missing_screens(tmp_path):
