@@ -1,6 +1,5 @@
 """Checks on docker-compose.yml's environment block (#1369) and on what .dockerignore keeps
-out of the image it builds (#1948), and on what .gitignore keeps out of a commit and a
-hand-built wheel (#1954)."""
+out of the image it builds (#1948), and on what .gitignore keeps out of a commit (#1954)."""
 
 import subprocess
 from fnmatch import fnmatchcase
@@ -93,8 +92,15 @@ def test_git_ignores_credentials(name, folder):
     assert not rule.partition(":")[2].startswith("!")
 
 
+@pytest.mark.parametrize(
+    "path", ["src/mcp_gee_sweet/my-project-1a2b3c4d5e6f.json", ".claude/settings.local.json"]
+)
+def test_git_ignores_secrets_with_no_telltale_name(path):
+    assert _git("check-ignore", "-v", "--no-index", path).startswith(".gitignore:")
+
+
 def test_git_ignores_no_tracked_source_file():
-    # The build would leave it out of the wheel. .env.template, for one, matches *.env*.
+    # The build leaves an ignored file out of the wheel. .env.template, for one, matches *.env*.
     assert "src/mcp_gee_sweet/.env.template" in _git("ls-files", "src").splitlines()
     assert _git("ls-files", "--cached", "--ignored", "--exclude-from=.gitignore", "src") == ""
 

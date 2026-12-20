@@ -6,15 +6,18 @@ dist/
 wheels/
 *.egg-info
 
-# Credentials, with their backup, per-environment and as-downloaded copies. `uv build` packs
-# every file under src/mcp_gee_sweet/ that isn't ignored here (#1954). .dockerignore has the
-# same patterns: tests/test_docker_compose.py checks both files.
+# Credentials, with their backup, per-environment and as-downloaded copies. .dockerignore has
+# the same patterns: tests/test_docker_compose.py checks both files. What a wheel or sdist
+# holds is set in pyproject.toml, not here (#1954).
 *credentials*.json*
 *client*secret*.json*
 *token*.json*
 *service*account*.json*
 *.env*
 !/src/mcp_gee_sweet/.env.template
+# A service account key downloads as <project>-<id>.json. The package has no JSON file.
+/src/mcp_gee_sweet/*.json
+**/.claude/settings.local.json
 # Temporary copies: scripts/sync_slot_config.sh's, and Vim's swap files
 .*.sync.*
 .*.sw?

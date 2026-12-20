@@ -3147,22 +3147,28 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 ### TC-I91: a wheel built from a checkout holds no copies of `.env` or credential files (issue #1954) ⚠️ local-filesystem
 
-**Background:** `uv build` packs every file under `src/mcp_gee_sweet/` that git doesn't ignore. `.gitignore` listed only the exact names `.env`, `token.json`, `credentials.json` and `service_account.json`, so a copy such as `.env.local` went into the wheel and the sdist, and `git add` picked it up. `.gitignore` now has the same patterns as `.dockerignore`, with an exception for the tracked `.env.template`.
+**Background:** `uv build` packed every file git didn't ignore: the whole checkout into the sdist, and `src/mcp_gee_sweet/` into the wheel. `.gitignore` listed only the exact names `.env`, `token.json`, `credentials.json` and `service_account.json`, so a copy such as `.env.local` was packed. `pyproject.toml` now lists the only files that may be packed. It doesn't rely on `.gitignore`, which hatchling drops entirely when a pattern matches the checkout's own path, so this case builds under a folder named `.envs`. `.gitignore` also has wider patterns now, for `git add`.
 
 **Setup**
-- `<scratch>`: a new clone of the head under test, outside the worktree.
-- In `<scratch>/src/mcp_gee_sweet/`, create these files with dummy contents, never real credentials: `.env`, `.env.local`, `.env.bak`, `..env.sync.123`, `..env.swp`, `prod.env`, `token.json`, `token.json.bak`, `token-work.json`, `credentials.json`, `credentials-prod.json`, `client_secret_123.json`, `service_account.json`, `service-account.json`.
+- `<scratch>`: a new clone of the head under test, outside the worktree, at a path ending `.envs/pr`.
+- In both `<scratch>` and `<scratch>/src/mcp_gee_sweet/`, create these files with dummy contents, never real credentials: `.env`, `.env.local`, `.env.bak`, `..env.sync.123`, `..env.swp`, `prod.env`, `token.json`, `token.json.bak`, `token-work.json`, `credentials.json`, `credentials-prod.json`, `client_secret_123.json`, `service_account.json`, `service-account.json`.
+- In `<scratch>/src/mcp_gee_sweet/` only, also as dummies: `Client_Secret.json`, `my-project-1a2b3c4d5e6f.json`, `notes.txt`. And `<scratch>/.claude/settings.local.json` holding `{}`.
 
 **Action** (all in `<scratch>`)
 1. `git status --short`
 2. `uv build`
 3. `unzip -Z1 dist/*.whl`
 4. `tar tzf dist/*.tar.gz`
+5. `uv build --wheel -o direct`, then `unzip -Z1 direct/*.whl`
+6. From another folder: `uv run --no-project --isolated --with <scratch>/dist/<the wheel> mcp-gee-sweet --help`
 
 **Checks**
-- 1: prints nothing. On the code before this fix it lists the 10 files from Setup other than `.env`, `token.json`, `credentials.json` and `service_account.json`
+- 1: lists only `src/mcp_gee_sweet/notes.txt`
 - 2: builds a wheel and an sdist
-- 3 and 4: none of Setup's files is listed. `mcp_gee_sweet/.env.template` is in the wheel, and `src/mcp_gee_sweet/.env.template` in the sdist
+- 3: only `.py` files, `mcp_gee_sweet/.env.template` and the `.dist-info` folder
+- 4: only `.py` files under `src/mcp_gee_sweet/`, its `.env.template`, and at the top `.gitignore`, `LICENSE`, `PKG-INFO`, `README.md` and `pyproject.toml`
+- 5: the same files as 3
+- 6: prints the help text
 
 **Cleanup:** delete `<scratch>`.
 
