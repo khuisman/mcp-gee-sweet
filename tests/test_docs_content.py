@@ -7222,6 +7222,7 @@ class TestFindInDoc:
             return [(0, 0, 3)]
 
         monkeypatch.setattr(content_module, "_LITERAL_SEARCH_WORK_LIMIT", 0)
+        monkeypatch.setattr(content_module, "_LITERAL_SEARCH_CHILD_QUERY_MIN", 0)
         monkeypatch.setattr(content_module, "search_regex", search)
         doc, _ = _build_doc_body([["needle\n"]])
         ctx = self._ctx(self._docs_svc(doc))
@@ -7239,6 +7240,55 @@ class TestFindInDoc:
         results = await _docs_tools["find_in_doc"](doc_id="doc1", query="needle", ctx=ctx)
 
         assert [r["matched_text"] for r in results] == ["needle"]
+
+    async def test_a_short_query_stays_in_process_on_a_large_document(self, monkeypatch):
+        # #1890: the work limit handed every large-document literal search to the
+        # child, though only a long query makes the in-process scan slow. A
+        # 24-character query over ~420,000 characters of filler prose is past the
+        # work limit (10.1M work) but scans in process in milliseconds, so it must
+        # not pay the child's startup — a broken interpreter proves none starts.
+        monkeypatch.setattr(regex_search.sys, "executable", "/nonexistent/python")
+        filler = "the quarterly report shows growth across regions.\n"
+        paragraphs = [[filler]] * 8_600 + [["quarterly revenue report\n"]]
+        doc, _ = _build_doc_body(paragraphs)
+        ctx = self._ctx(self._docs_svc(doc))
+
+        results = await _docs_tools["find_in_doc"](
+            doc_id="doc1", query="quarterly revenue report", max_results=3, ctx=ctx
+        )
+
+        assert len(results) == 1  # the match, not an error from a failed child
+        assert results[0]["matched_text"] == "quarterly revenue report"
+
+    async def test_the_handoff_gates_on_query_length_past_the_work_limit(self, monkeypatch):
+        # #1890: past the work limit, the handoff needs a query at least
+        # _LITERAL_SEARCH_CHILD_QUERY_MIN long. Below it the scan stays in
+        # process; at it, the rest goes to the child with literal=True.
+
+        calls = []
+
+        def search(*args):
+            calls.append(args)
+            return [(0, 0, 3)]
+
+        monkeypatch.setattr(content_module, "_LITERAL_SEARCH_WORK_LIMIT", 10)
+        monkeypatch.setattr(content_module, "search_regex", search)
+        doc, _ = _build_doc_body([["needle\n"]])
+        ctx = self._ctx(self._docs_svc(doc))
+        find = _docs_tools["find_in_doc"]
+
+        short = await find(
+            doc_id="doc1", query="q" * (content_module._LITERAL_SEARCH_CHILD_QUERY_MIN - 1), ctx=ctx
+        )
+        assert isinstance(short, list)
+        assert calls == []
+
+        long = await find(
+            doc_id="doc1", query="q" * content_module._LITERAL_SEARCH_CHILD_QUERY_MIN, ctx=ctx
+        )
+        assert isinstance(long, list)
+        assert len(calls) == 1
+        assert calls[0][4] is True  # literal, not a pattern
 
     async def test_a_long_literal_search_times_out_without_blocking_the_loop(self, monkeypatch):
         # #1867: "a" * 5000 + "b" over 10,000,000 a's. The 100,000-character
@@ -7269,6 +7319,7 @@ class TestFindInDoc:
         # The child reads the text through JSON with surrogatepass, so the emoji
         # split across two runs comes back with the same offsets (#1867).
         monkeypatch.setattr(content_module, "_LITERAL_SEARCH_WORK_LIMIT", 0)
+        monkeypatch.setattr(content_module, "_LITERAL_SEARCH_CHILD_QUERY_MIN", 0)
         doc, _ = _build_doc_body([["hi \U0001f600 \ud83d", "\ude00 \ud83d needle\n"]])
         ctx = self._ctx(self._docs_svc(doc))
         find = _docs_tools["find_in_doc"]
@@ -7294,6 +7345,7 @@ class TestFindInDoc:
         # #1908: a long literal search's failure path kept the regex wording;
         # its timeout and cannot-start messages already said "text".
         monkeypatch.setattr(content_module, "_LITERAL_SEARCH_WORK_LIMIT", 0)
+        monkeypatch.setattr(content_module, "_LITERAL_SEARCH_CHILD_QUERY_MIN", 0)
         monkeypatch.setattr(regex_search, "__file__", "/nonexistent/regex_search.py")
         doc, _ = _build_doc_body([["text\n"]])
         ctx = self._ctx(self._docs_svc(doc))
