@@ -67,8 +67,9 @@ The five SQLite caches (GHSA-8jqx-w7j8-6xwm).
   `_create_if_absent` does open the file.
 
 - A pin (`_pinned_sidecars`) holds cached data, and a killed process leaves it behind:
-  `_remove_stale_pins` deletes old ones at a later open, and `local_files` refuses any
-  path starting with `pin_prefixes`. Change the name's format in all three together.
+  `_remove_stale_pins` deletes old ones at a later open, and `local_files` refuses
+  them, by identity for the ones on disk (`existing_pins`) and by `pin_prefixes` for
+  one created since. Change the name's format in all of these together.
 """
 
 import contextlib
@@ -81,6 +82,7 @@ import sqlite3
 import stat
 import sys
 import time
+import unicodedata
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -258,21 +260,33 @@ def pin_prefixes(db_path: str) -> tuple[str, ...]:
     return (f"{db_path}-shm.pin-", f"{db_path}-wal.pin-")
 
 
+def existing_pins(prefixes: tuple[str, ...]) -> list[str]:
+    """The pins on disk whose path starts with one of `prefixes` (`pin_prefixes`, so
+    all in one directory). Names are compared whatever their case or Unicode form:
+    another process may spell the same DB's path differently."""
+
+    def fold(name: str) -> str:
+        return unicodedata.normalize("NFC", name).casefold()
+
+    directory = os.path.dirname(prefixes[0])
+    starts = tuple(fold(os.path.basename(prefix)) for prefix in prefixes)
+    try:
+        names = os.listdir(directory or ".")
+    except OSError:
+        return []
+    return [os.path.join(directory, name) for name in names if fold(name).startswith(starts)]
+
+
 def _remove_stale_pins(db_path: str) -> None:
     """Delete the pins a process killed inside `_pinned_sidecars` left behind. They're
     links to old sidecars, so they hold cached data. Best effort."""
     if not _POSIX:
         return  # none are made there
-    directory = os.path.dirname(db_path)
-    names = tuple(os.path.basename(prefix) for prefix in pin_prefixes(db_path))
-    with contextlib.suppress(OSError):
-        for name in os.listdir(directory or "."):
-            if not name.startswith(names):
-                continue
-            made_at = name.rpartition(".pin-")[2].partition("-")[0]
-            if made_at.isdecimal() and time.time() - int(made_at) > _STALE_PIN_SECONDS:
-                with contextlib.suppress(OSError):
-                    os.remove(os.path.join(directory, name))
+    for pin in existing_pins(pin_prefixes(db_path)):
+        made_at = pin.rpartition(".pin-")[2].partition("-")[0]
+        if made_at.isdecimal() and time.time() - int(made_at) > _STALE_PIN_SECONDS:
+            with contextlib.suppress(OSError):
+                os.remove(pin)
 
 
 def _chmod_own_file(path: str, mode: int) -> None:

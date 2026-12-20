@@ -133,7 +133,8 @@ class Policy:
     # realpaths of directories refused, with everything under them (_deny_list_dirs).
     deny_dirs: tuple[str, ...] = field(default=(), repr=False)
     # Refuse any realpath starting with one of these: the cache's temporary links to its
-    # sidecars, whose names end in a random part (cache.pin_prefixes, #1942).
+    # sidecars, whose names end in a random part (cache.pin_prefixes, #1942). The ones
+    # on disk are matched by identity too, like a deny_list entry (_deny_stats).
     deny_prefixes: tuple[str, ...] = field(default=(), repr=False)
 
 
@@ -319,7 +320,8 @@ def _off_message() -> str:
 
 def _deny_stats() -> tuple[tuple[str, os.stat_result | None], ...]:
     stats = []
-    for entry in POLICY.deny_list:
+    pins = cache.existing_pins(POLICY.deny_prefixes) if POLICY.deny_prefixes else []
+    for entry in (*POLICY.deny_list, *pins):
         try:
             stats.append((entry, os.stat(entry)))
         except OSError:
