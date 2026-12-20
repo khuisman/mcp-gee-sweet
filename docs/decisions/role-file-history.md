@@ -338,6 +338,14 @@ PR #1681 (#1338) modelled `updateParagraphStyle` with a `namedStyleType` as alwa
 
 PR #1946 made `scripts/qa_compile_results.py` read shards' free-form reports. In round 1, the code review found that joined case IDs (`TC-D07 and TC-D08`) kept only the first case, and that a shortened report was ignored on a re-run. Rio reproduced both as given and sent them back with the spellings tried. The fix covered those and a few more. Round 2's probes then found that `TC-D07 and D08, D09`, `or` and `;` still got through, and that a result moved to another case left its old entry behind. Both gaps were already there at round 1's head, so wider probing then would have saved a round. Round 2's finding named the general rule (refuse any ID before the title's colon), and that fix passed in round 3.
 
+### Test a suggested pattern before sending it back (2026-12-19)
+
+PR #1957 (#1954) widened `.gitignore` and `.dockerignore` to more credential names. Two of its four rounds came from patterns Kit suggested. Round 1 suggested `/src/mcp_gee_sweet/*.json` for a downloaded service account key. Jay added it, and round 2 found that it missed a key at the repo root or in a subfolder, and a `.json.bak` copy. Round 2 then suggested a pattern ending in the key's 12 hex digits and `.json*`. Jay added that too, and round 3 found that it missed `<key> (1).json` and `<key> copy.json`. Kit had checked the round 2 pattern only for matching tracked files, not against the names it was meant to catch.
+
+### No reconnect when the server already runs the code (2026-12-19)
+
+On PR #1957, `qa-kickoff.md` asked for a reconnect in every round, because the PR's whole diff included `pyproject.toml` and `uv.lock`. The user reconnected in round 2. The fixes for rounds 3 and 4 changed only ignore files, tests and QA docs, so the server was already current, and Kit skipped the reconnect both times against the rule as written. The rule now compares with the commit the last reconnect followed, not with `develop`.
+
 ## `rio.md`
 
 ### Why a non-lane QA role exists
