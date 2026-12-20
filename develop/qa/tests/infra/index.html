@@ -2363,6 +2363,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#tc-i90-an-image-built-with-docker-compose-holds-no-credentials-or-local-files-issue-1948-local-filesystem" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TC-I90: an image built with Docker Compose holds no credentials or local files (issue #1948) ⚠️ local-filesystem
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4772,6 +4783,30 @@ All six steps met their checks, with <code>DEBUG_LEVEL</code> and <code>LOG_FILE
 - 5: the container is recreated, and its startup line names <code>calendar</code></p>
 <p><strong>Cleanup:</strong> <code>docker compose down</code>, restore both <code>.env</code> files, and delete <code>service_account.json</code> if you made it.</p>
 <p><strong>Result (2026-12-19) ✅ PASS — PR #1947 QA round 1 (Kit) @ 80e22bea, Docker 28.3.3, Compose 2.39.2, in a scratch copy of the head with dummy credentials rather than the worktree.</strong> 1: both <code>null</code>. 2: <code>sheets</code>. 3: <code>""</code>. <code>develop</code>'s file, for comparison: <code>ENABLED_TOOLS</code> absent with it set in <code>.env</code>, and <code>DRIVE_FOLDER_ID</code> <code>""</code> when unset. 4: <code>Registered 31 of 132 tools from ENABLED_TOOLS=sheets</code>. 5: the container was recreated and logged <code>Registered 18 of 132 tools from ENABLED_TOOLS=calendar</code>. Also checked: after changing <code>src/mcp_gee_sweet/.env</code> to <code>docs</code>, <code>docker compose restart</code> logged <code>ENABLED_TOOLS=docs</code>, as the client setup page says.</p>
+<hr />
+<h3 id="tc-i90-an-image-built-with-docker-compose-holds-no-credentials-or-local-files-issue-1948-local-filesystem">TC-I90: an image built with Docker Compose holds no credentials or local files (issue #1948) ⚠️ local-filesystem<a class="headerlink" href="#tc-i90-an-image-built-with-docker-compose-holds-no-credentials-or-local-files-issue-1948-local-filesystem" title="Permanent link">&para;</a></h3>
+<p><strong>Background:</strong> the Dockerfile's builder stage, which <code>docker-compose.yml</code> runs, does <code>COPY . .</code>, and <code>.dockerignore</code> left out only the <code>.env</code> at the repo root. A built image held <code>service_account.json</code> and <code>src/mcp_gee_sweet/.env</code>. <code>.dockerignore</code> now lists everything <code>.gitignore</code> does, and copies of the credential files under other names. OAuth files at the repo root used to reach the container only through that <code>COPY</code>, so they now go in <code>src/mcp_gee_sweet/</code>, which Compose mounts. Needs a running Docker daemon.</p>
+<p><strong>Setup</strong>
+- <code>&lt;scratch&gt;</code>: a new clone of the head under test, outside the worktree. Clone it (<code>git clone</code>), don't copy the worktree: the build reads <code>.git</code> for the version, and a worktree's <code>.git</code> is only a pointer file.
+- Port 47000 free: don't stop a container you didn't start.
+- In <code>&lt;scratch&gt;</code>, create these files with dummy contents, never real credentials: <code>service_account.json</code> (<code>{}</code>), <code>credentials.json</code>, <code>token.json</code>, <code>.mcp.json</code>, <code>src/mcp_gee_sweet/.env</code> (<code>ENABLED_TOOLS=calendar</code>), <code>.claude/settings.local.json</code>, <code>.claude/worktrees/x/service_account.json</code>, <code>.claude/worktrees/x/src/mcp_gee_sweet/.env</code>, <code>.workspace/x.json</code>, <code>logs/x.log</code>, and <code>.env</code> (<code>MCP_SERVER_TOKEN=dummy-token</code>).
+- Also create these copies, as dummies too: <code>.env.bak</code>, <code>src/mcp_gee_sweet/.env.local</code>, <code>src/mcp_gee_sweet/..env.sync.123</code>, <code>credentials-prod.json</code>, <code>client_secret_123.json</code>, <code>token.json.bak</code>, <code>service_account-prod.json</code>, <code>.mcp.json.bak</code>, <code>prod.env</code>, <code>service-account.json</code>, <code>.token.json.swp</code>, <code>prod-credentials.json</code>.</p>
+<p><strong>Action</strong> (all in <code>&lt;scratch&gt;</code>)
+1. <code>docker compose -p tc-i90 build</code>
+2. <code>docker run --rm --entrypoint find tc-i90-mcp-gee-sweet /app -path /app/.venv -prune -o -type f "(" -name "*.env*" -o -name "*service*account*.json*" -o -name "*credentials*.json*" -o -name "*client*secret*.json*" -o -name "*token*.json*" -o -name ".mcp.json*" -o -name "settings.local.json" -o -path "*/worktrees/*" -o -path "*/.workspace/*" -o -path "/app/logs/*" ")" -print</code>
+3. <code>docker compose -p tc-i90 up -d</code>, then <code>docker compose -p tc-i90 logs mcp-gee-sweet</code>
+4. <code>curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:47000/sse</code>
+5. Move <code>token.json</code> and <code>credentials.json</code> to <code>src/mcp_gee_sweet/</code>, and add the two lines from "SSE — Docker" in <code>docs/client-setup.md</code> to <code>src/mcp_gee_sweet/.env</code>. Then <code>docker compose -p tc-i90 exec mcp-gee-sweet uv run python -c "from mcp_gee_sweet import auth; import os; print([(p, os.path.exists(p)) for p in (auth.TOKEN_PATH, auth.CREDENTIALS_PATH)])"</code></p>
+<p><strong>Checks</strong>
+- 1: the build succeeds
+- 2: prints nothing. On the code before this fix it lists every file from Setup except the root <code>.env</code>
+- 3: the server starts, and its startup line names <code>calendar</code>, so the mounted <code>src/mcp_gee_sweet/.env</code> is still read
+- 4: <code>401</code>: the server is up and the token from <code>.env</code> is in force
+- 5: both paths are under <code>/app/src/mcp_gee_sweet/</code>, each with <code>True</code></p>
+<p><strong>Cleanup:</strong> <code>docker compose -p tc-i90 down --rmi local</code>, then delete <code>&lt;scratch&gt;</code>.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1952 QA round 1 (Kit) @ 17af8019, Docker 29.10.2, Compose 5.8.1, in a scratch clone with dummy credentials.</strong> 1: built. 2: printed nothing; <code>develop</code> (fa8e600b), built the same way, printed the 10 files Setup lists besides the root <code>.env</code>. 3: <code>Registered 18 of 132 tools from ENABLED_TOOLS=calendar</code>. 4: <code>401</code> without a token, <code>200</code> with the dummy one.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1952 QA round 2 (Kit) @ 9a1c5d18, Docker 29.10.2, Compose 5.8.1, in a scratch clone with dummy credentials.</strong> 1: built. 2: none of Setup's files. 3: <code>Registered 18 of 132 tools from ENABLED_TOOLS=calendar</code>. 4: <code>401</code>. 5: both paths under <code>/app/src/mcp_gee_sweet/</code>, each <code>True</code>, and a well-formed dummy token loaded from there.</p>
+<p><strong>Result (2026-12-20) ✅ PASS — PR #1952 QA round 3 (Kit) @ 466e87e7, Docker 29.10.2, Compose 5.8.1, in a scratch clone with dummy credentials.</strong> 1: built. 2: printed nothing; the only tracked files missing from the image were <code>.env.template</code>, <code>docs/qa/results/2026-06-28-partial.md</code> and <code>docs/qa/screenshots/.gitkeep</code>. 3: <code>Registered 18 of 132 tools from ENABLED_TOOLS=calendar</code>. 4: <code>401</code>. 5: both paths under <code>/app/src/mcp_gee_sweet/</code>, each <code>True</code>, and a well-formed dummy token loaded from there.</p>
 <hr />
 
 
