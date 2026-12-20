@@ -245,7 +245,7 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Checks**
 - Google Doc created
 - Open in browser: a 2×2 table is visible under the heading
-- Confirms `markdown[extra]` extension handles GFM tables
+- Confirms our converter (markdown-it) handles GFM tables
 
 **Result (2026-09-04) ✅ PASS**
 heading + real 2×2 table render correctly
@@ -256,6 +256,8 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F on `kai-sa`** — screenshot (tc-d92) shows "Table Test" heading with a real table (header Col A/Col B bold, rows 1/2 and 3/4; a 2x2 body plus header row). Stale wording: the "markdown[extra]" check refers to the old Python-Markdown converter; the converter is markdown-it now (#1116).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard O on `kai-oauth`** — Google Doc created. Screenshot shots/tc-d92.png (URL-verified) shows "Table Test" Heading 1 above a real table: bold header Col A/Col B, rows 1/2 and 3/4. Stale wording (already noted in the ornithomimus pass): the "markdown[extra]" check refers to the old Python-Markdown converter; it's markdown-it now.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Playwright (URL-verified): a real table, bold header Col A/Col B and two data rows, under the heading. Doc trashed.
 
 ---
 
@@ -2083,17 +2085,24 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 
 ### TC-D196: `recursive=True` dry-run trips the response-size cap on a large action list (PR #328 review) ⚠️ local-filesystem
 
-**Background:** `recursive=True` removes the previous implicit bound (one folder's direct children) on the `actions` list; nothing called `enforce_response_size_cap` the way other large-payload tools (e.g. `export_file`) do. The #315 decision doc's own reproduction case (22 subfolders / ~225 files) was a realistic scale to hit `MAX_TOOL_RESPONSE_CHARS`. This needs a large real Drive tree to trip live — if no existing fixture of that scale is available, this may need to be run against a temporarily-constructed large folder rather than the standard QA fixtures. **Update (#512):** the flat lists (`uploaded`/`downloaded`/`skipped`/`conflicts`/`failed`) no longer duplicate `actions` during `dry_run` (see TC-D244), and a `result_local_path` offramp now exists (see TC-D245) — this case still stands for the "narrow scope" no-offramp path, but the error message's bypass guidance changed.
+**Background:** `recursive=True` removes the previous implicit bound (one folder's direct children) on the `actions` list; nothing called `enforce_response_size_cap` the way other large-payload tools (e.g. `export_file`) do. The #315 decision doc's own reproduction case (22 subfolders / ~225 files) was a realistic scale to hit `MAX_TOOL_RESPONSE_CHARS`. It can be tripped live without a large Drive folder: dry-run a generated local tree against an empty one. **Update (#512):** the flat lists (`uploaded`/`downloaded`/`skipped`/`conflicts`/`failed`) no longer duplicate `actions` during `dry_run` (see TC-D244), and a `result_local_path` offramp now exists (see TC-D245) — this case still stands for the "narrow scope" no-offramp path, but the error message's bypass guidance changed.
+
+**Setup**
+- A server of its own with `MAX_TOOL_RESPONSE_CHARS=40000`, since the default is 1,000,000.
+- An empty scratch Drive folder, `{EMPTY_FOLDER_ID}`.
+- A local tree `<scratch>/tree` of 22 subfolders with 40 small files each. These 880 files came to 79,366 characters on 2026-12-19; 440 files came to 39,766, just under the cap.
 
 **Prompt**
-> "Do a dry run sync of {LARGE_FOLDER_ID} with a matching local directory in bidirectional mode with recursive=True" *(requires a Drive folder with enough nested files/subfolders — roughly 20+ subfolders / 200+ files — to serialize past 40,000 characters)*
+> "Do a dry run sync of {EMPTY_FOLDER_ID} with `<scratch>/tree` in bidirectional mode with recursive=True"
 
 **Checks**
-- Call raises `ValueError` mentioning the actual response size and the 40,000-character cap
+- Call raises `ValueError` mentioning the actual response size and the configured cap
 - Error message offers `result_local_path` as a bypass (not bare `local_path` — `sync_folder`'s own `local_path` param already means the sync destination, not a dump target for the oversized response)
 - Error message suggests narrowing scope (folder, direction, or non-recursive) instead
 
-*(A 20+ subfolder / 200+ file live fixture is impractical to construct/tear down for a scoped QA pass — this case is deterministically unit-tested instead: `TestSyncFolderResponseSizeCap::test_oversized_result_raises`, `test_error_points_to_result_local_path_not_local_path`.)*
+- Unit tests for the same checks: `TestSyncFolderResponseSizeCap::test_oversized_result_raises` and `test_error_points_to_result_local_path_not_local_path` pass
+
+**Cleanup:** trash the scratch Drive folder; delete `<scratch>/tree`.
 
 **Result (2026-09-04) ✅ PASS**
 `TestSyncFolderResponseSizeCap::test_oversized_result_raises` + `test_error_points_to_result_local_path_not_local_path` pass. (Large-fixture live repro impractical — unit-tested per TC text.)
@@ -2104,6 +2113,10 @@ Unit-tested: the named tests pass.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — Unit-tested as the case directs: `TestSyncFolderResponseSizeCap::test_oversized_result_raises` and `test_error_points_to_result_local_path_not_local_path` pass on `f98c67b7`.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard D on `kai-sa`** — per the case's own instruction (large live fixture impractical), ran `tests/drive/test_transfer.py -k TestSyncFolderResponseSizeCap` in Aziz's worktree: 9 passed. No live large-tree run.
+
+**Result (2026-12-19) ❌ FAIL — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Run live on a stdio server with `MAX_TOOL_RESPONSE_CHARS=40000`, from a local tree against an empty Drive folder. 22 subfolders and 440 files, over twice the size the prompt asks for, came to 39,766 characters and raised nothing. 880 files (79,366) raised, and that message names the size, the cap, `result_local_path` and a narrower scope. The code is right; the prompt's size estimate is too small. Sent back on PR #1953. The unit tests pass too.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 2 (Rio) @ 1c32ef2e, `mcp-gee-sweet-rio` (OAuth)** — Own stdio server with the cap at 40,000, the generated 22 × 40 tree against an empty Drive folder. It raised at 79,366 characters with round 1's file names, and at 64,728 with short ones (`sub1/file1.txt`), so the result doesn't depend on the names. The message gives the size and cap, offers `result_local_path`, and suggests a narrower subfolder, a single direction or `recursive=False`. Both unit tests pass. Folder trashed.
 
 ---
 
@@ -3326,8 +3339,9 @@ error paths are unit-tested only.
   `_USER_QUOTA_ERROR`. On one built from a `service_account.Credentials` (a throwaway local key is
   enough, since `build()` makes no network call) it returns `_SA_QUOTA_ERROR`.
 - Live service-account quota error, from a fresh interpreter: a Drive service built from
-  `auth._service_account_creds()` calls `files().create()` with no `parents`. A service account
-  has no My Drive storage, so Drive returns a real 403 `storageQuotaExceeded`.
+  `auth._service_account_creds()` calls `files().create()` with a small media body and no `parents`. A service account
+  has no My Drive storage, so Drive returns a real 403 `storageQuotaExceeded`. (Without a media body, a create of a non-Google
+  type succeeds and leaves an empty file behind; a create of a Google Doc still gets the 403.)
   `tools/http_errors.py`'s `is_storage_quota_error` is `True` for it, and `_quota_error_detail(e, service)` returns
   `_SA_QUOTA_ERROR`. Only the user-identity error can't be forced live.
 
@@ -3345,6 +3359,10 @@ Run 2 (kai-sa, SA on the Shared Drive); every check matched.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard F2 on `kai-sa`** — All named unit tests pass (revision-export, test_files, transfer, docs_content, docs_images quota tests). Fresh interpreter in Aziz's worktree: OAuth-built service → `_USER_QUOTA_ERROR`, SA-built → `_SA_QUOTA_ERROR`. Live SA quota: the case's literal step (`files().create()` with no `parents`, metadata only) did NOT fail — it created a 0-byte file in the SA's My Drive root (storageQuota limit 0, usage 0); I deleted it at once. With a 5-byte media body the same create returned 403 `storageQuotaExceeded`, `is_storage_quota_error` True, `_quota_error_detail(e, service) == _SA_QUOTA_ERROR`. Stale wording: the live step needs a media body (a metadata-only create succeeds for an SA).
 
 **Result (2026-12-05) ⚠️ PARTIAL — ankylosaurus release pass, shard D on `kai-sa`** — the six named unit tests pass (9 passed), as does every `-k quota` test (35 passed); a fresh-interpreter SA-built Drive service gives `_quota_error_text == _SA_QUOTA_ERROR`. Not run: the OAuth-token identity check (needs OAuth, deferred to Aziz). Didn't reproduce: the "live SA quota error". `files().create()` with no `parents` **succeeded**: a 0-byte `qa-d291-probe.txt` landed in the SA's own root. So Drive no longer returns 403 `storageQuotaExceeded` for a metadata-only create, and the case's premise is stale. I permanently deleted the probe file.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — The quota unit tests pass. Identity text is right for both real services. `files().create()` with a media body and no `parents` as the service account: 403 `storageQuotaExceeded`, `is_storage_quota_error` True, detail `_SA_QUOTA_ERROR`. Wording sent back on PR #1953: a metadata-only create succeeds only for a non-Google type (`text/plain` or none); with the Google Doc type it gets the same 403, as `run.md`'s snippet says. Probes deleted.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 2 (Rio) @ 1c32ef2e, `mcp-gee-sweet-rio` (OAuth)** — Reworded sentence only, checked against round 1's probes as the service account: a create without a media body succeeded for `text/plain` and for no MIME type, and got the 403 for a Google Doc. Not re-run this round.
 
 ---
 

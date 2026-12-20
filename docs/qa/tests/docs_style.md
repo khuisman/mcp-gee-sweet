@@ -661,7 +661,7 @@ Run 2 (sa) on a throwaway doc; Playwright visual checks plus raw documents().get
 2. `style_doc_range(doc_id=<it>, ranges=[{"start_index": 1, "end_index": 6, "font_family": "Roboto Mono"}, {"start_index": 7, "end_index": 11, "font_family": "Georgia"}, {"start_index": 12, "end_index": 17, "font_family": "Georgia", "bold": true, "font_size": 18}, {"start_index": 18, "end_index": 23, "italic": true}])`
 
 **Checks**
-- Steps 1 and 2 return no `error`, with `requests: 2` and `requests: 4`.
+- Steps 1 and 2 return no `error`, with `requests: 2` and `requests: 5` (the fifth restores Beta's bold after its font change, #1273).
 - Raw read after step 2: "Alpha" has `weightedFontFamily.fontFamily` "Roboto Mono", and the spaces on either side have no `weightedFontFamily`.
 - "Beta" is Georgia and still `bold: true`. The `font_family`-only call must not clear the bold step 1 set.
 - "Gamma" has `bold: true`, `fontSize` 18pt and Georgia.
@@ -677,6 +677,8 @@ Run against PR #1026's merge in an isolated service-account sandbox on a Shared 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard H on `mcp-gee-sweet-oauth`** — Step 1 `requests: 2`; step 2 `requests: 5` (the case says 4: the extra request is #1338's bold/weight restore, see stale note). Raw after step 2: Alpha Roboto Mono with plain spaces around it; **Beta Georgia and still `bold: true`** (the defect recorded in earlier passes is gone); Gamma bold, 18pt, Georgia; Delta italic, still Courier New.
 
 Bullet cases DOC155/156/157/191/234 each ran on their own throwaway doc in the run folder (create_doc markdown with the case's content, in place of write_doc_content on the fixture). Raw reads via H/scripts/summ.py.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Step 1 `requests: 2`, step 2 `requests: 5`. Raw read: Alpha Roboto Mono, Beta Georgia and still bold, Gamma bold 18pt Georgia, Delta italic Courier New. Doc trashed.
 
 ---
 

@@ -88,7 +88,7 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 ### TC-W04: Cache invalidated after write
 
 **Prompt** (run TC-R16 or TC-R17 first to warm the cache, then run this)
-> "Update cell A7 in the Sales sheet of {SPREADSHEET_ID} to 'CacheTest', then immediately summarize that spreadsheet"
+> "Update cell A7 in the Sales sheet of {SPREADSHEET_ID} to 'CacheTest', then immediately summarize that spreadsheet with `rows_to_fetch=10`" *(the default, 5, doesn't reach row 7; use the same value when warming the cache)*
 
 **Checks**
 - Summary reflects the new value in A7 — not stale cached data
@@ -106,6 +106,8 @@ Run 2 (kai-oauth): every check matched; no classifier denials or timeouts.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S4 on `jay`** — Warmed with `get_multiple_spreadsheet_summary(rows_to_fetch=10)` (row 7 = "Test"), then `update_cells(A7, CacheTest)`, then the same summary showed row 7 = "CacheTest", not stale. mark_dirty inferred from the fresh read (server log not inspected).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Warm summary (rows_to_fetch=10) showed row 7 "Test"; `update_cells(A7, CacheTest)`; same summary then showed "CacheTest". Log: `Marked all sheet data dirty for <copy W>` at 14:56:35, then fresh `Cached sheet data …/0, /456535548, /547522895` at 14:56:38 for the re-fetch. (Stale wording, as noted before: default rows_to_fetch=5 doesn't reach A7.)
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — On a copy of the fixture: warmed with `rows_to_fetch=10`, wrote A7, and the next summary with `rows_to_fetch=10` shows "CacheTest". With the default 5, row 7 isn't returned. Copy trashed.
 
 ---
 

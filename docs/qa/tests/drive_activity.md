@@ -83,10 +83,14 @@ Run 1 (kai-oauth); D166 ran live and returned an error dict, not a raise.
 
 ---
 
-### TC-D166: Invalid file ID returns error (unit test)
+### TC-D166: Invalid file ID doesn't raise an exception
 
-**Checks (unit test)**
-- When the Drive Activity API returns an HTTP 403 or 404, the tool returns `{"error": "..."}` rather than raising an exception
+**Prompt**
+> "List the activity on file `invalidid123xyz`"
+
+**Checks**
+- Returns a dict, never a raised exception: either `{"error": "..."}` or an empty `activities` list. Google's answer to a bad ID changes: the Drive Activity API gave HTTP 500 on 2026-12-05 and an empty result on 2026-12-19. Record which one came back
+- Unit test for the error path: `test_http_error_returns_error_dict` passes
 
 **Result (2026-06-24) ✅** Unit test `test_http_error_returns_error_dict` confirms HTTP errors are caught and returned as `{"error": str(e)}`.
 
@@ -99,6 +103,10 @@ Run 1 (kai-oauth); D166 ran live and returned an error dict, not a raise.
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard G on `mcp-gee-sweet-sa`** — live `list_file_activity("invalidid123xyz")` returned `{"error": "<HttpError 500 … Internal error encountered.>"}`, a dict, not a raise. (Drive Activity answers a bad ID with 500, not 403/404; Google's behavior.)
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard E on `mcp-gee-sweet-sa`** — live `list_file_activity("invalidid123xyz")` → `{"error": "<HttpError 500 … Internal error encountered.>"}`, a dict, not a raise (the API answers 500 for a bad ID).
+
+**Result (2026-12-19) ❌ FAIL — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — `list_file_activity("invalidid123xyz")` returned `{"file_id": "invalidid123xyz", "activities": []}`, with no `error`, both times. The raw API answered `{}` for four bad IDs, twice each, as OAuth and as the service account. It answered 500 on 2026-11-08 and 2026-12-05, so Google's answer to a bad ID isn't fixed and this expectation can't be. Sent back on PR #1953.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 2 (Rio) @ 1c32ef2e, `mcp-gee-sweet-rio` (OAuth)** — Came back as an empty `activities` list, with no exception. `test_http_error_returns_error_dict` passes.
 
 ---
 

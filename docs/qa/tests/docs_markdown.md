@@ -174,7 +174,7 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 > Render `docs/qa/fixtures/md/realistic/r04-readme.md` through EP-1 to EP-8.
 
 **Checks**
-- The badge (a linked SVG image, which Docs can't embed) shows as its alt text "Build", link-styled, linking to the CI URL (C16, #1099). EP-5 to EP-7 showed nothing in the 2026-10-18 baseline, a FAIL under D4 until #1113.
+- The badge (a linked SVG image, which Docs can't embed) shows as its alt text "Build", link-styled, linking to the CI URL (C16, #1099). EP-5 to EP-7: D4; Drive's import leaves an empty line in its place.
 - Each fenced block (`bash`, `python`) is one monospace block; Python indentation and the blank line between definitions kept.
 - Configuration table: backticked values monospace inside cells.
 - Usage notes: 1–4 numbered, with the fenced code block under item 3 (C14) and item 4 numbered **4**.
@@ -196,6 +196,8 @@ Documents of the kind AI clients produce, written the way a model writes them (2
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 3/3 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — The SVG badge's empty line is now named in `docs/known-limitations.md` (#1429). Check 1's "a FAIL under D4 until #1113" is now stale.
 
 **Result (2026-12-05) ✅ PASS — 16/16 case×EP cells pass; failures: none — ankylosaurus release pass, shard N1 on `mcp-gee-sweet-oauth`** — Run 1 and Run 2, every EP; full grid in `docs/qa/results/2026-12-05-markdown.md`.
+
+**Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 2 (Rio) @ 1c32ef2e, `mcp-gee-sweet-rio` (OAuth)** — One run, the badge check only. EP-3: "Build", link-styled. EP-5 to EP-7: an empty line, with no image and no alt text (raw read and Playwright, URL-verified). Not run: the other checks, EP-1, EP-2, EP-4, EP-8 and the second run. Docs trashed.
 
 ### TC-MD005: Status report ⚠️ destructive
 **Prompt**
@@ -855,17 +857,17 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 | IM-02 | One paragraph: "Text before", the image inline, "text after" |
 | IM-03 | The image |
 | IM-04 | The 1×1 fixture pixel embedded; the call's `images` result reports success |
-| IM-05 | The fixture pixel, with the path resolved relative to the `.md` file's own directory (EP-3/EP-4 read a file; a README's relative image is relative to the README). For EP-1/EP-2 (content string, no file) N/A |
+| IM-05 | The fixture pixel, with the path resolved relative to the `.md` file's own directory (EP-3/EP-4 read a file; a README's relative image is relative to the README). For EP-1/EP-2 (content string, no file) and EP-8 (content only) N/A |
 | IM-06 | The fixture pixel embedded from Drive |
 | IM-07 | The image, linked to `/linked-image` |
 | IM-08 | The image, no visible alt text |
 | IM-09 | A bullet with the image inline at the end of its text; a 2×2 table with the image inside the body cell |
-| IM-10 | The fixture pixel embedded from `qa fixture pixel é.png`, resolved relative to the `.md` file as in IM-05; the call's `images` result reports success. CommonMark leaves a destination with a space as text, and markdown-it percent-encodes `é`; the converter accepts both as written (#1116). For EP-1/EP-2 N/A |
-| IM-11 | C16: the text "Build status", link-styled, linking to `https://example.com/ci`; no empty line and no broken-image icon in its place. The call's `images` entry has an `error` and `fallback_text: "Build status"` (#1099). EP-5 to EP-7: C16 applies (D4); Drive's import showed nothing for TC-MD004's badge in the 2026-10-18 baseline, which is a FAIL until #1113 |
-| IM-12 | C16: one paragraph "Before coverage-90%-green after." (the image's name, since its alt is empty), not link-styled. `images` entry: `error` and `fallback_text: "coverage-90%-green"`. EP-5 to EP-7: as IM-11 |
+| IM-10 | The fixture pixel embedded from `qa fixture pixel é.png`, resolved relative to the `.md` file as in IM-05; the call's `images` result reports success. CommonMark leaves a destination with a space as text, and markdown-it percent-encodes `é`; the converter accepts both as written (#1116). For EP-1/EP-2 and EP-8 N/A |
+| IM-11 | C16: the text "Build status", link-styled, linking to `https://example.com/ci`; no empty line and no broken-image icon in its place. The call's `images` entry has an `error` and `fallback_text: "Build status"` (#1099). EP-5 to EP-7: D4; Drive's import leaves an empty line, with no image and no alt text |
+| IM-12 | C16: one paragraph "Before coverage-90%-green after." (the image's name, since its alt is empty), not link-styled. `images` entry: `error` and `fallback_text: "coverage-90%-green"`. EP-5 to EP-7: D4; Drive's import leaves a gap in the sentence, "Before   after.", with no image and no alt text |
 | IM-13 | C16's heading exception: a Heading 4 "Badge heading" with no "build" text, no image and no empty gap after it; "Go to Badge heading" link-styled and opening that heading (a `#heading=` link, not stripped: the call returns no `dropped_links`). The `images` entry has an `error` and no `fallback_text` (PR #1310 QA round 1). EP-5 to EP-7: D4 |
 | IM-14 | The Docs icon embedded from `//www.gstatic.com/...`, fetched over https as a protocol-relative link is (#1180); the call's `images` entry reports success with no `error` (PR #1310 QA round 2). EP-5 to EP-7: D4 |
-| IM-15 | The fixture pixel embedded from `qa%20fixture%20pixel%20%C3%A9.png`, decoded to `qa fixture pixel é.png` and resolved relative to the `.md` file as in IM-05; the call's `images` entry reports success (PR #1310 QA round 2). For EP-1/EP-2 N/A; EP-5 to EP-7: D4 |
+| IM-15 | The fixture pixel embedded from `qa%20fixture%20pixel%20%C3%A9.png`, decoded to `qa fixture pixel é.png` and resolved relative to the `.md` file as in IM-05; the call's `images` entry reports success (PR #1310 QA round 2). For EP-1/EP-2 and EP-8 N/A; EP-5 to EP-7: D4 |
 
 **Result (2026-10-18) ❌ FAIL — 48/70 case×EP cells pass, in both runs; failures: #1121, #1073, #1101, #1102. IM-05 on EP-1/EP-2 is N/A. Grid: [`results/2026-10-18-markdown-phase2.md`](../results/2026-10-18-markdown-phase2.md).**
 
@@ -883,6 +885,10 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 **Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 45/45 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on `kai-oauth`** — IM-10 to IM-14 are now documented (#1429). Graded IM-10 against the fixture (a local path containing a space), not #1429's "reference-style" label. IM-11's "FAIL until #1113" note, which IM-12 inherits, is now stale.
 
 **Result (2026-12-05) ✅ PASS — 111/111 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
+
+**Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — One run, changed rows only. IM-05, IM-10 and IM-15 on EP-8: no file found, alt text written, so N/A is right; on EP-3 all three embed. IM-11 on EP-5 to EP-7: an empty line, as written; on EP-3 and EP-8, `fallback_text: "Build status"`. Wording sent back on PR #1953: IM-12 says "as IM-11" for EP-5 to EP-7, which now means an empty line, but it shows a gap in the sentence ("Before   after."). Not run: the other rows, EP-1, EP-2, EP-4 and the second run.
+
+**Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 2 (Rio) @ 1c32ef2e, `mcp-gee-sweet-rio` (OAuth)** — IM-12's reworded EP-5 to EP-7 text only, checked against round 1's docs: all three read "Before   after.", with no image and no alt text. Not re-run this round.
 
 ### TC-MD113: Tables ⚠️ destructive
 **Prompt**
@@ -927,7 +933,7 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 | BR-06 | Same as BR-04 | — |
 | BR-07 | A Heading 2 "This line becomes a level-two heading"; no line | `HEADING_2` |
 | BR-08 | Same as BR-04 | — |
-| BR-09 | Two paragraphs with a visible gap between them (#1382), no extra empty paragraphs. EP-1 to EP-4 and EP-8: 10pt `spaceBelow` on the first. EP-5 to EP-7: Drive's import writes the gap as an empty paragraph (D4), so they show 3 paragraphs | 2 paragraphs |
+| BR-09 | Two paragraphs with a visible gap between them (#1382), no extra empty paragraphs. EP-1 to EP-4 and EP-8: 10pt `spaceBelow` on the first. EP-5 to EP-7: Drive's import writes the gap as an empty paragraph (D4), so they show 3 paragraphs; 2 paragraphs with a visible gap also pass (seen 2026-12-05) | 2 paragraphs |
 
 **Result (2026-10-18) ❌ FAIL — 40/72 case×EP cells pass, in both runs; failures: #1093, #1117, #1116, #1096, #1101, #1102. Grid: [`results/2026-10-18-markdown-phase2.md`](../results/2026-10-18-markdown-phase2.md).**
 
@@ -936,6 +942,8 @@ No literal `- ` or `1.` text anywhere. Level 0 and level 2 have the parent's typ
 **Result (2026-11-08) ✅ PASS — 144/144 case×EP cells pass; failures: none — ornithomimus release pass, shard M4 + R4a + R4b**
 
 **Result (2026-12-05) ✅ PASS — 72/72 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on `mcp-gee-sweet-sa`**
+
+**Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — One run, BR-09 only. EP-3 and EP-8: 2 paragraphs, 10pt `spaceBelow` on the first. EP-5 to EP-7: 3 paragraphs, the middle one empty (raw read and Playwright); the 2-paragraph form didn't appear. Not run: BR-01 to BR-08, EP-1, EP-2, EP-4 and the second run.
 
 ### TC-MD115: Escapes and entities ⚠️ destructive
 **Prompt**

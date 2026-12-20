@@ -636,7 +636,7 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 
 ---
 
-### TC-R37: Concurrent summary across multiple distinct spreadsheets — no cross-attribution ⚠️ requires-oauth (issue #183)
+### TC-R37: Concurrent summary across multiple distinct spreadsheets — no cross-attribution (issue #183)
 
 **Background:** TC-R16 exercises the *inner* per-sheet loop within one spreadsheet, which stayed sequential in #183 — it does not exercise the *outer* per-spreadsheet loop, which is the part that actually became concurrent via `asyncio.gather()`. This test specifically targets that outer loop with multiple distinct spreadsheet IDs.
 
@@ -663,6 +663,8 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on `kai-sa`** — Created QA-Summary-183-B/-C in the run folder, with A1 `marker-B`/`marker-C`. One call over [copy, B, C] returned 3 entries in order. Each entry's title and headers were its own (marker-B/colB with rowB; marker-C/colC with rowC). No errors. Both throwaways trashed. Ran on the service account, despite the requires-oauth tag.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on `mcp-gee-sweet-sa`** — Created QA-Summary-183-B/-C in the run folder (A1 `marker-B`/`marker-C`). One call over [copy, B, C] returned 3 entries in order, each with its own title and headers (marker-B/colB + rowB; marker-C/colC + rowC). No errors. Both throwaways trashed. Ran on the service account per assignment despite the requires-oauth tag.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — A copy of the fixture spreadsheet plus B and C in one call: 3 entries in order, each with its own title and marker, no errors. This run was OAuth, so the dropped `requires-oauth` tag rests on the 2026-12-05 service-account result. All three trashed.
 
 ---
 
