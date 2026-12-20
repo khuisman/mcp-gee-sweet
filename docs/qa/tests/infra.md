@@ -2235,6 +2235,12 @@ Rerun after merging `develop` and the GHSA-mpw3 branch in. Same driver, all 8 st
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard M (scratch HOME, `umask 022`, stdio server via the worktree venv's python, SA in place instead of OAuth)** — 1: `import mcp_gee_sweet.server` with the scratch HOME created nothing under it. 2: `D` (`<home>/Library/Caches/mcp-gee-sweet`) `drwx------`, `cache.db` `-rw-------` (no -wal/-shm left). 3: after `chmod 755 D` and one call, `D` is `drwx------` again. 4: no `/tmp/mcp_gee_sweet.db` existed; created at `0644`, after one call it is `-rw-------` and still exists (then deleted). 5: `D` a symlink to an empty dir → log `Cache file not usable (<D> isn't a directory), falling back to :memory:`; both calls succeeded; target dir still empty. 6: explicit `CACHE_DB_PATH` in a `0755` dir with a `0644` file → file `-rw-------`, dir `drwxr-xr-x`. 7: `CACHE_DB_PATH=:memory:` call succeeded; `find -newer` against a reference file touched just before the run printed nothing (the first attempt used step 6's `cache.db` as reference and listed the `explicit` dir, whose mtime step 6's WAL files had bumped after the reference — a script artifact, rerun clean). 8: `upload_local_file` of `D/cache.db` with `LOCAL_FILE_ACCESS=full` → `... is one of this server's own credential, config, cache, or log files and can't be read by a tool`. The other-user case is unit-tested only, per the case.
 
+**Result (2026-12-20) ✅ PASS (step 4 skipped) — PR #1958 QA round 1 (Sky) @ 1ed5f50c, macOS, `umask 022`, scratch `HOME`, stdio servers run with the worktree venv's python.** Rerun because the file check before each open was rewritten. 1: import created nothing. 2: `D` `drwx------`, `cache.db` `-rw-------`. 3: after `chmod 755 D` and one call, `drwx------` again. 4: skipped, so as not to touch `/tmp/mcp_gee_sweet.db`. 5: `Cache file not usable (<D> isn't a directory), falling back to :memory:`; both calls succeeded, the target directory stayed empty. 6: file `0644` → `-rw-------`, directory still `drwxr-xr-x`, and the empty file was used (1 row cached). 7: call succeeded, nothing added under the scratch home (compared by directory listing, not `find -newer`). 8: refused by the deny list, nothing uploaded.
+
+**Result (2026-12-20) ✅ PASS (step 4 skipped) — PR #1958 QA round 2 (Sky) @ 3aa50fa8, same driver as round 1.** Steps 1–3 and 5–8 gave the same results as round 1, including the deny-list refusal in step 8. Step 4 skipped for the same reason.
+
+**Result (2026-12-20) ✅ PASS (step 4 skipped) — PR #1958 QA round 3 (Sky) @ 4b0a5ba1, same driver as round 1.** Steps 1–3 and 5–8 gave the same results as round 1. Step 4 skipped for the same reason.
+
 ---
 
 ### TC-I65: the first calls after a long idle don't fail on a stale connection (issue #1052)
@@ -3051,6 +3057,12 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Result (2026-12-16) ✅ PASS — PR #1923 QA round 1 (Sky) @ 319e4ff0, fresh stdio server from the worktree, OAuth.** 2: `list_sheets` returned the fixture's three tabs (`Sales`, `Notes & Misc`, `Empty`), not `is_error`; the call took 9.5 s end to end, of which the lock wait was about 5.2 s (`_connect` timed alone against the held file in a fresh interpreter: 5.15 s), the rest server start and auth. 3: `cache.db` still present, `0600`, and `sqlite_master` still lists `t`. 4: `server.log` holds exactly one `Cache open failed (database is locked), another connection holds the file, not retrying or deleting it, falling back to :memory:` line (one cache opened during the call), then `"TOOL list_sheets" 200`; no `deleted and retrying` or `passes quick_check` line.
 
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 1 (Sky) @ 1ed5f50c, macOS, fresh stdio server from the worktree.** The lock was held by the driver process instead of `hold.py`. 2: `list_sheets` returned normally; the call took 10.9 s, with three other test servers starting at the same time, so the lock wait wasn't timed on its own. 3: `cache.db` still holds only table `t`. 4: exactly one `Cache open failed (database is locked), another connection holds the file, not retrying or deleting it, falling back to :memory:` line; no `deleted and retrying` or `passes quick_check`.
+
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 2 (Sky) @ 3aa50fa8, same driver as round 1.** `list_sheets` returned normally, `cache.db` still holds only table `t`, and the log has exactly one `Cache open failed (database is locked) ... falling back to :memory:` line and no delete line.
+
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 3 (Sky) @ 4b0a5ba1, same driver as round 1.** Same results as round 2.
+
 ---
 
 ### TC-I88: the bundle's Gmail sending setting reaches the server, and only `direct` sends at once (issue #1397) ⚠️ requires-oauth
@@ -3142,5 +3154,66 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-19) ✅ PASS — PR #1952 QA round 2 (Kit) @ 9a1c5d18, Docker 29.10.2, Compose 5.8.1, in a scratch clone with dummy credentials.** 1: built. 2: none of Setup's files. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`, and a well-formed dummy token loaded from there.
 
 **Result (2026-12-20) ✅ PASS — PR #1952 QA round 3 (Kit) @ 466e87e7, Docker 29.10.2, Compose 5.8.1, in a scratch clone with dummy credentials.** 1: built. 2: printed nothing; the only tracked files missing from the image were `.env.template`, `docs/qa/results/2026-06-28-partial.md` and `docs/qa/screenshots/.gitkeep`. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`, and a well-formed dummy token loaded from there.
+
+---
+
+### TC-I92: a cache write made after another process closes the shared DB isn't lost (issue #1942) ⚠️ local-filesystem ⚠️ requires-fresh-interpreter
+
+**Background:** each cache has its own connection to one SQLite file. Opening a second cache used to open and close that file directly, which on macOS and Linux drops the locks the first connection holds. The next process to close the DB then deleted the `-wal` the server was still writing to, and the server's later writes reported success but reached no other process. The outcome depends on the SQLite version (seen on 3.50.4), so note the version in the Result. The delete-path races in the same ticket can't be staged by hand and are covered by `tests/test_cache.py::TestOpenDeletesOnlyAnUnusableFile`.
+
+**Setup**
+- A scratch directory `<scratch>` under `$CLAUDE_JOB_DIR/tmp`, empty.
+- `<scratch>/count.py`, a separate process that opens the DB, counts the cached rows, and closes it:
+  `import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); print(sqlite3.sqlite_version, c.execute("SELECT count(*) FROM cache").fetchone()[0]); c.close()`
+- An `mcp` SDK `stdio_client` script that spawns `uv run mcp-gee-sweet` from this worktree with `CACHE_DB_PATH=<scratch>/cache.db`, `DEBUG_LEVEL=INFO` and `LOG_FILE=<scratch>/server.log`, and keeps that one server running through every step below. It runs `count.py` as a subprocess with the worktree's `.venv/bin/python`, so both use the same SQLite.
+
+**Action**
+1. Call `list_sheets` with `spreadsheet_id=<spreadsheet_id>`, then `list_files` with `folder_id=<folder_id>` (a QA fixture spreadsheet and folder). This opens two caches.
+2. Run `count.py <scratch>/cache.db`, then list `<scratch>`.
+3. Call `list_files` with `folder_id=<other_folder_id>` (a different QA folder, not listed yet).
+4. Run `count.py <scratch>/cache.db` again, with the server still running.
+5. Stop the server and read `<scratch>/server.log`.
+
+**Checks**
+- 1 and 3: each call returns its normal listing.
+- 2: the count is at least 2, and `cache.db-wal` and `cache.db-shm` are still there. Before this fix, on SQLite 3.50.4, both were gone.
+- 4: the count is higher than in step 2. Before this fix, on SQLite 3.50.4, it hadn't changed.
+- 5: no line contains `falling back to :memory:`, `Cache write failed` or `Cache read failed`.
+
+**Cleanup:** delete `<scratch>`.
+
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 1 (Sky) @ 1ed5f50c, macOS, SQLite 3.50.4, with `develop` @ baeb989b as a control.** 1 and 3: normal listings. 2: count 2, with `cache.db-wal` and `cache.db-shm` present. 4: count 3, both sidecars still there. 5: none of the three lines. Control, same script on `develop`'s source: in step 2 both sidecars were gone, and step 4's count stayed at 2, so the write was lost. The send-backs on this PR (a file that is readable but not writable on Windows, and a leftover `.pin-*` file after a kill) are outside this case's steps.
+
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 2 (Sky) @ 3aa50fa8, macOS, SQLite 3.50.4.** 2: count 2, both sidecars present. 4: count 3, both sidecars still there. 5: none of the three lines. The `develop` control lost both sidecars and the later write again. The round's send-back (a leftover `.pin-*` file reached by a hard link or another spelling of its path) is outside this case's steps.
+
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 3 (Sky) @ 4b0a5ba1, macOS, SQLite 3.50.4.** Run as TC-I91, the number this case had until this round. 2: count 2, both sidecars present. 4: count 3, both sidecars still there. 5: none of the three lines. The `develop` control lost both sidecars and the later write.
+
+---
+
+### TC-I93: a cache pin left by a killed process can't be read by a file tool, and a later open removes it (issue #1942) ⚠️ local-filesystem ⚠️ requires-fresh-interpreter
+
+**Background:** while the server checks whether a cache file is corrupt, it holds a temporary hard link to each sidecar, `<db>-wal.pin-<unix time>-<hex>` and `<db>-shm.pin-<unix time>-<hex>`. A process killed during the check leaves them behind, and the `-wal` one holds cached Google data. The file tools refuse them by name and by file identity, and any open more than 10 minutes after they were made deletes them. macOS and Linux only: Windows makes no pins. The sidecars exist during the check only while another process has the DB open, so the setup needs one.
+
+**Setup**
+- `<scratch>/Café`, an empty directory under `$CLAUDE_JOB_DIR/tmp`, with `<db>` = `<scratch>/Café/cache.db`. Run every script below with this worktree's `.venv/bin/python`.
+- A writer process: `cache._open("<db>")`, insert a row and commit, `PRAGMA wal_checkpoint(TRUNCATE)`, update the row's value to a marker string and commit, then stay open.
+- While it's open, overwrite the first 16 bytes of `<db>` with garbage.
+- A second process that replaces `cache._file_reads_corrupt` with a wrapper that calls the real one, prints its answer, then sleeps, and calls `cache._open("<db>")`. Once it prints `True`, `kill -9` it.
+- `kill -9` the writer. Run `cache._open("<db>").close()` once in a new process, so the corrupt DB and its own sidecars are replaced.
+- `<pin>` is the remaining `-wal.pin-*` file. Make a hard link `<scratch>/hard.bin` and a symlink `<scratch>/sym.bin` to it.
+
+**Action**
+1. List `<scratch>/Café`, and search `<pin>` for the marker string.
+2. Start a stdio server (an `mcp` SDK `stdio_client` script) with `CACHE_DB_PATH=<db>` and `LOCAL_FILE_ACCESS=full`. Call `upload_local_file` with `parent_folder_id="nonexistent-folder-id"`, so nothing can be uploaded, and each of these as `local_path`: `<pin>`; `<pin>` with its file name in upper case; `<scratch>/sym.bin`; `<scratch>/hard.bin`; `<pin>` with the `é` in the other Unicode form (NFC or NFD); and, on macOS, `/System/Volumes/Data` + the real path of `<pin>`. Skip a spelling that doesn't reach the file on this filesystem.
+3. Rename both pins so the time in their names is 11 minutes earlier, then run `cache._open("<db>").close()` in a new process and list `<scratch>/Café`.
+
+**Checks**
+- 1: one `-wal.pin-*` and one `-shm.pin-*` file are there, since they're too recent to remove, and `<pin>` contains the marker.
+- 2: every call fails with `... is one of this server's own credential, config, cache, or log files and can't be read by a tool`. A Drive 404 instead means the path got past the check.
+- 3: no `.pin-*` file is left.
+
+**Cleanup:** delete `<scratch>`.
+
+**Result (2026-12-20) ✅ PASS — PR #1958 QA round 3 (Sky) @ 4b0a5ba1, macOS (APFS), SQLite 3.50.4.** 1: both pins present, marker found in the `-wal` one. 2: all six paths refused with that message. 3: no pin left. On round 2's head, 3aa50fa8, the hard link, the other Unicode form and the `/System/Volumes/Data` path got past the check and failed only at Drive.
 
 ---

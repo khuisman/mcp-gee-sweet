@@ -4,6 +4,7 @@ import contextlib
 import dataclasses
 import logging
 import os
+from pathlib import Path
 
 import pytest
 
@@ -581,6 +582,59 @@ class TestDenyList:
     @pytest.mark.parametrize("suffix", ["", "-wal", "-shm"])
     def test_cache_db_and_sidecars(self, _isolated_deny_list, suffix):
         self._refused(str(_isolated_deny_list / "cache.db") + suffix)
+
+    @pytest.mark.parametrize("suffix", ["-wal", "-shm"])
+    @pytest.mark.parametrize("exists", [True, False])
+    def test_cache_sidecar_pins(self, _isolated_deny_list, suffix, exists):
+        # PR #1958 QA round 1: a pin a killed process left holds cached data.
+        pin = _isolated_deny_list / f"cache.db{suffix}.pin-1766200000-0a1b"
+        if exists:
+            pin.write_bytes(b"cached data")
+        self._refused(pin)
+        self._refused(str(pin).replace("cache.db", "CACHE.DB"))
+
+    @pytest.mark.parametrize("walk", [False, True])
+    @pytest.mark.parametrize(
+        "way",
+        [
+            "hardlink",
+            pytest.param("symlink", marks=needs_symlinks),
+            "case",
+            "unicode form",
+            "directory's case",
+            "firmlink",
+        ],
+    )
+    def test_a_cache_pin_is_refused_however_its_reached(self, monkeypatch, tmp_path, way, walk):
+        # PR #1958 QA round 2: only the path's spelling was matched, so these got past.
+        folder = tmp_path / "caf\u00e9"
+        folder.mkdir()
+        monkeypatch.setattr(cache, "CACHE_DB_PATH", str(folder / "cache.db"))
+        use_local_file_policy(monkeypatch, LOCAL_FILE_ACCESS="full")
+        pin = folder / "cache.db-wal.pin-1766200000-0a1b"
+        pin.write_bytes(b"cached data")
+        other = tmp_path / "other"
+        if way == "hardlink":
+            os.link(pin, other)
+        elif way == "symlink":
+            os.symlink(pin, other)
+        elif way == "case":
+            other = folder / pin.name.upper()
+        elif way == "unicode form":
+            other = tmp_path / "cafe\u0301" / pin.name
+        elif way == "directory's case":
+            other = tmp_path / "CAF\u00c9" / pin.name
+        else:
+            other = Path("/System/Volumes/Data" + str(pin.resolve()))
+        if not other.exists():
+            pytest.skip("this filesystem doesn't reach the file that way")
+        with local_files.many_checks() if walk else contextlib.nullcontext():
+            self._refused(other)
+
+    def test_a_name_that_only_resembles_a_pin_is_allowed(self, _isolated_deny_list):
+        other = _isolated_deny_list / "notes-wal.pin-1.txt"
+        other.write_text("mine")
+        local_files.check_read(other)
 
     def test_google_application_credentials(self, monkeypatch, tmp_path):
         key = tmp_path / "adc-key.json"

@@ -132,6 +132,10 @@ class Policy:
     error: str | None = None
     # realpaths of directories refused, with everything under them (_deny_list_dirs).
     deny_dirs: tuple[str, ...] = field(default=(), repr=False)
+    # Refuse any realpath starting with one of these: the cache's temporary links to its
+    # sidecars, whose names end in a random part (cache.pin_prefixes, #1942). The ones
+    # on disk are matched by identity too, like a deny_list entry (_deny_stats).
+    deny_prefixes: tuple[str, ...] = field(default=(), repr=False)
 
 
 def _adc_default_path(env) -> str:
@@ -210,6 +214,13 @@ def resolve_policy(env, argv: list[str]) -> Policy:
     explicit = bool(raw_mode)
     deny_list = tuple(_deny_list_paths(env))
     deny_dirs = tuple(_deny_list_dirs(env))
+    deny_prefixes = tuple(os.path.realpath(p) for p in cache.pin_prefixes(cache.CACHE_DB_PATH))
+
+    def off(error: str) -> Policy:
+        return Policy(
+            LocalFileAccess.OFF, True, transport, (), deny_list, error, deny_dirs, deny_prefixes
+        )
+
     raw_roots = [
         r.strip() for r in (env.get("LOCAL_FILE_ROOTS") or "").split(os.pathsep) if r.strip()
     ]
@@ -224,9 +235,9 @@ def resolve_policy(env, argv: list[str]) -> Policy:
             mode = LocalFileAccess(raw_mode)
         except ValueError:
             error = f"LOCAL_FILE_ACCESS={raw_mode!r} isn't valid (use full, roots, or off)"
-            return Policy(LocalFileAccess.OFF, True, transport, (), deny_list, error, deny_dirs)
+            return off(error)
     if error := _config_error(mode, raw_roots, single_root):
-        return Policy(LocalFileAccess.OFF, True, transport, (), deny_list, error, deny_dirs)
+        return off(error)
 
     roots: tuple[tuple[str, str], ...] = ()
     if mode is LocalFileAccess.ROOTS:
@@ -238,7 +249,15 @@ def resolve_policy(env, argv: list[str]) -> Policy:
                 logger.warning(
                     "%s is set but ignored: it applies only when LOCAL_FILE_ACCESS=roots", name
                 )
-    return Policy(mode, explicit, transport, roots, deny_list, deny_dirs=deny_dirs)
+    return Policy(
+        mode,
+        explicit,
+        transport,
+        roots,
+        deny_list,
+        deny_dirs=deny_dirs,
+        deny_prefixes=deny_prefixes,
+    )
 
 
 POLICY = resolve_policy(os.environ, sys.argv)
@@ -301,7 +320,8 @@ def _off_message() -> str:
 
 def _deny_stats() -> tuple[tuple[str, os.stat_result | None], ...]:
     stats = []
-    for entry in POLICY.deny_list:
+    pins = cache.existing_pins(POLICY.deny_prefixes) if POLICY.deny_prefixes else []
+    for entry in (*POLICY.deny_list, *pins):
         try:
             stats.append((entry, os.stat(entry)))
         except OSError:
@@ -365,6 +385,9 @@ def _is_denied(real: str) -> bool:
     # case-insensitively for the same reason as a new file below.
     for directory in POLICY.deny_dirs:
         if Path(folded).is_relative_to(os.path.normcase(directory).casefold()):
+            return True
+    for prefix in POLICY.deny_prefixes:
+        if folded.startswith(os.path.normcase(prefix).casefold()):
             return True
     for entry, entry_st in _deny_snapshot.get() or _deny_stats():
         entry_normalized = os.path.normcase(entry)

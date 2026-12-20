@@ -1,5 +1,8 @@
 import os
 import sqlite3
+import stat
+import subprocess
+import sys
 import time
 from pathlib import PureWindowsPath
 from types import SimpleNamespace
@@ -25,7 +28,7 @@ from mcp_gee_sweet.cache import (
 )
 from mcp_gee_sweet.tools.sheets.helpers import _get_sheet_id
 
-from .fakes import FakeSheetsService, posix_only
+from .fakes import FakeSheetsService, permissions_enforced, posix_only
 
 # All tests use an in-memory SQLite database.
 DB = ":memory:"
@@ -1432,6 +1435,273 @@ class TestOpenDeletesOnlyAnUnusableFile:
         assert os.path.islink(shm), "the refused sidecar was deleted"
         assert not any("passes quick_check" in r.message for r in caplog.records)
         assert any("doesn't read the file as corrupt" in r.message for r in caplog.records)
+
+    def test_a_failed_remove_reconnects_to_a_file_another_process_put_there(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        # #1942: on Windows the remove also fails when another process has just
+        # recreated the file and holds it open. That file is the healthy shared DB.
+        db = str(tmp_path / "shared.db")
+        with open(db, "wb") as f:
+            f.write(b"not a database at all" * 10)
+        with open(db + "-shm", "wb") as f:
+            f.write(b"stale shm" * 512)
+        real_remove = os.remove
+        others = []
+        tried = []
+
+        def replaced_then_refused(path):
+            if path != db:
+                tried.append(path)
+                return real_remove(path)
+            real_remove(db)
+            real_remove(db + "-shm")
+            conn = sqlite3.connect(db)
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("CREATE TABLE t (x)")
+            conn.commit()
+            others.append(conn)
+            raise PermissionError(13, "another process holds the file open")
+
+        monkeypatch.setattr(cache_module.os, "remove", replaced_then_refused)
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            conn = _open(db)
+        try:
+            assert conn.execute("PRAGMA database_list").fetchone()[2] == db
+            assert conn.execute("SELECT count(*) FROM t").fetchone()[0] == 0
+        finally:
+            conn.close()
+            for other in others:
+                other.close()
+        assert not {db + "-shm", db + "-wal"} & set(tried), "the new file's sidecar was unlinked"
+        assert "reconnecting to the new file" in caplog.text
+        assert "deleted and retrying" not in caplog.text
+
+    @posix_only
+    def test_a_sidecar_s_inode_cant_be_reused_while_the_file_is_checked(self, tmp_path):
+        # #1942 (from #1933 item 1): Linux gives a new file the inode number of one
+        # just deleted, so the number alone can't tell a replacement sidecar apart
+        # unless the old inode is still allocated.
+        db = str(tmp_path / "shared.db")
+        shm = db + "-shm"
+        with open(shm, "wb") as f:
+            f.write(b"stale shm")
+        inode = os.stat(shm).st_ino
+
+        with cache_module._pinned_sidecars(db) as seen:
+            assert seen["-shm"] == (os.stat(shm).st_dev, inode)
+            assert seen["-wal"] is None
+            os.remove(shm)
+            held = [e for e in os.scandir(tmp_path) if e.stat().st_ino == inode]
+            assert held, "nothing keeps the deleted sidecar's inode allocated"
+            with open(shm, "wb") as f:
+                f.write(b"another process's shm")
+            assert os.stat(shm).st_ino != inode
+
+        assert os.listdir(tmp_path) == ["shared.db-shm"], "a pin was left behind"
+
+    @posix_only
+    def test_a_sidecar_that_cant_be_linked_is_still_compared_by_inode(self, tmp_path, monkeypatch):
+        def no_links(*args, **kwargs):
+            raise PermissionError(1, "no hard links on this filesystem")
+
+        monkeypatch.setattr(cache_module.os, "link", no_links)
+        db = str(tmp_path / "shared.db")
+        with open(db + "-shm", "wb") as f:
+            f.write(b"stale shm")
+        st = os.stat(db + "-shm")
+        with cache_module._pinned_sidecars(db) as seen:
+            assert seen == {"-shm": (st.st_dev, st.st_ino), "-wal": None}
+
+    @posix_only
+    def test_pins_a_killed_process_left_are_removed_at_a_later_open(self, tmp_path, monkeypatch):
+        # PR #1958 QA round 1: they hold cached data, and nothing removed them.
+        db = str(tmp_path / "shared.db")
+        for suffix in ("-wal", "-shm"):
+            with open(db + suffix, "wb") as f:
+                f.write(b"cached data")
+        killed = cache_module._pinned_sidecars(db)
+        killed.__enter__()  # never exited, as under SIGKILL
+        pins = {n for n in os.listdir(tmp_path) if ".pin-" in n}
+        assert len(pins) == 2
+        unrelated = {"shared.db-wal.pin-notes.txt", "other.db-wal.pin-1-abc"}
+        for name in unrelated:
+            (tmp_path / name).write_bytes(b"")
+
+        cache_module._remove_stale_pins(db)
+        assert pins <= set(os.listdir(tmp_path)), "a pin still in use was removed"
+
+        now = time.time()
+        monkeypatch.setattr(
+            cache_module.time, "time", lambda: now + cache_module._STALE_PIN_SECONDS + 2
+        )
+        _open(db).close()
+        left = set(os.listdir(tmp_path))
+        assert not pins & left
+        assert unrelated <= left
+
+
+_INSERT = (
+    "INSERT INTO cache(principal, namespace, key, value, fetched_at) VALUES('p', 'n', ?, 'v', 0)"
+)
+
+
+def _in_another_process(db: str, code: str) -> str:
+    """Run `code` in a fresh interpreter with `c` connected to `db` and `INSERT` set."""
+    script = f"import sqlite3\nc = sqlite3.connect({db!r})\nINSERT = {_INSERT!r}\n{code}\nc.close()"
+    return subprocess.run(
+        [sys.executable, "-c", script], check=True, capture_output=True, text=True, timeout=30
+    ).stdout
+
+
+class TestOpenKeepsLiveLocks:
+    """#1942: closing any descriptor on a file drops all of the process's POSIX locks
+    on it, so _open must never open a DB file or sidecar that's already there."""
+
+    def test_a_write_after_another_process_closes_is_not_lost(self, tmp_path):
+        # The bug as observed on SQLite 3.50.4. Some other versions hide it, so the
+        # next test checks the rule itself.
+        db = str(tmp_path / "shared.db")
+        conns = [_open(db) for _ in range(5)]
+        try:
+            conns[0].execute(_INSERT, ("first",))
+            conns[0].commit()
+            _in_another_process(db, "c.execute(INSERT, ('theirs',)); c.commit()")
+            conns[0].execute(_INSERT, ("late",))
+            conns[0].commit()
+            seen = _in_another_process(
+                db, "print(*sorted(r[0] for r in c.execute('SELECT key FROM cache')))"
+            )
+        finally:
+            for conn in conns:
+                conn.close()
+        assert seen.split() == ["first", "late", "theirs"]
+
+    @posix_only  # Windows does open it, below: closing costs no other handle its locks
+    @pytest.mark.parametrize("corrupt", [False, True])
+    def test_an_existing_file_is_never_opened_outside_sqlite(self, tmp_path, monkeypatch, corrupt):
+        db = str(tmp_path / "shared.db")
+        if corrupt:  # the delete path handles the sidecars too
+            for suffix in ("", "-wal", "-shm"):
+                with open(db + suffix, "wb") as f:
+                    f.write(b"not a database at all" * 100)
+            first = None
+        else:
+            first = _open(db)
+        opened_existing = []
+        real_open = os.open
+
+        def recording_open(path, *args, **kwargs):
+            if os.path.lexists(path):
+                opened_existing.append(path)
+            return real_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(cache_module.os, "open", recording_open)
+        second = _open(db)
+        monkeypatch.undo()
+        try:
+            assert second.execute("PRAGMA database_list").fetchone()[2] == db
+        finally:
+            second.close()
+            if first is not None:
+                first.close()
+        assert opened_existing == []
+
+    @posix_only
+    def test_a_new_file_is_created_owner_only(self, tmp_path):
+        db = str(tmp_path / "new.db")
+        old = os.umask(0)
+        try:
+            cache_module._create_if_absent(db)
+        finally:
+            os.umask(old)
+        assert stat.S_IMODE(os.stat(db).st_mode) == 0o600
+
+    @posix_only
+    @pytest.mark.parametrize("dangling", [False, True])
+    def test_a_symlink_is_refused_and_never_followed(self, tmp_path, dangling):
+        target = tmp_path / "target"
+        if not dangling:
+            target.write_bytes(b"")
+        link = str(tmp_path / "cache.db")
+        os.symlink(target, link)
+        with pytest.raises(cache_module._CacheFileRefused):
+            cache_module._create_if_absent(link)
+        assert target.exists() is not dangling
+
+    @posix_only
+    def test_a_symlink_planted_between_the_check_and_the_create_is_refused(
+        self, tmp_path, monkeypatch
+    ):
+        target = tmp_path / "target"
+        link = str(tmp_path / "cache.db")
+        real_open = os.open
+
+        def planted(path, *args, **kwargs):
+            if not os.path.lexists(link):
+                os.symlink(target, link)
+            return real_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(cache_module.os, "open", planted)
+        with pytest.raises(cache_module._CacheFileRefused):
+            cache_module._create_if_absent(link)
+        assert not target.exists()
+
+    def test_a_file_that_cant_be_written_falls_back_to_memory(self, tmp_path, monkeypatch, caplog):
+        # A read-only filesystem: SQLite alone would open the file read-only, serving
+        # rows no mark_dirty can reach.
+        db = str(tmp_path / "shared.db")
+        _open(db).close()
+        monkeypatch.setattr(cache_module.os, "access", lambda *a, **k: False)
+        with caplog.at_level("WARNING", logger="mcp_gee_sweet.cache"):
+            conn = _open(db)
+        try:
+            assert conn.execute("PRAGMA database_list").fetchone()[2] == ""
+        finally:
+            conn.close()
+        assert "Cache file not usable" in caplog.text
+        assert os.path.exists(db)
+
+    @permissions_enforced
+    def test_windows_opens_the_file_because_access_misses_acls(self, tmp_path, monkeypatch):
+        # PR #1958 QA round 1. Simulates Windows: access() says yes, the open says no.
+        db = str(tmp_path / "shared.db")
+        with open(db, "wb"):
+            pass
+        os.chmod(db, 0o444)
+        monkeypatch.setattr(cache_module, "_POSIX", False)
+        monkeypatch.setattr(cache_module.os, "access", lambda *a, **k: True)
+        with pytest.raises(PermissionError):
+            cache_module._create_if_absent(db)
+
+    @pytest.mark.skipif(os.name != "nt", reason="NTFS ACLs")
+    def test_an_acl_denying_writes_falls_back_to_memory(self, tmp_path):
+        db = str(tmp_path / "shared.db")
+        _open(db).close()
+        everyone = "*S-1-1-0"
+        subprocess.run(["icacls", db, "/deny", f"{everyone}:(WD,AD)"], check=True)
+        try:
+            assert os.access(db, os.W_OK), "access() sees the ACL: the open is redundant"
+            conn = _open(db)
+            try:
+                assert conn.execute("PRAGMA database_list").fetchone()[2] == ""
+            finally:
+                conn.close()
+        finally:
+            subprocess.run(["icacls", db, "/remove:d", everyone], check=True)
+
+    def test_a_file_deleted_during_the_check_is_created(self, tmp_path, monkeypatch):
+        db = str(tmp_path / "shared.db")
+        with open(db, "wb"):
+            pass
+
+        def vanished(path, mode):
+            os.remove(path)
+            return False
+
+        monkeypatch.setattr(cache_module.os, "access", vanished)
+        cache_module._create_if_absent(db)
+        assert os.path.exists(db)
 
 
 class TestSizedCacheRaces:
