@@ -16,8 +16,9 @@ wheels/
 *[Ss][Ee][Rr][Vv][Ii][Cc][Ee]*[Aa][Cc][Cc][Oo][Uu][Nn][Tt]*.[Jj][Ss][Oo][Nn]*
 *.[Ee][Nn][Vv]*
 !/src/mcp_gee_sweet/.env.template
-# A service account key downloads as <project>-<12 hex digits>.json.
-*-[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f].[Jj][Ss][Oo][Nn]*
+# A service account key downloads as <project>-<12 hex digits>.json, and a second
+# download or a copy adds text before the .json.
+*-[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]*.[Jj][Ss][Oo][Nn]*
 # The package has no JSON file, so one there is a key under some other name.
 /src/mcp_gee_sweet/**/*.[Jj][Ss][Oo][Nn]*
 **/.claude/settings.local.json

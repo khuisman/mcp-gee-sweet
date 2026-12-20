@@ -3163,7 +3163,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 4. `tar tzf dist/*.tar.gz`
 5. `uv build --wheel -o direct`, then `unzip -Z1 direct/*.whl`
 6. From another folder: `uv run --no-project --isolated --with <scratch>/dist/<the wheel> mcp-gee-sweet auth --help`
-7. `git -c core.ignorecase=false check-ignore --no-index Token.json TOKEN.JSON src/mcp_gee_sweet/Token.json.bak my-project-1a2b3c4d5e6f.json src/mcp_gee_sweet/tools/my-project-1a2b3c4d5e6f.json.bak` (the files needn't exist)
+7. `git -c core.ignorecase=false check-ignore --no-index Token.json TOKEN.JSON src/mcp_gee_sweet/Token.json.bak my-project-1a2b3c4d5e6f.json src/mcp_gee_sweet/tools/my-project-1a2b3c4d5e6f.json.bak "my-project-1a2b3c4d5e6f (1).json"` (the files needn't exist)
 
 **Checks**
 - 1: lists only `src/mcp_gee_sweet/notes.txt`
@@ -3172,7 +3172,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - 4: only `.py` files under `src/mcp_gee_sweet/`, its `.env.template`, and at the top `.gitignore`, `LICENSE`, `PKG-INFO`, `README.md` and `pyproject.toml`
 - 5: the same files as 3
 - 6: prints the `auth` command's usage, so the packaged server imports and runs
-- 7: prints all five paths, with git matching case as it does on Linux
+- 7: prints all six paths, with git matching case as it does on Linux
 
 **Cleanup:** delete `<scratch>`.
 

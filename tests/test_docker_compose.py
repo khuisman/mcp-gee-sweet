@@ -41,6 +41,8 @@ _SECRET_NAMES = [
     "work_token.json",
     "my-project-1a2b3c4d5e6f.json",  # a service account key, as Google names the download
     "my-project-1a2b3c4d5e6f.json.bak",
+    "my-project-1a2b3c4d5e6f (1).json",  # a browser's second download
+    "my-project-1a2b3c4d5e6f copy.json",  # a Finder duplicate
 ]
 _SECRET_NAMES += [name.upper() for name in _SECRET_NAMES]
 
