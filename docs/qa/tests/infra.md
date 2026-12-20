@@ -3160,7 +3160,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 3. `unzip -Z1 dist/*.whl`
 4. `tar tzf dist/*.tar.gz`
 5. `uv build --wheel -o direct`, then `unzip -Z1 direct/*.whl`
-6. From another folder: `uv run --no-project --isolated --with <scratch>/dist/<the wheel> mcp-gee-sweet --help`
+6. From another folder: `uv run --no-project --isolated --with <scratch>/dist/<the wheel> mcp-gee-sweet auth --help`
 
 **Checks**
 - 1: lists only `src/mcp_gee_sweet/notes.txt`
@@ -3168,7 +3168,7 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - 3: only `.py` files, `mcp_gee_sweet/.env.template` and the `.dist-info` folder
 - 4: only `.py` files under `src/mcp_gee_sweet/`, its `.env.template`, and at the top `.gitignore`, `LICENSE`, `PKG-INFO`, `README.md` and `pyproject.toml`
 - 5: the same files as 3
-- 6: prints the help text
+- 6: prints the `auth` command's usage, so the packaged server imports and runs
 
 **Cleanup:** delete `<scratch>`.
 
