@@ -5,11 +5,27 @@ build/
 dist/
 wheels/
 *.egg-info
-**/credentials.json
-**/token.json
-**/service_account.json
 
-.env
+# Credentials, with their backup, per-environment and as-downloaded copies. .dockerignore has
+# the same patterns: tests/test_docker_compose.py checks both files. What a wheel or sdist
+# holds is set in pyproject.toml, not here (#1954).
+# Letter by letter, because matching is case-sensitive on Linux and in Docker.
+*[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]*.[Jj][Ss][Oo][Nn]*
+*[Cc][Ll][Ii][Ee][Nn][Tt]*[Ss][Ee][Cc][Rr][Ee][Tt]*.[Jj][Ss][Oo][Nn]*
+*[Tt][Oo][Kk][Ee][Nn]*.[Jj][Ss][Oo][Nn]*
+*[Ss][Ee][Rr][Vv][Ii][Cc][Ee]*[Aa][Cc][Cc][Oo][Uu][Nn][Tt]*.[Jj][Ss][Oo][Nn]*
+*.[Ee][Nn][Vv]*
+!/src/mcp_gee_sweet/.env.template
+# A service account key downloads as <project>-<12 hex digits>.json, and a second
+# download or a copy adds text before the .json.
+*-[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]*.[Jj][Ss][Oo][Nn]*
+# The package has no JSON file, so one there is a key under some other name.
+/src/mcp_gee_sweet/**/*.[Jj][Ss][Oo][Nn]*
+**/.claude/settings.local.json
+# Temporary copies: scripts/sync_slot_config.sh's, and Vim's swap files
+.*.sync.*
+.*.sw?
+
 docs/qa/fixtures.local.md
 # Placeholder-substituted fixture copies hold live resource IDs (docs_markdown.md "Running this suite")
 docs/qa/fixtures/**/*.local.md
@@ -27,7 +43,7 @@ docs/qa/results/*-partial.md
 
 # Generated, machine-specific (absolute paths)
 .claude/mcp-configs/*.json
-.mcp.json
+.[Mm][Cc][Pp].[Jj][Ss][Oo][Nn]*
 
 # Dev-team and ad hoc worktrees (scripts/setup_team.sh, start-worktree); each is its own checkout
 .claude/worktrees/

@@ -3131,11 +3131,11 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 - `<scratch>`: a new clone of the head under test, outside the worktree. Clone it (`git clone`), don't copy the worktree: the build reads `.git` for the version, and a worktree's `.git` is only a pointer file.
 - Port 47000 free: don't stop a container you didn't start.
 - In `<scratch>`, create these files with dummy contents, never real credentials: `service_account.json` (`{}`), `credentials.json`, `token.json`, `.mcp.json`, `src/mcp_gee_sweet/.env` (`ENABLED_TOOLS=calendar`), `.claude/settings.local.json`, `.claude/worktrees/x/service_account.json`, `.claude/worktrees/x/src/mcp_gee_sweet/.env`, `.workspace/x.json`, `logs/x.log`, and `.env` (`MCP_SERVER_TOKEN=dummy-token`).
-- Also create these copies, as dummies too: `.env.bak`, `src/mcp_gee_sweet/.env.local`, `src/mcp_gee_sweet/..env.sync.123`, `credentials-prod.json`, `client_secret_123.json`, `token.json.bak`, `service_account-prod.json`, `.mcp.json.bak`, `prod.env`, `service-account.json`, `.token.json.swp`, `prod-credentials.json`.
+- Also create these copies, as dummies too: `.env.bak`, `src/mcp_gee_sweet/.env.local`, `src/mcp_gee_sweet/..env.sync.123`, `credentials-prod.json`, `client_secret_123.json`, `token.json.bak`, `service_account-prod.json`, `.mcp.json.bak`, `prod.env`, `service-account.json`, `.token.json.swp`, `prod-credentials.json`, `Client_Secret.json`, `my-project-1a2b3c4d5e6f.json`, `my-project-1a2b3c4d5e6f.json.bak`.
 
 **Action** (all in `<scratch>`)
 1. `docker compose -p tc-i90 build`
-2. `docker run --rm --entrypoint find tc-i90-mcp-gee-sweet /app -path /app/.venv -prune -o -type f "(" -name "*.env*" -o -name "*service*account*.json*" -o -name "*credentials*.json*" -o -name "*client*secret*.json*" -o -name "*token*.json*" -o -name ".mcp.json*" -o -name "settings.local.json" -o -path "*/worktrees/*" -o -path "*/.workspace/*" -o -path "/app/logs/*" ")" -print`
+2. `docker run --rm --entrypoint find tc-i90-mcp-gee-sweet /app -path /app/.venv -prune -o -type f "(" -name "*.env*" -o -name "*service*account*.json*" -o -name "*credentials*.json*" -o -iname "*client*secret*.json*" -o -name "my-project-*" -o -name "*token*.json*" -o -name ".mcp.json*" -o -name "settings.local.json" -o -path "*/worktrees/*" -o -path "*/.workspace/*" -o -path "/app/logs/*" ")" -print`
 3. `docker compose -p tc-i90 up -d`, then `docker compose -p tc-i90 logs mcp-gee-sweet`
 4. `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:47000/sse`
 5. Move `token.json` and `credentials.json` to `src/mcp_gee_sweet/`, and add the two lines from "SSE — Docker" in `docs/client-setup.md` to `src/mcp_gee_sweet/.env`. Then `docker compose -p tc-i90 exec mcp-gee-sweet uv run python -c "from mcp_gee_sweet import auth; import os; print([(p, os.path.exists(p)) for p in (auth.TOKEN_PATH, auth.CREDENTIALS_PATH)])"`
@@ -3154,6 +3154,49 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-19) ✅ PASS — PR #1952 QA round 2 (Kit) @ 9a1c5d18, Docker 29.10.2, Compose 5.8.1, in a scratch clone with dummy credentials.** 1: built. 2: none of Setup's files. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`, and a well-formed dummy token loaded from there.
 
 **Result (2026-12-20) ✅ PASS — PR #1952 QA round 3 (Kit) @ 466e87e7, Docker 29.10.2, Compose 5.8.1, in a scratch clone with dummy credentials.** 1: built. 2: printed nothing; the only tracked files missing from the image were `.env.template`, `docs/qa/results/2026-06-28-partial.md` and `docs/qa/screenshots/.gitkeep`. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`, and a well-formed dummy token loaded from there.
+
+**Result (2026-12-20) ✅ PASS — PR #1957 QA round 3 (Kit) @ 5c0cf72a, in a scratch clone with dummy credentials.** 1: built. 2: printed nothing. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`. A probe outside these checks found that a key a browser renamed on a second download (`my-project-1a2b3c4d5e6f (1).json`) still reaches the image, sent back on PR #1957 in round 3.
+
+**Result (2026-12-20) ✅ PASS — PR #1957 QA round 4 (Kit) @ 872318bd, in a scratch clone with dummy credentials.** 1: built. 2: printed nothing, with `my-project-1a2b3c4d5e6f (1).json` and `docs/my-project-1a2b3c4d5e6f copy.json` added to Setup. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`.
+
+---
+
+### TC-I91: a wheel built from a checkout holds no copies of `.env` or credential files (issue #1954) ⚠️ local-filesystem
+
+**Background:** `uv build` packed every file git didn't ignore: the whole checkout into the sdist, and `src/mcp_gee_sweet/` into the wheel. `.gitignore` listed only the exact names `.env`, `token.json`, `credentials.json` and `service_account.json`, so a copy such as `.env.local` was packed. `pyproject.toml` now lists the only files that may be packed. It doesn't rely on `.gitignore`, which hatchling drops entirely when a pattern matches the checkout's own path, so this case builds under a folder named `.envs`. `.gitignore` also has wider patterns now, for `git add`.
+
+**Setup**
+- `<scratch>`: a new clone of the head under test, outside the worktree, at a path ending `.envs/pr`.
+- In both `<scratch>` and `<scratch>/src/mcp_gee_sweet/`, create these files with dummy contents, never real credentials: `.env`, `.env.local`, `.env.bak`, `..env.sync.123`, `..env.swp`, `prod.env`, `token.json`, `token.json.bak`, `token-work.json`, `credentials.json`, `credentials-prod.json`, `client_secret_123.json`, `service_account.json`, `service-account.json`.
+- In `<scratch>/src/mcp_gee_sweet/` only, also as dummies: `Client_Secret.json`, `my-project-1a2b3c4d5e6f.json`, `notes.txt`. And `<scratch>/.claude/settings.local.json` holding `{}`.
+
+**Action** (all in `<scratch>`)
+1. `git status --short`
+2. `uv build`
+3. `unzip -Z1 dist/*.whl`
+4. `tar tzf dist/*.tar.gz`
+5. `uv build --wheel -o direct`, then `unzip -Z1 direct/*.whl`
+6. From another folder: `uv run --no-project --isolated --with <scratch>/dist/<the wheel> mcp-gee-sweet auth --help`
+7. `git -c core.ignorecase=false check-ignore --no-index Token.json TOKEN.JSON src/mcp_gee_sweet/Token.json.bak my-project-1a2b3c4d5e6f.json src/mcp_gee_sweet/tools/my-project-1a2b3c4d5e6f.json.bak "my-project-1a2b3c4d5e6f (1).json"` (the files needn't exist)
+
+**Checks**
+- 1: lists only `src/mcp_gee_sweet/notes.txt`
+- 2: builds a wheel and an sdist
+- 3: only `.py` files, `mcp_gee_sweet/.env.template` and the `.dist-info` folder
+- 4: only `.py` files under `src/mcp_gee_sweet/`, its `.env.template`, and at the top `.gitignore`, `LICENSE`, `PKG-INFO`, `README.md` and `pyproject.toml`
+- 5: the same files as 3
+- 6: prints the `auth` command's usage, so the packaged server imports and runs
+- 7: prints all six paths, with git matching case as it does on Linux
+
+**Cleanup:** delete `<scratch>`.
+
+**Result (2026-12-20) ✅ PASS — PR #1957 QA round 1 (Kit) @ 6d133e0a, macOS.** 1: printed nothing; `develop`'s rules listed the 10 expected files. 2: built both. 3 and 4: only `.env.template` matched, in both. Probes outside these checks found five defects, all sent back on PR #1957 in round 1: a checkout under a folder such as `.envs/` packs every Setup file, names in other letter case are packed, a service account key under its downloaded name is packed, the sdist holds `.claude/settings.local.json`, and the changelog leaves out files at the repo root.
+
+**Result (2026-12-20) ✅ PASS — PR #1957 QA round 2 (Kit) @ 0d96b11b, macOS.** 1: only `notes.txt`. 2: built both. 3 to 5: as listed, with the two wheels the same; the wheel's files also match `develop`'s, and no tracked package file is missing. 6: printed the usage. Probes outside these checks: an editable install, the MCP bundle and the Docker image still build and run. `.gitignore` and `.dockerignore` still miss some credential names (a downloaded service account key outside `src/mcp_gee_sweet/` or with `.bak`, and most names with capitals), sent back on PR #1957 in round 2.
+
+**Result (2026-12-20) ✅ PASS — PR #1957 QA round 3 (Kit) @ 5c0cf72a, macOS.** 1: only `notes.txt`. 2: built both. 3 to 5: as listed, with the two wheels the same and no tracked package file missing. 6: printed the usage. 7: printed all five paths. A probe outside these checks found that git doesn't ignore a key a browser renamed on a second download (`my-project-1a2b3c4d5e6f (1).json`) outside `src/mcp_gee_sweet/`, sent back on PR #1957 in round 3.
+
+**Result (2026-12-20) ✅ PASS — PR #1957 QA round 4 (Kit) @ 872318bd, macOS.** 1: only `notes.txt`. 2: built both. 3 to 5: as listed, with the two wheels the same and no tracked package file missing. 6: printed the usage. 7: printed all six paths.
 
 ---
 
