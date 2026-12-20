@@ -3166,4 +3166,6 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 
 **Cleanup:** delete `<scratch>`.
 
+**Result (2026-12-20) ✅ PASS — PR #1957 QA round 1 (Kit) @ 6d133e0a, macOS.** 1: printed nothing; `develop`'s rules listed the 10 expected files. 2: built both. 3 and 4: only `.env.template` matched, in both. Probes outside these checks found five defects, all sent back on PR #1957 in round 1: a checkout under a folder such as `.envs/` packs every Setup file, names in other letter case are packed, a service account key under its downloaded name is packed, the sdist holds `.claude/settings.local.json`, and the changelog leaves out files at the repo root.
+
 ---
