@@ -5,11 +5,20 @@ build/
 dist/
 wheels/
 *.egg-info
-**/credentials.json
-**/token.json
-**/service_account.json
 
-.env
+# Credentials, with their backup, per-environment and as-downloaded copies. `uv build` packs
+# every file under src/mcp_gee_sweet/ that isn't ignored here (#1954). .dockerignore has the
+# same patterns: tests/test_docker_compose.py checks both files.
+*credentials*.json*
+*client*secret*.json*
+*token*.json*
+*service*account*.json*
+*.env*
+!/src/mcp_gee_sweet/.env.template
+# Temporary copies: scripts/sync_slot_config.sh's, and Vim's swap files
+.*.sync.*
+.*.sw?
+
 docs/qa/fixtures.local.md
 # Placeholder-substituted fixture copies hold live resource IDs (docs_markdown.md "Running this suite")
 docs/qa/fixtures/**/*.local.md
@@ -27,7 +36,7 @@ docs/qa/results/*-partial.md
 
 # Generated, machine-specific (absolute paths)
 .claude/mcp-configs/*.json
-.mcp.json
+.mcp.json*
 
 # Dev-team and ad hoc worktrees (scripts/setup_team.sh, start-worktree); each is its own checkout
 .claude/worktrees/

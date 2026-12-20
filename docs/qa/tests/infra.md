@@ -3144,3 +3144,26 @@ All six steps met their checks, with `DEBUG_LEVEL` and `LOG_FILE` set empty as i
 **Result (2026-12-20) ✅ PASS — PR #1952 QA round 3 (Kit) @ 466e87e7, Docker 29.10.2, Compose 5.8.1, in a scratch clone with dummy credentials.** 1: built. 2: printed nothing; the only tracked files missing from the image were `.env.template`, `docs/qa/results/2026-06-28-partial.md` and `docs/qa/screenshots/.gitkeep`. 3: `Registered 18 of 132 tools from ENABLED_TOOLS=calendar`. 4: `401`. 5: both paths under `/app/src/mcp_gee_sweet/`, each `True`, and a well-formed dummy token loaded from there.
 
 ---
+
+### TC-I91: a wheel built from a checkout holds no copies of `.env` or credential files (issue #1954) ⚠️ local-filesystem
+
+**Background:** `uv build` packs every file under `src/mcp_gee_sweet/` that git doesn't ignore. `.gitignore` listed only the exact names `.env`, `token.json`, `credentials.json` and `service_account.json`, so a copy such as `.env.local` went into the wheel and the sdist, and `git add` picked it up. `.gitignore` now has the same patterns as `.dockerignore`, with an exception for the tracked `.env.template`.
+
+**Setup**
+- `<scratch>`: a new clone of the head under test, outside the worktree.
+- In `<scratch>/src/mcp_gee_sweet/`, create these files with dummy contents, never real credentials: `.env`, `.env.local`, `.env.bak`, `..env.sync.123`, `..env.swp`, `prod.env`, `token.json`, `token.json.bak`, `token-work.json`, `credentials.json`, `credentials-prod.json`, `client_secret_123.json`, `service_account.json`, `service-account.json`.
+
+**Action** (all in `<scratch>`)
+1. `git status --short`
+2. `uv build`
+3. `unzip -Z1 dist/*.whl`
+4. `tar tzf dist/*.tar.gz`
+
+**Checks**
+- 1: prints nothing. On the code before this fix it lists the 10 files from Setup other than `.env`, `token.json`, `credentials.json` and `service_account.json`
+- 2: builds a wheel and an sdist
+- 3 and 4: none of Setup's files is listed. `mcp_gee_sweet/.env.template` is in the wheel, and `src/mcp_gee_sweet/.env.template` in the sdist
+
+**Cleanup:** delete `<scratch>`.
+
+---
