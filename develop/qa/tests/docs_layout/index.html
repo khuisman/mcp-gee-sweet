@@ -1420,7 +1420,7 @@
 <p><strong>Checks</strong>
 - Call succeeds with no API error
 - Response contains <code>docId</code>, <code>kind: "header"</code> and <code>headerId</code> (non-empty string)
-- 🔍 Visual check in Google Docs: document shows a header section</p>
+- 🔍 Visual check in Google Docs: an empty header draws nothing, so first insert text into it with <code>insert_doc_text</code>, passing the returned <code>headerId</code> as its <code>segment_id</code>; the text shows in the page header</p>
 <p><strong>Cleanup:</strong> none needed (headers persist; restore fixture doc if desired)</p>
 <p><strong>Result (2026-06-22) ✅ PASS</strong> Called <code>create_header(doc_id=fixture)</code> (no content). Returned <code>{"docId": ..., "headerId": "kix.xxxxxxxxxx"}</code>. Header section visible in Google Docs. Note: on first call after a prior session created the header (due to index=1 bug), the "already exists" 400 error was caught and the ID was retrieved from <code>documentStyle.defaultHeaderId</code> — this is the expected fallback path.</p>
 <p><strong>Result (2026-09-04) ⚠️ PARTIAL</strong>
@@ -1431,6 +1431,7 @@ Run 2 (sa) on a throwaway doc.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S3 on <code>ash</code></strong> — <code>create_header</code> (no content) → <code>{docId, headerId: "kix.q91epycxj9xf"}</code>, no error. An empty header draws nothing on the page, so the visual check was done two ways: double-clicking the top margin opened the "Header / Different first page / Options" bar (<code>2026-11-08-tc-doc68.png</code>), and DOC74's text inserted into that exact returned headerId renders in the page header (<code>2026-11-08-tc-doc74.png</code>), which shows the returned ID is the doc's rendered header.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on <code>oauth</code></strong> — <code>create_header</code> (deprecated alias, no content) → <code>{docId, headerId: "kix.cgup0rcvyjr7"}</code>, no error. An empty header draws nothing and the driver has no double-click, so the visual check is via DOC74: text inserted into this exact returned headerId renders in the page header (<code>tc-doc74.png</code>, URL-verified), showing the returned ID is the doc's rendered header section.</p>
 <p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>create_header_or_footer(kind="header")</code> on a fixture copy returned <code>{docId, kind: "header", headerId}</code>, no error.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — Returned <code>docId</code>, <code>kind: "header"</code> and <code>headerId</code>. After <code>insert_doc_text</code> with that ID as <code>segment_id</code> (index 0), Playwright (URL-verified) shows the text in the page header. Run on a scratch doc, trashed afterward.</p>
 <hr />
 <h3 id="tc-doc69-retired">TC-DOC69: (retired)<a class="headerlink" href="#tc-doc69-retired" title="Permanent link">&para;</a></h3>
 <p>Retired by #1621: <code>create_header</code> was removed. A header created with content is covered by TC-DOC263 steps 2 and 6 (<code>create_header_or_footer</code> with <code>kind="header"</code>). Don't reuse this ID.</p>
@@ -1452,7 +1453,7 @@ Run 2 (sa) on a throwaway doc.</p>
 </blockquote>
 <p><strong>Checks</strong>
 - Response contains <code>docId</code>, <code>kind: "footer"</code> and <code>footerId</code> (non-empty string)
-- 🔍 Visual check: document shows a footer section</p>
+- 🔍 Visual check in Google Docs: an empty footer draws nothing, so first insert text into it with <code>insert_doc_text</code>, passing the returned <code>footerId</code> as its <code>segment_id</code>; the text shows in the page footer</p>
 <p><strong>Cleanup:</strong> none needed</p>
 <p><strong>Result (2026-06-22) ✅ PASS</strong> Called <code>create_footer(doc_id=fixture)</code>. Returned <code>{"docId": ..., "footerId": "kix.xxxxxxxxxx"}</code>. Footer section visible in Google Docs.</p>
 <p><strong>Result (2026-09-04) ⚠️ PARTIAL</strong>
@@ -1463,6 +1464,7 @@ Run 2 (sa) on a throwaway doc.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S3 on <code>ash</code></strong> — <code>create_footer</code> (no content) → <code>{docId, footerId: "kix.rfo0h8lxe0ct"}</code>. Empty footer isn't drawn; double-clicking the bottom margin opened the Footer edit bar (DOM shows "Footer"/"Different first page"; the screenshot <code>2026-11-08-tc-doc70.png</code> caught the page after Docs scrolled, so it doesn't show the bar). To check it, I inserted "S3 footer probe" into the returned footerId with <code>insert_doc_text</code>, and it renders at the page bottom (<code>2026-11-08-tc-doc70-probe.png</code>).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard L on <code>oauth</code></strong> — <code>create_footer</code> (deprecated alias, no content) → <code>{docId, footerId: "kix.bb7e3d970qkt"}</code>. Empty footer isn't drawn, so I inserted "L footer probe" into the returned footerId (<code>insert_doc_text</code> segment_id, <code>insertions: 1</code>); after scrolling the editor, it renders at the page bottom (<code>tc-doc70.png</code>, URL-verified).</p>
 <p><strong>Result (2026-12-13, PR #1881 round 1, Kit) ✅ PASS</strong> — <code>kind="footer"</code> returned <code>{docId, kind: "footer", footerId}</code>; text inserted into it renders at the page's foot (layout-footer.png, URL-verified).</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — Returned <code>docId</code>, <code>kind: "footer"</code> and <code>footerId</code>. After <code>insert_doc_text</code> with that ID as <code>segment_id</code> (index 0), Playwright (URL-verified, 1500px-high window) shows the text in the page footer. Run on a scratch doc, trashed afterward.</p>
 <hr />
 <h3 id="tc-doc71-retired">TC-DOC71: (retired)<a class="headerlink" href="#tc-doc71-retired" title="Permanent link">&para;</a></h3>
 <p>Retired by #1621: <code>create_footer</code> was removed. A footer created with content is covered by TC-DOC263 steps 3 and 6 (<code>create_header_or_footer</code> with <code>kind="footer"</code>). Don't reuse this ID.</p>

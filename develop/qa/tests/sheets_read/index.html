@@ -1654,10 +1654,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#tc-r37-concurrent-summary-across-multiple-distinct-spreadsheets-no-cross-attribution-requires-oauth-issue-183" class="md-nav__link">
+  <a href="#tc-r37-concurrent-summary-across-multiple-distinct-spreadsheets-no-cross-attribution-issue-183" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TC-R37: Concurrent summary across multiple distinct spreadsheets — no cross-attribution ⚠️ requires-oauth (issue #183)
+        TC-R37: Concurrent summary across multiple distinct spreadsheets — no cross-attribution (issue #183)
       
     </span>
   </a>
@@ -2560,7 +2560,7 @@ Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC check
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on <code>kai-sa</code></strong> — All 3 sheets came back. Sales had headers Product/Q1/Q2/Q3 and 4 first rows. Notes &amp; Misc had Date/Note. Empty had <code>headers: []</code>, <code>first_rows: []</code>.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — Summary of the copy returned all 3 sheets: Sales headers Product/Q1/Q2/Q3 + 4 first rows; Notes &amp; Misc Date/Note; Empty <code>headers: []</code>, <code>first_rows: []</code>.</p>
 <hr />
-<h3 id="tc-r37-concurrent-summary-across-multiple-distinct-spreadsheets-no-cross-attribution-requires-oauth-issue-183">TC-R37: Concurrent summary across multiple distinct spreadsheets — no cross-attribution ⚠️ requires-oauth (issue #183)<a class="headerlink" href="#tc-r37-concurrent-summary-across-multiple-distinct-spreadsheets-no-cross-attribution-requires-oauth-issue-183" title="Permanent link">&para;</a></h3>
+<h3 id="tc-r37-concurrent-summary-across-multiple-distinct-spreadsheets-no-cross-attribution-issue-183">TC-R37: Concurrent summary across multiple distinct spreadsheets — no cross-attribution (issue #183)<a class="headerlink" href="#tc-r37-concurrent-summary-across-multiple-distinct-spreadsheets-no-cross-attribution-issue-183" title="Permanent link">&para;</a></h3>
 <p><strong>Background:</strong> TC-R16 exercises the <em>inner</em> per-sheet loop within one spreadsheet, which stayed sequential in #183 — it does not exercise the <em>outer</em> per-spreadsheet loop, which is the part that actually became concurrent via <code>asyncio.gather()</code>. This test specifically targets that outer loop with multiple distinct spreadsheet IDs.</p>
 <p><strong>Setup</strong>
 Create 2 additional throwaway spreadsheets (<code>QA-Summary-183-B</code>, <code>QA-Summary-183-C</code>), each with a distinct, identifiable title and a <code>Sheet1</code> containing distinct header text (e.g. <code>"marker-B"</code> / <code>"marker-C"</code> in cell A1).</p>
@@ -2580,6 +2580,7 @@ Delete the 2 throwaway spreadsheets.</p>
 Run 1 (kai-sa) or run 2 re-run (kai-oauth); observed values matched the TC checks.</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S5 on <code>kai-sa</code></strong> — Created QA-Summary-183-B/-C in the run folder, with A1 <code>marker-B</code>/<code>marker-C</code>. One call over [copy, B, C] returned 3 entries in order. Each entry's title and headers were its own (marker-B/colB with rowB; marker-C/colC with rowC). No errors. Both throwaways trashed. Ran on the service account, despite the requires-oauth tag.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard F on <code>mcp-gee-sweet-sa</code></strong> — Created QA-Summary-183-B/-C in the run folder (A1 <code>marker-B</code>/<code>marker-C</code>). One call over [copy, B, C] returned 3 entries in order, each with its own title and headers (marker-B/colB + rowB; marker-C/colC + rowC). No errors. Both throwaways trashed. Ran on the service account per assignment despite the requires-oauth tag.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — A copy of the fixture spreadsheet plus B and C in one call: 3 entries in order, each with its own title and marker, no errors. This run was OAuth, so the dropped <code>requires-oauth</code> tag rests on the 2026-12-05 service-account result. All three trashed.</p>
 <hr />
 <h3 id="tc-r17-cache-hit-second-call-skips-api">TC-R17: Cache hit — second call skips API<a class="headerlink" href="#tc-r17-cache-hit-second-call-skips-api" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong> (run twice in the same session)</p>

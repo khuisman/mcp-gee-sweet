@@ -3015,7 +3015,8 @@ Run 2 (ash).
 
 **Checks**
 - Tool completes without error (no `HttpError 400`)
-- `get_doc_structure` returns a body with a heading and a table; a blank paragraph element may still be listed (it is structurally present), but its `paragraph.paragraphStyle` should show `lineSpacing: 1`, `spaceAbove: 0`, `spaceBelow: 0`
+- `get_doc_structure` returns a body with a heading and a table; a blank paragraph element may still be listed (it is structurally present)
+- Raw `documents().get()` read (`get_doc_structure` doesn't report paragraph spacing): the blank paragraph's `paragraphStyle` has `lineSpacing` 1, and `spaceAbove` and `spaceBelow` of 0 (no `magnitude`)
 - 🔍 Visual check: open the doc — no visible blank line between the "HIGH" heading and the table
 
 **Cleanup:** delete the created doc
@@ -3035,6 +3036,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — Same doc as TC-DOC76: no HttpError 400; blank paragraph 6–7 between HEADING_2 and the table. Raw paragraphStyle read with a scratch script (Aziz's worktree, its own token): lineSpacing 1, spaceAbove {unit PT} and spaceBelow {unit PT} with no magnitude (= 0), run fontSize 1pt. Screenshot shows no visible gap between the heading and the table.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — Same doc as DOC76: no HttpError; HEADING_2 "HIGH" 1–6, blank paragraph 6–7 with font_size 1 on its run, table 7–70. get_doc_structure doesn't surface lineSpacing/spaceAbove/spaceBelow (case wording asks for them; stale). Browser (shots/tc-doc76-77-crop.png): no visible gap between heading and table.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Raw read: the paragraph between "HIGH" and the table has `lineSpacing` 1 and `spaceAbove`/`spaceBelow` with no `magnitude`; `get_doc_structure` lists it without spacing. Playwright (URL-verified): no visible blank line. Run on a scratch doc, trashed afterward.
 
 ---
 
@@ -3154,8 +3157,7 @@ Run 2 (ash).
 **Checks**
 - Call succeeds with no API error
 - `get_doc_structure` shows the outer table (1 row × 1 col)
-- The outer cell contains a nested table element with cell text "Inner"
-- 🔍 Visual check: nested table visible inside the outer table cell in Google Docs
+- 🔍 Visual check: a nested table holding "Inner" is visible inside the outer table cell in Google Docs (`get_doc_structure` doesn't report nested tables)
 
 **Cleanup:** write fixture content back
 
@@ -3173,6 +3175,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — No error; outer table 1×1, cell [0,0] span 4–17, text "". Nested content isn't exposed by get_doc_structure (documented). Screenshot (shardA/2026-11-08-tc-doc48.png) shows the inner table with "Inner" inside the outer cell.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — No error; outer 1×1 table, cell span 4–17 (holds the nested table; get_doc_structure doesn't list nested cells). Browser (shots/tc-doc48-crop.png, URL-verified): nested table with "Inner" inside the outer cell.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Outer table 1×1; `get_doc_structure` doesn't list the nested one. Playwright (URL-verified): nested table with "Inner" inside the outer cell. Run on a scratch doc, trashed afterward.
 
 ---
 
@@ -3213,9 +3217,7 @@ Run 2 (ash).
 
 **Checks**
 - Outer table: 1 row, 1 col
-- Nested table: 2 rows × 2 cols
-- All four nested cells filled correctly: R0C0, R0C1, R1C0, R1C1
-- 🔍 Visual check: 2×2 grid inside the outer cell
+- 🔍 Visual check: a 2×2 grid inside the outer cell, its cells reading R0C0, R0C1, R1C0, R1C1 (`get_doc_structure` doesn't report nested tables)
 
 **Cleanup:** write fixture content back
 
@@ -3233,6 +3235,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — Outer 1×1, cell span 4–35. Screenshot (shardA/2026-11-08-tc-doc50.png) shows a 2×2 nested grid R0C0/R0C1/R1C0/R1C1.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — Outer 1×1, cell span 4–35. Browser (shots/tc-doc50-crop.png, URL-verified): 2×2 nested grid R0C0/R0C1/R1C0/R1C1 inside the outer cell.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Outer table 1×1. Playwright (URL-verified): 2×2 nested grid reading R0C0, R0C1, R1C0, R1C1. Run on a scratch doc, trashed afterward.
 
 ---
 
@@ -3319,7 +3323,7 @@ Run 2 (ash).
 
 **Checks**
 - Call succeeds with no API error
-- `get_doc_structure` shows outer cell [0,0] text as `"Before \n After"` (the `\n` confirms two distinct paragraphs — before and after the table — not one merged block)
+- `get_doc_structure` shows outer cell [0,0] text as `"Before \nAfter"` (the space after the nested table is dropped, #1418; the `\n` confirms two distinct paragraphs — before and after the table — not one merged block)
 - 🔍 Visual check: "Before" above the nested table, "Inner" inside it, "After" below it
 
 **Cleanup:** write fixture content back
@@ -3338,6 +3342,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard A on `kai-oauth`** — Outer cell text "Before \n After", as the check expects. Screenshot (shardA/2026-11-08-tc-doc86.png) shows Before, the Inner table, then After, in order. Side observation, filed as #1418: the source space after `</table>` is kept, so "After" renders visibly indented by one space; a browser drops leading whitespace at the start of a line. #1229 (block-edge line breaks) and #1221 (cell newlines) are open but neither covers a leading space after a nested table. The case's own expected text (" After") bakes the space in.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — Outer cell text "Before \nAfter" (two paragraphs). Stale wording: the case expects "Before \n After"; the space before "After" is now dropped as the start of the line after the nested table (#1418's intended behavior). Browser (shots/tc-doc86-crop.png, URL-verified): Before, Inner table, After in order.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Outer cell text is `"Before \nAfter"`. Playwright (URL-verified): Before, the Inner table, After, in order. Run on a scratch doc, trashed afterward.
 
 ---
 
@@ -3672,8 +3678,9 @@ This is worse than a simple drop in two cases, both verified directly against `h
 **Checks**
 - `docId` and `web_link` returned with no `error`
 - `get_doc_structure` shows all 8 headings and surrounding paragraph text intact
-- Each of the 8 cases produces an inline image element (`get_doc_structure` doesn't currently surface inline images explicitly — cross-check via element/paragraph text length matching an image occupying one index slot, as in TC-DOC57)
-- 🔍 Visual check in Google Docs: an image renders in each of the 8 cases, including inside the plain table cell and the nested table cell
+- Each of Cases 1–7 produces an inline image element (`get_doc_structure` lists an `inlineObject` run for each image in Cases 1–6; it doesn't report nested tables, so check Case 7's image with a raw `documents().get()` read)
+- 🔍 Visual check in Google Docs: an image renders in each of Cases 1–7, including inside the plain table cell and the nested table cell
+- Case 8's unreachable image is written as its alt text, "unreachable image" (#1099)
 - Final paragraph after Case 8 is present (confirms the document isn't truncated)
 
 **Cleanup:** delete the created doc
@@ -3716,6 +3723,10 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — create_doc_from_file: docId/web_link, no top-level error; `images` has 8 logo successes plus the Case 8 dead URL with an `error` and `fallback_text: "unreachable image"`. Raw read: all 8 headings and surrounding text intact; inlineObjects in Cases 1–5, two adjacent in Case 3, one in the Case 6 cell and one in the Case 7 nested cell; Case 8 written as its alt text; final paragraph present. Playwright: logo renders in Cases 1–7 including both table cells (shots tc-doc102*.png).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard A on `kai-oauth`** — create_doc_from_file(.html) into the run folder: docId/web_link, no top-level error; `images` has 8 logo successes plus the Case 8 dead URL with `error` and `fallback_text: "unreachable image"`. get_doc_structure: all 8 headings and surrounding text intact; inlineObject runs in Cases 1, 2, 3 (two), 4, 5; Case 8 written as alt text; final paragraph present. Browser (shots/tc-doc102-crop.png, tc-doc102-b-crop.png, URL-verified): logos in Cases 1–5, in the Case 6 cell and in the Case 7 nested cell (the Case 7 table starts on page 2, page-end placement only).
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Every check met: all 8 headings, images in Cases 1–7 (raw read and Playwright, URL-verified), Case 8 reads "unreachable image", and the final paragraph is present. Wording sent back on PR #1953: check 3 says `get_doc_structure` doesn't surface inline images, but it returned an `inlineObject` run for each image in Cases 1–6; only Case 7's nested table isn't reported. Doc trashed.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 2 (Rio) @ 1c32ef2e, `mcp-gee-sweet-rio` (OAuth)** — `get_doc_structure` lists an `inlineObject` run for each image in Cases 1–6, and none for Case 7; a raw read has all 8 images. Headings, Case 8's alt text and the final paragraph as listed. Playwright (URL-verified): an image in each of Cases 1–7. Doc trashed.
 
 ---
 
@@ -4552,7 +4563,7 @@ Run 2 (ash).
 
 **Checks**
 - Call succeeds with no API error
-- `get_doc_structure` shows three bulleted paragraphs in order: "Parent" (depth 0), "Child" (nested), "trailing text" (depth 0) — previously "trailing text" was silently dropped since the parent `<li>`'s block context was never reopened after its nested list closed
+- `get_doc_structure` shows three paragraphs in order: bulleted "Parent" (depth 0), bulleted "Child" (nested), then "trailing text", an unbulleted paragraph indented inside the "Parent" item (#1094) — previously "trailing text" was silently dropped since the parent `<li>`'s block context was never reopened after its nested list closed
 
 **Cleanup:** write fixture content back
 
@@ -4571,6 +4582,8 @@ Run 2 (ash).
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — "Parent" L0, "Child" L1, then "trailing text" kept in order as an unbulleted paragraph inside the item (indent 36/36). Not dropped. The check's "three bulleted paragraphs … trailing text (depth 0)" predates #1094, which makes a resumed `<li>` segment a paragraph inside the item by design (see stale wording note).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard B on `mcp-gee-sweet-oauth`** — "Parent" (bullet L0), "Child" (L1), "trailing text" present in order. "trailing text" is an unbulleted paragraph inside the item (the #1094/#1302 design: a resumed `<li>` segment is a block in the item, not a new bullet); export reads `- Parent\n  - Child\n\n  trailing text`. Check wording ("three bulleted paragraphs", "trailing text (depth 0)") is stale — see notes.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Raw read: "Parent" bullet level 0, "Child" level 1, then "trailing text" with no bullet at `indentStart` 36. Run on a scratch doc, trashed afterward.
 
 ---
 
@@ -4827,8 +4840,8 @@ Since #1075 that last rule is reversed: a fresh `<li>` always emits its bullet, 
 
 **Checks**
 - Tool completes without error
-- `get_doc_structure` lists, in order: HEADING_1 "Bug case", an empty (non-heading) bullet item — the dropped image's boundary, surviving the interruption instead of the whole outer bullet vanishing — a nested bullet item "nested one", HEADING_1 "Control case", a bullet item "text", and two nested bullet items "control child a" / "control child b"
-- Exactly one bullet item appears for the "Bug case" list before "nested one" (the preserved empty outer bullet) — not zero (the pre-fix vanish) and not two (a duplicate)
+- `get_doc_structure` lists, in order: HEADING_1 "Bug case", a (non-heading) bullet item "dropped image" — the missing image's alt text (#1099), surviving the interruption instead of the whole outer bullet vanishing — a nested bullet item "nested one", HEADING_1 "Control case", a bullet item "text", and two nested bullet items "control child a" / "control child b"
+- Exactly one bullet item appears for the "Bug case" list before "nested one" (the preserved outer bullet) — not zero (the pre-fix vanish) and not two (a duplicate)
 - No spurious empty bullet item appears anywhere under "Control case" — the outer "text" bullet's own real content is the only node before its two children
 
 **Cleanup:** delete the created doc
@@ -4845,6 +4858,8 @@ Run 2 (ash).
 `oauth`: H1 "Bug case", one empty L0 bullet, "nested one" (L1), H1 "Control case", "text", then "control child a"/"b" (L1). No spurious empty bullet. The images list reports x.png as not found, per-image.
 
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard B on `mcp-gee-sweet-oauth`** — HEADING_1 "Bug case", exactly one L0 bullet before L1 "nested one", HEADING_1 "Control case", L0 "text", L1 "control child a"/"control child b", no spurious bullet. The Bug-case bullet holds the image's alt text "dropped image" rather than being empty: `x.png` doesn't exist, so the image is written as alt text (#1099 fallback, reported in `images` with an error). That's the intended behaviour now (see stale wording note).
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — H1 "Bug case", one bullet "dropped image", nested "nested one", H1 "Control case", "text" with two nested children, and no empty bullet. Doc trashed.
 
 ---
 
@@ -6713,7 +6728,7 @@ Run 2 (ash).
 - Step 2: image `A` links to `https://docs.google.com/document/d/<docId>/edit?tab=t.0#heading=<headingId>`, the `Overview` heading. Image `B` is unlinked, its `#missing` link stripped
 - Step 2: the image after the table is `[![](<contentUri>)](https://example.com/after-table)`
 - Step 3: `images` reports an `error` for both `example.invalid` sources and none for the Google logo
-- Step 4: the only image is `[![](<contentUri>)](https://example.com/good)`, between `x` and `y`. No text character carries `b1`'s or `b2`'s link
+- Step 4: the only image is `[![](<contentUri>)](https://example.com/good)`, between `x` and `y`. Each unreachable image is written as its file name with its link kept: `[nope.png](https://example.com/b1)` and `[nope.png](https://example.com/b2)` (#1099)
 - Step 6: the first paragraph is the top-level image alone, as `[![](<contentUri>)](https://example.com/top)`
 - Step 6: the second paragraph is `x `, `[![](<contentUri>)](https://example.com/first)`, `[![](<contentUri>)](https://example.com/second)`, an unlinked `![](<contentUri>)`, then ` y`, in that order. Playwright: in the step 5 doc's editor the three inline images get wider left to right (40, 80, 120px source widths), which confirms the order independently of the links
 - Step 8: the first paragraph is `[![](<contentUri>)](https://example.com/bare)`. The second is `[tail](https://example.com/block)`, then `[![](<contentUri>)](https://example.com/block)`, then an unlinked ` after`: the nested `<a name>` doesn't end the outer link
@@ -6736,6 +6751,8 @@ Run 2 (ash).
 Stale wording: step 4's "No text character carries `b1`'s or `b2`'s link" predates #1099 — each unreachable image is now written as its file name `nope.png` linked to b1/b2 (`[nope.png](https://example.com/b1)`), which is the intended alt-text fallback.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Step 2: `[![](…)](…/one)`, `[linked text](…/t)` then unlinked image, A links `#heading=h.t1gh83w4yd9f` (Overview; create_doc reported `#missing` in dropped_links), B unlinked, after-table image linked. Step 3: errors for both example.invalid only. Step 4: only image `[![](…)](…/good)` between x/y. Step 6: top image alone, then first/second/unlinked in order. Step 8: `[![](…)](…/bare)`, `[tail](…/block)[![](…)](…/block) after`. Playwright (URL-verified, tc-doc216c.png): the adjacent images widen left to right. Same stale wording as before: step 4 "no text carries b1/b2's link" predates #1099 (fallback `[nope.png](…/b1)` is intended).
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Steps 1–8 all as listed, including `[nope.png](https://example.com/b1)` and `[nope.png](https://example.com/b2)` in step 4. Playwright (URL-verified): step 5's three inline images widen left to right. All four docs trashed.
 
 ### TC-DOC220: A literal fence line inside a code block doesn't close its export fence (PR #940) ⚠️ requires-oauth
 **Background:** a code-block paragraph used to export inside a fixed three-backtick fence, so a content line of three or more backticks closed the block early and everything after it fell out as ordinary Markdown. The fence is now one longer than the longest backtick run in the content, with a minimum of three.
@@ -7042,7 +7059,7 @@ Run 2 (ash).
 
 **Checks**
 - Call succeeds with no API error
-- `get_doc_structure` shows, in order: bulleted "Item" (depth 0), bulleted "Child" (nested, depth 1), a **third** bulleted paragraph whose text is just the nbsp character at depth 0 — previously this trailing content after the nested list vanished with no trace
+- `get_doc_structure` shows, in order: bulleted "Item" (depth 0), bulleted "Child" (nested, depth 1), a **third** paragraph whose text is just the nbsp character, unbulleted and indented inside the "Item" item (#1094) — previously this trailing content after the nested list vanished with no trace
 - "Before" paragraph, then the table, then a final paragraph whose text is just the nbsp character — the resumed `<p>`'s own trailing `&nbsp;` after the nested table also survives, matching the fresh-`<p>&nbsp;</p>` behavior TC-DOC138 already covers
 
 **Cleanup:** write fixture content back
@@ -7064,6 +7081,8 @@ Stale wording: the third check expects the nbsp after the nested list to be a *b
 - then `Before`, the 1pt spacer, the table, and a `\xa0` paragraph.
 
 Both nbsp segments survive. The first is no longer a "third bulleted paragraph": since #1094, a resumed `<li>` segment is a paragraph inside the item (see stale wording notes).
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Raw read: "Item" level 0, "Child" level 1, an unbulleted nbsp paragraph at `indentStart` 36, "Before", the table, then a nbsp paragraph. Run on a scratch doc, trashed afterward.
 
 ### TC-DOC196: Several unreachable image URLs in one document — each fails alone, everything else lands (issue #510) ⚠️ requires-oauth ⚠️ destructive
 
@@ -7096,9 +7115,9 @@ Both nbsp segments survive. The first is no longer a "third bulleted paragraph":
 **Checks**
 - `create_doc` returns `docId`/`web_link` with no top-level `error`
 - `images` has 3 entries in document order: `bad1.png` with an `error` starting `doc edit failed:`, the Google-logo URL with no `error`, and `bad2.png` with an `error` starting `doc edit failed:`
-- `get_doc_structure` shows, in order: the `Title` heading, "Before text with bold." (bold run intact), bulleted "item one"/"item two", the table (cells `a`, `b`, `1`, `2`), and "After text." — nothing truncated
+- `get_doc_structure` shows, in order: the `Title` heading, "Before text with bold." (bold run intact), "Bad1", bulleted "item one"/"item two", the table (cells `a`, `b`, `1`, `2`), "Bad2", and "After text." — nothing truncated
 - The paragraph between the bullets and the table has one extra index slot beyond its text, meaning the good image was embedded (same index-math cross-check as TC-DOC57)
-- Playwright: the Google logo renders between the bullets and the table, and nothing renders where the two bad images were
+- Playwright: the Google logo renders between the bullets and the table, and the alt text "Bad1" and "Bad2" stands where the two bad images were (#1099)
 
 **Cleanup:** delete the created doc
 
@@ -7116,6 +7135,8 @@ Run 2 (ash).
 Stale wording: "nothing renders where the two bad images were" predates #1099 — the alt text "Bad1"/"Bad2" now renders there as the intended fallback (`fallback_text` in each entry).
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — No top-level error; images: bad1 error `doc edit failed: …`, Google logo none, bad2 error `doc edit failed: …`. Structure: Title, "Before text with bold.", Bad1 fallback, item one/two bulleted, image paragraph 53–55 (one slot beyond "\n"), table a/b/1/2, Bad2, "After text.". Playwright (URL-verified, tc-doc196.png): bold visible, logo between bullets and table, alt text Bad1/Bad2 where bad images were. Stale wording (as before): "nothing renders where the bad images were" predates #1099's alt-text fallback.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — No top-level `error`; `images` has errors for `bad1.png` and `bad2.png` only. Title, bold text, "Bad1", two bullets, the logo, the table, "Bad2", "After text." Playwright (URL-verified): the logo sits between the bullets and the table, with "Bad1"/"Bad2" where the bad images were. Doc trashed.
 
 ---
 
@@ -8047,7 +8068,7 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 **Checks**
 - Step 1 returns no `error` key
 - Step 2 (and a raw `documents().get()` read, `paragraphStyle`): an empty paragraph with no `borderLeft` sits between "Quote one" and "Quote two", between "Quote two" and "Same quote, first", between "Same quote, second" and "Inner one", between "Inner one" and "Inner two", between "Inner two" and "List one A", and between "List one B" and "List two A". None sits between "Same quote, first" and "Same quote, second", or between "List one A" and "List one B"
-- Raw read: of the quoted paragraphs, only "Quote one" has `spaceAbove` 8pt (each other quote follows a separator, which is spaced on one side only). "Quote one", "Quote two", "Same quote, second", "Inner one", "Inner two", "List one B", "List two A", and "Quoted para" each have `spaceBelow` 8pt. "Same quote, first" has no `spaceBelow` and "Same quote, second" no `spaceAbove`
+- Raw read: of the quoted paragraphs, only "Quote one" has `spaceAbove` 8pt (each other quote follows a separator, which is spaced on one side only). "Quote one", "Quote two", "Same quote, second", "Inner one", "Inner two", "List one B", "List two A", and "Quoted para" each have `spaceBelow` 8pt. "Same quote, first" has a 10pt `spaceBelow`, the gap between paragraphs (#1382), and "Same quote, second" no `spaceAbove`
 - Raw read: "Quoted H1" has `namedStyleType` `HEADING_1`, a `borderLeft`, and no `spaceAbove`/`spaceBelow` of its own (it uses HEADING_1's)
 - "List one A"/"List one B" share a `listId`; "List two A" has a different one
 - 🔍 Playwright: "Quote one" and "Quote two" each have their own gray bar with a visible gap between the bars; "Same quote, first" and "Same quote, second" share one unbroken bar; "Inner one" and "Inner two" have separate bars; the two quoted lists have separate bars. "Before." and "After." have visible space between them and the quotes next to them. No empty line shows where a separator paragraph is: the gap between two separate quotes is about the same as between "Before." and "Quote one" (baseline to baseline, within a few px). The gap above "Quoted H1" is HEADING_1's own and visibly larger than the gap above "Quote one" (round 1 found it shrunk to the 8pt quote gap)
@@ -8064,6 +8085,8 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 
 **Result (2026-12-19) ✅ PASS — PR #1951 QA round 1 (Rio) @ b7ec443d, `mcp-gee-sweet-rio` (OAuth), run folder on the Shared Drive, trashed afterward** — Scratch doc made with `create_doc` from step 1's HTML. Raw read: an unbordered empty paragraph at each of the six listed places and nowhere else between quotes; only "Quote one" has `spaceAbove` 8; `spaceBelow` 8 on the eight listed paragraphs; "Quoted H1" is HEADING_1 with a border and no spacing of its own; the list IDs are as listed. "Same quote, first" has `spaceBelow` 10, the intended #1382 paragraph gap (the check's wording predates it). Playwright (URL-verified): separate bars with gaps, one unbroken bar for "Same quote", and a larger gap above "Quoted H1".
 
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Raw read: separators at the six listed places only; "Same quote, first" has `spaceBelow` 10 and the eight listed paragraphs 8; only "Quote one" has `spaceAbove` 8. Playwright (URL-verified): the bars are as described. Run on a scratch doc, trashed afterward.
+
 ---
 
 ### TC-DOC231: Consecutive code blocks and consecutive tables stay separate ⚠️ destructive
@@ -8076,10 +8099,10 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 
 **Checks**
 - Step 1 returns no `error` key
-- Raw `documents().get()` read: the "code one…second line" paragraph (one paragraph, lines joined by a soft break) and the "code two" paragraph each have `spaceAbove` and `spaceBelow` 8pt; "Before." and "Between." have neither
+- Raw `documents().get()` read: the "code one…second line" paragraph (one paragraph, lines joined by a soft break) and the "code two" paragraph each have `spaceAbove` and `spaceBelow` 8pt; "Before." has neither, and "Between." has only a 10pt `spaceBelow`, the gap before a table (#1427)
 - Step 2 shows two tables with exactly one empty paragraph between them. Raw read: that paragraph's `namedStyleType` is `NORMAL_TEXT`, and it has no `lineSpacing` 1 and no 1pt `fontSize`. The empty paragraph before the first table is still collapsed (`lineSpacing` 1, 1pt `fontSize`)
 - Raw read: neither empty paragraph has a `bullet`, an `indentStart`/`indentFirstLine`, or a `borderLeft`
-- 🔍 Playwright: the two code blocks show a visible gap between them, and between each and the paragraph next to it. The two tables show a blank line between them (the first table's bottom border doesn't touch the second's top border), with no list glyph on it. No visible blank line shows above the first table. The list after the tables is numbered "1." and "2." Not a check here: both tables sit indented to the list's indent, which comes from the tables' own cells and is #1097
+- 🔍 Playwright: the two code blocks show a visible gap between them, and between each and the paragraph next to it. The two tables show a blank line between them (the first table's bottom border doesn't touch the second's top border), with no list glyph on it. No visible blank line shows above the first table. The list after the tables is numbered "1." and "2." Both tables sit at the left margin
 
 **Cleanup:** write fixture content back
 
@@ -8092,6 +8115,8 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard C2 on `jay`** — On the C2 fixture copy: no `error`. Raw read: "code one\vsecond line" (one paragraph) and "code two" each `spaceAbove`/`spaceBelow` 8, Courier New; "Before."/"Between." neither. Two 2x2 tables with exactly one empty paragraph between them: NORMAL_TEXT, no `lineSpacing` 1, no 1pt size; the empty paragraph before the first table is collapsed (`lineSpacing` 1, 1pt). Neither has a bullet, indent or border. (Body structure read through the raw read, which also covers step 2's element order.) Playwright (`.playwright-mcp/C2/2026-11-08-tc-doc231.png`): gaps around both code blocks, a blank line between the tables with no glyph, none above the first table, list numbered 1. and 2.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — No error. Raw read: "code one\vsecond line" and "code two" each spaceAbove/Below 8; "Before." none. Exactly one empty paragraph between the tables: NORMAL_TEXT, no lineSpacing, no 1pt font; the one before the first table is collapsed (lineSpacing 1, 1pt). Neither has bullet, indent or border. Playwright (URL-verified, tc-doc231.png): gaps around both code blocks, blank line between tables with no glyph, no visible blank above the first table, list numbered 1./2.; tables now sit at the left margin. Stale wording: "Between." carries spaceBelow 10 and "numbered one" spaceAbove 10 — the #1427 gaps beside a table, intended; the case's "Not a check" note about tables at the list indent is also outdated (#1097 fixed).
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — Raw read: both code paragraphs 8/8, "Before." neither, "Between." only `spaceBelow` 10, and the two empty paragraphs as described. Playwright (URL-verified): both tables at the left margin, list numbered 1. and 2. Run on a scratch doc, trashed afterward.
 
 ---
 
@@ -8140,12 +8165,12 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 **Checks**
 - Steps 1, 3, and 4 return no `error` key
 - Raw `documents().get()` read after step 4: no paragraph is `HEADING_2`. "Intro para" and "After bold" are `NORMAL_TEXT` with no `indentStart`
-- Raw read: "step one" and "step two" share one `listId`; the empty paragraph before the `A | B` table has no `bullet`
+- Raw read: "step one" has a `bullet`. "step two" has none: the table ends the list, so it is the literal text `2.\tstep two` at the list's indents (#1118). The empty paragraph before the `A | B` table has no `bullet`
 - Raw read: both tables' header runs have `bold` true and nothing else in `textStyle`; body runs have an empty `textStyle` (no `fontSize` either)
 - Raw read: "quote a" and "quote b" each have a `borderLeft` and a 36pt `indentStart`
-- Drive HTML export (`export_file` to `text/html`, or `files().export`): the `A | B` table's `<table>` style has no `margin-left`; the `Q | R` table's has `margin-left:36pt`. The list's two `<ol>` elements share one `lst-kix_…` class, with `start="1"` and `start="2"`
+- Drive HTML export (`export_file` to `text/html`, or `files().export`): the `A | B` table's `<table>` style has no `margin-left`; the `Q | R` table sits inside a wrapper table that draws the quote bar (#1122), and the wrapper's has `margin-left:26.5pt`. The list has one `<ol>`, holding "step one"
 - Step 5: "step one" and "step two" read as items 1 and 2
-- 🔍 Playwright: the `A | B` table sits at the left margin, aligned with "Intro para", not with the list text. The list numbers "1." and "2." The `Q | R` table is indented to the quote text's left edge, with no gray bar beside it. Nothing reads as a heading
+- 🔍 Playwright: the `A | B` table sits at the left margin, aligned with "Intro para", not with the list text. The list numbers "1." and "2." The `Q | R` table is indented to the quote text's left edge, with the quote's gray bar beside it. Nothing reads as a heading
 
 **Cleanup:** write fixture content back
 
@@ -8161,6 +8186,8 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 **Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard C2 on `jay`** — On the C2 fixture copy: steps 1, 3, 4 no `error` (step 3 styled [10, 23), "Old heading" through the final empty paragraph, HEADING_2). Raw read after step 4: no HEADING_2; "Intro para"/"After bold" NORMAL_TEXT, no `indentStart`. "step one" bulleted; the empty paragraph before A|B unbulleted and collapsed; "step two" is a literal `2.\tstep two` item at the list's indents (see top: the shared-listId and two-`<ol>` checks are stale since #1118). Both tables' header runs `bold` only, body runs empty. "quote a"/"quote b" `borderLeft` 3 and `indentStart` 36. HTML export: A|B table no `margin-left`; Q|R sits in the #1122 quote-bar wrapper (`margin-left:26.5pt`, inner table none — the 36pt/no-bar check is stale, see top). Markdown: `1. step one`, `2. step two`. Playwright (`.playwright-mcp/C2/2026-11-08-tc-doc233.png`): A|B at the left margin aligned with "Intro para"; numbers 1. and 2.; Q|R aligned to the quote text inside the quote's continuous bar; nothing reads as a heading.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — Steps 1, 3, 4 no error (step 3 styled 10–23, the heading and trailing empty paragraph). After step 4: no HEADING_2 anywhere; Intro/After NORMAL_TEXT, no indent. Empty paragraph before A|B has no bullet. Both tables' headers {bold} only, bodies {} (Q|R read inside its wrapper). quote a/b bordered, indentStart 36. A|B `<table>` no margin-left. Export reads "1. step one" … "2. step two". Playwright (URL-verified, tc-doc233.png): A|B at the left margin, numbers 1./2., Q|R aligned with the quote text, nothing a heading. Stale wording (behaviour now intended by later design): "step two" is the #1118 literal item `2.\tstep two` at the list indent, not in step one's list (a table between lists ends a list), so "share one listId" and "two `<ol>` with start 1/2" no longer hold (export has one `<ol>`); Q|R is the #1122 quote-bar wrapper, so its export margin is 26.5pt (36 minus the bar offset) and it shows a gray bar, where the case expects 36pt and no bar.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — All five steps run, with the doc's last paragraph set to HEADING_2 first. Raw read: no HEADING_2; "step one" bulleted, `2.\tstep two` unbulleted at the list's indents; quotes bordered at 36pt. HTML export: `A | B` with no `margin-left`, the wrapper at `margin-left:26.5pt`, one `<ol>`. Step 5 reads `1. step one` and `2. step two`. Playwright (URL-verified): as described, quote bar beside `Q | R` included. Run on a scratch doc, trashed afterward.
 
 ---
 
@@ -8183,7 +8210,7 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 **Checks**
 - Steps 1 and 2 return no `error` key
 - Step 1's `images` has 8 entries. The `example.invalid` one has an `error` starting `doc edit failed:` and naming the image fetch; the other 7 have no `error`
-- Raw `documents().get()` read of step 1's doc, writing each `inlineObjectElement` as `[IMG]`: row 0 cells read `Text then [IMG] then text`, `[IMG][IMG]`, `After`. Row 1 cells read `[IMG]`, `bad:  end` (two spaces, no image), `plain`. Row 1 cell 0's `inlineObjectElement` has `textStyle.link.url` `https://example.com/linked`
+- Raw `documents().get()` read of step 1's doc, writing each `inlineObjectElement` as `[IMG]`: row 0 cells read `Text then [IMG] then text`, `[IMG][IMG]`, `After`. Row 1 cells read `[IMG]`, `bad: nope.png end` (the file name in place of the image, #1099), `plain`. Row 1 cell 0's `inlineObjectElement` has `textStyle.link.url` `https://example.com/linked`
 - Raw read, second table's one cell: a paragraph `Lead [IMG]`, then the nested table, then a paragraph `tail [IMG]`. The nested table's one cell reads `[IMG] inner`
 - "Final paragraph" is present after the second table
 - Step 3: the `Two` row's cell holds two images with ` and ` between them
@@ -8204,6 +8231,8 @@ _Was TC-DOC230 until #1674, when another case kept that ID._
 `kit`: steps 1–2 returned no error, and the `images` entries match round 3. The raw reads match rounds 1–3 row by row, and step 2 reads `[IMG] and [IMG]`. Playwright (`2026-10-25-tc-doc234-r4.png`) matches. Probes (not Checks): the body retry with three unfetchable images plus a linked logo, and the cell batch split, give the same raw reads as round 3. Docs trashed.
 
 **Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard C on `jay`** — No error on either create. images has 8 entries; only example.invalid has `error: "doc edit failed: insertInlineImage: There was a problem retrieving the image…"` (plus `fallback_text: "nope.png"`). Raw read: row 0 `Text then [IMG] then text` / `[IMG][IMG]` / `After`; row 1 `[IMG]` (inlineObjectElement link https://example.com/linked) / `bad: nope.png end` / `plain`. Second table: `Lead [IMG]`, nested table `[IMG] inner`, `tail [IMG]`; "Final paragraph" after. Step 3: `| Two | ![](…) and ![](…) |`. Playwright (URL-verified, tc-doc234.png): logos in every [IMG] cell, none in bad:, nested table between Lead and tail. Stale wording: `bad:  end` (no image text) predates #1099; the alt-text fallback `nope.png` is intended.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — 8 `images` entries, one with an `error`. Raw read matches every cell, `bad: nope.png end` included; step 3's cell holds two images joined by ` and `. Playwright (URL-verified): a logo in every `[IMG]` cell, none in `bad:`. Both docs trashed.
 
 ---
 
@@ -9319,11 +9348,11 @@ Step 2 matches G1. Playwright (URL-verified, tc-doc267a/b): each caption sits di
 4. K7 and K8 "as before": run `html_parser.html_to_ast` on their inputs from clean exports of the merge commit and of its first parent, and compare
 
 **Checks** (raw `documents().get()`, and on screen)
-- K1: one paragraph, `x\vy\vz` (superseded by #1551: since PR #1587 a `<p>` with text before the container closes at it, so K1 is three paragraphs, see TC-DOC296)
+- K1: three paragraphs, `x`, `y` and `z`: a `<p>` with text before the container closes at it (#1551, see TC-DOC296)
 - K2: one bullet, `a\vb\vc`
 - K3: one bullet `x` and one `HEADING_1` `x`, with no empty paragraph
 - K4: one bullet, `a\vc`. K5: one bullet with no empty line (record its text)
-- K6: one paragraph, `a\vb`
+- K6: two paragraphs, `a` and `b`, by the same rule as K1
 - K7 and K8: step 4's two parses are identical
 - Step 2: the same as K1
 - Step 3: one native checklist item `details` (#1280), the same shape as the control, with no empty first line
@@ -9349,6 +9378,8 @@ One doc with K1–K4 and K6. `get_doc_structure`: K1 `x\vy\vz\n`. K2 one bullet,
 Step 2 matches K1 (`x`/`y`/`z`). Step 3: `☐ details`, one bulleted paragraph, the same as the control. Step 4: `html_to_ast` on K7 and K8 from `git archive` exports of f1feeea7 (the #1470 merge) and its first parent gives identical output. Playwright (URL-verified, tc-doc268.png): K1 and K2 each read on three lines.
 
 **Result (2026-12-18) ⚠️ PARTIAL — PR #1945 round 1 (`84705cce`), Sky.** Step 3 only, the one step this PR changes, with `create_doc` in place of `write_doc_content`: one native checklist item `details`, the same shape as the control, with no empty first line. Steps 1, 2 and 4 not run. Trashed.
+
+**Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, `mcp-gee-sweet-rio` (OAuth)** — K1 three paragraphs; K2 `a\vb\vc`; K3 one bullet and one HEADING_1; K4 `a\vc`; K5 ` c` (leading space, no empty line); K6 two paragraphs. Step 2 the same as K1. Step 3 one checklist item, the same shape as the control. Step 4: K7 and K8 parse identically at f1feeea7 and its first parent. Playwright (URL-verified): K1 and K2 read on three lines. All four docs trashed.
 
 ### TC-DOC269: An NBSP or tab in a heading is dropped from its GitHub anchor, not turned into a hyphen (#1460) ⚠️ destructive
 

@@ -1676,7 +1676,7 @@
 <p>Render <code>docs/qa/fixtures/md/realistic/r04-readme.md</code> through EP-1 to EP-8.</p>
 </blockquote>
 <p><strong>Checks</strong>
-- The badge (a linked SVG image, which Docs can't embed) shows as its alt text "Build", link-styled, linking to the CI URL (C16, #1099). EP-5 to EP-7 showed nothing in the 2026-10-18 baseline, a FAIL under D4 until #1113.
+- The badge (a linked SVG image, which Docs can't embed) shows as its alt text "Build", link-styled, linking to the CI URL (C16, #1099). EP-5 to EP-7: D4; Drive's import leaves an empty line in its place.
 - Each fenced block (<code>bash</code>, <code>python</code>) is one monospace block; Python indentation and the blank line between definitions kept.
 - Configuration table: backticked values monospace inside cells.
 - Usage notes: 1–4 numbered, with the fenced code block under item 3 (C14) and item 4 numbered <strong>4</strong>.
@@ -1690,6 +1690,7 @@
 <p><strong>Result (2026-11-08) ❌ FAIL — 5/8 case×EP cells pass; failures: #1113 (Drive import; #1429): the SVG badge leaves an empty line, no alt text (EP-5–7) — ornithomimus release pass, shard M1</strong></p>
 <p><strong>Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 3/3 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on <code>kai-oauth</code></strong> — The SVG badge's empty line is now named in <code>docs/known-limitations.md</code> (#1429). Check 1's "a FAIL under D4 until #1113" is now stale.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — 16/16 case×EP cells pass; failures: none — ankylosaurus release pass, shard N1 on <code>mcp-gee-sweet-oauth</code></strong> — Run 1 and Run 2, every EP; full grid in <code>docs/qa/results/2026-12-05-markdown.md</code>.</p>
+<p><strong>Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 2 (Rio) @ 1c32ef2e, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — One run, the badge check only. EP-3: "Build", link-styled. EP-5 to EP-7: an empty line, with no image and no alt text (raw read and Playwright, URL-verified). Not run: the other checks, EP-1, EP-2, EP-4, EP-8 and the second run. Docs trashed.</p>
 <h3 id="tc-md005-status-report-destructive">TC-MD005: Status report ⚠️ destructive<a class="headerlink" href="#tc-md005-status-report-destructive" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong>
 <strong>Playwright: required</strong></p>
@@ -2664,7 +2665,7 @@
 </tr>
 <tr>
 <td>IM-05</td>
-<td>The fixture pixel, with the path resolved relative to the <code>.md</code> file's own directory (EP-3/EP-4 read a file; a README's relative image is relative to the README). For EP-1/EP-2 (content string, no file) N/A</td>
+<td>The fixture pixel, with the path resolved relative to the <code>.md</code> file's own directory (EP-3/EP-4 read a file; a README's relative image is relative to the README). For EP-1/EP-2 (content string, no file) and EP-8 (content only) N/A</td>
 </tr>
 <tr>
 <td>IM-06</td>
@@ -2684,15 +2685,15 @@
 </tr>
 <tr>
 <td>IM-10</td>
-<td>The fixture pixel embedded from <code>qa fixture pixel é.png</code>, resolved relative to the <code>.md</code> file as in IM-05; the call's <code>images</code> result reports success. CommonMark leaves a destination with a space as text, and markdown-it percent-encodes <code>é</code>; the converter accepts both as written (#1116). For EP-1/EP-2 N/A</td>
+<td>The fixture pixel embedded from <code>qa fixture pixel é.png</code>, resolved relative to the <code>.md</code> file as in IM-05; the call's <code>images</code> result reports success. CommonMark leaves a destination with a space as text, and markdown-it percent-encodes <code>é</code>; the converter accepts both as written (#1116). For EP-1/EP-2 and EP-8 N/A</td>
 </tr>
 <tr>
 <td>IM-11</td>
-<td>C16: the text "Build status", link-styled, linking to <code>https://example.com/ci</code>; no empty line and no broken-image icon in its place. The call's <code>images</code> entry has an <code>error</code> and <code>fallback_text: "Build status"</code> (#1099). EP-5 to EP-7: C16 applies (D4); Drive's import showed nothing for TC-MD004's badge in the 2026-10-18 baseline, which is a FAIL until #1113</td>
+<td>C16: the text "Build status", link-styled, linking to <code>https://example.com/ci</code>; no empty line and no broken-image icon in its place. The call's <code>images</code> entry has an <code>error</code> and <code>fallback_text: "Build status"</code> (#1099). EP-5 to EP-7: D4; Drive's import leaves an empty line, with no image and no alt text</td>
 </tr>
 <tr>
 <td>IM-12</td>
-<td>C16: one paragraph "Before coverage-90%-green after." (the image's name, since its alt is empty), not link-styled. <code>images</code> entry: <code>error</code> and <code>fallback_text: "coverage-90%-green"</code>. EP-5 to EP-7: as IM-11</td>
+<td>C16: one paragraph "Before coverage-90%-green after." (the image's name, since its alt is empty), not link-styled. <code>images</code> entry: <code>error</code> and <code>fallback_text: "coverage-90%-green"</code>. EP-5 to EP-7: D4; Drive's import leaves a gap in the sentence, "Before   after.", with no image and no alt text</td>
 </tr>
 <tr>
 <td>IM-13</td>
@@ -2704,7 +2705,7 @@
 </tr>
 <tr>
 <td>IM-15</td>
-<td>The fixture pixel embedded from <code>qa%20fixture%20pixel%20%C3%A9.png</code>, decoded to <code>qa fixture pixel é.png</code> and resolved relative to the <code>.md</code> file as in IM-05; the call's <code>images</code> entry reports success (PR #1310 QA round 2). For EP-1/EP-2 N/A; EP-5 to EP-7: D4</td>
+<td>The fixture pixel embedded from <code>qa%20fixture%20pixel%20%C3%A9.png</code>, decoded to <code>qa fixture pixel é.png</code> and resolved relative to the <code>.md</code> file as in IM-05; the call's <code>images</code> entry reports success (PR #1310 QA round 2). For EP-1/EP-2 and EP-8 N/A; EP-5 to EP-7: D4</td>
 </tr>
 </tbody>
 </table>
@@ -2718,6 +2719,8 @@
 <p><strong>Result (2026-11-08) ❌ FAIL — 96/111 case×EP cells pass; failures: #1113 (Drive import; #1429): IM-10 to IM-14. IM-05/10/15 N/A at EP-8 (content only, like EP-1/2) — ornithomimus release pass, shard M4 + R4a</strong></p>
 <p><strong>Result (2026-11-10) ✅ PASS — EP-5–7 re-graded under D4: 45/45 cells pass, both runs; EP-1–4 and EP-8 stand from 2026-11-08 — v0.9.6 re-run, shard R2 on <code>kai-oauth</code></strong> — IM-10 to IM-14 are now documented (#1429). Graded IM-10 against the fixture (a local path containing a space), not #1429's "reference-style" label. IM-11's "FAIL until #1113" note, which IM-12 inherits, is now stale.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — 111/111 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on <code>mcp-gee-sweet-sa</code></strong></p>
+<p><strong>Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 1 (Rio) @ bb995fe0, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — One run, changed rows only. IM-05, IM-10 and IM-15 on EP-8: no file found, alt text written, so N/A is right; on EP-3 all three embed. IM-11 on EP-5 to EP-7: an empty line, as written; on EP-3 and EP-8, <code>fallback_text: "Build status"</code>. Wording sent back on PR #1953: IM-12 says "as IM-11" for EP-5 to EP-7, which now means an empty line, but it shows a gap in the sentence ("Before   after."). Not run: the other rows, EP-1, EP-2, EP-4 and the second run.</p>
+<p><strong>Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 2 (Rio) @ 1c32ef2e, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — IM-12's reworded EP-5 to EP-7 text only, checked against round 1's docs: all three read "Before   after.", with no image and no alt text. Not re-run this round.</p>
 <h3 id="tc-md113-tables-destructive">TC-MD113: Tables ⚠️ destructive<a class="headerlink" href="#tc-md113-tables-destructive" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong>
 <strong>Playwright: required</strong></p>
@@ -2856,7 +2859,7 @@
 </tr>
 <tr>
 <td>BR-09</td>
-<td>Two paragraphs with a visible gap between them (#1382), no extra empty paragraphs. EP-1 to EP-4 and EP-8: 10pt <code>spaceBelow</code> on the first. EP-5 to EP-7: Drive's import writes the gap as an empty paragraph (D4), so they show 3 paragraphs</td>
+<td>Two paragraphs with a visible gap between them (#1382), no extra empty paragraphs. EP-1 to EP-4 and EP-8: 10pt <code>spaceBelow</code> on the first. EP-5 to EP-7: Drive's import writes the gap as an empty paragraph (D4), so they show 3 paragraphs; 2 paragraphs with a visible gap also pass (seen 2026-12-05)</td>
 <td>2 paragraphs</td>
 </tr>
 </tbody>
@@ -2865,6 +2868,7 @@
 <p><strong>Result (2026-10-25, PR #1228 @ 7ad1576b) ❌ FAIL — 8/36 EP-1–EP-4 cells pass, identical in both runs; failures: #1093 (BR-01), #1117 in bundle #1230 (BR-02, BR-03), #1096 (BR-04, 05, 06, 08). Grid: <a href="../../results/2026-10-25-markdown/"><code>results/2026-10-25-markdown.md</code></a></strong></p>
 <p><strong>Result (2026-11-08) ✅ PASS — 144/144 case×EP cells pass; failures: none — ornithomimus release pass, shard M4 + R4a + R4b</strong></p>
 <p><strong>Result (2026-12-05) ✅ PASS — 72/72 case×EP cells pass, both runs; failures: none — ankylosaurus release pass, shard N4 on <code>mcp-gee-sweet-sa</code></strong></p>
+<p><strong>Result (2026-12-19) ⚠️ PARTIAL — PR #1953 QA round 1 (Rio) @ bb995fe0, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — One run, BR-09 only. EP-3 and EP-8: 2 paragraphs, 10pt <code>spaceBelow</code> on the first. EP-5 to EP-7: 3 paragraphs, the middle one empty (raw read and Playwright); the 2-paragraph form didn't appear. Not run: BR-01 to BR-08, EP-1, EP-2, EP-4 and the second run.</p>
 <h3 id="tc-md115-escapes-and-entities-destructive">TC-MD115: Escapes and entities ⚠️ destructive<a class="headerlink" href="#tc-md115-escapes-and-entities-destructive" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong>
 <strong>Playwright: required</strong></p>

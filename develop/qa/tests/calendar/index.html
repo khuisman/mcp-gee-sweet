@@ -3727,7 +3727,7 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 - <code>start</code> and <code>end</code> are RFC 3339 datetime strings with timezone offset
 - <code>html_link</code> is present and opens the event in Google Calendar
 - <code>status</code> is <code>confirmed</code>
-- <code>calendar_cache.mark_dirty</code> called — next <code>list_events</code> re-fetches</p>
+- The next <code>list_events</code> for that day includes the event (event reads aren't cached, so no cache is invalidated)</p>
 <p><strong>Cleanup:</strong> none here. TC-CAL24, TC-CAL25, TC-CAL31, TC-CAL69, TC-CAL72 and TC-CAL74 reuse this event, and TC-CAL74 deletes it. In a run that stops before TC-CAL74, <code>delete_event</code> it by the ID this case returned (#886).</p>
 <p><strong>Result (2026-09-04) ⚠️ PARTIAL</strong>
 create_event timed on SACAL -&gt; id, start/end RFC3339 w/ offset (2026-07-01T13:00:00-04:00, rendered in cal tz America/New_York = 10-11am PT), html_link present, status=confirmed, recurrence=null. Follow-up windowed list_events re-fetched and showed it (mark_dirty proxy). Playwright: OAuth-logged-in browser cannot see SA-owned-calendar events (cal not shared to/listed by OAuth user) — API used per shard fallback. EVENT_TIMED=dcfqjj57pv7kb1tpee7e61v65c
@@ -3742,6 +3742,7 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on <code>mcp-gee-sweet-oauth</code></strong> — created <code>QA-Timed-Test</code> 2026-07-01T10:00:00-07:00→11:00:00-07:00, status confirmed, html_link present; log shows <code>Marked calendar cache dirty for &lt;fixture id&gt;</code> with the create. Playwright: html_link opened Calendar on that event's week; chip "5pm to 6pm, QA-Timed-Test, Calendar: mcp-gee-sweet-qa, July 1, 2026" (UI in UTC = 10–11 PDT). Screenshot <code>.playwright-mcp/S2/2026-11-08-tc-cal20-22.png</code>.</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on <code>mcp-gee-sweet-kai-oauth</code></strong> — created <code>QA-anky-J-Timed-Test</code> 2026-07-01T10:00:00-07:00→11:00:00-07:00, status confirmed, html_link present. Playwright (URL-verified, <code>J/shots/tc-cal20-22.png</code>): the html_link opened Calendar's week of Jul 1 with chip "5pm to 6pm, QA-anky-J-Timed-Test, Calendar: mcp-gee-sweet-qa, July 1, 2026" (UI in UTC = 10–11 PDT). Stale wording: the <code>calendar_cache.mark_dirty</code> check no longer applies — by design (#1265) event writes don't invalidate the calendar cache, which holds no event data (<code>create_event</code> comment, <code>_invalidate_calendars</code> docstring); <code>list_events</code> isn't cached.</p>
 <p><strong>Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — created 'QA-Timed-Test' 2026-07-01 10:00–11:00 PT, <code>status: confirmed</code>. New Cleanup followed: left in place for TC-CAL24/74, deleted at TC-CAL74. Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — <code>status: confirmed</code>, start/end 10:00–11:00 at -07:00; the next <code>list_events</code> for the day includes it. Playwright: <code>html_link</code> opens Calendar on the event's week with the event open.</p>
 <hr />
 <h3 id="tc-cal21-all-day-event-destructive">TC-CAL21: All-day event ⚠️ destructive<a class="headerlink" href="#tc-cal21-all-day-event-destructive" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong>
@@ -3805,8 +3806,7 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 </blockquote>
 <p><strong>Checks</strong>
 - <code>summary</code> in response is <code>QA-Timed-Updated</code>
-- <code>start</code>, <code>end</code>, <code>location</code>, <code>description</code> unchanged (verify with <code>get_event</code>)
-- <code>calendar_cache.mark_dirty</code> called</p>
+- <code>start</code>, <code>end</code>, <code>location</code>, <code>description</code> unchanged (verify with <code>get_event</code>)</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 update_event summary -&gt; "QA-Timed-Updated"; start/end unchanged (13:00-14:00-04:00); location/description still null.</p>
 <p><strong>Result (2026-10-17) ⚠️ PARTIAL — v0.9.2 release pass</strong>
@@ -3814,6 +3814,7 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 <strong>Corrected (2026-10-17, #1044 audit):</strong> the Playwright check wasn't run: the fixture-owner browser can't see SA-owned calendars (#886).</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on <code>mcp-gee-sweet-oauth</code></strong> — response summary <code>QA-Timed-Updated</code>; <code>get_event</code> start/end/location/description unchanged; <code>Marked calendar cache dirty</code> logged. Playwright: chip "QA-Timed-Updated ... July 1, 2026" (<code>.playwright-mcp/S2/2026-11-08-tc-cal24-26.png</code>, taken after TC-CAL25's move).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on <code>mcp-gee-sweet-kai-oauth</code></strong> — response summary <code>QA-anky-J-Timed-Updated</code>; <code>get_event</code> start/end/location/description unchanged. Playwright (URL-verified, <code>J/shots/tc-cal24-26.png</code>, taken after CAL25's move): chip "QA-anky-J-Timed-Updated ... July 1". <code>mark_dirty</code> check stale as noted in CAL20.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — <code>summary</code> is <code>QA-Timed-Updated</code>; <code>get_event</code> shows start, end, location and description unchanged. Playwright: the week view shows the new title.</p>
 <hr />
 <h3 id="tc-cal25-update-start-and-end-destructive">TC-CAL25: Update start and end ⚠️ destructive<a class="headerlink" href="#tc-cal25-update-start-and-end-destructive" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong>
@@ -3875,8 +3876,7 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 </blockquote>
 <p><strong>Checks</strong>
 - Returns <code>{"calendar_id": "...", "event_id": "...", "action": "deleted"}</code>
-- Event no longer appears in <code>list_events</code> for that date
-- <code>calendar_cache.mark_dirty</code> called</p>
+- Event no longer appears in <code>list_events</code> for that date</p>
 <p><strong>Result (2026-09-04) ✅ PASS</strong>
 delete_event -&gt; {"calendar_id":...,"event_id":"9m4dfmdjnjl9742ui2hnt7oqm8","action":"deleted"}. Absent from follow-up windowed list_events (empty).</p>
 <p><strong>Result (2026-10-17) ⚠️ PARTIAL — v0.9.2 release pass</strong>
@@ -3884,6 +3884,7 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 <strong>Corrected (2026-10-17, #1044 audit):</strong> the Playwright check wasn't run: the fixture-owner browser can't see SA-owned calendars (#886).</p>
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on <code>mcp-gee-sweet-oauth</code></strong> — deleted <code>QA-AllDay-Test</code>: <code>{"calendar_id": ..., "event_id": ..., "action": "deleted"}</code>; <code>list_events</code> for Jul 2 now <code>[]</code>; the delete path marks the cache dirty (<code>mark_dirty</code> logged for every event write this run). Playwright: week of Jul 1 shows QA-Timed-Updated, QA-S2-Cal2-Overlap, QA-Full-Test and no all-day chip (<code>.playwright-mcp/S2/2026-11-08-tc-cal28.png</code>).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on <code>mcp-gee-sweet-kai-oauth</code></strong> — deleted <code>QA-anky-J-AllDay-Test</code>: <code>{"calendar_id": ..., "event_id": ..., "action": "deleted"}</code>; <code>list_events</code> for Jul 2 → <code>[]</code>. Playwright (URL-verified, <code>J/shots/tc-cal28.png</code>): week of Jul 1 shows "No all day events, Thursday, July 2" and the remaining shard-J timed events. <code>mark_dirty</code> check stale as noted in CAL20.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — An all-day event made for this run on Jul 2: the delete returned <code>action: deleted</code>, and <code>list_events</code> for that day is empty. Playwright (week view, after the delete): nothing on Jul 2.</p>
 <hr />
 <h3 id="tc-cal29-non-existent-event-id">TC-CAL29: Non-existent event ID<a class="headerlink" href="#tc-cal29-non-existent-event-id" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong></p>
@@ -4112,7 +4113,7 @@ Run 2 (kai-sa) on SA-owned scratch calendars (TEST_CALENDAR_ID returns 404 to th
 <p><strong>Prompt</strong>
 <strong>Playwright: required</strong></p>
 <blockquote>
-<p>"Create a recurring event called 'QA-Weekly-Standup' in {CALENDAR_ID} every Monday from 9am to 9:30am Pacific time, starting 2026-07-07"</p>
+<p>"Create a recurring event called 'QA-Weekly-Standup' in {CALENDAR_ID} every Monday from 9am to 9:30am Pacific time, starting 2026-07-06"</p>
 </blockquote>
 <p><strong>Checks</strong>
 - Event created successfully
@@ -4130,6 +4131,7 @@ API checks pass; the Playwright step was skipped (the fixture-owner browser can'
 <p><strong>Result (2026-11-08) ✅ PASS — ornithomimus release pass, shard S2 on <code>mcp-gee-sweet-oauth</code></strong> — started 2026-07-06 (the Monday; the case's 07-07 is a Tuesday) 09:00–09:30 America/Los_Angeles: response <code>recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]</code>, html_link present; <code>get_event</code> master recurrence non-null; expanded list shows Monday instances. Playwright: July month view shows QA-Weekly-Standup on Jul 6/13/20/27 (<code>.playwright-mcp/S2/2026-11-08-tc-cal36-40.png</code>).</p>
 <p><strong>Result (2026-12-05) ✅ PASS — ankylosaurus release pass, shard J on <code>mcp-gee-sweet-kai-oauth</code></strong> — started 2026-07-06 (the Monday; the case's 07-07 is a Tuesday — stale wording) 09:00–09:30 America/Los_Angeles: response <code>recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"]</code>, html_link present, master id has no date suffix; <code>get_event</code> master recurrence non-null; expanded list shows Monday instances. Playwright (URL-verified, <code>J/shots/tc-cal36-40.png</code>): July month view shows QA-anky-J-Weekly-Standup on Jul 6/13/20/27.</p>
 <p><strong>Result (2026-12-17) ⚠️ PARTIAL — PR #1924 QA round 1 (Rio) @ 9308d20f, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — created 'QA-Weekly-Standup' from 2026-07-06 with <code>RRULE:FREQ=WEEKLY;BYDAY=MO</code>. The Cleanup note's "TC-CAL75 reuse this series" doesn't hold: TC-CAL42 removes the recurrence first (see TC-CAL75). Scope: this round checked the new Cleanup step; the case's Playwright step and any check not named here weren't run.</p>
+<p><strong>Result (2026-12-19) ✅ PASS — PR #1953 QA round 1 (Rio) @ bb995fe0, <code>mcp-gee-sweet-rio</code> (OAuth)</strong> — Starts Monday 2026-07-06, <code>RRULE:FREQ=WEEKLY;BYDAY=MO</code> in the response and from <code>get_event</code>; <code>list_events</code> expands to Jul 6, 13, 20 and 27. Playwright (month view): Jul 20 and 27 show the event; a Calendar promo covered Jul 6 and 13. Series deleted.</p>
 <hr />
 <h3 id="tc-cal37-create-a-daily-recurring-event-with-count-limit-destructive">TC-CAL37: Create a daily recurring event with COUNT limit ⚠️ destructive<a class="headerlink" href="#tc-cal37-create-a-daily-recurring-event-with-count-limit-destructive" title="Permanent link">&para;</a></h3>
 <p><strong>Prompt</strong>
