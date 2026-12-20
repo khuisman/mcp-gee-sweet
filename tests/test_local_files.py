@@ -582,6 +582,21 @@ class TestDenyList:
     def test_cache_db_and_sidecars(self, _isolated_deny_list, suffix):
         self._refused(str(_isolated_deny_list / "cache.db") + suffix)
 
+    @pytest.mark.parametrize("suffix", ["-wal", "-shm"])
+    @pytest.mark.parametrize("exists", [True, False])
+    def test_cache_sidecar_pins(self, _isolated_deny_list, suffix, exists):
+        # PR #1958 QA round 1: a pin a killed process left holds cached data.
+        pin = _isolated_deny_list / f"cache.db{suffix}.pin-1766200000-0a1b"
+        if exists:
+            pin.write_bytes(b"cached data")
+        self._refused(pin)
+        self._refused(str(pin).replace("cache.db", "CACHE.DB"))
+
+    def test_a_name_that_only_resembles_a_pin_is_allowed(self, _isolated_deny_list):
+        other = _isolated_deny_list / "notes-wal.pin-1.txt"
+        other.write_text("mine")
+        local_files.check_read(other)
+
     def test_google_application_credentials(self, monkeypatch, tmp_path):
         key = tmp_path / "adc-key.json"
         use_local_file_policy(

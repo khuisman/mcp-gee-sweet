@@ -62,7 +62,13 @@ The five SQLite caches (GHSA-8jqx-w7j8-6xwm).
   another process can then delete the `-wal` under them: their later writes report
   success and are lost (#1942). Check with `lstat`/`access`, create with `O_EXCL`
   (`_create_if_absent`), and keep a sidecar's inode from being reused with a hard link
-  (`_pinned_sidecars`), not a held descriptor.
+  (`_pinned_sidecars`), not a held descriptor. Windows is the exception: a close there
+  drops only its own handle's locks, and `access` doesn't read ACLs, so
+  `_create_if_absent` does open the file.
+
+- A pin (`_pinned_sidecars`) holds cached data, and a killed process leaves it behind:
+  `_remove_stale_pins` deletes old ones at a later open, and `local_files` refuses any
+  path starting with `pin_prefixes`. Change the name's format in all three together.
 """
 
 import contextlib
@@ -159,6 +165,9 @@ _SIDECARS = ("", "-wal", "-shm")
 _POSIX = os.name != "nt"
 # How often `_create_if_absent` starts over when the file appears or vanishes under it.
 _CREATE_ATTEMPTS = 10
+# A pin older than this was left by a killed process (`_remove_stale_pins`): far longer
+# than a corruption check takes. Removing one still in use only unpins that check.
+_STALE_PIN_SECONDS = 600
 
 
 class _CacheFileRefused(OSError):
@@ -208,6 +217,7 @@ def _prepare(path: str) -> None:
         _check_own_file(path + suffix)
     # Ours (or absent), so make it owner-only now: that also repairs a read-only one.
     _tighten_files(path)
+    _remove_stale_pins(path)
     _create_if_absent(path)
 
 
@@ -220,6 +230,13 @@ def _create_if_absent(path: str) -> None:
         if os.path.lexists(path):
             _check_own_file(path)
             if os.access(path, os.R_OK | os.W_OK):
+                if not _POSIX:
+                    # access() sees only the read-only attribute here, not an ACL
+                    # that denies writes; opening costs no other handle its locks.
+                    try:
+                        os.close(os.open(path, os.O_RDWR))
+                    except FileNotFoundError:
+                        continue
                 return
             if os.path.lexists(path):
                 # e.g. a read-only filesystem. SQLite would open it read-only, and
@@ -234,6 +251,28 @@ def _create_if_absent(path: str) -> None:
         os.close(fd)
         return
     raise OSError(errno.EAGAIN, "kept being created and deleted by another process", path)
+
+
+def pin_prefixes(db_path: str) -> tuple[str, ...]:
+    """What every pin of `db_path`'s sidecars starts with (`_pinned_sidecars`)."""
+    return (f"{db_path}-shm.pin-", f"{db_path}-wal.pin-")
+
+
+def _remove_stale_pins(db_path: str) -> None:
+    """Delete the pins a process killed inside `_pinned_sidecars` left behind. They're
+    links to old sidecars, so they hold cached data. Best effort."""
+    if not _POSIX:
+        return  # none are made there
+    directory = os.path.dirname(db_path)
+    names = tuple(os.path.basename(prefix) for prefix in pin_prefixes(db_path))
+    with contextlib.suppress(OSError):
+        for name in os.listdir(directory or "."):
+            if not name.startswith(names):
+                continue
+            made_at = name.rpartition(".pin-")[2].partition("-")[0]
+            if made_at.isdecimal() and time.time() - int(made_at) > _STALE_PIN_SECONDS:
+                with contextlib.suppress(OSError):
+                    os.remove(os.path.join(directory, name))
 
 
 def _chmod_own_file(path: str, mode: int) -> None:
@@ -440,11 +479,12 @@ def _pinned_sidecars(db_path: str) -> Iterator[dict[str, tuple[int, int] | None]
     seen: dict[str, tuple[int, int] | None] = {}
     pins: list[str] = []
     try:
-        for suffix in ("-shm", "-wal"):
+        for suffix, prefix in zip(("-shm", "-wal"), pin_prefixes(db_path), strict=True):
             path = db_path + suffix
             source = path
             if _POSIX:
-                pin = f"{path}.pin-{uuid.uuid4().hex}"
+                # The time lets a later open tell one a killed process left behind.
+                pin = f"{prefix}{int(time.time())}-{uuid.uuid4().hex}"
                 # NotImplementedError: no linkat() to refuse following a symlink with.
                 with contextlib.suppress(OSError, NotImplementedError):
                     os.link(path, pin, follow_symlinks=False)

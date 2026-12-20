@@ -28,7 +28,7 @@ from mcp_gee_sweet.cache import (
 )
 from mcp_gee_sweet.tools.sheets.helpers import _get_sheet_id
 
-from .fakes import FakeSheetsService, posix_only
+from .fakes import FakeSheetsService, permissions_enforced, posix_only
 
 # All tests use an in-memory SQLite database.
 DB = ":memory:"
@@ -1513,6 +1513,33 @@ class TestOpenDeletesOnlyAnUnusableFile:
         with cache_module._pinned_sidecars(db) as seen:
             assert seen == {"-shm": (st.st_dev, st.st_ino), "-wal": None}
 
+    @posix_only
+    def test_pins_a_killed_process_left_are_removed_at_a_later_open(self, tmp_path, monkeypatch):
+        # PR #1958 QA round 1: they hold cached data, and nothing removed them.
+        db = str(tmp_path / "shared.db")
+        for suffix in ("-wal", "-shm"):
+            with open(db + suffix, "wb") as f:
+                f.write(b"cached data")
+        killed = cache_module._pinned_sidecars(db)
+        killed.__enter__()  # never exited, as under SIGKILL
+        pins = {n for n in os.listdir(tmp_path) if ".pin-" in n}
+        assert len(pins) == 2
+        unrelated = {"shared.db-wal.pin-notes.txt", "other.db-wal.pin-1-abc"}
+        for name in unrelated:
+            (tmp_path / name).write_bytes(b"")
+
+        cache_module._remove_stale_pins(db)
+        assert pins <= set(os.listdir(tmp_path)), "a pin still in use was removed"
+
+        now = time.time()
+        monkeypatch.setattr(
+            cache_module.time, "time", lambda: now + cache_module._STALE_PIN_SECONDS + 2
+        )
+        _open(db).close()
+        left = set(os.listdir(tmp_path))
+        assert not pins & left
+        assert unrelated <= left
+
 
 _INSERT = (
     "INSERT INTO cache(principal, namespace, key, value, fetched_at) VALUES('p', 'n', ?, 'v', 0)"
@@ -1550,6 +1577,7 @@ class TestOpenKeepsLiveLocks:
                 conn.close()
         assert seen.split() == ["first", "late", "theirs"]
 
+    @posix_only  # Windows does open it, below: closing costs no other handle its locks
     @pytest.mark.parametrize("corrupt", [False, True])
     def test_an_existing_file_is_never_opened_outside_sqlite(self, tmp_path, monkeypatch, corrupt):
         db = str(tmp_path / "shared.db")
@@ -1633,6 +1661,34 @@ class TestOpenKeepsLiveLocks:
             conn.close()
         assert "Cache file not usable" in caplog.text
         assert os.path.exists(db)
+
+    @permissions_enforced
+    def test_windows_opens_the_file_because_access_misses_acls(self, tmp_path, monkeypatch):
+        # PR #1958 QA round 1. Simulates Windows: access() says yes, the open says no.
+        db = str(tmp_path / "shared.db")
+        with open(db, "wb"):
+            pass
+        os.chmod(db, 0o444)
+        monkeypatch.setattr(cache_module, "_POSIX", False)
+        monkeypatch.setattr(cache_module.os, "access", lambda *a, **k: True)
+        with pytest.raises(PermissionError):
+            cache_module._create_if_absent(db)
+
+    @pytest.mark.skipif(os.name != "nt", reason="NTFS ACLs")
+    def test_an_acl_denying_writes_falls_back_to_memory(self, tmp_path):
+        db = str(tmp_path / "shared.db")
+        _open(db).close()
+        everyone = "*S-1-1-0"
+        subprocess.run(["icacls", db, "/deny", f"{everyone}:(WD,AD)"], check=True)
+        try:
+            assert os.access(db, os.W_OK), "access() sees the ACL: the open is redundant"
+            conn = _open(db)
+            try:
+                assert conn.execute("PRAGMA database_list").fetchone()[2] == ""
+            finally:
+                conn.close()
+        finally:
+            subprocess.run(["icacls", db, "/remove:d", everyone], check=True)
 
     def test_a_file_deleted_during_the_check_is_created(self, tmp_path, monkeypatch):
         db = str(tmp_path / "shared.db")
