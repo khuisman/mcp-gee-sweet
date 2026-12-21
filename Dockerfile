@@ -1,4 +1,4 @@
-FROM alpine:latest AS base
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS base
 
 WORKDIR /app
 # Set environment variables for non-interactive installs and minimal locale
@@ -18,10 +18,9 @@ RUN apk update && \
 # Set tini as the init system to handle PID 1
 ENTRYPOINT ["/sbin/tini", "--"]
 
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# Ensure uv is on PATH (installer places it in /root/.local/bin for root)
-ENV PATH="/root/.local/bin:${PATH}"
+# uv from its official image, pinned by digest so a build can't pick up a
+# different binary than the one reviewed (#1848)
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /uvx /usr/local/bin/
 
 COPY .python-version .
 
