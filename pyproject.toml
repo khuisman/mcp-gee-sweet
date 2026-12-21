@@ -42,6 +42,7 @@ dependencies = [
     "Pillow>=13.0.0",
     # floor pins for transitive CVEs — ensures safe resolution for downstream consumers
     "starlette>=1.6.0",
+    "sse-starlette>=3.7.1",  # #1859: 3.7.1 sends the closing body when shutdown ends a stream
     "cryptography>=50.0.1",
     "python-multipart>=0.0.31",
     "python-dotenv>=1.2.3",
