@@ -1,10 +1,13 @@
 """Tests for tools/drive/files.py (search_files, create_folder, move_file, delete_file, etc.)."""
 
+import asyncio
 import csv
 import logging
+import threading
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+import anyio
 import pytest
 from googleapiclient.errors import HttpError
 from mcp.server.mcpserver.exceptions import ToolError
@@ -2078,6 +2081,119 @@ class TestImportCsvFailureCleanup:
         result = await self._run(ctx, tmp_path)
         assert result["failed_ranges"][0]["error"] == "boom"
         drive_svc.files.return_value.delete.assert_not_called()
+
+
+class TestImportCsvCancelCleanup:
+    """#1602: a call cancelled before any row write is sent removes the empty
+    spreadsheet it created, and the cancellation still propagates. After a row
+    write has been sent, a cancellation keeps the spreadsheet, since rows may
+    have landed."""
+
+    _helpers = TestImportCsvToSheet()
+
+    class _BlockingExecute:
+        """An .execute that blocks until released, so a test can cancel the call
+        with the request in flight — the idiom of test_cancelled_write_invalidation."""
+
+        def __init__(self, result=None):
+            self.started = threading.Event()
+            self.release = threading.Event()
+            self._result = {} if result is None else result
+
+        def __call__(self, **kwargs):
+            self.started.set()
+            self.release.wait(5)
+            return self._result
+
+    @staticmethod
+    async def _threaded_execute(execute_fn, service=None):
+        """A stand-in for http_transport.execute_in_thread that really runs the
+        request in a worker thread, so a test's cancellation has an in-flight
+        await to land on (the stub the test suite runs against is synchronous)."""
+        return await asyncio.to_thread(lambda: execute_fn())
+
+    def _ctx(self, monkeypatch):
+        monkeypatch.setattr(drive_files_module, "execute_in_thread", self._threaded_execute)
+        drive_svc = self._helpers._drive_service()
+        created = drive_svc.files.return_value.create.return_value.execute.return_value
+        created["capabilities"] = {"canDelete": True}
+        sheets_svc = self._helpers._sheets_service()
+        ctx = _make_ctx(
+            drive_service=drive_svc,
+            sheets_service=sheets_svc,
+            drive_folder_cache=MagicMock(),
+            sheet_data_cache=MagicMock(),
+            cache=MagicMock(),
+            folder_id=None,
+        )
+        return ctx, drive_svc, sheets_svc
+
+    async def _run(self, ctx, tmp_path):
+        path = self._helpers._write_csv(tmp_path, [["a"], ["1"]])
+        return await _drive_tools["import_csv_to_sheet"](
+            local_path=str(path), title="X", folder_id="folder1", ctx=ctx
+        )
+
+    async def _cancelled_mid(self, ctx, tmp_path, blocking):
+        """Run the import, cancel it once blocking's request is in flight, and let
+        the abandoned request land (as asyncio.to_thread always lets it)."""
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(self._run, ctx, tmp_path)
+            await anyio.to_thread.run_sync(blocking.started.wait, 5)
+            tg.cancel_scope.cancel()
+            blocking.release.set()
+
+    async def test_cancelled_during_setup_deletes_the_spreadsheet(self, tmp_path, monkeypatch):
+        """The live shape from the issue: the client cancels while the rename and
+        resize are still in flight, before any row write is sent."""
+        ctx, drive_svc, sheets_svc = self._ctx(monkeypatch)
+        batch = sheets_svc.spreadsheets.return_value.batchUpdate.return_value
+        blocking = self._BlockingExecute()
+        batch.execute.side_effect = blocking
+
+        await self._cancelled_mid(ctx, tmp_path, blocking)
+
+        drive_svc.files.return_value.delete.assert_called_once_with(
+            fileId="sheet123", supportsAllDrives=True
+        )
+        sheets_svc.spreadsheets.return_value.values.return_value.update.assert_not_called()
+
+    async def test_cancelled_during_create_still_cleans_up(self, tmp_path, monkeypatch):
+        """The create is shielded, so a cancellation landing mid-create can't lose
+        the ID: the create finishes, the pending cancellation delivers at the setup
+        read, and the spreadsheet it just recorded is discarded."""
+        ctx, drive_svc, sheets_svc = self._ctx(monkeypatch)
+        create = drive_svc.files.return_value.create.return_value
+        blocking = self._BlockingExecute(
+            {
+                "id": "sheet123",
+                "name": "Imported",
+                "parents": ["folder1"],
+                "webViewLink": "https://docs.google.com/spreadsheets/d/sheet123",
+                "capabilities": {"canDelete": True},
+            }
+        )
+        create.execute.side_effect = blocking
+
+        await self._cancelled_mid(ctx, tmp_path, blocking)
+
+        drive_svc.files.return_value.delete.assert_called_once_with(
+            fileId="sheet123", supportsAllDrives=True
+        )
+        sheets_svc.spreadsheets.return_value.values.return_value.update.assert_not_called()
+
+    async def test_cancelled_after_a_row_write_keeps_the_spreadsheet(self, tmp_path, monkeypatch):
+        """Once a row write has been dispatched, rows may have landed, so a
+        cancellation keeps the spreadsheet — the partial-failure contract."""
+        ctx, drive_svc, sheets_svc = self._ctx(monkeypatch)
+        update = sheets_svc.spreadsheets.return_value.values.return_value.update.return_value
+        blocking = self._BlockingExecute()
+        update.execute.side_effect = blocking
+
+        await self._cancelled_mid(ctx, tmp_path, blocking)
+
+        drive_svc.files.return_value.delete.assert_not_called()
+        sheets_svc.spreadsheets.return_value.values.return_value.update.assert_called_once()
 
 
 class TestRateLimitPause:
