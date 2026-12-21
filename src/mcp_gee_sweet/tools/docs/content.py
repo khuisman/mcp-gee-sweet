@@ -43,9 +43,11 @@ never a local path, and a protocol-relative `//host/...` is a URL fetched over h
 `Image`; never classify an unstripped one. `find_in_doc` returns UTF-16 offsets usable
 directly with `style_doc_range`. It runs a caller's regex, compile included, only
 through `regex_search.search_regex`, a child process killed at `REGEX_TIMEOUT_SECONDS`
-(#1847): never on the loop or in a thread, since a match holds the GIL. A literal query past
-`_LITERAL_SEARCH_WORK_LIMIT` runs there too, reading the query as text (#1867),
-sharing `_MAX_REGEX_SEARCHES`. The wait for the
+(#1847): never on the loop or in a thread, since a match holds the GIL. A literal query at
+least `_LITERAL_SEARCH_CHILD_QUERY_MIN` long that passes `_LITERAL_SEARCH_WORK_LIMIT` runs
+there too, reading the query as text (#1867), sharing `_MAX_REGEX_SEARCHES`; a shorter
+query scans the whole document in process, however large, since only a long query makes
+that scan slow (#1890). The wait for the
 child is in an anyio thread, never in the default executor Google API calls use, at
 most `_MAX_REGEX_SEARCHES` at once. The wait for one of those slots is bounded by
 `_SEARCH_SLOT_WAIT_SECONDS` (#1907), which must stay longer than the child's limit, or
@@ -333,6 +335,15 @@ _MAX_REGEX_SEARCHES = 2
 # and hands the rest to the child process; the in-process part stays within a few
 # hundredths of a second (5e7 work measured 0.17 s in #1867).
 _LITERAL_SEARCH_WORK_LIMIT = 10_000_000
+
+# But only a long query can make the in-process part slow (#1890): the scan compares
+# up to the whole query at each position, so its cost grows with the query length,
+# while a short query over ordinary prose runs at C speed however large the document
+# (10M characters in ~9 ms on a Raspberry Pi 4 here). Handing such a search to the
+# child costs its startup and read-back, measured about 20x the in-process scan, so
+# only a query at least this long is handed off once the work limit above is passed;
+# a shorter one scans the whole document in process, as it did before the handoff.
+_LITERAL_SEARCH_CHILD_QUERY_MIN = 100
 
 
 @cache
@@ -2686,7 +2697,8 @@ def register(tool):
             doesn't exist), when the search runs longer than 5 seconds, or when
             no search slot frees up within 6 seconds because the server is busy
             with other searches. Both limits cover every regex search and a
-            literal search with a long query or a large document. Each is
+            literal search with a query long enough to hand off on a large
+            document. Each is
             counted separately, so such a search can take about 11 seconds in
             total. Raises ValueError if the response exceeds a safety cap (set by
             the server's MAX_TOOL_RESPONSE_CHARS) and local_path is not set: lower
@@ -2749,9 +2761,12 @@ def register(tool):
         else:
             # A literal search scans the same worst case a regex does — query length times
             # text length on repetitive text (#1867) — so it reads lazily, as before, while
-            # the scan work stays under _LITERAL_SEARCH_WORK_LIMIT, and hands the rest to
-            # the child process a regex runs in (#1847): a match holds the GIL, so a thread
-            # alone would still stop the loop.
+            # the scan work stays under _LITERAL_SEARCH_WORK_LIMIT. That worst case needs a
+            # long query (#1890): a short one over ordinary prose is C-speed in milliseconds,
+            # and paying the child's startup made every large-document search about 20x
+            # slower, so only a query at least _LITERAL_SEARCH_CHILD_QUERY_MIN long hands the
+            # rest to the child process a regex runs in (#1847): a match holds the GIL, so a
+            # thread alone would still stop the loop.
             pattern = re.compile(re.escape(query), flags)
             spans: list[tuple[int, int, int]] = []
             work = 0
@@ -2760,7 +2775,10 @@ def register(tool):
                 if len(spans) >= max_results:
                     break
                 work += len(query) * len(text)
-                if work >= _LITERAL_SEARCH_WORK_LIMIT:
+                if (
+                    work >= _LITERAL_SEARCH_WORK_LIMIT
+                    and len(query) >= _LITERAL_SEARCH_CHILD_QUERY_MIN
+                ):
                     rest = [text, *texts]
                     try:
                         spans.extend(
