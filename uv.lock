@@ -1013,6 +1013,7 @@ requires-dist = [
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "python-multipart", specifier = ">=0.0.31" },
+    { name = "sse-starlette", specifier = ">=3.7.1" },
     { name = "starlette", specifier = ">=1.6.0" },
 ]
 
