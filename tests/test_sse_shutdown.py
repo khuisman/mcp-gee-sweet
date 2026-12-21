@@ -92,15 +92,17 @@ class TestSingleResponseGuard:
         assert send.messages == list(messages[:2])
 
     @pytest.mark.usefixtures("shutting_down")
-    async def test_a_second_response_on_an_open_stream_closes_it_and_is_dropped(self):
-        # The #868 shape: the stream is cut off without its closing body, then
-        # mcp's empty Response() starts a second response on the same connection.
+    async def test_a_second_response_on_an_open_stream_is_dropped(self):
+        # The #868 shape: the stream is cut off, then mcp's empty Response()
+        # starts a second response on the same connection. Since sse-starlette
+        # 3.7.1 the stream's own shutdown path sends its closing body, so the
+        # guard's only remaining job is to drop the second response.
         send = _StrictSend()
         late_response = ({"type": "http.response.start", "status": 200, "headers": []}, _END)
         app = _app_sending(_START, _CHUNK, *late_response)
         await SingleResponseGuard(app)(_HTTP_SCOPE, _never_receive, send)
-        assert send.messages == [_START, _CHUNK, _END]
-        assert send.complete
+        assert send.messages == [_START, _CHUNK]
+        assert not send.complete
 
     @pytest.mark.usefixtures("shutting_down")
     async def test_a_second_response_after_a_complete_one_is_dropped(self):
@@ -119,12 +121,14 @@ class TestSingleResponseGuard:
             await SingleResponseGuard(app)(_HTTP_SCOPE, _never_receive, send)
 
     @pytest.mark.usefixtures("shutting_down")
-    async def test_a_response_cut_off_with_nothing_after_it_is_closed(self):
+    async def test_a_cut_off_response_gets_no_synthetic_closing_body(self):
         # The #917 shape: streamable-http's handler just returns after the cut.
+        # Since sse-starlette 3.7.1 the library sends the closing body itself
+        # when shutdown ends a stream, so the guard adds nothing.
         send = _StrictSend()
         await SingleResponseGuard(_app_sending(_START, _CHUNK))(_HTTP_SCOPE, _never_receive, send)
-        assert send.messages == [_START, _CHUNK, _END]
-        assert send.complete
+        assert send.messages == [_START, _CHUNK]
+        assert not send.complete
 
     async def test_before_shutdown_an_unfinished_response_is_left_for_the_server(self):
         # Outside shutdown it's a genuine bug, so uvicorn should still report it.
@@ -215,10 +219,13 @@ class TestShutdownWithOpenSseStream:
         return send, errors
 
     async def test_unguarded_app_reproduces_the_traceback(self):
-        # Pins the premise: without the guard, mcp's sse_app hits uvicorn's check.
+        # Pins the premise: without the guard, mcp's sse_app still sends its
+        # empty Response() after the stream. Since sse-starlette 3.7.1 the
+        # stream is complete by then, so the second start hits uvicorn's
+        # after-completion check instead of its start-mid-stream one.
         _, errors = await self._serve_then_shut_down(MCPServer("t").sse_app(host="0.0.0.0"))
         assert len(errors) == 1
-        assert "but got 'http.response.start'" in str(errors[0])
+        assert "after response already completed" in str(errors[0])
 
     async def test_guarded_app_shuts_down_cleanly(self):
         app = SingleResponseGuard(MCPServer("t").sse_app(host="0.0.0.0"))
@@ -299,12 +306,14 @@ class TestShutdownWithOpenStreamableHttpGetStream:
                     AppStatus.should_exit = True
         return send, errors
 
-    async def test_unguarded_app_leaves_the_stream_unfinished(self):
-        # Pins the premise: uvicorn's "ASGI callable returned without completing response".
+    async def test_unguarded_app_finishes_the_stream(self):
+        # Since sse-starlette 3.7.1 the shutdown path sends the closing body,
+        # so uvicorn no longer sees "ASGI callable returned without completing
+        # response" and the stream terminates even without the guard.
         starlette_app = MCPServer("t").streamable_http_app(host="0.0.0.0")
         send, errors = await self._serve_get_then_shut_down(starlette_app, starlette_app)
         assert errors == []
-        assert send.started and not send.complete
+        assert send.complete
 
     async def test_guarded_app_closes_the_stream(self):
         starlette_app = MCPServer("t").streamable_http_app(host="0.0.0.0")
