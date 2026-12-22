@@ -119,7 +119,9 @@ def _check_destination(dest: Path) -> os.stat_result | None:
     if stat.S_ISDIR(st.st_mode):
         raise IsADirectoryError(errno.EISDIR, f"destination is a directory: {shown_path(dest)}")
     if not stat.S_ISREG(st.st_mode) and not _is_device(st):
-        raise OSError(errno.EINVAL, f"destination exists but isn't a regular file: {shown_path(dest)}")
+        raise OSError(
+            errno.EINVAL, f"destination exists but isn't a regular file: {shown_path(dest)}"
+        )
     if not os.access(dest, os.W_OK):
         raise PermissionError(errno.EACCES, f"{os.strerror(errno.EACCES)}: {shown_path(dest)}")
     return st
