@@ -283,6 +283,59 @@ class TestWriteAtomically:
         assert stat.S_ISFIFO(os.lstat(fifo).st_mode)
         assert _partial_files(tmp_path) == []
 
+    @pytest.mark.skipif(IS_ROOT, reason="root can write a 0o444 file")
+    def test_read_only_destination_error_quotes_the_path_as_written(self, tmp_path):
+        """#1842: the refusal went through OSError's filename slot, whose repr
+        shows a path in single quotes; the message now shows it in shown_path's
+        double quotes, as written."""
+        dest = tmp_path / "protected.bin"
+        dest.write_bytes(b"protected")
+        dest.chmod(0o444)
+
+        with pytest.raises(PermissionError) as exc_info:
+            atomic_write._write_atomically(dest, lambda fh: fh.write(b"new"))
+
+        text = str(exc_info.value)
+        assert f': "{dest}"' in text
+        assert f": '{dest}'" not in text
+
+    @posix_only
+    @pytest.mark.skipif(IS_ROOT, reason="root can write a 0o444 file")
+    def test_windows_style_path_in_the_error_keeps_single_backslashes(self, tmp_path):
+        """#1842: a filename that holds backslashes doubles them through repr,
+        pointing a Windows user at a path that doesn't exist; the message now
+        shows the backslashes as written."""
+        dest = tmp_path / "C:\\out\\ro.bin"
+        dest.write_bytes(b"protected")
+        dest.chmod(0o444)
+
+        with pytest.raises(PermissionError) as exc_info:
+            atomic_write._write_atomically(dest, lambda fh: fh.write(b"new"))
+
+        assert f'Permission denied: "{dest}"' in str(exc_info.value)
+        assert "C:\\\\out" not in str(exc_info.value)
+
+    def test_directory_destination_error_quotes_the_path_as_written(self, tmp_path):
+        """#1842: same as the read-only refusal above, for the directory branch."""
+        dest = tmp_path / "hello.txt"
+        dest.mkdir()
+
+        with pytest.raises(IsADirectoryError) as exc_info:
+            atomic_write._write_atomically(dest, lambda fh: fh.write(b"new"))
+
+        assert f'destination is a directory: "{dest}"' in str(exc_info.value)
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs mkfifo")
+    def test_fifo_destination_error_quotes_the_path_as_written(self, tmp_path):
+        """#1842: same as the read-only refusal above, for the FIFO branch."""
+        fifo = tmp_path / "pipe"
+        os.mkfifo(fifo)
+
+        with pytest.raises(OSError) as exc_info:
+            atomic_write._write_atomically(fifo, lambda fh: fh.write(b"new"))
+
+        assert f'isn\'t a regular file: "{fifo}"' in str(exc_info.value)
+
     def test_partial_name_matcher_is_exact(self):
         assert atomic_write._is_partial_download(".gee-sweet-partial-0123456789abcdef")
         assert not atomic_write._is_partial_download("gee-sweet-partial-0123456789abcdef")
