@@ -296,7 +296,9 @@ def test_a_zero_timeout_means_no_limit(command):
 
 
 class _Keyboard:
-    """A page that takes keys, losing the ones numbered in `lost`."""
+    """A page that takes keys, losing the ones numbered in `lost`. It stands in for
+    DOCS_FOCUS and DOCS_KEY_LANDED, so it can't show that they read a real Doc right:
+    after changing either, type accents, emoji and a tab into a live Doc."""
 
     def __init__(self, lost=(), url="https://docs.google.com/document/d/DOC/edit"):
         self.url, self.lost, self.sent, self.typed = url, lost, 0, ""

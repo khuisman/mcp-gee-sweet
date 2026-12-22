@@ -101,6 +101,13 @@ DOCS_SCROLLER = ".kix-appview-editor"
 # from then on is lost (#1793). This puts the focus back in the box and starts
 # watching for the next key. False if the focus is on something else, such as
 # the find bar, which keeps it.
+#
+# Two signs that a key landed, both checked live in each state of the focus. Docs
+# takes any key press whose `keydown` reaches the frame, in the box or not. But a
+# character with no key on a US keyboard (an accent, a dash, an emoji) is sent as
+# text, and Docs hides every event of that; what shows is that it empties the box
+# after taking the text. Text it didn't take stays in the box, or never got there
+# (#1959).
 DOCS_FOCUS = """() => {
   const frame = document.querySelector('.docs-texteventtarget-iframe');
   const active = document.activeElement;
@@ -111,16 +118,20 @@ DOCS_FOCUS = """() => {
     frame.contentWindow.focus();
     box.focus();
   }
-  if (inside.qaKeyLanded === undefined)
-    for (const type of ['keydown', 'beforeinput', 'input'])
-      inside.addEventListener(type, event => {
-        if (event.target === box) inside.qaKeyLanded = true;
-      }, true);
-  inside.qaKeyLanded = false;
+  if (!inside.qaChanges) {
+    inside.addEventListener('keydown', () => { inside.qaKeyDown = true; }, true);
+    inside.qaChanges = new MutationObserver(() => { inside.qaChanged = true; });
+    inside.qaChanges.observe(box, {childList: true, characterData: true, subtree: true});
+  }
+  inside.qaChanges.takeRecords();  // what focusing changed isn't the key's doing
+  inside.qaKeyDown = inside.qaChanged = false;
   return true;
 }"""
-DOCS_KEY_LANDED = """() =>
-  document.querySelector('.docs-texteventtarget-iframe').contentDocument.qaKeyLanded"""
+DOCS_KEY_LANDED = """() => {
+  const inside = document.querySelector('.docs-texteventtarget-iframe').contentDocument;
+  const box = inside.querySelector('[contenteditable=true]');
+  return inside.qaKeyDown || (inside.qaChanged && !/[^\\u200b]/.test(box.textContent));
+}"""
 # What keeps changing on a Docs screen that has finished painting: the "2 of 16"
 # badge, which takes about 1.1 s to fade after a scroll, and the blinking caret.
 DOCS_CAPTURE_CSS = ".kix-scrollbarwidget, .kix-cursor { visibility: hidden !important; }"
