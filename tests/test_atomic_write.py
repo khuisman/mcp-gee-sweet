@@ -334,7 +334,7 @@ class TestWriteAtomically:
         with pytest.raises(OSError) as exc_info:
             atomic_write._write_atomically(fifo, lambda fh: fh.write(b"new"))
 
-        assert f"isn't a regular file: \"{fifo}\"" in str(exc_info.value)
+        assert f'isn\'t a regular file: "{fifo}"' in str(exc_info.value)
 
     def test_partial_name_matcher_is_exact(self):
         assert atomic_write._is_partial_download(".gee-sweet-partial-0123456789abcdef")
