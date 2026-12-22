@@ -12,6 +12,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO
 
+from ..local_files import shown_path
+
 # Every download, and every response-cap local_path write (#958), writes to a
 # sibling temp file with this name and renames it onto the destination only once
 # complete (_write_atomically, #844). A temp file only outlives its write when
@@ -106,17 +108,20 @@ def _check_destination(dest: Path) -> os.stat_result | None:
     and PermissionError for a file this process can't open for writing (a
     rename only needs directory permission, so without this a read-only file
     would be silently replaced; PR #884 QA round 1). A symlink is followed.
+    Each message quotes `dest` the way shown_path does, in double quotes as
+    written: the path went through OSError's filename slot before, whose repr
+    doubles a Windows path's backslashes (#1842).
     """
     try:
         st = dest.stat()
     except FileNotFoundError:
         return None
     if stat.S_ISDIR(st.st_mode):
-        raise IsADirectoryError(errno.EISDIR, "destination is a directory", str(dest))
+        raise IsADirectoryError(errno.EISDIR, f"destination is a directory: {shown_path(dest)}")
     if not stat.S_ISREG(st.st_mode) and not _is_device(st):
-        raise OSError(errno.EINVAL, "destination exists but isn't a regular file", str(dest))
+        raise OSError(errno.EINVAL, f"destination exists but isn't a regular file: {shown_path(dest)}")
     if not os.access(dest, os.W_OK):
-        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(dest))
+        raise PermissionError(errno.EACCES, f"{os.strerror(errno.EACCES)}: {shown_path(dest)}")
     return st
 
 
