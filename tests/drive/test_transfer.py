@@ -2280,9 +2280,70 @@ class TestUploadLocalFolder:
         # #1552/#1560, sync_folder's own hint rules: the default call already
         # has skip_if_exists=True, so it isn't named — and a narrower
         # subdirectory is no remedy for a non-recursive list.
-        assert "very large result list. Set MAX_TOOL_RESPONSE_CHARS" in str(exc_info.value)
+        assert "very large result list. Pass result_local_path" in str(exc_info.value)
         assert "skip_if_exists" not in str(exc_info.value)
         assert "subdirectory" not in str(exc_info.value)
+
+    async def test_result_local_path_bypasses_cap_and_writes_to_disk(self, tmp_path, monkeypatch):
+        """#1861: the whole point of the result offramp is that a transfer whose
+        summary is over the cap still leaves the caller a record — the cap is
+        skipped entirely when result_local_path names where the summary goes,
+        as sync_folder's own offramp does."""
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 10)
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "a.txt").write_text("a")
+        out = tmp_path / "out"
+        out.mkdir()
+        drive_svc = MagicMock()
+        drive_svc.files.return_value.list.return_value.execute.return_value = {"files": []}
+        drive_svc.files.return_value.create.return_value.execute.return_value = {
+            "id": "fid",
+            "name": "a.txt",
+            "webViewLink": "https://example.com",
+        }
+        manifest = await self._tool()(
+            str(tmp_path / "src"), "folder1", result_local_path=str(out), ctx=self._ctx(drive_svc)
+        )
+        assert manifest["parent_folder_id"] == "folder1"
+        written = json.loads(Path(manifest["local_path"]).read_text())
+        assert written["uploaded"] == ["a.txt"]
+
+    async def test_result_local_path_inside_local_path_raises(self, tmp_path):
+        """local_path is the upload source: a result manifest written inside it
+        would be picked up and uploaded to Drive by the next upload or sync call
+        on the same directory (sync_folder's #518 finding, the same shape)."""
+        (tmp_path / "src").mkdir()
+        drive_svc = MagicMock()
+        with pytest.raises(ValueError, match="result_local_path"):
+            await self._tool()(
+                str(tmp_path / "src"),
+                "folder1",
+                result_local_path=str(tmp_path / "src" / "out.json"),
+                ctx=self._ctx(drive_svc),
+            )
+        # Refused before the Drive listing, so the call did nothing at all.
+        drive_svc.files.return_value.list.assert_not_called()
+        assert not (tmp_path / "src" / "out.json").exists()
+
+    async def test_result_local_path_over_existing_file_raises_before_any_upload(self, tmp_path):
+        """PR #1000 QA round 1's ordering: a bad result destination fails before
+        the uploads run, not at the final result write, and the error names
+        result_local_path rather than the tool's other local path."""
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "a.txt").write_text("upload me")
+        blocker = tmp_path / "blocker"
+        blocker.write_text("keep me")
+        drive_svc = MagicMock()
+        with pytest.raises(ValueError, match=r"^result_local_path .* non-directory"):
+            await self._tool()(
+                str(tmp_path / "src"),
+                "folder1",
+                result_local_path=f"{blocker}/",
+                ctx=self._ctx(drive_svc),
+            )
+        drive_svc.files.return_value.list.assert_not_called()
+        drive_svc.files.return_value.create.assert_not_called()
+        assert blocker.read_text() == "keep me"
 
 
 class TestUploadLocalFolderConcurrency:
@@ -7196,9 +7257,63 @@ class TestDownloadFolder:
         # mime_type_filter) is told the knob it hasn't set, and per #1560 no
         # smaller-folder remedy — a non-recursive list's overflow is this
         # folder's own direct children.
-        assert "Filter by mime_type_filter. Set MAX_TOOL_RESPONSE_CHARS" in str(exc_info.value)
+        assert "Filter by mime_type_filter. Pass result_local_path" in str(exc_info.value)
         assert "skip_if_exists" not in str(exc_info.value)
         assert "smaller folder" not in str(exc_info.value)
+
+    async def test_result_local_path_bypasses_cap_and_writes_to_disk(self, tmp_path, monkeypatch):
+        """#1861: the whole point of the result offramp is that a transfer whose
+        summary is over the cap still leaves the caller a record — the cap is
+        skipped entirely when result_local_path names where the summary goes,
+        as sync_folder's own offramp does."""
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 10)
+
+        def _export(**kwargs):
+            resp = MagicMock()
+            resp.execute.return_value = b"content"
+            return resp
+
+        svc = MagicMock()
+        svc.files.return_value.list.return_value.execute.return_value = {
+            "files": [
+                {
+                    "id": "doc1",
+                    "name": "Doc One",
+                    "mimeType": "application/vnd.google-apps.document",
+                }
+            ]
+        }
+        svc.files.return_value.export.side_effect = _export
+        out = tmp_path / "out"
+        out.mkdir()
+        manifest = await _transfer_tools["download_folder"](
+            folder_id="root",
+            local_path=str(tmp_path / "dl"),
+            export_format="pdf",
+            result_local_path=str(out),
+            ctx=self._ctx(svc),
+        )
+        assert manifest["folder_id"] == "root"
+        written = json.loads(Path(manifest["local_path"]).read_text())
+        assert written["downloaded"] == ["Doc One.pdf"]
+        assert (tmp_path / "dl" / "Doc One.pdf").exists()
+
+    async def test_result_local_path_over_existing_file_raises_before_any_transfer(self, tmp_path):
+        """PR #1000 QA round 1's ordering: a bad result destination fails before
+        the Drive listing runs, not at the final result write, and the error
+        names result_local_path rather than the tool's other local path."""
+        blocker = tmp_path / "blocker"
+        blocker.write_text("keep me")
+        svc = MagicMock()
+        with pytest.raises(ValueError, match=r"^result_local_path .* non-directory"):
+            await _transfer_tools["download_folder"](
+                folder_id="root",
+                local_path=str(tmp_path / "dl"),
+                result_local_path=f"{blocker}/",
+                ctx=self._ctx(svc),
+            )
+        svc.files.return_value.list.assert_not_called()
+        assert blocker.read_text() == "keep me"
 
 
 class TestDownloadFile:

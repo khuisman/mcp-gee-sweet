@@ -843,8 +843,8 @@ def register(tool):
 
         events = [_shape_event(e) for e in result.get("items", [])]
         # No local_path offramp on this tool, so the error can't offer one; the
-        # hint names this tool's own shrink knobs instead, in the #1430/#1465
-        # complete-sentence form list_all_events' hint already uses.
+        # hint names this tool's own shrink knobs, in the #1430/#1465
+        # complete-sentence form.
         enforce_response_size_cap(
             events,
             tool_name="list_events",

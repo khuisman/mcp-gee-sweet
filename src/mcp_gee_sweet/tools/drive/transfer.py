@@ -3650,6 +3650,7 @@ def register(tool):
         skip_if_exists: bool = True,
         skip_system_files: bool = True,
         convert: bool = False,
+        result_local_path: NullableRef = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -3680,6 +3681,13 @@ def register(tool):
                      no recognized language), at the page margin even inside a list
                      item, quotes without a border, nested numbering '1.' rather
                      than 'a.'. Leading YAML front matter is left out of the Doc.
+            result_local_path: Write the result to this file (or directory, with
+                a trailing '/') instead of returning it, bypassing the
+                response-size cap; returns a manifest {local_path,
+                bytes_written, parent_folder_id}. Must not be local_path or a
+                path inside it — local_path is the upload source, so a result
+                manifest written there would be uploaded to Drive by the next
+                upload or sync call on the same directory.
 
         Returns:
             Summary with lists of 'uploaded', 'skipped', 'skipped_unverified', and
@@ -3699,8 +3707,10 @@ def register(tool):
             call then failed — see upload_local_file's own Returns docs. A Drive API
             error that ends the whole call (a missing or inaccessible folder, say) is
             raised as a tool error; one file's failure is a 'failed' entry.
-            Raises ValueError if the response exceeds a safety cap (set by the
-            server's MAX_TOOL_RESPONSE_CHARS).
+            With result_local_path, the manifest {local_path, bytes_written,
+            parent_folder_id} is returned instead of the summary.
+            Raises ValueError if the response exceeds a safety cap (see
+            result_local_path).
 
         Note:
             A service identity (a service account, or ADC that resolves to one)
@@ -3715,6 +3725,32 @@ def register(tool):
         folder = check_read(local_path)
         if not folder.is_dir():
             raise ValueError(f"No directory found at {shown_path(local_path)}")
+
+        if result_local_path:
+            check_write(result_local_path)
+            # Before any upload: a bad destination would otherwise fail only at
+            # the final result write, after every file had uploaded (#1861) — the
+            # caller would lose the record of what transferred and of any
+            # orphaned fileId. Before the Drive listing too, so a refused call
+            # does nothing at all (PR #1000 QA round 2's ordering).
+            validate_local_destination(result_local_path, local_path_param="result_local_path")
+            # local_path is the upload source: a result manifest written inside
+            # it would be picked up and uploaded to Drive by the next upload or
+            # sync call on the same directory (sync_folder's #518 finding, the
+            # same shape — its local_path is scanned as input too).
+            result_path_resolved = Path(result_local_path).resolve()
+            folder_resolved = folder.resolve()
+            if (
+                result_path_resolved == folder_resolved
+                or folder_resolved in result_path_resolved.parents
+            ):
+                raise ValueError(
+                    f"result_local_path ('{result_local_path}') must not be local_path "
+                    f"('{local_path}') or a path inside it — local_path is the upload "
+                    "source, so a result manifest written there would be uploaded to "
+                    "Drive by the next upload or sync call on the same directory. "
+                    "Use a separate directory."
+                )
 
         # Each file gets its own check in _upload_local_file: a symlink inside the
         # folder can point anywhere (#796).
@@ -3937,20 +3973,29 @@ def register(tool):
             "skipped_unverified": skipped_unverified,
             "failed": failed,
         }
+        if result_local_path:
+            return await write_capped_result_to_disk(
+                result,
+                result_local_path,
+                default_filename=f"{parent_folder_id}_upload_result.json",
+                manifest_extra={"parent_folder_id": parent_folder_id},
+                local_path_param="result_local_path",
+            )
         # local_path is the upload source, not an offramp for the response
-        # (sync_folder's #512 distinction), so the error can't offer it. This
-        # is the same non-recursive direct-children shape sync_folder caps
-        # below, so its hint rules apply (#1552/#1560): a narrower
-        # subdirectory can't shrink a non-recursive list whose overflow is
-        # this folder's own direct children (#1560), and skip_if_exists
-        # can't either, since a skipped file is listed by name in
-        # 'skipped' just as an uploaded one is in 'uploaded'.
+        # (sync_folder's #512 distinction), so the error offers the
+        # result_local_path that bypasses it (#1861). This is the same
+        # non-recursive direct-children shape sync_folder caps below, so its
+        # hint rules apply (#1552/#1560): a narrower subdirectory can't shrink
+        # a non-recursive list whose overflow is this folder's own direct
+        # children (#1560), and skip_if_exists can't either, since a skipped
+        # file is listed by name in 'skipped' just as an uploaded one is in
+        # 'uploaded'.
         hint = "A folder's direct children can still produce a very large result list. "
         enforce_response_size_cap(
             result,
             tool_name="upload_local_folder",
             hint=hint,
-            local_path_available=False,
+            local_path_param="result_local_path",
         )
         return result
 
@@ -4096,6 +4141,7 @@ def register(tool):
         mime_type_filter: NullableRef = None,
         skip_if_exists: bool = True,
         progress_unit: Literal["files", "bytes"] = "files",
+        result_local_path: NullableRef = None,
         ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
@@ -4138,19 +4184,34 @@ def register(tool):
                            structured progress/total fields reported via
                            notifications/progress. Falls back to 'files' when not
                            every candidate's size is known upfront.
+            result_local_path: Write the result to this file (or directory, with
+                           a trailing '/') instead of returning it, bypassing the
+                           response-size cap; returns a manifest {local_path,
+                           bytes_written, folder_id}.
 
         Returns:
             Summary with 'downloaded' and 'skipped' filenames, 'failed' entries as
             {name, error}, plus total 'size_bytes' downloaded. A Drive API error that
             ends the whole call (a missing or inaccessible folder, say) is raised as a
             tool error; one file's failure is a 'failed' entry.
-            Raises ValueError if the response exceeds a safety cap (set by the
-            server's MAX_TOOL_RESPONSE_CHARS).
+            With result_local_path, the manifest {local_path, bytes_written,
+            folder_id} is returned instead of the summary.
+            Raises ValueError if the response exceeds a safety cap (see
+            result_local_path).
         """
         drive_service = ctx.request_context.lifespan_context.drive_service
         check_write(local_path)
         dest_dir, _ = validate_local_destination(local_path, is_dir=True)
         resolved_dest_dir = dest_dir.resolve()
+
+        if result_local_path:
+            check_write(result_local_path)
+            # Before any download: a bad destination would otherwise fail only
+            # at the final result write, after every transfer (#1861) — the
+            # caller would lose the record of what transferred and what failed.
+            # Before the Drive listing too, so a refused call does nothing at
+            # all (PR #1000 QA round 2's ordering).
+            validate_local_destination(result_local_path, local_path_param="result_local_path")
 
         query = f"{_in_parents_clause(folder_id)} and trashed=false"
         if mime_type_filter:
@@ -4389,15 +4450,24 @@ def register(tool):
             "failed": failed,
             "size_bytes": total_bytes,
         }
+        if result_local_path:
+            return await write_capped_result_to_disk(
+                result,
+                result_local_path,
+                default_filename=f"{folder_id}_download_result.json",
+                manifest_extra={"folder_id": folder_id},
+                local_path_param="result_local_path",
+            )
         # local_path is the download destination, not an offramp for the
-        # response (sync_folder's #512 distinction), so the error can't
-        # offer it. The hint names only the actions this call can still
-        # take, sync_folder's own rule below (#1552): a mime_type_filter
-        # already set has nothing more to give, and a smaller folder is no
-        # remedy for a non-recursive list either (#1560) — its overflow is
-        # this folder's own direct children. skip_if_exists is never named:
-        # a skipped file is listed by name in 'skipped' just as a
-        # downloaded one is in 'downloaded', so it doesn't shrink the result.
+        # response (sync_folder's #512 distinction), so the error offers the
+        # result_local_path that bypasses it (#1861). The hint names only the
+        # actions this call can still take, sync_folder's own rule below
+        # (#1552): a mime_type_filter already set has nothing more to give,
+        # and a smaller folder is no remedy for a non-recursive list either
+        # (#1560) — its overflow is this folder's own direct children.
+        # skip_if_exists is never named: a skipped file is listed by name in
+        # 'skipped' just as a downloaded one is in 'downloaded', so it
+        # doesn't shrink the result.
         if mime_type_filter:
             hint = "A folder's direct children can still produce a very large result list. "
         else:
@@ -4409,7 +4479,7 @@ def register(tool):
             result,
             tool_name="download_folder",
             hint=hint,
-            local_path_available=False,
+            local_path_param="result_local_path",
         )
         return result
 
