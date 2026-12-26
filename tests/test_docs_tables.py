@@ -1,12 +1,14 @@
 """Tests for docs table tools and nested table emitter."""
 
 import asyncio
+import json
 from unittest.mock import MagicMock
 
 import pytest
 
 from mcp_gee_sweet.tools import docs as docs_module
 from mcp_gee_sweet.tools.docs import emitter as emitter_module
+from mcp_gee_sweet.tools.docs import tables as tables_module
 from mcp_gee_sweet.tools.docs.ast import (
     Cell,
     Image,
@@ -2898,3 +2900,91 @@ class TestDocumentGridLimit:
     def test_each_conversion_has_its_own_count(self):
         html_to_ast(self._table(10, 1000) * 5)
         html_to_ast(self._table(10, 1000) * 5)  # not refused by the first call's count
+
+
+def _fetched_doc_with_table(rows, cols, start=2, span=3):
+    """The document insert_doc_table re-fetches: the table it just inserted,
+    each empty cell with a paragraph."""
+    table_rows = []
+    for r in range(rows):
+        row_cells = []
+        for c in range(cols):
+            cell_start = start + 1 + (r * cols + c) * span
+            row_cells.append(
+                {
+                    "startIndex": cell_start,
+                    "endIndex": cell_start + span,
+                    "content": [{"startIndex": cell_start + 1}],
+                }
+            )
+        table_rows.append({"tableCells": row_cells})
+    return {
+        "documentId": "doc1",
+        "body": {
+            "content": [
+                {
+                    "startIndex": start,
+                    "endIndex": start + 1 + rows * cols * span,
+                    "table": {"rows": rows, "columns": cols, "tableRows": table_rows},
+                }
+            ]
+        },
+    }
+
+
+class TestInsertDocTableResponseCap:
+    """The response-size cap on insert_doc_table: over it the cells are left
+    out rather than the whole call reading as failed, since the table is
+    already in the Doc and a retry would add a second one."""
+
+    def _svc(self, doc):
+        svc = MagicMock()
+        svc.documents.return_value.batchUpdate.return_value.execute.return_value = {"replies": [{}]}
+        svc.documents.return_value.get.return_value.execute.return_value = doc
+        return svc
+
+    def _ctx(self, svc):
+        return _make_ctx(docs_service=svc, doc_cache=MagicMock())
+
+    async def test_under_cap_returns_the_cells(self):
+        svc = self._svc(_fetched_doc_with_table(2, 3))
+        result = await _docs_tools["insert_doc_table"](
+            doc_id="doc1", index=1, rows=2, columns=3, ctx=self._ctx(svc)
+        )
+        assert len(result["cells"]) == 6
+        assert result["cells"][0] == {
+            "row": 0,
+            "col": 0,
+            "startIndex": 3,
+            "endIndex": 6,
+            "paragraphStartIndex": 4,
+        }
+        assert "note" not in result
+
+    async def test_over_cap_leaves_out_the_cells_and_keeps_the_indices(self, monkeypatch):
+        monkeypatch.setattr(tables_module, "MAX_TOOL_RESPONSE_CHARS", 300)
+        svc = self._svc(_fetched_doc_with_table(4, 5))
+        result = await _docs_tools["insert_doc_table"](
+            doc_id="doc1", index=1, rows=4, columns=5, ctx=self._ctx(svc)
+        )
+        assert "cells" not in result
+        assert result["rows"] == 4
+        assert result["columns"] == 5
+        assert result["tableStartIndex"] == 2
+        assert "safety cap" in result["note"]
+        assert "get_doc_structure" in result["note"]
+        # One insert was sent: the table is in the Doc, and the answer says so.
+        assert svc.documents.return_value.batchUpdate.call_count == 1
+
+    async def test_over_cap_answer_is_itself_small_and_names_the_dropped_size(self, monkeypatch):
+        cap = 2000
+        monkeypatch.setattr(tables_module, "MAX_TOOL_RESPONSE_CHARS", cap)
+        svc = self._svc(_fetched_doc_with_table(20, 10))
+        result = await _docs_tools["insert_doc_table"](
+            doc_id="doc1", index=1, rows=20, columns=10, ctx=self._ctx(svc)
+        )
+        # the answer without the cells fits the cap it just enforced
+        assert len(json.dumps(result)) <= cap
+        # and its note names the size the full answer would have had, past the cap
+        named = int(result["note"].split("would be ")[1].split(" characters")[0])
+        assert named > cap
