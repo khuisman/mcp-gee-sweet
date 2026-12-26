@@ -2445,7 +2445,10 @@ def register(tool):
         default=True,
     )
     async def get_doc_structure(
-        doc_id: str, tab_id: OptionalTabId = None, ctx: ToolContext = INJECTED
+        doc_id: str,
+        local_path: NullableRef = None,
+        tab_id: OptionalTabId = None,
+        ctx: ToolContext = INJECTED,
     ) -> dict[str, Any]:
         """
         Return the full structural map of a Google Doc body with element indices.
@@ -2456,6 +2459,13 @@ def register(tool):
 
         Args:
             doc_id: The Google Doc file ID.
+            local_path: Optional local filesystem path (file or directory) to write the
+                result to instead of returning it inline. Bypasses the response-size cap.
+                A path ending in '/' is a directory, created if missing. A file in place
+                of a parent directory, or at a path ending in '/', raises ValueError; an
+                existing file at a plain file path is replaced.
+                Same caveat as download_file/download_folder: this path is resolved on the
+                *server's* filesystem, not the caller's.
             tab_id: Optional ID of the document tab to map, e.g. "t.abc123" from a
                 tab URL's ?tab=t.abc123, or from this tool's own tabs list. Each
                 tab has its own indices: pass the same tab_id to the edit tools
@@ -2467,8 +2477,12 @@ def register(tool):
             tabId (the tab mapped) and tabs (every tab's tabId, title, parentTabId
             — null for a top-level tab — and nestingLevel, child tabs right after
             their parent); without tab_id it has a note naming the tabs that
-            weren't mapped. Returns {"error"} if the document can't be read, or if
-            tab_id names no tab of the document. Each element has:
+            weren't mapped. If local_path is set, returns {local_path, doc_id,
+            bytes_written} instead. Returns {"error"} if the document can't be read,
+            or if tab_id names no tab of the document. Raises ValueError if the
+            response exceeds a safety cap (set by the server's
+            MAX_TOOL_RESPONSE_CHARS) and local_path is not set: pass local_path.
+            Each element has:
             - type: "paragraph" | "table" | "sectionBreak" | "tableOfContents"
             - startIndex, endIndex
             Paragraphs also include namedStyleType, text, headingId (Google's internal
@@ -2512,6 +2526,9 @@ def register(tool):
             the heading's own tab: its tabId here, or "t.0" when the result has
             none (a document with one tab).
         """
+        if local_path:
+            # Before any fetch, so a refused destination costs no API call (#796).
+            check_write(local_path)
         lc = ctx.request_context.lifespan_context
         try:
             # Every tab (#1203): without includeTabsContent the API returns only the
@@ -2615,12 +2632,21 @@ def register(tool):
                 )
 
         logger.debug("get_doc_structure: %d elements in doc %s", len(elements), doc_id)
-        return {
+        structure = {
             "docId": doc.get("documentId"),
             "title": doc.get("title"),
             "elements": elements,
             **tab_report(tabs, read_tab_id, tab_id),
         }
+        if local_path:
+            return await write_capped_result_to_disk(
+                structure,
+                local_path,
+                default_filename=f"{doc_id}_structure.json",
+                manifest_extra={"doc_id": doc_id},
+            )
+        enforce_response_size_cap(structure, tool_name="get_doc_structure")
+        return structure
 
     @tool(annotations=ToolAnnotations(title="Find in Document", read_only_hint=True), default=True)
     async def find_in_doc(

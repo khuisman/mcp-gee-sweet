@@ -4677,6 +4677,80 @@ class TestGetDocStructureCodeBlockSoftBreak:
         assert cell_result["text"] == "a\nb"
 
 
+class TestGetDocStructureResponseCap:
+    """The response-size cap, and local_path as the way out for a map too big
+    to return inline."""
+
+    def _ctx(self, docs_svc):
+        return _make_ctx(docs_service=docs_svc)
+
+    def _doc(self):
+        return {
+            "documentId": "doc1",
+            "title": "Doc",
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 1,
+                        "endIndex": 10,
+                        "paragraph": {
+                            "paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                            "elements": [{"textRun": {"content": "Text\n", "textStyle": {}}}],
+                        },
+                    }
+                ]
+            },
+        }
+
+    def _svc(self):
+        docs_svc = MagicMock()
+        docs_svc.documents.return_value.get.return_value.execute.return_value = self._doc()
+        return docs_svc
+
+    async def test_under_cap_returns_the_map_inline(self):
+        result = await _docs_tools["get_doc_structure"](doc_id="doc1", ctx=self._ctx(self._svc()))
+        assert result["docId"] == "doc1"
+        assert result["elements"][0]["text"] == "Text\n"
+
+    async def test_over_cap_without_local_path_raises(self, monkeypatch):
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 50)
+        with pytest.raises(ValueError, match="get_doc_structure"):
+            await _docs_tools["get_doc_structure"](doc_id="doc1", ctx=self._ctx(self._svc()))
+
+    async def test_local_path_writes_the_map_and_returns_a_manifest(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(response_limits, "MAX_TOOL_RESPONSE_CHARS", 50)
+        dest = tmp_path / "structure.json"
+        result = await _docs_tools["get_doc_structure"](
+            doc_id="doc1", local_path=str(dest), ctx=self._ctx(self._svc())
+        )
+        assert result == {
+            "local_path": str(dest),
+            "bytes_written": dest.stat().st_size,
+            "doc_id": "doc1",
+        }
+        on_disk = json.loads(dest.read_text())
+        assert on_disk["docId"] == "doc1"
+        assert on_disk["elements"][0]["text"] == "Text\n"
+
+    async def test_directory_local_path_gets_the_default_filename(self, tmp_path):
+        result = await _docs_tools["get_doc_structure"](
+            doc_id="doc1", local_path=str(tmp_path), ctx=self._ctx(self._svc())
+        )
+        written = tmp_path / "doc1_structure.json"
+        assert result["local_path"] == str(written)
+        assert json.loads(written.read_text())["title"] == "Doc"
+
+    async def test_local_path_refused_before_any_fetch(self, monkeypatch, tmp_path):
+        # A refused destination costs no API call: the check runs before the fetch.
+        monkeypatch.setattr(content_module, "check_write", MagicMock(side_effect=ValueError("no")))
+        docs_svc = self._svc()
+        with pytest.raises(ValueError, match="no"):
+            await _docs_tools["get_doc_structure"](
+                doc_id="doc1", local_path=str(tmp_path / "out.json"), ctx=self._ctx(docs_svc)
+            )
+        docs_svc.documents.return_value.get.assert_not_called()
+
+
 class TestGetDocStructureInlineObject:
     """#1070: an inline image is reported as a run with its own index."""
 
