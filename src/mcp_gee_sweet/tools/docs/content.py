@@ -2453,41 +2453,39 @@ def register(tool):
         """
         Return the full structural map of a Google Doc body with element indices.
 
-        Every batchUpdate operation (insert, delete, style, table) requires knowing
-        the startIndex and endIndex of the target element. This tool exposes those
-        indices alongside paragraph styles, text run formatting, and table cell positions.
+        Every batchUpdate operation (insert, delete, style, table) needs the target
+        element's startIndex and endIndex. This tool exposes those indices alongside
+        paragraph styles, text run formatting, and table cell positions.
 
         Args:
             doc_id: The Google Doc file ID.
             local_path: Optional local filesystem path (file or directory) to write the
                 result to instead of returning it inline. Bypasses the response-size cap.
-                A path ending in '/' is a directory, created if missing. A file in place
-                of a parent directory, or at a path ending in '/', raises ValueError; an
-                existing file at a plain file path is replaced.
+                A directory path writes <doc_id>_structure.json inside it.
                 Same caveat as download_file/download_folder: this path is resolved on the
                 *server's* filesystem, not the caller's.
-            tab_id: Optional ID of the document tab to map, e.g. "t.abc123" from a
-                tab URL's ?tab=t.abc123, or from this tool's own tabs list. Each
-                tab has its own indices: pass the same tab_id to the edit tools
-                that use them. Default: the document's default (first) tab.
+            tab_id: Optional ID of the document tab to map, e.g. "t.abc123" from
+                a tab URL, or from this tool's own tabs list. Each tab has its
+                own indices: pass the same tab_id to the edit tools.
+                Default: the document's default (first) tab.
 
         Returns:
             Dictionary with docId, title, and an elements list for one tab. For a
             document with more than one tab, or when tab_id is passed, it also has
             tabId (the tab mapped) and tabs (every tab's tabId, title, parentTabId
             — null for a top-level tab — and nestingLevel, child tabs right after
-            their parent); without tab_id it has a note naming the tabs that
-            weren't mapped. If local_path is set, returns {local_path, doc_id,
+            their parent); without tab_id it has a note naming the unmapped
+            tabs. If local_path is set, returns {local_path, doc_id,
             bytes_written} instead. Returns {"error"} if the document can't be read,
             or if tab_id names no tab of the document. Raises ValueError if the
-            response exceeds a safety cap (set by the server's
-            MAX_TOOL_RESPONSE_CHARS) and local_path is not set: pass local_path.
+            response exceeds the MAX_TOOL_RESPONSE_CHARS cap and local_path is
+            not set: pass local_path.
             Each element has:
             - type: "paragraph" | "table" | "sectionBreak" | "tableOfContents"
             - startIndex, endIndex
             Paragraphs also include namedStyleType, text, headingId (Google's internal
             ID for this heading, present only when namedStyleType is HEADING_1..6,
-            TITLE or SUBTITLE — e.g. "h.abc123"; null otherwise), a runs list (one
+            TITLE or SUBTITLE; null otherwise), a runs list (one
             run per paragraph element, each with type, startIndex, endIndex, text,
             bold, italic, underline, strikethrough, font_size, link_url: a text
             run is type "textRun"; every non-text element has empty text, its
@@ -2500,23 +2498,22 @@ def register(tool):
             "columnBreak", "horizontalRule" or "equation"; text typed next to
             one of these takes its style), and
             bullet (null for a non-list paragraph; otherwise {listId,
-            nestingLevel} — nestingLevel is 0 for a top-level list item, absent
-            from the raw API response in that case, normalized to 0 here so
-            every list paragraph reports a level). Use this to detect a
+            nestingLevel} — 0 for a top-level item, normalized to 0 when the
+            raw response omits it). Use this to detect a
             markdown-to-Doc conversion that flattened an intended nested list —
-            sibling paragraphs that should differ in depth but share
-            the same nestingLevel — then fix it with create_paragraph_bullets
+            siblings that should differ in depth sharing the same
+            nestingLevel — then fix it with create_paragraph_bullets
             (if it isn't listed, through run_tool where available).
             Tables include rows, columns, columnWidths (one entry per column:
             {column_index, width_pt} for a fixed width in points, or
             {column_index, evenly_distributed: true} for an equal share of the
-            width the fixed columns leave; to give other tables the same widths,
+            rest; to give other tables the same widths,
             pass the list as columns to set_doc_table_column_widths (if it isn't
             listed, through run_tool where available)),
             and a cells list (each cell has row, col,
             startIndex, endIndex, paragraphStartIndex, text, and runs: the runs
-            of the cell's own paragraphs, shaped as above, so an image in a cell
-            has an index too; a table nested in the cell isn't included).
+            of the cell's own paragraphs, shaped as above; a table nested in
+            the cell isn't included).
 
         Note:
             headingId is the piece needed to build a working in-doc jump link: set
