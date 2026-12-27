@@ -1,9 +1,11 @@
+import json
 import logging
 from typing import Any, Literal
 
 from mcp.types import ToolAnnotations
 
 from ...auth import INJECTED, ToolContext, execute_in_thread
+from ..response_limits import MAX_TOOL_RESPONSE_CHARS
 from .emitter import _column_width_request
 from .invalidation import doc_invalidating
 from .tabs import OptionalTabId, tab_scoped_context
@@ -166,6 +168,10 @@ def register(tool):
             col, startIndex, endIndex, paragraphStartIndex).
             To fully delete the table later, delete the range
             [precedingParagraphIndex, tableEndIndex] in one call.
+            When the cells list alone would exceed the server's response-size
+            safety cap (MAX_TOOL_RESPONSE_CHARS), the cells are left out and a
+            note says where to read them instead: the table itself is already
+            inserted, so the answer isn't an error a retry would duplicate.
         """
         lc = tab_scoped_context(ctx.request_context.lifespan_context, tab_id)
         try:
@@ -227,7 +233,7 @@ def register(tool):
                 "insert_doc_table: %dx%d at index %d in doc %s", rows, columns, index, doc_id
             )
             table_start = elem.get("startIndex")
-            return {
+            result = {
                 "docId": doc_id,
                 "precedingParagraphIndex": table_start - 1,
                 "tableStartIndex": table_start,
@@ -236,6 +242,24 @@ def register(tool):
                 "columns": columns,
                 "cells": cells,
             }
+            size = len(json.dumps(result))
+            if size > MAX_TOOL_RESPONSE_CHARS:
+                # The table is in the Doc, so raising the cap error would read as
+                # a failed call whose retry adds a second table. Answer with the
+                # indices the caller needs to work on it, and say where the full
+                # cell list can be read.
+                return {
+                    **{k: v for k, v in result.items() if k != "cells"},
+                    "note": (
+                        f"cells omitted: the full list for this {rows}x{columns} table "
+                        f"would be {size} characters, over the server's "
+                        f"{MAX_TOOL_RESPONSE_CHARS}-character safety cap. The table is "
+                        "inserted; read its cells from get_doc_structure (its "
+                        "local_path writes the full map to disk), or set "
+                        "MAX_TOOL_RESPONSE_CHARS higher."
+                    ),
+                }
+            return result
 
         return {"error": "table inserted but could not locate it in re-fetched doc"}
 

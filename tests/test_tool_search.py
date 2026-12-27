@@ -739,6 +739,7 @@ class TestDefaultDocstringsNameTheRunner:
         {
             ("find_in_doc", "Same caveat as download_file/download_folder"),
             ("find_in_spreadsheet", "Same caveat as download_file/download_folder"),
+            ("get_doc_structure", "Same caveat as download_file/download_folder"),
             ("get_sheet_data", "Same caveat as download_file/download_folder"),
             ("find_free_slots", "the same per-calendar error shape list_all_events uses"),
             ("get_doc_as_markdown", "the same Drive comments resource list_file_comments uses"),

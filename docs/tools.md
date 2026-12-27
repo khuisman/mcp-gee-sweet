@@ -129,7 +129,7 @@ Comments on any Drive file that takes them: Docs, Sheets, Slides and other files
 | `create_doc_from_file` | Create a Google Doc from a local .md or .html file. Not available when the server runs with LOCAL_FILE_ACCESS=off. | `local_path`, `title?`, `folder_id?`, `autolink_urls?`, `revoke_sharing?`, `auto_downscale?` | `docs`, `local-files` |
 | `write_doc_content` | Replace the full content of an existing Google Doc. | `doc_id`, `content`, `content_format?`, `autolink_urls?`, `revoke_sharing?`, `auto_downscale?`, `allow_no_backup?`, `folder_id?`, `tab_id?` | `docs`, `default` |
 | `update_doc_from_file` | Replace an existing Google Doc's content in place from a local .md or .html file. Not available when the server runs with LOCAL_FILE_ACCESS=off. | `doc_id`, `local_path`, `content_format?`, `autolink_urls?`, `revoke_sharing?`, `auto_downscale?`, `allow_no_backup?`, `folder_id?`, `tab_id?` | `docs`, `local-files` |
-| `get_doc_structure` | Return the full structural map of a Google Doc body with element indices. | `doc_id`, `tab_id?` | `docs`, `default` |
+| `get_doc_structure` | Return the full structural map of a Google Doc body with element indices. | `doc_id`, `local_path?`, `tab_id?` | `docs`, `default` |
 | `find_in_doc` | Search a Google Doc's text and return match locations as document character offsets. | `doc_id`, `query`, `regex?`, `case_sensitive?`, `max_results?`, `local_path?`, `tab_id?` | `docs`, `default` |
 | `insert_doc_text` | Insert text at one or more positions in a Google Doc. | `doc_id`, `insertions`, `tab_id?` | `docs`, `default` |
 | `delete_doc_range` | Delete one or more content ranges from a Google Doc. | `doc_id`, `deletions`, `tab_id?` | `docs`, `default` |
